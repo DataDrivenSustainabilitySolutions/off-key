@@ -1,0 +1,157 @@
+# Uses the real application images and services with isolated local state.
+# Requires Docker Compose 2.24.4 or later for !override. docker-compose.override.yml
+# is not loaded, so none of its container names, ports or file sync apply here.
+x-broker-fixture-broker: &broker-fixture-broker
+  image: eclipse-mosquitto:2.0
+  command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
+  volumes:
+    - ./dev/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+  networks:
+    - app-network
+  restart: unless-stopped
+  profiles:
+    - broker-fixture
+  healthcheck:
+    test: ["CMD", "mosquitto_pub", "-h", "localhost", "-t", "_fixture/health", "-n"]
+    interval: 10s
+    timeout: 3s
+    retries: 10
+
+services:
+  frontend:
+    build:
+      target: production
+      args:
+        VITE_LOCAL_ADMIN_EMAIL: "${SUPERUSER_MAIL:-admin@example.com}"
+    environment: !override
+      API_UPSTREAM: api-gateway:8000
+    ports:
+      - "127.0.0.1:${LOCAL_FRONTEND_PORT:-5174}:5173"
+
+  api-gateway:
+    # Live views and broker checks run in the API; it reads the worker's settings.
+    environment: &local-domain-env
+      # Monitors keep running across a restart of the local stack.
+      TACTIC_RADAR_WORKLOAD_LIFECYCLE: persistent
+      SYSTEM_LIVE_ENABLED: "${SYSTEM_LIVE_ENABLED:-true}"
+      SYSTEM_LIVE_ALLOWED_HOSTS: '${SYSTEM_LIVE_ALLOWED_HOSTS:-["source-broker","fixture-broker-campus","fixture-broker-production","fixture-broker-greenhouse","fixture-broker-meter","fixture-broker-weather","fixture-broker-pump"]}'
+      SYSTEM_HTTP_ALLOWED_ORIGINS: '${SYSTEM_HTTP_ALLOWED_ORIGINS:-["http://fixture-api:8080"]}'
+    ports:
+      - "127.0.0.1:${LOCAL_API_PORT:-8002}:8000"
+
+  tactic-middleware:
+    environment: *local-domain-env
+    ports:
+      - "127.0.0.1:${LOCAL_TACTIC_PORT:-8003}:8000"
+
+  timescaledb:
+    ports:
+      - "127.0.0.1:${LOCAL_POSTGRES_PORT:-5433}:5432"
+
+  mailpit:
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes: !override
+      - local_mailpit_data:/data
+    ports:
+      - "127.0.0.1:${LOCAL_MAILPIT_PORT:-8026}:8025"
+      - "127.0.0.1:${LOCAL_SMTP_PORT:-1026}:1025"
+
+  emqx-main:
+    volumes: !override
+      # Renamed when local EMQX moved from 6.x back to 5.8: a 6.x data
+      # directory does not boot on 5.8, so the old volume is left untouched.
+      - local_emqx58_data:/opt/emqx/data
+    ports:
+      - "127.0.0.1:${LOCAL_MQTT_PORT:-1885}:1883"
+      - "127.0.0.1:${LOCAL_MQTT_WS_PORT:-8085}:8083"
+      - "127.0.0.1:${LOCAL_MQTT_WSS_PORT:-8086}:8084"
+      - "127.0.0.1:${LOCAL_MQTT_TLS_PORT:-8885}:8883"
+      - "127.0.0.1:${LOCAL_EMQX_PORT:-18084}:18083"
+
+  source-broker:
+    ports:
+      - "127.0.0.1:${LOCAL_SOURCE_MQTT_PORT:-1886}:1883"
+
+  fixture-broker-campus:
+    <<: *broker-fixture-broker
+
+  fixture-broker-production:
+    <<: *broker-fixture-broker
+
+  fixture-broker-greenhouse:
+    <<: *broker-fixture-broker
+
+  fixture-broker-meter:
+    <<: *broker-fixture-broker
+
+  fixture-broker-weather:
+    <<: *broker-fixture-broker
+
+  fixture-broker-pump:
+    <<: *broker-fixture-broker
+
+  fixture-api:
+    # A small HTTP API to poll; the proxy image supplies its Python.
+    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
+    command: ["/app/bin/python", "/opt/api_fixture.py", "--serve"]
+    volumes:
+      - ./dev/local/api_fixture.py:/opt/api_fixture.py:ro
+    networks:
+      - app-network
+    profiles:
+      - broker-fixture
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - /app/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  broker-fixture-publisher:
+    build:
+      context: ./backend/
+      args:
+        SERVICE_NAME: off-key-mqtt-proxy
+        SERVICE_ROOT: services/mqtt/proxy
+    # The proxy image supplies Python and Paho for the fixture publisher.
+    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
+    command: ["/app/bin/python", "/opt/broker_fixture.py", "--publish"]
+    volumes:
+      - ./dev/local/broker_fixture.py:/opt/broker_fixture.py:ro
+    networks:
+      - app-network
+    profiles:
+      - broker-fixture
+    restart: unless-stopped
+    depends_on:
+      fixture-broker-campus:
+        condition: service_healthy
+      fixture-broker-production:
+        condition: service_healthy
+      fixture-broker-greenhouse:
+        condition: service_healthy
+      fixture-broker-meter:
+        condition: service_healthy
+      fixture-broker-weather:
+        condition: service_healthy
+      fixture-broker-pump:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /app/bin/python
+        - -c
+        - "import pathlib,time; assert time.time()-float(pathlib.Path('/tmp/broker-fixture.ready').read_text()) < 20"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  local_mailpit_data:
+  local_emqx58_data:

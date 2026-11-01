@@ -1,0 +1,627 @@
+/* The service setup and template editor fill the page beside the side panel. One flat bar
+   holds the name, the view, the status and the actions; the canvas takes everything below
+   it, with its tools at its left edge and a dock of settings along its bottom. */
+.app-main:has(> .ex-main-content > .pl-setup) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-main .ex-main-content:has(> .pl-setup) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+}
+.ex-main-content:has(> .pl-setup) > :not(.pl-setup) {
+  margin: 12px 16px 0;
+}
+.ex-main-content > .pl-setup {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+}
+
+.pl-stage {
+  /* One gutter for the header bar, the settings and the zoom controls. */
+  --pl-stage-gap: 16px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.pl-stage-canvas {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
+.pl-stage-canvas > * {
+  flex: 1;
+  min-width: 0;
+}
+.pl-stage .pl-canvas-wrap,
+.pl-stage .pl-flow-surface,
+.pl-stage .pl-canvas-wrap .react-flow {
+  min-height: 0;
+  height: 100%;
+}
+/* The features view is a list, not a surface to pan: it keeps clear of the settings. */
+.pl-stage--features .pl-stage-canvas {
+  overflow: auto;
+  padding: var(--pl-stage-gap) calc(var(--pl-covered-right, 0px) + var(--pl-stage-gap)) var(--pl-stage-gap) var(--pl-stage-gap);
+}
+.pl-stage--features .pl-stage-canvas:has(> .pl-tool-strip--features) {
+  padding-left: calc(80px + var(--pl-stage-gap));
+}
+
+/* The header bar: one row, with any notices under it. */
+.pl-stage-top {
+  container: pl-stage-top / inline-size;
+  grid-row: 1;
+  grid-column: 1;
+  z-index: 10;
+  display: grid;
+  /* One column no wider than the stage, so a long name or notice wraps instead of widening the bar. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 8px var(--pl-stage-gap);
+  border-bottom: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+}
+.pl-stage-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px 16px;
+  min-width: 0;
+}
+/* Where the readings come from gives way first when the bar runs short; how many stays. */
+.pl-stage .pl-setup-identity > .pl-setup-input {
+  display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pl-stage .pl-setup-input-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Keep the page-level reopen control clear of the heading. */
+.app-sidebar-reopen + .app-main .pl-stage .pl-stage-bar { padding-inline-start: 40px; }
+/* The status and the actions keep to the right; the status is the first thing there. */
+.pl-stage-status {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.pl-stage-status:empty { display: none; }
+.pl-stage-status:empty + .pl-setup-actions { margin-left: auto; }
+
+/* Where the service sits, its name and what it monitors read as one line. */
+.pl-stage .pl-setup-identity {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.pl-stage .pl-setup-identity .ex-breadcrumb {
+  flex: none;
+}
+.pl-stage .pl-setup-identity .ex-breadcrumb ol {
+  flex-wrap: nowrap;
+  margin: 0;
+}
+/* The name field stands where the last crumb would; the crumb stays for assistive technology. */
+.pl-stage .pl-setup-identity .ex-breadcrumb li[aria-current] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.pl-stage .pl-setup-identity .ex-breadcrumb ol::after {
+  content: "/";
+  color: hsl(var(--muted-foreground));
+  opacity: 0.6;
+}
+.pl-stage .pl-name-input {
+  flex: 0 1 auto;
+  width: min(100%, 300px);
+  min-width: 0;
+  margin-left: -4px;
+  padding: 2px 6px;
+  font-size: var(--text-title3);
+  line-height: var(--leading-title3);
+}
+/* The field is as wide as the name, so what the service monitors follows it directly. */
+@supports (field-sizing: content) {
+  .pl-stage .pl-name-input {
+    field-sizing: content;
+    width: auto;
+    min-width: 8ch;
+    max-width: min(100%, 44ch);
+  }
+}
+.pl-stage .pl-setup-identity .pl-field-error {
+  flex-basis: 100%;
+}
+.pl-stage .pl-setup-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+/* The decision is laid out with the other actions here; a phone sets it in a bar of its own. */
+.pl-setup-decide {
+  display: contents;
+}
+.pl-stage :is(.pl-setup-actions, .pl-setup-decide) > button {
+  min-height: 36px;
+  padding: 8px 12px;
+}
+.pl-stage .pl-setup-actions > .ex-action-menu {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+/* Everything but the primary action is quiet until the pointer reaches it. */
+.pl-stage :is(.pl-setup-actions, .pl-setup-decide, .pl-stage-status) > button:not(.mn-primary) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.pl-stage :is(.pl-setup-actions, .pl-setup-decide, .pl-stage-status) > button:not(.mn-primary):not(:disabled):hover,
+.pl-stage :is(.pl-setup-actions, .pl-setup-decide, .pl-stage-status) > button[data-state="open"] {
+  background: hsl(var(--muted));
+}
+.pl-stage-status > button {
+  min-height: 36px;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+.pl-stage-bar .pl-view-switch {
+  flex: none;
+}
+.pl-stage-bar .pl-view-switch button {
+  font-size: var(--text-caption);
+}
+.pl-stage .pl-setup-identity > :is(.ex-breadcrumb, .pl-name-input) {
+  flex-shrink: 0;
+}
+.pl-stage-bar .pl-segmented {
+  border: 0;
+  padding: 2px;
+}
+.pl-stage-bar .pl-segmented button[aria-pressed="true"] {
+  background: hsl(var(--card));
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.12);
+}
+
+/* The brief and the design side by side need no tabs; a phone shows one at a time. */
+.pl-stage-tabs {
+  display: none;
+}
+
+/* One bar has no room for when the first alarm comes: the estimate stays in the status's own list. */
+.pl-stage .pl-issue-startup { display: none; }
+
+/* Notices close the header bar, above the canvas they concern. */
+.pl-stage .pl-setup-notices {
+  order: 1;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.pl-stage .pl-setup-notices:empty {
+  display: none;
+}
+.pl-stage .pl-setup-notices > * {
+  max-width: min(720px, 100%);
+  margin: 0;
+}
+.pl-stage .pl-setup-notices > :is(.pl-warning, .pl-notice, .pl-error) {
+  padding: 6px 12px;
+}
+
+/* Over the canvas: a brief at the right edge, and along the bottom a dock that holds the panel tabs
+   and the panel they open. The dock keeps clear of the brief and leaves some of the canvas showing. */
+.pl-stage-body {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+.pl-stage-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100% - 96px);
+  margin-right: var(--pl-covered-right, 0px);
+  pointer-events: auto;
+}
+/* The tabs that switch the panels read as words; the one that is open is underlined. */
+.pl-panel-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 16px;
+}
+.pl-stage .pl-panel-tabs button {
+  min-height: 40px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-control);
+  box-shadow: none;
+}
+.pl-stage .pl-panel-tabs button:not(:disabled):hover {
+  color: hsl(var(--foreground));
+  background: transparent;
+}
+.pl-stage .pl-panel-tabs button[aria-expanded="true"] {
+  border-bottom-color: hsl(var(--primary));
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  background: transparent;
+}
+.pl-stage .pl-settings-panel {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-width: 100%;
+  border-left: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  overflow: hidden;
+  pointer-events: auto;
+}
+/* A brief is read, not set: its column is a little wider, for a comfortable line of prose. */
+.pl-stage .pl-settings-panel--brief {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 384px;
+}
+.pl-stage .pl-settings-panel .pl-inspector {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border-left: 0;
+}
+.pl-stage .pl-settings-panel.pl-settings-panel--drawer {
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  border-left: 0;
+  border-top: 1px solid hsl(var(--border));
+  box-shadow: 0 -10px 30px hsl(var(--shadow-ink) / 0.07);
+}
+/* Closed, the dock is a bar of the tabs. Open, the tabs stand at the start of the panel's head,
+   which leaves them room, so the panel and its tabs read as one line. */
+.pl-stage-dock {
+  position: relative;
+}
+.pl-stage-dock:not(.is-open) > .pl-panel-tabs {
+  min-height: 40px;
+  padding: 0 var(--pl-stage-gap);
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+}
+.pl-stage-dock.is-open > .pl-panel-tabs {
+  position: absolute;
+  /* Above the panel, which a phone's sheet lifts too. */
+  z-index: 7;
+  top: 11px;
+  left: var(--pl-stage-gap);
+  height: 44px;
+  padding-right: 18px;
+  border-right: 1px solid hsl(var(--border));
+}
+.pl-stage-dock.is-open .pl-settings-panel--drawer :is(.pl-step-head, .pl-inspector-heading) {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: calc(var(--pl-tabs-width, 0px) + var(--pl-stage-gap) + 18px);
+}
+.pl-stage .pl-settings-panel--drawer .pl-inspector-heading {
+  justify-content: flex-start;
+}
+.pl-stage .pl-settings-panel--drawer .pl-inspector-heading > button:last-child {
+  margin-left: auto;
+}
+
+.pl-stage .react-flow__attribution {
+  right: var(--pl-covered-right, 0px);
+  bottom: var(--pl-covered-bottom, 0px);
+}
+.pl-stage .pl-canvas-feedback {
+  left: calc(80px + var(--pl-stage-gap));
+  right: auto;
+  bottom: calc(var(--pl-covered-bottom, 0px) + var(--pl-stage-gap));
+  max-width: min(560px, calc(100% - 2 * var(--pl-stage-gap) - 80px - var(--pl-covered-right, 0px)));
+}
+.pl-stage--features .pl-stage-canvas {
+  padding-bottom: calc(var(--pl-covered-bottom, 0px) + var(--pl-stage-gap));
+}
+
+@media (max-width: 1050px) {
+  .pl-stage { --pl-stage-gap: 12px; }
+  .pl-stage-bar { flex-wrap: wrap; }
+  .pl-stage .pl-settings-panel { width: 300px; }
+  .pl-stage .pl-settings-panel--brief { width: 320px; }
+}
+
+@media (max-width: 760px) {
+  .app-sidebar-reopen + .app-main .pl-stage .pl-stage-bar { padding-inline-start: 52px; }
+}
+
+/* A phone shows one thing at a time. The header keeps to the name and what is monitored, the
+   decision waits in a bar under the thumb, and a brief is read as a page of its own, in turn with
+   the design, instead of over it. Settings still open as a bottom sheet. */
+@media (max-width: 680px) {
+  .app-main:has(> .ex-main-content > .pl-setup) {
+    overflow: auto;
+  }
+  .pl-stage {
+    position: relative;
+    grid-template-rows: auto minmax(420px, 1fr);
+  }
+  /* Room for the bar that holds the decision. */
+  .pl-stage:has(.pl-setup-decide) {
+    padding-bottom: calc(65px + env(safe-area-inset-bottom, 0px));
+  }
+  .pl-stage--features .pl-stage-canvas {
+    padding: var(--pl-stage-gap);
+  }
+  /* A container for queries would also hold the bar, which belongs to the screen. The bar's
+     parts are laid out by the header itself, so the tabs can stand between them: first where the
+     service sits and the templates, then the tabs, the name and what it monitors, then the status
+     beside the view. */
+  .pl-stage-top {
+    container-type: normal;
+    z-index: 11;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .pl-stage-bar,
+  .pl-stage .pl-setup-identity {
+    display: contents;
+  }
+  .pl-stage-top > *,
+  .pl-stage-bar > *,
+  .pl-stage .pl-setup-identity > * {
+    grid-column: 1 / -1;
+    order: 2;
+  }
+  .pl-stage .pl-stage-status {
+    grid-column: 1;
+    order: 3;
+    margin: 0 0 0 -10px;
+  }
+  .pl-stage-bar > .pl-view-switch {
+    grid-column: 2;
+    order: 4;
+  }
+  .pl-stage .pl-setup-identity .ex-breadcrumb {
+    grid-area: 1 / 1;
+    order: 0;
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+  }
+  .app-sidebar-reopen + .app-main .pl-stage .pl-setup-identity .ex-breadcrumb {
+    margin-inline-start: 40px;
+  }
+  .pl-stage .pl-setup-identity .ex-breadcrumb ol::after {
+    content: none;
+  }
+  .pl-stage .pl-setup-actions {
+    grid-area: 1 / 2;
+    order: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    margin: 0 -8px 0 0;
+  }
+  .pl-stage .pl-stage-tabs {
+    order: 1;
+  }
+  .pl-stage .pl-setup-notices {
+    order: 5;
+  }
+  .pl-stage .pl-name-input {
+    width: 100%;
+    max-width: none;
+    margin-left: -6px;
+  }
+  .pl-stage .pl-setup-identity > .pl-setup-input {
+    justify-self: start;
+    max-width: 100%;
+  }
+  /* The templates are named by one word here. */
+  .pl-stage .pl-setup-actions .pl-label-rest {
+    display: none;
+  }
+  .pl-stage .pl-setup-actions > button {
+    min-height: 36px;
+    padding: 6px 8px;
+    gap: 5px;
+    color: hsl(var(--muted-foreground));
+    font-size: var(--text-control);
+  }
+
+  /* The decision: one bar at the foot of the screen, the way to start widest. */
+  .pl-stage .pl-setup-decide {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid hsl(var(--border));
+    background: hsl(var(--card));
+    box-shadow: 0 -6px 20px hsl(var(--foreground) / 0.06);
+  }
+  .pl-stage .pl-setup-decide > button {
+    min-height: 44px;
+    padding: 8px 18px;
+    font-size: var(--text-body);
+  }
+  .pl-stage .pl-setup-decide > button.mn-primary {
+    flex: 1 1 auto;
+  }
+  .pl-stage .pl-setup-decide > button:not(.mn-primary) {
+    flex: 0 0 auto;
+    border-color: hsl(var(--border));
+  }
+  /* Toasts rise above the bar instead of covering it. */
+  body:has(.pl-setup-decide) [data-rht-toaster] {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Which of the two shows: the brief or the design. */
+  .pl-stage-tabs {
+    display: grid;
+  }
+  .pl-stage-tabs button {
+    min-height: 36px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: hsl(var(--muted-foreground));
+    font-size: var(--text-control);
+  }
+  .pl-stage-tabs button[aria-pressed="true"] {
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    font-weight: 500;
+    box-shadow: 0 1px 2px hsl(var(--foreground) / 0.12);
+  }
+  .pl-stage .pl-brief-button {
+    display: none;
+  }
+
+  .pl-stage-dock {
+    max-height: 58%;
+    max-height: round(down, 58%, 1px);
+  }
+  .pl-stage-dock.is-open > .pl-panel-tabs {
+    top: 1px;
+    right: var(--pl-stage-gap);
+    height: 40px;
+    padding-right: 0;
+    border-right: 0;
+  }
+  .pl-stage-dock.is-open > .pl-settings-panel {
+    padding-top: 40px;
+  }
+  .pl-stage .pl-settings-panel,
+  .pl-stage .pl-settings-panel--brief {
+    position: static;
+    flex: 0 1 auto;
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    border-radius: var(--radius) var(--radius) 0 0;
+    border-width: 1px 0 0;
+    border-style: solid;
+    box-shadow: 0 -8px 24px #0002;
+  }
+
+  /* Reading: the brief is the page and scrolls with it. The canvas keeps a size of its own
+     out of sight, so the design stands where it was fitted when its turn comes. */
+  .pl-stage--reading {
+    height: auto;
+    min-height: 100%;
+    grid-template-rows: auto auto;
+  }
+  /* The name and the readings are set with the design; the brief opens with the name it was handed in under.
+     A name that is missing still shows, with what is wrong with it. */
+  .pl-stage--reading .pl-stage-status,
+  .pl-stage--reading .pl-view-switch,
+  .pl-stage--reading .pl-stage-dock,
+  .pl-stage--reading .pl-setup-input,
+  .pl-stage--reading .pl-name-input:not([aria-invalid="true"]) {
+    display: none;
+  }
+  .pl-stage--reading .pl-stage-top {
+    border-bottom: 0;
+    padding-bottom: 10px;
+  }
+  .pl-stage--reading .pl-stage-canvas {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 420px;
+    visibility: hidden;
+  }
+  .pl-stage--reading .pl-stage-body {
+    display: block;
+    background: hsl(var(--card));
+  }
+  .pl-stage--reading .pl-settings-panel--brief {
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .pl-stage--reading .pl-settings-panel--brief .pl-inspector {
+    max-height: none;
+    padding: 2px var(--pl-stage-gap) 24px;
+    overflow: visible;
+  }
+  .pl-stage--reading .pl-inspector-heading {
+    display: none;
+  }
+}
+
+/* The button for the test holds a line along its lower edge while a test runs. */
+.pl-stage .pl-test-button {
+  position: relative;
+  overflow: hidden;
+}
+
+/* A start under way covers the canvas and settings; the header above keeps its place. */
+.pl-stage-busy {
+  grid-row: 2;
+  grid-column: 1;
+  z-index: 20;
+  position: relative;
+  min-height: 0;
+}
+
+/* A panel other than a step's is laid out for the drawer's width: its settings side by side and
+   its prose kept to a line that reads. */
+.pl-stage .pl-settings-panel--drawer .pl-inspector .pl-settings-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 20px;
+}
+.pl-stage .pl-settings-panel--drawer .pl-inspector:not(.pl-inspector--step) :is(p, .pl-alarms, details) {
+  max-width: 760px;
+}

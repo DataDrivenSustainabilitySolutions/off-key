@@ -1,0 +1,462 @@
+"""
+Message Processor for RADAR Service
+
+Handles MQTT message processing pipeline:
+- Payload parsing and validation
+- Feature alignment for multi-sensor scenarios
+- Anomaly detection coordination
+- Result persistence
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from off_key_core.config.logs import logger
+from off_key_core.schemas.radar import MonitorTiming
+from off_key_core.utils.mqtt_topics import normalize_sensor_key_strategy
+from off_key_core.utils.timestamps import as_utc, parse_utc_timestamp
+
+from .activity import ActivityTracker
+from .coverage import CoverageTracker
+from .detector_handle import DetectorHandle
+from .execution_errors import FatalExecutionError, ObservationRejected
+from .feature_validation import TelemetryFeatureValidator
+from .memory import MemoryManager
+from .models import AnomalyResult, MQTTMessage
+from .runtime_checkpoint import ProcessorCheckpoint
+from .state_cache import AlignmentUpdate, SensorStateCache
+from .topic_parser import TopicParser
+
+
+class MessageProcessingError(Exception):
+    """Exception raised during message processing."""
+
+
+class InvalidPayloadError(MessageProcessingError):
+    """Exception raised when payload is invalid JSON."""
+
+
+class ValidationError(MessageProcessingError):
+    """Exception raised when payload fails security validation."""
+
+
+class MessageProcessor:
+    """
+    Processes MQTT messages through the anomaly detection pipeline.
+
+    Responsibilities:
+    - Parse and validate incoming messages
+    - Align multi-sensor data streams
+    - Coordinate with anomaly detector
+    - Track processing metrics
+    """
+
+    def __init__(
+        self,
+        detector: DetectorHandle,
+        feature_validator: TelemetryFeatureValidator,
+        memory_manager: MemoryManager,
+        required_sensors: set | None = None,
+        timing: MonitorTiming | None = None,
+        held: dict[str, float] | None = None,
+        sensor_key_strategy: str = "full_hierarchy",
+        coverage: CoverageTracker | None = None,
+        clock: Callable[[], float] | None = None,
+        monotonic: Callable[[], float] | None = None,
+    ):
+        """
+        Initialize message processor.
+
+        Args:
+            detector: Anomaly detection component
+            feature_validator: Input validation component
+            memory_manager: Memory management component
+            required_sensors: Feature keys every observation needs
+            timing: How long each reading's last value stays usable
+            held: How long the design holds a reading's last value, by key
+            sensor_key_strategy: Feature key extraction strategy for MQTT hierarchy.
+                Allowed values: "full_hierarchy", "top_level", "leaf".
+            clock, monotonic: Clocks for alignment; see SensorStateCache.
+        """
+        self.detector = detector
+        self.feature_validator = feature_validator
+        self.memory_manager = memory_manager
+        self.coverage = coverage
+        self.required_sensors = required_sensors or set()
+        # Activity ages inputs on the same clock that judges observations.
+        self.activity = ActivityTracker(self.required_sensors, clock=monotonic)
+        self.alignment = SensorStateCache(
+            self.required_sensors,
+            timing,
+            held=held,
+            clock=clock,
+            monotonic=monotonic,
+        )
+        self.sensor_key_strategy = normalize_sensor_key_strategy(sensor_key_strategy)
+
+        # Metrics
+        self.received_message_count = 0
+        self.message_count = 0
+        self.anomaly_count = 0
+        self.error_count = 0
+        self.last_alignment_status: str | None = None
+
+        self._log_context = {"component": "message_processor"}
+
+    def export_counters(self) -> ProcessorCheckpoint:
+        return ProcessorCheckpoint.model_validate(
+            {name: getattr(self, name) for name in ProcessorCheckpoint.model_fields}
+        )
+
+    def restore_counters(self, counters: ProcessorCheckpoint) -> None:
+        for name, value in counters.model_dump().items():
+            setattr(self, name, value)
+
+    def process_message_sync(self, message: MQTTMessage) -> AnomalyResult | None:
+        """
+        Process an MQTT message through the detection pipeline.
+
+        Args:
+            message: Incoming MQTT message
+
+        Returns:
+            AnomalyResult if processing succeeded, None if skipped
+        """
+        start_time = time.time()
+        self._request_sample(message)
+
+        try:
+            # Step 1: Parse payload
+            data = self._parse_payload(message)
+            if data is None:
+                self._record_coverage_drop("invalid_payload")
+                return None
+            sample_timestamp = self._resolve_sample_timestamp(data, message)
+
+            # Step 2: Validate and sanitize
+            sanitized_data = self._sanitize_payload(data, message)
+            if sanitized_data is None:
+                self._record_coverage_drop("invalid_features")
+                return None
+            self.received_message_count += 1
+
+            # Step 3: Extract metadata
+            charger_id, sensor_type = TopicParser.extract_ids(
+                message.topic, self.sensor_key_strategy, payload=data
+            )
+
+            # Step 4: Align features (for multi-sensor)
+            aligned_features, alignment_context = self._align_features(
+                charger_id,
+                sensor_type,
+                sanitized_data,
+                sample_timestamp=sample_timestamp,
+                received_monotonic=self._receipt_monotonic(message),
+            )
+            self.last_alignment_status = alignment_context.get("alignment_status")
+            if self.last_alignment_status != "observation_rejected":
+                self.activity.record_input(sensor_type, message, charger_id)
+            if aligned_features is None:
+                return None
+
+            # Step 5: Run anomaly detection
+            result = self._detect_anomaly(
+                aligned_features,
+                message,
+                charger_id,
+                alignment_context=alignment_context,
+            )
+            self.activity.record_result(result)
+
+            # Step 6: Update metrics
+            self._record_metrics(start_time, result)
+
+            # Step 7: Memory management
+            self._maybe_cleanup_memory()
+
+            return result
+
+        except FatalExecutionError:
+            self.error_count += 1
+            self._record_coverage_drop("fatal_execution")
+            raise
+        except ObservationRejected:
+            self.error_count += 1
+            self._record_coverage_drop("pipeline_observation_rejected")
+            return None
+        except (InvalidPayloadError, ValidationError) as e:
+            logger.debug(
+                "event=radar.message_validation_failed topic=%s error=%s",
+                message.topic,
+                str(e),
+            )
+            self.error_count += 1
+            self._record_coverage_drop(
+                "invalid_payload"
+                if isinstance(e, InvalidPayloadError)
+                else "invalid_features"
+            )
+            return None
+        except Exception as e:
+            logger.error(
+                "event=radar.message_processing_failed topic=%s error=%s",
+                message.topic,
+                str(e),
+                exc_info=True,
+                extra=self._log_context,
+            )
+            self.error_count += 1
+            self._record_coverage_drop("processing_error")
+            return None
+
+    def _request_sample(self, message: MQTTMessage) -> None:
+        """Refresh the diagnostic observation on the last reading of a read."""
+        if not message.sample:
+            return
+        diagnostics = getattr(self.detector.primary_service, "diagnostics", None)
+        if diagnostics is not None:
+            diagnostics.sample_next()
+
+    def _record_coverage_drop(self, reason: str) -> None:
+        if self.coverage is not None:
+            self.coverage.record_drop(reason)
+
+    def _parse_payload(self, message: MQTTMessage) -> dict[str, Any] | None:
+        """Parse raw MQTT payload into JSON."""
+        try:
+            payload = message.get_json_payload()
+        except ValueError as e:
+            raise InvalidPayloadError(str(e)) from e
+        if payload is not None and not isinstance(payload, dict):
+            raise InvalidPayloadError("JSON payload must be an object")
+        return payload
+
+    def _sanitize_payload(
+        self, data: dict[str, Any], message: MQTTMessage
+    ) -> dict[str, float] | None:
+        """Validate and sanitize incoming message payload."""
+        try:
+            sanitized = self.feature_validator.validate_and_sanitize(data)
+            if not sanitized:
+                logger.debug(
+                    "No valid features in message from %s",
+                    message.topic,
+                    extra=self._log_context,
+                )
+                return None
+            return sanitized
+        except ValueError as e:
+            raise ValidationError(str(e)) from e
+
+    @staticmethod
+    def _resolve_sample_timestamp(data: dict[str, Any], message: MQTTMessage) -> float:
+        """Use the same event timestamp that the telemetry service persists."""
+        timestamp_value = data.get("timestamp")
+        if timestamp_value is not None:
+            try:
+                return parse_utc_timestamp(timestamp_value).timestamp()
+            except (ValueError, TypeError, OSError, OverflowError) as error:
+                raise ValidationError(
+                    f"Invalid timestamp format: {timestamp_value}"
+                ) from error
+
+        return as_utc(message.timestamp or datetime.now(UTC)).timestamp()
+
+    def _align_features(
+        self,
+        charger_id: str | None,
+        sensor_type: str | None,
+        data: dict[str, float],
+        sample_timestamp: float | None = None,
+        received_monotonic: float | None = None,
+    ) -> tuple[dict[str, float] | None, dict[str, Any]]:
+        """Form an observation from the latest value of every reading."""
+        normalized_data = self._normalize_sensor_reading(sensor_type, data)
+        receipt = (
+            {"received_monotonic": received_monotonic}
+            if received_monotonic is not None
+            else {}
+        )
+        update: AlignmentUpdate = self.alignment.update_with_status(
+            charger_id or "",
+            sensor_type or "",
+            normalized_data,
+            sample_timestamp=sample_timestamp,
+            **receipt,
+        )
+        if update.status == "observation_rejected":
+            self._record_coverage_drop(update.rejection_reason)
+            return None, {
+                "alignment_status": update.status,
+                "rejection_reason": update.rejection_reason,
+            }
+        context: dict[str, Any] = {
+            "alignment_status": update.status,
+            "aligned_vector": bool(update.features and len(update.features) > 1),
+            "required_sensor_count": len(self.required_sensors),
+            "required_sensors": sorted(self.required_sensors),
+            "sensor_ages": update.sensor_ages,
+            "input_timestamps": update.input_timestamps,
+            "sample_timestamp": update.sample_timestamp,
+        }
+        if update.status == "aligned":
+            if update.held_sensors:
+                context["held_sensors"] = list(update.held_sensors)
+            return update.features, context
+        if update.status == "missing_reading":
+            context["missing_sensors"] = list(update.missing_sensors)
+        elif update.status == "waiting_for_reading":
+            context["pending_sensors"] = list(update.pending_sensors)
+        elif update.status == "stale_reading":
+            context["stale_sensors"] = list(update.stale_sensors)
+            # The values were used up without an observation: a counted gap.
+            self._record_coverage_drop("stale_reading")
+            logger.warning(
+                "event=radar.observation_dropped reason=stale_reading sensors=%s",
+                ",".join(update.stale_sensors),
+                extra=self._log_context,
+            )
+        return None, context
+
+    @staticmethod
+    def _receipt_monotonic(message: MQTTMessage) -> float | None:
+        if message.received_monotonic is not None:
+            return message.received_monotonic
+        if message.timestamp is None:
+            return None
+        age = max((datetime.now(UTC) - as_utc(message.timestamp)).total_seconds(), 0.0)
+        return time.monotonic() - age
+
+    @staticmethod
+    def _normalize_sensor_reading(
+        sensor_type: str | None, data: dict[str, float]
+    ) -> dict[str, float]:
+        """Normalize payload to a stable feature key based on sensor type.
+
+        Priority order: sensor_type key, then "value", then first available key.
+        """
+        if not sensor_type or not data:
+            return data
+
+        if sensor_type in data:
+            return {sensor_type: float(data[sensor_type])}
+
+        if "value" in data:
+            return {sensor_type: float(data["value"])}
+
+        first_key = next(iter(data))
+        return {sensor_type: float(data[first_key])}
+
+    def _detect_anomaly(
+        self,
+        features: dict[str, float],
+        message: MQTTMessage,
+        charger_id: str | None,
+        alignment_context: dict[str, Any],
+    ) -> AnomalyResult:
+        """Run the anomaly detector and return result."""
+        # An observation is measured when its latest reading is.
+        sample_timestamp = alignment_context["sample_timestamp"]
+        input_timestamps = alignment_context["input_timestamps"]
+        result = self.detector.process(
+            features,
+            topic=message.topic,
+            charger_id=charger_id,
+            timestamp=sample_timestamp,
+        )
+        result.context = result.context or {}
+        result.context["alignment"] = alignment_context
+        result.context["sensor_ages"] = alignment_context["sensor_ages"]
+        canonical_dt = datetime.fromtimestamp(sample_timestamp, tz=UTC)
+        result.timestamp = canonical_dt
+        result.context["canonical_sample_timestamp"] = canonical_dt.isoformat()
+        try:
+            self.detector.primary_service.attach_observation_metadata(
+                result.timestamp, input_timestamps
+            )
+        except Exception:
+            logger.exception("event=radar.pipeline_diagnostic_metadata_failed")
+        self.message_count += 1
+        if result.is_anomaly:
+            self.anomaly_count += 1
+        return result
+
+    def _record_metrics(self, start_time: float, result: AnomalyResult) -> None:
+        """Log processing activity and anomalies."""
+        # Log first message to confirm data is flowing
+        if self.message_count == 1:
+            logger.info(
+                f"First message received and processed from {result.topic}",
+                extra={
+                    **self._log_context,
+                    "charger_id": result.charger_id,
+                    "anomaly_score": result.anomaly_score,
+                },
+            )
+
+        # Log all anomalies
+        if result.is_anomaly:
+            alignment_context = (result.context or {}).get("alignment", {})
+            sensor_ages = alignment_context.get("sensor_ages", {})
+            logger.log(
+                logging.WARNING
+                if result.severity in ["high", "critical"]
+                else logging.DEBUG,
+                "event=radar.anomaly_detected score=%.3f severity=%s charger=%s",
+                result.anomaly_score,
+                result.severity,
+                result.charger_id,
+                extra={
+                    **self._log_context,
+                    "anomaly_score": result.anomaly_score,
+                    "severity": result.severity,
+                    "topic": result.topic,
+                    "charger_id": result.charger_id,
+                    "sensor_ages": sensor_ages,
+                    "alignment_status": alignment_context.get("alignment_status"),
+                    "canonical_sample_timestamp": (result.context or {}).get(
+                        "canonical_sample_timestamp"
+                    ),
+                },
+            )
+
+    def _maybe_cleanup_memory(self) -> None:
+        """Trigger periodic memory cleanup."""
+        if self.memory_manager.should_cleanup():
+            freed = self.memory_manager.force_cleanup()
+            logger.debug(
+                "event=radar.memory_cleanup freed_mb=%.1f",
+                freed,
+                extra=self._log_context,
+            )
+
+    def export_observation_watermarks(self) -> dict[str, dict[str, float]]:
+        """Persist accepted observation times without retaining partial vectors."""
+        return self.alignment.export_watermarks()
+
+    def restore_observation_watermarks(
+        self,
+        payload: dict[str, dict[str, float]],
+    ) -> None:
+        """Restore rejection history while requiring new input for each vector."""
+        self.alignment.restore_watermarks(payload)
+
+    def stale_after_seconds(self) -> dict[str, float]:
+        """Each reading's current limit before its last value counts as stale."""
+        return self.alignment.stale_after_seconds()
+
+    def get_metrics(self) -> dict[str, Any]:
+        """Get current processing metrics."""
+        return {
+            "message_count": self.received_message_count,
+            "processed_message_count": self.message_count,
+            "anomaly_count": self.anomaly_count,
+            "error_count": self.error_count,
+            "anomaly_rate": self.anomaly_count / max(self.message_count, 1),
+            "error_rate": self.error_count / max(self.received_message_count, 1),
+            "last_alignment_status": self.last_alignment_status,
+            "activity": self.activity.snapshot(),
+        }

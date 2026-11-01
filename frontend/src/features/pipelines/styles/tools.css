@@ -1,0 +1,94 @@
+/* The canvas's tools stand in a strip of two columns at its left edge: what edits the design
+   above the line, what moves the view below it. */
+.pl-canvas-wrap .react-flow__controls.pl-tool-strip,
+.pl-tool-strip--features {
+  display: grid;
+  grid-template-columns: repeat(2, 32px);
+  align-content: start;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 6px;
+  border: 1px solid hsl(var(--border) / 0.8);
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in srgb, hsl(var(--card)) 86%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: var(--pl-float-shadow, var(--pl-card-shadow));
+}
+/* In the features list the strip keeps to the list's left, with only the editing tools. */
+.pl-tool-strip--features {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+}
+.pl-tool-strip > * { order: 7; }
+.pl-tool-strip > .pl-tool-edit { order: 0; }
+.pl-tool-strip > .pl-tool-divider { order: 1; }
+.pl-tool-strip > .react-flow__controls-zoomin { order: 2; }
+.pl-tool-strip > .react-flow__controls-zoomout { order: 3; }
+.pl-tool-strip > .pl-canvas-scale { order: 4; }
+.pl-tool-strip > .react-flow__controls-fitview { order: 5; }
+.pl-tool-strip > .pl-tool-locate { order: 6; }
+
+.pl-tool-strip > button.react-flow__controls-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: hsl(var(--foreground));
+  font: inherit;
+  cursor: pointer;
+}
+.pl-tool-strip > button.react-flow__controls-button:not(:disabled):hover {
+  background: hsl(var(--muted));
+}
+.pl-tool-strip > button.react-flow__controls-button svg {
+  width: 16px;
+  height: 16px;
+}
+.pl-tool-strip > button.react-flow__controls-button:is(.pl-tool-add, .pl-canvas-scale, .pl-tool-toggle) {
+  grid-column: span 2;
+  width: auto;
+}
+.pl-tool-strip > button.pl-tool-add {
+  color: hsl(var(--primary));
+  font-size: var(--text-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pl-tool-strip > button.pl-tool-add[data-state="open"] {
+  background: color-mix(in srgb, hsl(var(--primary)) 14%, transparent);
+}
+.pl-tool-strip .pl-label-wide { display: none; }
+.pl-tool-divider {
+  grid-column: span 2;
+  height: 1px;
+  margin: 4px 2px;
+  background: hsl(var(--muted-foreground) / 0.3);
+}
+
+/* Only a phone folds the strip behind a button of its own. */
+.pl-tool-strip > button.pl-tool-toggle { display: none; }
+@media (max-width: 680px) {
+  .pl-canvas-wrap .react-flow__controls.pl-tool-strip,
+  .pl-tool-strip--features { grid-template-columns: repeat(2, 40px); }
+  .pl-tool-strip > button.react-flow__controls-button { width: 40px; height: 40px; }
+  .pl-tool-strip > button.pl-tool-toggle {
+    order: -1;
+    display: flex;
+    gap: 6px;
+    padding: 0 10px;
+    font-size: var(--text-control);
+    font-weight: 500;
+  }
+  .pl-canvas-wrap .pl-tool-strip:not(.is-open) > :not(.pl-tool-toggle) { display: none; }
+  .pl-canvas-wrap .react-flow__controls.pl-tool-strip:not(.is-open) { grid-template-columns: auto; }
+}
+.pl-tool-strip > button svg.lucide { fill: none; }

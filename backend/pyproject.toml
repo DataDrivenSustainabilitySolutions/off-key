@@ -1,0 +1,144 @@
+[project]
+name = "off-key"
+version = "0.1.0"
+description = "Real-time Anomaly Detection Platform"
+authors = [
+    { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
+    { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
+]
+maintainers = [
+    { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
+    { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
+]
+keywords = ["anomaly detection", "streaming anomaly detection", "time series", "mqtt", "monitoring"]
+requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Development Status :: 3 - Alpha"
+]
+dependencies = [
+    # See https://github.com/sabuhish/fastapi-mail/issues/236
+    "pydantic>=2.11,<2.15",
+]
+
+[dependency-groups]
+dev = [
+    {include-group = "lint"},
+    {include-group = "test"},
+    {include-group = "typing"}
+]
+test = [
+    "pytest>=9.0.3,<10",
+    "pytest-cov >=6.3.0",
+    "pytest-asyncio >=0.23.0",
+    "pytest-timeout >=2.2.0",
+    "pytest-xdist >=3.6.0",
+    "hypothesis>=6.100",
+    "amqtt>=0.11.3,<1",
+]
+lint = [
+    "ruff",
+    "pre-commit",
+]
+typing = [
+    "ty==0.0.112",
+]
+
+[tool.uv.workspace]
+members = [
+    "libs/*",
+    "services/api/*",
+    "services/db/*",
+    "services/forecast/*",
+    "services/mqtt/*",
+    "services/middleware/*"
+]
+
+[project.urls]
+"Homepage" = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
+"Bugs" = "https://github.com/DataDrivenSustainabilitySolutions/off-key/issues"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["."]
+include = ["*.py", "*.pyi", "*.ipynb", "**/pyproject.toml"]
+exclude = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+]
+force-exclude = true
+
+[tool.ruff.lint]
+select = [
+    "ASYNC", # async correctness
+    "B",     # likely bugs and unsafe defaults
+    "C90",   # McCabe complexity guard
+    "E",     # pycodestyle errors (excluding formatter-owned rules)
+    "F",     # Pyflakes
+    "I",     # isort-compatible import ordering
+    "PERF",  # avoid known inefficient constructs
+    "PIE",   # unnecessary or misleading code
+    "RET",   # clearer return control flow
+    "RUF",   # Ruff-specific correctness rules
+    "SIM",   # simplify needless control flow
+    "UP",    # Python upgrade and deprecated typing syntax
+]
+ignore = []
+# Fault notes and reports name sizes in short-term noise (σ) and factors (×).
+allowed-confusables = ["σ", "×"]
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI evaluates these declarations as immutable route metadata. Calls in other
+# defaults remain covered by B008.
+extend-immutable-calls = ["fastapi.Body", "fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+# Packages join the gate once they check clean; RADAR follows its lifecycle
+# typing work.
+include = [
+    "libs/core/src",
+    "services/api/gateway/src",
+    "services/db/sync/src",
+    "services/middleware/tactic/src",
+    "services/mqtt/proxy/src",
+]
+
+[tool.ty.rules]
+possibly-missing-submodule = "error"

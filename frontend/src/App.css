@@ -1,0 +1,358 @@
+/* Scan only the app's own sources, as the former tailwind.config.js did. */
+@import "tailwindcss" source(none);
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+@plugin "tailwindcss-animate";
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --radius-lg: var(--radius);
+  --radius-md: var(--radius-control);
+  --radius-sm: var(--radius-control);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  /* Tailwind's small sizes follow the app's type scale. */
+  --text-xs: var(--text-caption);
+  --text-xs--line-height: var(--leading-caption);
+  --text-sm: var(--text-body);
+  --text-sm--line-height: var(--leading-body);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    /* #F8F9F9 canvas; also used by the light/system appearance previews. */
+    --background-light: 180 8% 97.5%;
+    --background: var(--background-light);
+    --foreground: 210 22% 19%;
+    --card: 0 0% 100%;
+    --card-foreground: 210 22% 19%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 210 22% 19%;
+    --primary: 170 37% 36%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 23% 97%;
+    --secondary-foreground: 210 22% 19%;
+    --muted: 220 23% 97%;
+    --muted-foreground: 210 10% 44%;
+    --accent: 210 21% 95%;
+    --accent-foreground: 210 22% 19%;
+    --destructive: 4 45% 44%;
+    --warning: 38 60% 40%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 210 15% 92%;
+    /* Editable boundaries stay distinct from quiet layout dividers. */
+    --input: 210 10% 53%;
+    --ring: 170 37% 36%;
+    /* Shared with auth: crisp controls, quiet surfaces and light headings. */
+    --radius: 4px;
+    --radius-control: 2px;
+    /* Count badges only; dots use 50%. */
+    --radius-round: 999px;
+    --heading-weight: 400;
+    --heading-tracking: -0.02em;
+    --shadow-ink: 210 22% 19%;
+    --shadow-popover: 0 8px 24px hsl(var(--shadow-ink) / .1);
+    --shadow-dialog: 0 20px 60px hsl(var(--shadow-ink) / .18);
+    --overlay: hsl(var(--shadow-ink) / .3);
+
+    /* Type scale. Seven sizes; use these instead of literal pixels.
+       caption: table heads, counts, units, meta lines (never smaller)
+       body: everything people read; headline is body at 600
+       control: buttons, tabs and navigation, a step below body on phones
+       title3: dialog and card titles; title2: the object on screen
+       title1: page titles; metric: stat tiles; display: one hero value */
+    --font-sans: "Geist Variable", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --text-caption: 12px;  --leading-caption: 18px;
+    --text-body: 14px;     --leading-body: 22px;
+    --text-control: 14px;  /* buttons, tabs, navigation */
+    --text-title3: 17px;   --leading-title3: 22px;
+    --text-title2: 20px;   --leading-title2: 26px;
+    --text-metric: 24px;   --leading-metric: 30px;
+    --text-title1: 28px;   --leading-title1: 36px;
+    --text-display: 34px;  --leading-display: 40px;
+  }
+
+  /* Phones read at arm's length: body reaches 16px, which also keeps iOS from zooming into fields. */
+  @media (max-width: 760px) {
+    :root {
+      --text-caption: 13px;  --leading-caption: 18px;
+      --text-body: 16px;     --leading-body: 22px;
+      --text-control: 15px;
+      --text-title3: 18px;   --leading-title3: 24px;
+      --text-title1: 24px;   --leading-title1: 30px;
+      --text-display: 30px;  --leading-display: 36px;
+    }
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 213 16% 11%;
+    --foreground: 207 22% 90%;
+    --card: 213 16% 11%;
+    --card-foreground: 207 22% 90%;
+    --popover: 213 16% 11%;
+    --popover-foreground: 207 22% 90%;
+    --primary: 164 28% 64%;
+    --primary-foreground: 213 16% 11%;
+    --secondary: 213 19% 9%;
+    --secondary-foreground: 207 22% 90%;
+    --muted: 213 19% 9%;
+    --muted-foreground: 207 11% 63%;
+    --accent: 212 18% 16%;
+    --accent-foreground: 207 22% 90%;
+    --destructive: 4 58% 66%;
+    --warning: 38 58% 61%;
+    --destructive-foreground: 213 16% 11%;
+    --border: 212 13% 19%;
+    --input: 212 10% 47%;
+    --ring: 164 28% 64%;
+    --shadow-ink: 213 16% 3%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    min-width: 320px;
+    min-height: 100dvh;
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #root { min-height: 100dvh; }
+
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  input:is([type="checkbox"], [type="radio"]) {
+    accent-color: hsl(var(--primary));
+  }
+
+  ::selection {
+    color: hsl(var(--primary-foreground));
+    background: hsl(var(--primary));
+  }
+
+  :focus-visible { scroll-margin: 16px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .app-page-shell {
+    min-height: 100%;
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+
+  .app-page-content {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 40px 48px 48px;
+    min-width: 0;
+  }
+
+  .app-page-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .app-page-title {
+    margin: 0;
+    font-size: var(--text-title1);
+    font-weight: var(--heading-weight);
+    line-height: var(--leading-title1);
+    letter-spacing: var(--heading-tracking);
+    overflow-wrap: anywhere;
+  }
+
+  /* One line under every top-level page title, so Monitoring, Sources, Reporting and the Dojo share one header height. */
+  .app-page-subtitle {
+    margin: 8px 0 0;
+    max-width: 640px;
+    color: hsl(var(--muted-foreground));
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+
+  .brand-home {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: var(--radius-control);
+    color: #000;
+    text-decoration: none;
+  }
+
+  .dark .brand-home { color: #fff; }
+  .brand-mark { display: block; width: 36px; height: 36px; flex-shrink: 0; }
+  .brand-home-wordmark { width: 240px; max-width: 100%; height: auto; min-height: 44px; }
+  .brand-wordmark { display: block; width: 100%; height: auto; }
+  .brand-home:hover { background: hsl(var(--accent)); }
+  .brand-home:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+  @media (forced-colors: active) {
+    .brand-home, .dark .brand-home { color: LinkText; }
+  }
+
+  .app-menu-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: hsl(var(--muted-foreground));
+    font: inherit;
+    font-size: var(--text-control);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .app-menu-trigger svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .app-avatar-trigger { width: 36px; padding: 0; border-radius: 50%; }
+  .app-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 50%;
+    background: hsl(var(--muted));
+    color: hsl(var(--foreground));
+    font-size: var(--text-caption);
+    font-weight: 600;
+    letter-spacing: .02em;
+  }
+
+  .app-menu-trigger:hover, .app-menu-trigger[data-state="open"] {
+    color: hsl(var(--foreground));
+    background: hsl(var(--accent));
+  }
+
+  .app-menu-trigger:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+  .app-popover {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    color: hsl(var(--foreground));
+    background: hsl(var(--popover));
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius);
+    padding: 6px;
+    box-shadow: var(--shadow-popover);
+    max-width: calc(100vw - 24px);
+  }
+
+  .app-menu { width: 230px; }
+
+  .app-menu-account {
+    margin: 0;
+    padding: 8px 10px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: hsl(var(--muted-foreground));
+    font-size: var(--text-caption);
+  }
+
+  .app-menu-separator {
+    height: 1px;
+    margin: 6px 0;
+    background: hsl(var(--border));
+  }
+
+  .app-menu-icon { width: 16px; height: 16px; flex-shrink: 0; }
+
+  .app-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 8px 10px;
+    border-radius: var(--radius-control);
+    font-size: var(--text-body);
+    color: hsl(var(--foreground));
+    text-decoration: none;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .app-menu-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .app-menu-item[aria-current="page"], .app-menu-item[data-state="checked"],
+  .app-menu-item[role="menuitem"][data-highlighted],
+  .app-menu-item[role="menuitemradio"][data-highlighted] {
+    color: hsl(var(--foreground));
+    background: hsl(var(--accent));
+  }
+
+  @media (max-width: 1050px) {
+    .app-page-content { padding: 32px 28px; }
+  }
+
+  @media (max-width: 760px) {
+    .app-page-content { padding: 28px 20px; gap: 20px; }
+    .app-page-heading { flex-wrap: wrap; align-items: flex-start; }
+    .app-avatar-trigger { width: 44px; min-height: 44px; }
+    .app-menu-item { min-height: 44px; }
+  }
+}
+
+@layer utilities {
+  .app-canvas { background: hsl(var(--background)); }
+
+  @keyframes live-pulse-ring {
+    0% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.3); }
+    100% { box-shadow: 0 0 0 6px hsl(var(--primary) / 0); }
+  }
+
+  .live-pulse-ring { animation: live-pulse-ring 1.6s ease-out infinite; }
+}

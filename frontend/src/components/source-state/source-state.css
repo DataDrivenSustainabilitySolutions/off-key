@@ -1,0 +1,14 @@
+.source-dot {
+  --source-dot: hsl(var(--primary));
+  display: inline-block; flex: 0 0 auto; box-sizing: border-box; width: 9px; height: 9px;
+  border: 1.5px solid var(--source-dot); border-radius: 50%; background: transparent;
+}
+.source-dot[data-filled] { background: var(--source-dot); }
+.source-dot[data-monitored] { outline: 1.5px solid var(--source-dot); outline-offset: 1.5px; }
+.source-dot[data-tone="anomaly"] { --source-dot: hsl(var(--destructive)); }
+.source-dot[data-tone="problem"] { --source-dot: hsl(var(--warning)); }
+.source-dot[data-tone="off"] { --source-dot: hsl(var(--muted-foreground) / .7); }
+.source-anomaly-count {
+  flex: 0 0 auto; color: hsl(var(--muted-foreground)); font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums; opacity: .8;
+}

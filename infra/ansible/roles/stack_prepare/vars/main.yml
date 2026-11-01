@@ -1,0 +1,254 @@
+---
+# Explicit ownership of container settings; YAML merges share stable setting groups.
+
+stack_common_environment: &common
+  DEBUG: "{{ debug }}"
+  LOG_LEVEL: "{{ log_level }}"
+  LOG_TRUNCATE_LENGTH: "{{ log_truncate_length }}"
+  LOG_FORMAT: "{{ log_format }}"
+  LOG_CORRELATION_HEADER: "{{ log_correlation_header }}"
+  LOG_REDACT_PII: "{{ log_redact_pii }}"
+  LOG_PII_DEBUG_UNMASK: "{{ log_pii_debug_unmask }}"
+  LOG_HEARTBEAT_INTERVAL_SECONDS: "{{ log_heartbeat_interval_seconds }}"
+  LOG_REPEAT_SUPPRESSION_SECONDS: "{{ log_repeat_suppression_seconds }}"
+
+stack_database_environment: &database
+  POSTGRES_USER: "{{ postgres_user }}"
+  POSTGRES_PASSWORD: "{{ postgres_password }}"
+  POSTGRES_DB: "{{ postgres_db }}"
+  POSTGRES_HOST: "{{ postgres_host }}"
+  POSTGRES_PORT: "{{ postgres_port }}"
+
+stack_auth_environment: &auth
+  JWT_SECRET: "{{ jwt_secret }}"
+  ALGORITHM: "{{ algorithm | default('HS256') }}"
+  ACCESS_TOKEN_EXPIRE_MINUTES: "{{ access_token_expire_minutes | default('30') }}"
+  SUPERUSER_MAIL: "{{ superuser_mail }}"
+
+stack_email_environment: &email
+  EMAIL_USERNAME: "{{ email_username | default('') }}"
+  EMAIL_PASSWORD: "{{ email_password | default('') }}"
+  EMAIL_FROM: "{{ email_from }}"
+  SMTP_SERVER: "{{ smtp_server }}"
+  SMTP_PORT: "{{ smtp_port }}"
+  MAIL_STARTTLS: "{{ mail_starttls }}"
+  MAIL_SSL_TLS: "{{ mail_ssl_tls }}"
+  USE_CREDENTIALS: "{{ use_credentials }}"
+  VALIDATE_CERTS: "{{ validate_certs }}"
+  ANOMALY_ALERT_RECIPIENTS: "{{ anomaly_alert_recipients }}"
+
+# The API serves the domain and the TACTIC worker runs it in the background;
+# both read the same domain settings.
+stack_domain_environment: &domain
+  DEMO_MODE: "{{ demo_mode | default(false) | bool | lower }}"
+  DEMO_VIEWER_EMAIL: "{{ demo_viewer_email | default(none) }}"
+  DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
+  ENVIRONMENT: "{{ app_environment }}"
+  TACTIC_RADAR_IMAGE: "{{ mqtt_radar_image }}"
+  FRONTEND_BASE_URL: "{{ frontend_base_url }}"
+  SYSTEM_LIVE_ENABLED: "{{ system_live_enabled | default(broker_route_enabled) | bool | lower }}"
+  SYSTEM_LIVE_ALLOWED_HOSTS: "{{ system_live_allowed_hosts | default([]) | to_json }}"
+  SYSTEM_LIVE_CREDENTIALS: "{{ system_live_credentials | default({}) | to_json }}"
+  SYSTEM_LIVE_SOCKS_PROXIES: "{{ system_live_socks_proxies | default({}) | to_json }}"
+  SYSTEM_HTTP_ALLOWED_ORIGINS: "{{ system_http_allowed_origins | default([]) | to_json }}"
+  SYSTEM_HTTP_CREDENTIALS: "{{ system_http_credentials | default({}) | to_json }}"
+  TACTIC_RADAR_WORKLOAD_LIFECYCLE: "{{ tactic_radar_workload_lifecycle }}"
+  TACTIC_POOL_MEMORY_LIMIT: "{{ tactic_pool_memory_limit | default('512m') }}"
+  TACTIC_RADAR_MAX_ACTIVE_MONITORS: "{{ tactic_radar_max_active_monitors | default(20) }}"
+  TACTIC_PIPELINE_AUTHORING_ENABLED: "{{ tactic_pipeline_authoring_enabled | default(true) | bool | lower }}"
+  TACTIC_PIPELINE_PREFLIGHT_TIMEOUT_SECONDS: "{{ tactic_pipeline_preflight_timeout_seconds | default(90) }}"
+  TACTIC_PIPELINE_HEARTBEAT_TIMEOUT_SECONDS: "{{ tactic_pipeline_heartbeat_timeout_seconds | default(120) }}"
+  TACTIC_PIPELINE_PHASE_TIMEOUT_SECONDS: "{{ tactic_pipeline_phase_timeout_seconds | default(900) }}"
+  # Handed to every RADAR worker and preflight job; the token is a secret.
+  TACTIC_FORECAST_API_URL: "{{ forecast_api_url }}"
+  TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST: "{{ tactic_radar_default_mqtt_broker_host }}"
+  TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT: "{{ tactic_radar_default_mqtt_broker_port }}"
+  TACTIC_RADAR_DEFAULT_MQTT_USE_TLS: "{{ tactic_radar_default_mqtt_use_tls }}"
+  TACTIC_RADAR_DEFAULT_MQTT_CLIENT_ID_PREFIX: "{{ tactic_radar_default_mqtt_client_id_prefix }}"
+  TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH: "{{ tactic_radar_default_mqtt_use_auth }}"
+  TACTIC_RADAR_DEFAULT_MQTT_USERNAME: "{{ tactic_radar_default_mqtt_username | default('') }}"
+  SYSTEM_COLLECTION_ENABLED: "{{ system_collection_enabled | default(true) | bool | lower }}"
+  SYSTEM_COLLECTION_MQTT_USERNAME: "{{ mqtt_local_proxy_username }}"
+  SYSTEM_COLLECTION_MQTT_CA_FILE: /run/secrets/EMQX_CA_CERT
+  TACTIC_RADAR_DEFAULT_MQTT_QOS: "{{ tactic_radar_default_mqtt_qos }}"
+  TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: "{{ tactic_radar_default_memory_limit_mb }}"
+  TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE: "{{ tactic_radar_default_max_queue_size | default(256) }}"
+  TACTIC_RADAR_DEFAULT_CHECKPOINT_INTERVAL: "{{ tactic_radar_default_checkpoint_interval }}"
+  TACTIC_RADAR_DEFAULT_DB_WRITE_ENABLED: "{{ tactic_radar_default_db_write_enabled }}"
+  TACTIC_RADAR_DEFAULT_DB_BATCH_SIZE: "{{ tactic_radar_default_db_batch_size }}"
+  TACTIC_RADAR_DEFAULT_DB_BATCH_TIMEOUT: "{{ tactic_radar_default_db_batch_timeout }}"
+  TACTIC_RADAR_DEFAULT_HEALTH_CHECK_INTERVAL: "{{ tactic_radar_default_health_check_interval }}"
+  TACTIC_RADAR_DEFAULT_LOG_LEVEL: "{{ tactic_radar_default_log_level }}"
+  SQLALCHEMY_LOG_LEVEL: "{{ sqlalchemy_log_level }}"
+
+service_environment:
+  postgres:
+    POSTGRES_USER: "{{ postgres_user }}"
+    POSTGRES_PASSWORD: "{{ postgres_password }}"
+    POSTGRES_DB: "{{ postgres_db }}"
+  broker-route:
+    TS_EXTRA_ARGS: "{{ broker_route_tailscale_extra_args }}"
+    TS_HOSTNAME: "{{ broker_route_tailscale_hostname | default(stack_name ~ '-broker-route') }}"
+  api:
+    <<: [*common, *database, *auth, *email, *domain]
+    # Keep the API below the database's slot limit even during a request burst.
+    POSTGRES_ASYNC_POOL_SIZE: "8"
+    POSTGRES_ASYNC_MAX_OVERFLOW: "0"
+    POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"
+    APP_NAME: aberration
+    CORS_ALLOWED_ORIGINS: "{{ cors_allowed_origins }}"
+    ENABLE_REQUEST_LOGGING: "{{ enable_request_logging }}"
+    ENABLE_PERFORMANCE_LOGGING: "{{ enable_performance_logging }}"
+    UVICORN_ACCESS_LOG_LEVEL: "{{ uvicorn_access_log_level }}"
+    RATE_LIMIT_LOG_LEVEL: "{{ rate_limit_log_level }}"
+  tactic:
+    <<: [*common, *database, *auth, *email, *domain]
+    POSTGRES_ASYNC_POOL_SIZE: "8"
+    POSTGRES_ASYNC_MAX_OVERFLOW: "0"
+    POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"
+    TACTIC_SERVICE_NAME: "{{ tactic_service_name }}"
+    TACTIC_SERVICE_VERSION: "{{ tactic_service_version }}"
+    TACTIC_HOST: "{{ tactic_host }}"
+    TACTIC_PORT: "{{ tactic_port }}"
+    TACTIC_LOG_LEVEL: "{{ tactic_log_level }}"
+  db-sync:
+    <<: [*common, *database]
+    ENVIRONMENT: "{{ app_environment }}"
+    TELEMETRY_RETENTION_DAYS: "{{ telemetry_retention_days }}"
+    TELEMETRY_STORAGE_CAP_GB: "{{ telemetry_storage_cap_gb }}"
+    SYNC_API_HOST: "{{ sync_api_host }}"
+    SYNC_API_PORT: "{{ sync_api_port }}"
+    SQLALCHEMY_LOG_LEVEL: "{{ sqlalchemy_log_level }}"
+  demo-relay:
+    DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
+  mqtt-proxy:
+    <<: [*common, *database]
+    ENVIRONMENT: "{{ app_environment }}"
+    MQTT_BROKER_HOST: "{{ mqtt_broker_host }}"
+    MQTT_BROKER_PORT: "{{ mqtt_broker_port }}"
+    MQTT_USE_TLS: "{{ mqtt_use_tls }}"
+    MQTT_TRANSPORT: "{{ mqtt_transport }}"
+    MQTT_CLIENT_ID_PREFIX: "{{ mqtt_client_id_prefix }}"
+    MQTT_USE_AUTH: "{{ mqtt_use_auth }}"
+    MQTT_USERNAME: "{{ mqtt_local_proxy_username }}"
+    SYSTEM_COLLECTION_ENABLED: "{{ system_collection_enabled | default(true) | bool | lower }}"
+    MQTT_TELEMETRY_ENABLED: "{{ mqtt_telemetry_enabled }}"
+    MQTT_BATCH_SIZE: "{{ mqtt_batch_size }}"
+    MQTT_MAX_MESSAGE_QUEUE_SIZE: "{{ mqtt_max_message_queue_size }}"
+    MQTT_BATCH_TIMEOUT: "{{ mqtt_batch_timeout }}"
+    MQTT_GRACEFUL_SHUTDOWN_TIMEOUT: "{{ mqtt_graceful_shutdown_timeout }}"
+    MQTT_RETRY_BASE_DELAY: "{{ mqtt_retry_base_delay }}"
+    MQTT_RETRY_MAX_DELAY: "{{ mqtt_retry_max_delay }}"
+    MQTT_RETRY_EXPONENTIAL_BASE: "{{ mqtt_retry_exponential_base }}"
+    MQTT_RETRY_JITTER_ENABLED: "{{ mqtt_retry_jitter_enabled }}"
+    MQTT_RETRY_JITTER_MAGNITUDE: "{{ mqtt_retry_jitter_magnitude }}"
+    MQTT_HEALTH_MONITOR_INTERVAL: "{{ mqtt_health_monitor_interval }}"
+    SQLALCHEMY_LOG_LEVEL: "{{ sqlalchemy_log_level }}"
+    # The deploy readiness probe (infra/scripts/check_application.py) runs here.
+    TACTIC_PORT: "{{ tactic_port }}"
+  # The RADAR pool; its monitor children inherit this environment.
+  mqtt-radar:
+    <<: [*common, *database]
+    ENVIRONMENT: "{{ app_environment }}"
+    RADAR_POOL_RUNTIME: "{{ mqtt_radar_image }}"
+    RADAR_POOL_CAPACITY: "{{ radar_pool_capacity | default(8) }}"
+  dojo-worker:
+    <<: [*common, *database]
+    ENVIRONMENT: "{{ app_environment }}"
+    DOJO_MEMORY_LIMIT_MB: "{{ dojo_memory_limit_mb | default(1024) }}"
+    FORECAST_API_URL: "{{ forecast_api_url }}"
+  forecast:
+    <<: *common
+    ENVIRONMENT: "{{ app_environment }}"
+    FORECAST_CACHE_DIR: /models
+    FORECAST_TIMESTRAL_MODELS: "{{ forecast_timestral_checkpoints.items() | map('join', '@') | join(',') }}"
+    FORECAST_TORCH_THREADS: "{{ forecast_torch_threads }}"
+  emqx-main:
+    EMQX_SECURITY_CFG_HASH: "{{ (lookup('file', stack_source_dir ~ '/emqx-security.hocon') | hash('sha1'))[:12] }}"
+    EMQX_DASHBOARD__DEFAULT_USERNAME: "{{ emqx_dashboard_username }}"
+    EMQX_DASHBOARD__DEFAULT_PASSWORD: "{{ emqx_dashboard_password }}"
+    # Authenticates Erlang distribution (`emqx ctl`, clustering). Without it the
+    # image falls back to its built-in default cookie, which every overlay peer knows.
+    EMQX_NODE__COOKIE: "{{ emqx_node_cookie }}"
+  oauth2-proxy:
+    OAUTH2_PROXY_PROVIDER: github
+    OAUTH2_PROXY_CLIENT_ID: "{{ oauth2_client_id }}"
+    OAUTH2_PROXY_CLIENT_SECRET: "{{ oauth2_client_secret }}"
+    OAUTH2_PROXY_COOKIE_SECRET: "{{ oauth2_cookie_secret }}"
+    OAUTH2_PROXY_GITHUB_ORG: "{{ oauth2_github_org | default('') }}"
+    OAUTH2_PROXY_GITHUB_USERS: "{{ oauth2_github_users | default('') }}"
+    OAUTH2_PROXY_SCOPE: user:email read:org
+    OAUTH2_PROXY_EMAIL_DOMAINS: '*'
+    OAUTH2_PROXY_COOKIE_DOMAINS: ".{{ ingress_base_domain }}"
+    OAUTH2_PROXY_WHITELIST_DOMAINS: ".{{ ingress_base_domain }}"
+    OAUTH2_PROXY_COOKIE_SECURE: "{{ oauth2_cookie_secure | default('true') }}"
+    # GitHub org membership is checked only at sign-in, so a short session bounds
+    # how long someone removed from the org keeps dashboard access. The hourly
+    # refresh re-checks that the GitHub grant is still valid. Lax keeps other
+    # sites from sending the cookie on forged requests to Grafana.
+    OAUTH2_PROXY_COOKIE_EXPIRE: "{{ oauth2_cookie_expire | default('12h') }}"
+    OAUTH2_PROXY_COOKIE_REFRESH: "{{ oauth2_cookie_refresh | default('1h') }}"
+    OAUTH2_PROXY_COOKIE_SAMESITE: lax
+    OAUTH2_PROXY_REDIRECT_URL: "{{ oauth2_redirect_url }}"
+    OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+    OAUTH2_PROXY_REVERSE_PROXY: 'true'
+    OAUTH2_PROXY_SET_XAUTHREQUEST: 'true'
+    OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: 'true'
+    OAUTH2_PROXY_UPSTREAMS: static://202
+
+stack_interpolation_environment:
+  STACK_NAME: "{{ stack_name }}"
+  API_IMAGE: "{{ api_image }}"
+  FRONTEND_IMAGE: "{{ frontend_image }}"
+  DOCS_IMAGE: "{{ release.images.docs }}"
+  MQTT_PROXY_IMAGE: "{{ mqtt_proxy_image }}"
+  TACTIC_IMAGE: "{{ tactic_image }}"
+  MQTT_RADAR_IMAGE: "{{ mqtt_radar_image }}"
+  RADAR_POOL_REPLICAS: "{{ radar_pool_replicas | default(1) }}"
+  RADAR_POOL_MEMORY_LIMIT: "{{ radar_pool_memory_limit | default('4G') }}"
+  DB_SYNC_IMAGE: "{{ db_sync_image }}"
+  FORECAST_IMAGE: "{{ forecast_image }}"
+  FORECAST_MEMORY_LIMIT: "{{ forecast_memory_limit }}"
+  FORECAST_CPU_LIMIT: "{{ forecast_cpu_limit }}"
+  FORECAST_MEMORY_RESERVATION: "{{ forecast_memory_reservation }}"
+  FORECAST_CPU_RESERVATION: "{{ forecast_cpu_reservation }}"
+  TRAEFIK_DYNAMIC_HASH: "{{ (lookup('template', stack_source_dir ~ '/traefik-dynamic.yml.j2') | hash('sha1'))[:12] }}"
+  LANDING_PAGE_HASH: "{{ ((lookup('template', stack_source_dir ~ '/landing.html.j2') ~ lookup('template', stack_source_dir ~ '/landing.md.j2') ~ lookup('template', stack_source_dir ~ '/landing-llms.txt.j2') ~ lookup('file', stack_source_dir ~ '/landing-nginx.conf') ~ lookup('file', stack_source_dir ~ '/landing-assets.json')) | hash('sha1'))[:12] }}"
+  EMQX_SECURITY_CFG_HASH: "{{ (lookup('file', stack_source_dir ~ '/emqx-security.hocon') | hash('sha1'))[:12] }}"
+  CONFIG_NAME_PREFIX: "{{ stack_config_prefix }}"
+  BROKER_ROUTE_NFS_ADDR: "{{ broker_route_nfs_addr | default('') }}"
+  BROKER_ROUTE_NFS_EXPORT: "{{ broker_route_state_dir }}"
+  BROKER_ROUTE_NFS_OPTS: "{{ stack_nfs_opts }}"
+  BROKER_ROUTE_NFS_VOLUME_ID: "{{ (stack_nfs_spec | hash('sha256'))[:12] }}"
+  POSTGRES_IMAGE: "{{ release.images.postgres }}"
+  EMQX_IMAGE: "{{ release.images.emqx }}"
+  TAILSCALE_IMAGE: "{{ release.images.tailscale }}"
+  TRAEFIK_IMAGE: "{{ release.images.traefik }}"
+  OAUTH2_IMAGE: "{{ release.images.oauth2 }}"
+  CLOUDFLARED_IMAGE: "{{ release.images.cloudflared }}"
+  LANDING_IMAGE: "{{ release.images.landing }}"
+  # Placement. An inventory sharing a Swarm with another stack can pin all of its
+  # services to one labelled node.
+  BACKEND_CONSTRAINT: "{{ stack_backend_constraint | default('node.labels.backend == true') }}"
+  FRONTEND_CONSTRAINT: "{{ stack_frontend_constraint | default('node.labels.frontend == true') }}"
+  INGRESS_CONSTRAINT: "{{ stack_ingress_constraint | default('node.role == manager') }}"
+  DEMO_BROKER_CONFIG_HASH: "{{ (lookup('file', stack_source_dir ~ '/demo-broker.conf') | hash('sha256'))[:12] }}"
+
+stack_nfs_opts: rw,nfsvers=4,hard,timeo=150,retrans=3
+stack_nfs_spec: "{{ (broker_route_nfs_addr | default('')) ~ '|' ~ broker_route_state_dir ~ '|' ~ stack_nfs_opts }}"
+
+# Overlays an inventory can leave out; group_vars/all.yml selects the same set.
+stack_optional_overlays:
+  - file: docker-compose.observability-routing.yml
+    enabled: "{{ observability_active | bool }}"
+  - file: docker-compose.broker-route.yml
+    enabled: "{{ broker_route_enabled | bool }}"
+
+# Services of left-out overlays receive no environment block.
+stack_omitted_services: >-
+  {{ ([] if broker_route_enabled | bool else ['broker-route'])
+     + ([] if admin_ingress_enabled | default(true) | bool else ['oauth2-proxy'])
+     + ([] if demo_mode | default(false) | bool else ['demo-relay']) }}
+
+# Global Swarm config names; a second stack on the cluster gets its own.
+stack_config_prefix: "{{ '' if stack_name == 'off-key' else stack_name ~ '_' }}"

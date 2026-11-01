@@ -1,0 +1,82 @@
+[project]
+site_name = "aberration"
+site_description = "Documentation for the aberration anomaly-detection platform."
+site_url = "https://docs.aberration.app/"
+repo_url = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
+repo_name = "DataDrivenSustainabilitySolutions/off-key"
+docs_dir = "docs"
+exclude_docs = "overrides/**"
+site_dir = "site"
+extra_css = ["assets/brand/brand.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = "getting-started.md" },
+  { "User guide" = [
+    { "Web app" = "user-guide/web-app.md" },
+    { "Monitoring" = "user-guide/monitoring.md" },
+    { "Three-phase monitoring" = "user-guide/phase-monitoring.md" },
+  ] },
+  { "Development" = [
+    { "Developer setup" = "development/setup.md" },
+    { "Architecture" = "development/architecture.md" },
+    { "Monitoring pipelines" = "development/monitoring-pipelines.md" },
+    { "Dojo as a testbed" = "development/dojo.md" },
+    { "Testing and debugging" = "development/testing-debugging.md" },
+    { "Contributing and CI" = "development/contributing-ci.md" },
+    { "Local deployment" = "development/local-deployment.md" },
+    { "Monitoring workspace" = "development/system-explorer.md" },
+    { "Monitoring visual language" = "development/monitoring-visual-language.md" },
+  ] },
+  { "Operations" = [
+    { "Deployment modes" = "operations/deployment-modes.md" },
+    { "GitHub setup" = "operations/github-setup.md" },
+    { "Production releases" = "operations/production.md" },
+    { "EMQX version and license" = "operations/emqx-license.md" },
+    { "Public demo" = "operations/public-demo.md" },
+    { "Worker observability" = "operations/observability.md" },
+    { "Recovery" = "operations/recovery.md" },
+    { "Collection operations" = "operations/system-collection.md" },
+    { "RADAR capacity" = "operations/radar-capacity.md" },
+    { "RADAR recovery" = "operations/radar-recovery.md" },
+    { "Forecast service" = "operations/forecast-service.md" },
+    { "Single organization" = "single-organization.md" },
+  ] },
+  { "Reference" = [
+    { "Brand assets" = "reference/brand.md" },
+    { "Backend API" = "reference/backend-api.md" },
+    { "Data model" = "reference/data-model.md" },
+    { "Design file" = "reference/design-file.md" },
+    { "Environment variables" = "reference/environment-variables.md" },
+  ] },
+]
+
+[project.theme]
+custom_dir = "docs/overrides"
+favicon = "assets/brand/favicon.svg"
+features = [
+  "navigation.instant",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "toc.follow",
+]
+
+[project.theme.icon]
+logo = "brand/aberration"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"

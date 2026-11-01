@@ -1,0 +1,86 @@
+# Aberration — Every system has a pattern.
+
+Anomaly detection for physical and digital systems.
+
+Detect when strain, traffic, quality, yield, efficiency, precision or pressure changes. Continuous anomaly detection for sensor telemetry and digital data streams.
+
+- Dashboard: {{ frontend_base_url }}/
+
+## At a glance
+
+| Workspace | What it does |
+| --- | --- |
+| Sources | Connect MQTT sources and choose which readings to record |
+| Monitoring | Design and run visual detection pipelines |
+| Reporting | Inspect changes alongside their readings and detection evidence |
+| Dojo | Replay recorded data, compare runs and refine a design |
+
+The hero cycles through generated photographs of a steel bridge, a data-centre cable runway, a powered roller conveyor, a solar canopy, an industrial cooling bank, an overhead robotic gantry and a centre-pivot irrigation span. These illustrate connected infrastructure; they are not photographs of Aberration hardware or customer installations. The product screenshots show the actual visual composer and Reporting interface. The cooling-circuit configuration and telemetry are illustrative examples, not customer data or a performance benchmark.
+
+## From raw signal. To informed decision.
+
+Bring your readings into one workspace. Build monitors around your system, investigate the changes they flag, and test your next design on recorded data.
+
+## Available pipeline components
+
+- **36 detection models:** statistical, machine-learning and forecast-based detection.
+- **26 signal transforms:** prepare, scale and project the readings that matter.
+- **16 calibration methods:** give anomaly scores a meaningful decision boundary.
+
+These are component counts from the application's catalogue. Detection models include batch, adaptive and forecast-residual implementations; pretrained forecasting requires its model checkpoint to be available.
+
+## Build the logic. See every step.
+
+Connect your readings, prepare the inputs and run detectors in parallel. Calibrate their scores, choose a detection rule and keep the evidence. Every step is visible and configurable.
+
+The actual visual composer shows an example cooling circuit: pressure, flow and temperature inputs pass through standard scaling, parallel Isolation Forest and Local Outlier Factor detectors, a conformal detection rule and evidence output.
+
+## See the change. Keep the context.
+
+A flag is the start of an investigation. Follow it back to the readings, inspect the detection evidence and see how the system behaved before and after.
+
+- **Collect the right signals.** Connect MQTT sources, organise their readings and choose what to record. Monitor one signal or a set of related inputs.
+- **See why it was flagged.** Review readings and detection evidence on a shared timeline. Zoom into a transient, a gradual drift or a change in operating behaviour.
+- **Keep improving the monitor.** Check its operational status, copy recorded readings into the Dojo and test an adjusted design against the same history.
+
+The Reporting screenshot uses illustrative cooling-circuit data with operating variation, a pressure transient and a developing restriction.
+
+## Try it on the past. Before it watches the present.
+
+Replay recorded readings or a CSV through a detection pipeline in the Dojo. See what it would have flagged, compare your options, and take a tested design into monitoring.
+
+1. **Replay — give a design some history.** Choose recorded data or upload a dataset. Replay it in time order through the same detection logic used in live monitoring.
+2. **Compare — find out what it catches.** Label known events and compare runs. Look at detected changes, detection delays, and false alarms together.
+3. **Refine — take the better design forward.** Adjust the pipeline, run it again, and reuse the design in monitoring when you are ready.
+
+{% if docs_base_url | default('') %}
+[Explore the workflow]({{ docs_base_url }}/user-guide/monitoring/)
+{% endif %}
+
+## Start with a signal.
+
+Connect. Detect. Understand.
+
+[Open dashboard]({{ frontend_base_url }}/)
+
+## Use it from code
+
+- OpenAPI schema: {{ frontend_base_url }}/api/openapi.json
+- API base: {{ frontend_base_url }}/api (send `Authorization: Bearer <token>` from `POST /api/v1/auth/login`)
+{% if docs_base_url | default('') %}
+- Documentation: {{ docs_base_url }}/
+{% endif %}
+
+## Company, contact and legal information
+
+Company details and legal notices are draft placeholders. Complete the bracketed fields with verified details and adapt the notices to the operator, services and applicable jurisdiction.
+
+- [Impressum](https://{{ ingress_base_domain }}/#impressum): Information pursuant to § 5 DDG: Oliver Hennhöfer, Lachnerstraße 18, 76131 Karlsruhe, Germany. Email: oliver.hennhoefer@mail.de.
+- [Privacy and cookies](https://{{ ingress_base_domain }}/#privacy): Draft fields for the controller, processing purposes and legal bases, providers, retention, browser storage, transfers and individual rights.
+- [Terms of use](https://{{ ingress_base_domain }}/#terms): Draft outline for the offering, accounts, commercial terms, data, availability and termination. These placeholders are not an active service agreement.
+- [Contact](https://{{ ingress_base_domain }}/#contact): [General enquiries email], [product and access contact], [support email and availability], [postal address].
+- [Report a security issue](https://{{ ingress_base_domain }}/#security): [Monitored private reporting channel], [scope], [handling process] and [encryption key URL, if provided].
+
+{% if demo_base_url | default('') %}
+[Public demo]({{ demo_base_url }}/sources): Explore the real application with public MQTT data. No sign-in needed; visitors have read-only access.
+{% endif %}

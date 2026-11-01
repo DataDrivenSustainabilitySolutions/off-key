@@ -1,0 +1,129 @@
+/* The application shell: one full-height sidebar beside the workspace. */
+.app-shell {
+  --app-sidebar-width: min(var(--ex-sidebar-width, 264px), max(224px, calc(100% - 480px)));
+  grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
+  transition: grid-template-columns 180ms ease;
+}
+.app-shell.is-sidebar-hidden { grid-template-columns: 0px minmax(0, 1fr); }
+.ex-shell.is-resizing { transition: none; }
+.app-sidebar-dock { grid-column: 1; grid-row: 1; height: 100%; }
+.app-shell.is-sidebar-hidden .app-sidebar-dock { overflow: hidden; }
+.app-main-column { position: relative; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.app-main { display: flex; flex-direction: column; }
+.app-main > .app-page-shell { min-height: 0; }
+/* The service setup canvas fills the page to its lower edge. */
+.app-main { flex: 1; }
+.app-main :is(.ex-main-content, .app-page-content) { padding-inline: 48px; }
+/* The reopen control sits in the page's top inset without adding a layout row. */
+.app-sidebar-reopen { position: absolute; top: 0; left: 4px; z-index: 40; }
+/* It sits on the page itself, so it takes the page's background rather than a tile of its own. */
+.app-sidebar-reopen .app-sidebar-toggle { background: transparent; }
+.app-sidebar-reopen .app-sidebar-toggle:hover { background: var(--ex-hover); }
+
+/* Sidebar */
+.app-sidebar {
+  --app-sidebar-bg: color-mix(in srgb, hsl(var(--muted)) 72%, hsl(var(--background)));
+  display: flex; flex-direction: column; width: 100%; min-width: 224px; height: 100%; min-height: 0;
+  background: var(--app-sidebar-bg); border-right: 1px solid var(--ex-line);
+  font-size: var(--text-body); font-weight: 500; color: var(--ex-ink);
+}
+.app-sidebar-toggle {
+  flex-shrink: 0; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-control); color: var(--ex-muted);
+}
+.app-sidebar-toggle:hover { color: var(--ex-ink); background: var(--ex-hover); }
+.ex-shell .app-sidebar-toggle:focus-visible,.ex-mobile-sidebar .app-sidebar-toggle:focus-visible { outline: 2px solid var(--ex-accent); outline-offset: 0; }
+/* Unmount a blurred hint immediately so its closing layer cannot consume Escape. */
+.app-sidebar-tooltip[data-state="closed"] { animation: none; }
+
+.app-sidebar-heading { margin: 0; font-family: var(--font-sans); font-size: var(--text-caption); font-weight: 500; line-height: 16px; letter-spacing: .01em; color: var(--ex-muted); }
+.app-sidebar-heading-row { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 0 8px 0 16px; }
+.app-sidebar-heading-row > .app-sidebar-heading { flex: 1; }
+.app-sidebar-workspaces { flex-shrink: 0; padding: 4px 0 12px; }
+.app-sidebar-items { margin: 0; padding: 0 8px; list-style: none; display: grid; gap: 1px; }
+.app-sidebar-items[hidden] { display: none; }
+.app-sidebar-item {
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 8px;
+  border-radius: var(--radius-control); color: var(--ex-ink); font-size: var(--text-body); line-height: 20px; text-align: left; text-decoration: none;
+}
+.app-sidebar-item > svg { flex-shrink: 0; color: var(--ex-muted); }
+.app-sidebar-item > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-sidebar-item > small { flex-shrink: 0; color: var(--ex-muted); font-size: var(--text-caption); }
+.app-sidebar-item > .source-dot, .app-sidebar-item > .source-anomaly-count, .app-sidebar-item > .source-dot-space { flex: 0 0 auto; }
+.source-dot-space { width: 9px; }
+.app-sidebar-collection { display: flex; align-items: center; }
+.app-sidebar-item:hover { background: var(--ex-hover); }
+.app-sidebar-item:focus-visible { outline: 2px solid var(--ex-accent); outline-offset: -2px; }
+/* The current workspace, a shown source and an applied collection share one quiet highlight. */
+.app-sidebar-item:is([aria-current="page"], [aria-current="true"], [aria-pressed="true"]) { background: var(--ex-active); font-weight: 600; }
+.app-sidebar-item:is([aria-current="page"], [aria-current="true"], [aria-pressed="true"]) > svg { color: var(--ex-accent); }
+
+.app-sidebar-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--ex-line); padding-top: 8px; scrollbar-width: thin; }
+.app-sidebar-category { flex: 0 1 auto; min-height: 0; max-height: 32%; display: flex; flex-direction: column; padding-bottom: 12px; }
+.app-sidebar-category > .app-sidebar-items { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.app-sidebar-category-toggle { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 8px; padding: 0 8px; border-radius: var(--radius-control); text-align: left; }
+.app-sidebar-category-toggle:hover { background: var(--ex-hover); }
+.app-sidebar-category-toggle > .app-sidebar-heading { flex: 1; }
+.app-sidebar-chevron { color: var(--ex-muted); transition: transform 120ms ease; }
+.app-sidebar-category-toggle[aria-expanded="true"] .app-sidebar-chevron { transform: rotate(90deg); }
+.app-sidebar-catalogue { flex: 1 0 160px; }
+.app-sidebar-tool { flex-shrink: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); color: var(--ex-muted); }
+.app-sidebar-tool:hover { color: var(--ex-ink); background: var(--ex-hover); }
+.app-sidebar-tool[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
+.app-sidebar-filter { display: flex; align-items: center; gap: 4px; margin: 0 8px 4px; padding: 0 0 0 8px; min-height: 28px; border-radius: var(--radius-control); background: var(--ex-active); font-size: var(--text-caption); }
+.app-sidebar-filter > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.app-sidebar-footer { flex-shrink: 0; display: grid; gap: 1px; padding: 8px; border-top: 1px solid var(--ex-line); }
+.app-sidebar-footer > a[data-slot="button"] { justify-self: start; }
+.app-sidebar-account { height: 40px; padding: 0 6px; }
+.app-sidebar-account > .app-avatar { flex: 0 0 26px; width: 26px; height: 26px; }
+.app-sidebar-account > span:not(.app-avatar) { color: var(--ex-ink); }
+.app-sidebar-account > svg { flex-shrink: 0; color: var(--ex-muted); }
+.app-sidebar-account[data-state="open"] { background: var(--ex-hover); }
+
+/* Mobile drawer */
+.app-drawer { width: min(320px, calc(100vw - 44px)); }
+.app-drawer > .app-sidebar { min-width: 0; box-shadow: var(--shadow-dialog); }
+
+/* Pages */
+.workspace-loading { padding: 40px 48px; color: var(--ex-muted); }
+
+@media (max-width: 1050px) {
+  .app-main :is(.ex-main-content, .app-page-content) { padding-inline: 28px; }
+}
+@media (max-width: 760px) {
+  .app-shell, .app-shell.is-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
+  .app-main-column { grid-column: 1; }
+  .app-sidebar-toggle { width: 44px; height: 44px; }
+  .app-sidebar-item, .app-sidebar-category-toggle { min-height: 44px; }
+  .app-sidebar-tool { width: 44px; height: 44px; }
+  /* In the drawer the whole middle scrolls, so the catalogue keeps a usable height below saved items. */
+  .app-sidebar-category { max-height: none; flex-shrink: 0; }
+  .app-sidebar-catalogue { flex: 1 0 max(320px, 60dvh); }
+  .app-main :is(.ex-main-content, .app-page-content) { padding: 56px 20px 28px; }
+  /* A page that sets its own spacing still leaves room under the sidebar button. */
+  .app-main .app-page-shell > .app-page-content { padding-top: 56px; }
+  .app-main > .ex-banner:first-child { margin-top: 56px; }
+  .workspace-loading { padding: 56px 20px 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell, .app-sidebar-chevron { transition: none; }
+}
+
+/* The catalogue selection on Reporting and the Dojo. */
+.ex-selected-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; font-size: var(--text-caption); }
+.app-page-content > .ex-selected-source { margin-top: 0; }
+.ex-selected-source > small { margin-right: -6px; color: var(--ex-muted); font-size: var(--text-caption); }
+.ex-selected-source-name { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.ex-selected-source-name > .source-identity { gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
+.ex-shell .ex-selected-source-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ex-accent); }
+.ex-shell .ex-selected-source-link:hover { text-decoration: underline; }
+.ex-shell .ex-selected-source-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-control); color: var(--ex-muted); flex: none; }
+.ex-shell .ex-selected-source-clear:hover:not(:disabled) { background: var(--ex-hover); color: var(--ex-ink); }
+@media (max-width: 760px) {
+  .ex-selected-source { row-gap: 0; }
+  .ex-shell .ex-selected-source-link { min-height: 44px; }
+  .ex-shell .ex-selected-source-clear { width: 44px; height: 44px; }
+}
+.source-identity { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }

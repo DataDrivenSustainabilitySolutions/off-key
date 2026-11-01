@@ -1,0 +1,46 @@
+.pl-activation {
+  border: 1px solid hsl(var(--primary));
+  border-radius: var(--radius);
+  padding: 20px;
+  margin: 24px 0;
+  background: hsl(var(--card));
+  max-width: 760px;
+}
+
+.pl-activation .pl-field {
+  max-width: 520px;
+}
+
+.pl-activation h4 {
+  font-size: var(--text-caption);
+  margin: 18px 0 5px;
+}
+
+.pl-activation ul {
+  font-size: var(--text-caption);
+  padding-left: 18px;
+}
+
+.pl-activation > a {
+  font-size: var(--text-caption);
+  text-decoration: underline;
+}
+
+.pl-activation > p {
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+
+.pl-activation .pl-actions {
+  margin-top: 16px;
+}
+
+/* The setup's progress has the card to itself: the overlay fills it. */
+.pl-activation-progress {
+  min-height: 240px;
+}
+.pl-activation-progress .busy-overlay {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

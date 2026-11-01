@@ -1,0 +1,33 @@
+---
+# Only services holding database credentials and the RADAR workers TACTIC
+# started can write during a schema upgrade; a service the new model no longer
+# describes is stopped too, since nothing says it cannot write. The API holds
+# database credentials, so it stops too; ingress (cloudflared, Traefik, landing,
+# frontend, oauth2-proxy) and the brokers keep running, so a release that stops
+# part-way keeps the public site up.
+- name: List the existing application services
+  command:
+    argv: [docker, service, ls, --format, '{% raw %}{{.Name}}{% endraw %}', --filter, "label=com.docker.stack.namespace={{ stack_name }}"]
+  register: release_writer_services
+  changed_when: false
+
+- name: Identify the separately managed observability services
+  command:
+    argv: [docker, service, ls, --format, '{% raw %}{{.Name}}{% endraw %}', --filter, "label=com.docker.stack.namespace={{ stack_name }}", --filter, label=off-key.component=observability]
+  register: release_observability_services
+  changed_when: false
+
+- name: Find this stack's runtime workers
+  include_tasks: stack_workers.yml
+
+- name: Select writers to quiesce
+  set_fact:
+    release_writers: >-
+      {{ ((release_writer_services.stdout_lines | difference(non_writers + release_observability_services.stdout_lines))
+          + (stack_tactic_workers | map(attribute='Spec.Name') | list)) | unique | list }}
+  vars:
+    non_writers: >-
+      {{ stack_compose_model.services | dict2items
+         | rejectattr('value.environment.POSTGRES_HOST', 'defined')
+         | map(attribute='key')
+         | map('regex_replace', '^', stack_name ~ '_') | list }}

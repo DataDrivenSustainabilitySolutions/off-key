@@ -1,0 +1,92 @@
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Activity, Database, SlidersHorizontal, UserCircle, X, type LucideIcon } from "lucide-react";
+import { useAuth } from "@/auth/AuthContext";
+import { useSettingsDocumentTitle } from "@/hooks/use-document-title";
+import { settingsReturnFocus, useSettingsNavigation, type SettingsSection } from "@/lib/settings-navigation";
+import { useOptionalCatalogue } from "@/features/workspace/catalogue-context";
+import { AppearanceSettings } from "@/features/settings/AppearanceSettings";
+import "@/features/settings/settings.css";
+
+const AccountSettings = lazy(() => import("@/features/account/AccountSettings"));
+const CatalogueSettings = lazy(() => import("@/features/workspace/CatalogueSettingsSection"));
+const SystemStatusSettings = lazy(() => import("@/features/settings/SystemStatusSettings"));
+
+type SectionDefinition = {
+  id: SettingsSection;
+  label: string;
+  icon: LucideIcon;
+  /** Hidden from signed-out visitors. */
+  membersOnly?: boolean;
+  content: () => ReactNode;
+};
+
+const SECTIONS: SectionDefinition[] = [
+  { id: "account", label: "Account", icon: UserCircle, membersOnly: true, content: () => <AccountSettings /> },
+  { id: "preferences", label: "Appearance", icon: SlidersHorizontal, content: () => <AppearanceSettings /> },
+  { id: "catalogue", label: "Catalogue", icon: Database, content: () => <CatalogueSettings /> },
+  { id: "status", label: "System status", icon: Activity, membersOnly: true, content: () => <SystemStatusSettings /> },
+];
+
+/**
+ * Account, preferences, catalogue and system status in one overlay above the
+ * current page. The page underneath stays mounted, so closing returns to it as it was.
+ */
+export function SettingsOverlay() {
+  const { section, select, close } = useSettingsNavigation();
+  const { isAuthenticated } = useAuth();
+  const catalogue = useOptionalCatalogue();
+  const saving = !!catalogue?.system.saving;
+  const sections = SECTIONS.filter(entry => !entry.membersOnly || isAuthenticated);
+  const current = sections.find(entry => entry.id === section);
+  useSettingsDocumentTitle(current?.label);
+  const dialog = useRef<HTMLDivElement>(null);
+  const inOtherDialog = (target: EventTarget | null) => target instanceof Element
+    && !dialog.current?.contains(target) && !!target.closest("[role=dialog], [role=alertdialog]");
+  const nav = useRef<HTMLElement>(null);
+  // On phones the sections scroll sideways; keep the open one in view.
+  // Braced: browsers may return a promise from scrollIntoView, which an effect must not return.
+  const revealSection = () => { nav.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); };
+  useEffect(() => { revealSection(); }, [current?.id]);
+
+  return <Dialog.Root open={!!current} onOpenChange={open => { if (!open && !saving) close(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="app-settings-overlay" />
+      <Dialog.Content ref={dialog} className="app-settings-dialog" aria-describedby={undefined}
+        // Start on the window itself rather than lighting up the first section.
+        onOpenAutoFocus={event => { event.preventDefault(); dialog.current?.focus(); revealSection(); }}
+        // A dialog opened above the overlay (remove member, catalogue editor) handles its
+        // own Escape and clicks; Radix can briefly count the overlay as topmost too.
+        onEscapeKeyDown={event => { if (saving || inOtherDialog(event.target)) event.preventDefault(); }}
+        onInteractOutside={event => { if (inOtherDialog(event.target)) event.preventDefault(); }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (document.activeElement && document.activeElement !== document.body) return;
+          // The account menu, or on phones the control that reopens the navigation drawer.
+          (settingsReturnFocus() ?? document.querySelector<HTMLElement>(".app-menu-trigger, .app-sidebar-reopen .app-sidebar-toggle"))?.focus();
+        }}>
+        <aside className="app-settings-sidebar">
+          <Dialog.Title className="app-settings-title">Settings</Dialog.Title>
+          <nav ref={nav} aria-label="Settings sections" className="app-settings-nav">
+            {sections.map(({ id, label, icon: Icon }) => (
+              <button key={id} type="button" aria-current={id === current?.id ? "page" : undefined} onClick={() => select(id)}>
+                <Icon size={16} aria-hidden="true" />{label}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        {current && <section key={current.id} className="app-settings-content" aria-labelledby="app-settings-heading">
+          <header className="app-settings-heading">
+            <h2 id="app-settings-heading">{current.label}</h2>
+          </header>
+          <div className="app-settings-body">
+            <Suspense fallback={<p role="status" className="app-settings-loading">Loading…</p>}>{current.content()}</Suspense>
+          </div>
+        </section>}
+        <Dialog.Close className="app-settings-close" disabled={saving} aria-label="Close settings" title="Close settings">
+          <X size={18} aria-hidden="true" />
+        </Dialog.Close>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}

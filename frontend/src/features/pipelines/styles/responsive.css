@@ -1,0 +1,143 @@
+@media (max-width: 1250px) {
+  .pl-editor-grid--settings {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+  .pl-inspector {
+    padding: 12px;
+  }
+  .pl-actions {
+    gap: 5px;
+  }
+  .pl-actions button {
+    padding: 6px 8px;
+  }
+}
+
+@media (max-width: 680px) {
+  .pl-header {
+    gap: 10px;
+  }
+  .pl-header .pl-actions {
+    width: 100%;
+  }
+  .pl-header .pl-actions > .pl-field {
+    flex: 1;
+    min-width: 110px;
+  }
+  .pl-editor-grid,
+  .pl-editor-grid--settings {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 400px;
+  }
+  .pl-canvas-wrap {
+    min-height: 420px;
+    height: auto;
+  }
+  .pl-flow-surface,
+  .pl-canvas-wrap .react-flow {
+    min-height: 420px;
+    height: 420px;
+  }
+  /* A bottom sheet leaves the top of the graph visible while editing. */
+  .pl-editor-grid,
+  .pl-editor-grid--settings {
+    height: auto;
+  }
+  /* The sheet takes its content's height up to its cap; the settings scroll inside it.
+     The cap is whole pixels: at 58% of 420px the sheet's edge fell between pixels, and a
+     field scrolled up to that edge stayed 0.4px under it. */
+  .pl-settings-panel {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: flex;
+    flex-direction: column;
+    max-height: 58%;
+    max-height: round(down, 58%, 1px);
+    z-index: 6;
+    border-top: 1px solid hsl(var(--border));
+    border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: 0 -8px 24px #0002;
+    overflow: hidden;
+  }
+  .pl-settings-panel .pl-inspector {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    border-left: 0;
+  }
+  .pl-component-menu,
+  .pl-issue-popover {
+    max-height: min(55dvh, var(--radix-popover-content-available-height));
+  }
+  .pl-inspector .pl-field :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .pl-canvas-wrap .react-flow__controls-button {
+    width: 40px;
+    height: 40px;
+  }
+  .pl-starting-points { grid-template-columns: 1fr; }
+  .pl-slot {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pl-slot > code {
+    grid-column: 1 / -1;
+  }
+  .pl-slot > button {
+    justify-self: start;
+  }
+  .pl-settings-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .pl-activation {
+    padding: 14px;
+  }
+  .pl-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pl-sample {
+    width: 100%;
+    margin-right: 0;
+  }
+  .pl-library-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .pl-search {
+    max-width: none;
+  }
+  .pl-canvas-toolbar {
+    gap: 10px;
+  }
+}
+
+.ex-shell .pl-toolbox .pl-toolbox-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  cursor: grab;
+}
+
+.pl-activation-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pl-toolbox .pl-toolbox-item small {
+  line-height: var(--leading-caption);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-library-list button {
+    transition: none;
+  }
+}

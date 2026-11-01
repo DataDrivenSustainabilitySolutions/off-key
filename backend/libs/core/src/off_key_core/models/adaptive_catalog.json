@@ -1,0 +1,3749 @@
+{
+  "aberrant_version": "2.0.0",
+  "models": {
+    "aberrant_adaptive_one_class_svm": {
+      "algorithm_family": "svm",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "adaptive_one_class_svm",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "signed",
+        "state": "bounded",
+        "warm_up": {
+          "required": 1,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "adaptation_rate": 0.1,
+        "buffer_size": 200,
+        "gamma_bounds": [
+          0.001,
+          100.0
+        ],
+        "initial_gamma": 1.0,
+        "nu": 0.1,
+        "seed": null,
+        "sv_budget": 100,
+        "tolerance": 1e-06
+      },
+      "import_path": "aberrant.model.svm.AdaptiveOneClassSVM",
+      "name": "Aberrant AdaptiveOneClassSVM",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "adaptation_rate": {
+            "default": 0.1,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "buffer_size": {
+            "default": 200,
+            "maximum": 1000000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "gamma_bounds": {
+            "default": [
+              0.001,
+              100.0
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "initial_gamma": {
+            "default": 1.0,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "nu": {
+            "default": 0.1,
+            "exclusiveMaximum": 1,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sv_budget": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tolerance": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_asd_isolation_forest": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "asd_isolation_forest",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "zero_to_one",
+        "state": "bounded",
+        "warm_up": {
+          "required": 256,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "max_samples": 256,
+        "n_trees": 100,
+        "retrain_interval": null,
+        "seed": null,
+        "window_size": null
+      },
+      "import_path": "aberrant.model.forest.ASDIsolationForest",
+      "name": "Aberrant ASDIsolationForest",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "max_samples": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "n_trees": {
+            "default": 100,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "retrain_interval": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_autoregressive_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 6,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "delta": 1000.0,
+        "difference": 0,
+        "forgetting": 0.999,
+        "lead": 1,
+        "min_scale": 1e-06,
+        "order": 2,
+        "residual_alpha": 0.05,
+        "score": "scaled",
+        "season_length": 1,
+        "seasonal_difference": 0,
+        "seasonal_order": 0
+      },
+      "forecaster_id": "autoregressive",
+      "import_path": "aberrant.forecast.AutoRegressive",
+      "name": "Aberrant AutoRegressive forecaster",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "delta": {
+            "default": 1000.0,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "difference": {
+            "default": 0,
+            "maximum": 2,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "forgetting": {
+            "default": 0.999,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "order": {
+            "default": 2,
+            "maximum": 64,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "default": 1,
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seasonal_difference": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seasonal_order": {
+            "default": 0,
+            "maximum": 8,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_damp": {
+      "algorithm_family": "time_series",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "damp",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 158,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "min_std": 1e-12,
+        "start_index": null,
+        "subsequence_length": 32,
+        "x_lag": null
+      },
+      "import_path": "aberrant.model.timeseries.DAMP",
+      "name": "Aberrant DAMP",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "min_std": {
+            "default": 1e-12,
+            "type": "number"
+          },
+          "start_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "subsequence_length": {
+            "default": 32,
+            "maximum": 10000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "x_lag": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "subsequence_length"
+        ],
+        "type": "object"
+      }
+    },
+    "aberrant_echo_state_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 33,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "connectivity": 0.1,
+        "delta": 1.0,
+        "difference": 0,
+        "forgetting": 0.999,
+        "input_scale": 0.2,
+        "lead": 1,
+        "leak_rate": 1.0,
+        "min_scale": 1e-06,
+        "n_reservoir": 100,
+        "residual_alpha": 0.05,
+        "score": "scaled",
+        "season_length": 1,
+        "seasonal_difference": 0,
+        "seed": null,
+        "spectral_radius": 0.9,
+        "warm_up": 32
+      },
+      "forecaster_id": "echo_state_forecaster",
+      "import_path": "aberrant.forecast.EchoStateForecaster",
+      "name": "Aberrant EchoStateForecaster forecaster",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "connectivity": {
+            "default": 0.1,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "delta": {
+            "default": 1.0,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "difference": {
+            "default": 0,
+            "maximum": 2,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "forgetting": {
+            "default": 0.999,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "input_scale": {
+            "default": 0.2,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "leak_rate": {
+            "default": 1.0,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "n_reservoir": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "default": 1,
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seasonal_difference": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "spectral_radius": {
+            "default": 0.9,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "warm_up": {
+            "default": 32,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_ensemble_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 34,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "forecasters": [
+          {
+            "id": "autoregressive"
+          },
+          {
+            "id": "kalman_forecaster"
+          },
+          {
+            "id": "echo_state_forecaster"
+          }
+        ],
+        "forgetting": 0.99,
+        "lead": 1,
+        "min_scale": 1e-06,
+        "residual_alpha": 0.05,
+        "score": "scaled"
+      },
+      "forecaster_id": "ensemble_forecaster",
+      "import_path": "aberrant.forecast.EnsembleForecaster",
+      "name": "Aberrant EnsembleForecaster forecaster",
+      "parameter_schema": {
+        "$defs": {
+          "autoregressive": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "default": 1000.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "difference": {
+                "default": 0,
+                "maximum": 2,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "forgetting": {
+                "default": 0.999,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "id": {
+                "const": "autoregressive"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "order": {
+                "default": 2,
+                "maximum": 64,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "season_length": {
+                "default": 1,
+                "maximum": 500000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "seasonal_difference": {
+                "default": 0,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "seasonal_order": {
+                "default": 0,
+                "maximum": 8,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "echo_state_forecaster": {
+            "additionalProperties": false,
+            "properties": {
+              "connectivity": {
+                "default": 0.1,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "delta": {
+                "default": 1.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "difference": {
+                "default": 0,
+                "maximum": 2,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "forgetting": {
+                "default": 0.999,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "id": {
+                "const": "echo_state_forecaster"
+              },
+              "input_scale": {
+                "default": 0.2,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "leak_rate": {
+                "default": 1.0,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "n_reservoir": {
+                "default": 100,
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "season_length": {
+                "default": 1,
+                "maximum": 500000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "seasonal_difference": {
+                "default": 0,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "seed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "spectral_radius": {
+                "default": 0.9,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "warm_up": {
+                "default": 32,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "holt_winters": {
+            "additionalProperties": false,
+            "properties": {
+              "alpha": {
+                "default": 0.2,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "beta": {
+                "default": 0.05,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "gamma": {
+                "default": 0.1,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "const": "holt_winters"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "season_length": {
+                "maximum": 500000,
+                "minimum": 2,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "season_length"
+            ],
+            "type": "object"
+          },
+          "kalman_forecaster": {
+            "additionalProperties": false,
+            "properties": {
+              "harmonics": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "maximum": 250,
+                "minimum": 0
+              },
+              "id": {
+                "const": "kalman_forecaster"
+              },
+              "learn_ratios": {
+                "default": true,
+                "type": "boolean"
+              },
+              "level_ratio": {
+                "default": 0.05,
+                "minimum": 0,
+                "type": "number"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "ratio_rate": {
+                "default": 0.01,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "season_length": {
+                "default": 1,
+                "maximum": 500000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "season_ratio": {
+                "default": 0.001,
+                "minimum": 0,
+                "type": "number"
+              },
+              "slope_ratio": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "seasonal_naive": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "const": "seasonal_naive"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "season_length": {
+                "default": 1,
+                "maximum": 500000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "forecasters": {
+            "default": [
+              {
+                "id": "autoregressive"
+              },
+              {
+                "id": "kalman_forecaster"
+              },
+              {
+                "id": "echo_state_forecaster"
+              }
+            ],
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "autoregressive": "#/$defs/autoregressive",
+                  "echo_state_forecaster": "#/$defs/echo_state_forecaster",
+                  "holt_winters": "#/$defs/holt_winters",
+                  "kalman_forecaster": "#/$defs/kalman_forecaster",
+                  "seasonal_naive": "#/$defs/seasonal_naive"
+                },
+                "propertyName": "id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/autoregressive"
+                },
+                {
+                  "$ref": "#/$defs/kalman_forecaster"
+                },
+                {
+                  "$ref": "#/$defs/holt_winters"
+                },
+                {
+                  "$ref": "#/$defs/seasonal_naive"
+                },
+                {
+                  "$ref": "#/$defs/echo_state_forecaster"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "minItems": 2,
+            "type": "array"
+          },
+          "forgetting": {
+            "default": 0.99,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_half_space_trees": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "half_space_trees",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": true,
+        "score_kind": "zero_to_one",
+        "state": "bounded",
+        "warm_up": {
+          "required": 250,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "height": 8,
+        "n_trees": 10,
+        "seed": null,
+        "window_size": 250
+      },
+      "import_path": "aberrant.model.forest.HalfSpaceTrees",
+      "name": "Aberrant HalfSpaceTrees",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "default": 8,
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "n_trees": {
+            "default": 10,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "window_size": {
+            "default": 250,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_holt_winters_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": null,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "alpha": 0.2,
+        "beta": 0.05,
+        "gamma": 0.1,
+        "lead": 1,
+        "min_scale": 1e-06,
+        "residual_alpha": 0.05,
+        "score": "scaled"
+      },
+      "forecaster_id": "holt_winters",
+      "import_path": "aberrant.forecast.HoltWinters",
+      "name": "Aberrant HoltWinters forecaster",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "alpha": {
+            "default": 0.2,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "beta": {
+            "default": 0.05,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "gamma": {
+            "default": 0.1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "maximum": 500000,
+            "minimum": 2,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season_length"
+        ],
+        "type": "object"
+      }
+    },
+    "aberrant_kalman_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 2,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "harmonics": null,
+        "lead": 1,
+        "learn_ratios": true,
+        "level_ratio": 0.05,
+        "min_scale": 1e-06,
+        "ratio_rate": 0.01,
+        "residual_alpha": 0.05,
+        "score": "scaled",
+        "season_length": 1,
+        "season_ratio": 0.001,
+        "slope_ratio": null
+      },
+      "forecaster_id": "kalman_forecaster",
+      "import_path": "aberrant.forecast.KalmanForecaster",
+      "name": "Aberrant KalmanForecaster forecaster",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "harmonics": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 250,
+            "minimum": 0
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "learn_ratios": {
+            "default": true,
+            "type": "boolean"
+          },
+          "level_ratio": {
+            "default": 0.05,
+            "minimum": 0,
+            "type": "number"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "ratio_rate": {
+            "default": 0.01,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "default": 1,
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "season_ratio": {
+            "default": 0.001,
+            "minimum": 0,
+            "type": "number"
+          },
+          "slope_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "minimum": 0
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_knn": {
+      "algorithm_family": "distance",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "knn",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 5,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "k": 5,
+        "window_size": 1000
+      },
+      "import_path": "aberrant.model.distance.KNN",
+      "name": "Aberrant KNN",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "k": {
+            "default": 5,
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "default": 1000,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_lag_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 37,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "difference": 0,
+        "harmonics": 0,
+        "lead": 1,
+        "min_scale": 1e-06,
+        "order": 3,
+        "regressor": {
+          "id": "random_fourier_regressor"
+        },
+        "residual_alpha": 0.05,
+        "score": "scaled",
+        "season_length": 1,
+        "seasonal_difference": 0,
+        "seasonal_order": 0
+      },
+      "forecaster_id": "lag_forecaster",
+      "import_path": "aberrant.forecast.LagForecaster",
+      "name": "Aberrant LagForecaster forecaster",
+      "parameter_schema": {
+        "$defs": {
+          "adaptive_random_forest_regressor": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "default": 0.01,
+                "exclusiveMaximum": 1,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "drift_delta": {
+                "default": 0.001,
+                "exclusiveMaximum": 1,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "grace_period": {
+                "default": 50,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "id": {
+                "const": "adaptive_random_forest_regressor"
+              },
+              "lambda_value": {
+                "default": 6.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "leaf_prediction": {
+                "default": "adaptive",
+                "enum": [
+                  "mean",
+                  "linear",
+                  "adaptive"
+                ]
+              },
+              "max_depth": {
+                "default": 8,
+                "maximum": 128,
+                "minimum": 2,
+                "type": "integer"
+              },
+              "max_features": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "maximum": 10000,
+                "minimum": 1
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "n_bins": {
+                "default": 32,
+                "maximum": 1024,
+                "minimum": 2,
+                "type": "integer"
+              },
+              "n_models": {
+                "default": 10,
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "seed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "tau": {
+                "default": 0.05,
+                "minimum": 0,
+                "type": "number"
+              },
+              "warm_up": {
+                "default": 32,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "warning_delta": {
+                "default": 0.01,
+                "exclusiveMaximum": 1,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "hoeffding_tree_regressor": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "default": 1e-07,
+                "exclusiveMaximum": 1,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "grace_period": {
+                "default": 200,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "id": {
+                "const": "hoeffding_tree_regressor"
+              },
+              "leaf_prediction": {
+                "default": "adaptive",
+                "enum": [
+                  "mean",
+                  "linear",
+                  "adaptive"
+                ]
+              },
+              "max_depth": {
+                "default": 8,
+                "maximum": 128,
+                "minimum": 2,
+                "type": "integer"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "n_bins": {
+                "default": 32,
+                "maximum": 1024,
+                "minimum": 2,
+                "type": "integer"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "tau": {
+                "default": 0.05,
+                "minimum": 0,
+                "type": "number"
+              },
+              "warm_up": {
+                "default": 32,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "knn_regressor": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "const": "knn_regressor"
+              },
+              "k": {
+                "default": 5,
+                "maximum": 10000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "warm_up": {
+                "default": 32,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "weighted": {
+                "default": false,
+                "type": "boolean"
+              },
+              "window_size": {
+                "default": 500,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "random_fourier_regressor": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "default": 100.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "forgetting": {
+                "default": 0.999,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "id": {
+                "const": "random_fourier_regressor"
+              },
+              "length_scale": {
+                "default": 1.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "n_components": {
+                "default": 64,
+                "maximum": 4096,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "seed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "warm_up": {
+                "default": 32,
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "rls_regressor": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "default": 1000.0,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "fit_intercept": {
+                "default": true,
+                "type": "boolean"
+              },
+              "forgetting": {
+                "default": 0.999,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              "id": {
+                "const": "rls_regressor"
+              },
+              "min_scale": {
+                "default": 1e-06,
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "residual_alpha": {
+                "default": 0.05,
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "difference": {
+            "default": 0,
+            "maximum": 2,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "harmonics": {
+            "default": 0,
+            "maximum": 250,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "order": {
+            "default": 3,
+            "maximum": 64,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "regressor": {
+            "default": {
+              "id": "random_fourier_regressor"
+            },
+            "discriminator": {
+              "mapping": {
+                "adaptive_random_forest_regressor": "#/$defs/adaptive_random_forest_regressor",
+                "hoeffding_tree_regressor": "#/$defs/hoeffding_tree_regressor",
+                "knn_regressor": "#/$defs/knn_regressor",
+                "random_fourier_regressor": "#/$defs/random_fourier_regressor",
+                "rls_regressor": "#/$defs/rls_regressor"
+              },
+              "propertyName": "id"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/random_fourier_regressor"
+              },
+              {
+                "$ref": "#/$defs/rls_regressor"
+              },
+              {
+                "$ref": "#/$defs/knn_regressor"
+              },
+              {
+                "$ref": "#/$defs/hoeffding_tree_regressor"
+              },
+              {
+                "$ref": "#/$defs/adaptive_random_forest_regressor"
+              }
+            ]
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "default": 1,
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seasonal_difference": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seasonal_order": {
+            "default": 0,
+            "maximum": 8,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_local_outlier_factor": {
+      "algorithm_family": "distance",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "local_outlier_factor",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 11,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "distance": "euclidean",
+        "k": 10,
+        "window_size": 1000
+      },
+      "import_path": "aberrant.model.distance.LocalOutlierFactor",
+      "name": "Aberrant LocalOutlierFactor",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "distance": {
+            "default": "euclidean",
+            "enum": [
+              "euclidean",
+              "manhattan"
+            ]
+          },
+          "k": {
+            "default": 10,
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "default": 1000,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_loda": {
+      "algorithm_family": "sketch",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "loda",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 256,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "decay": 1.0,
+        "n_bins": 32,
+        "n_projections": 100,
+        "pseudocount": 1.0,
+        "seed": null,
+        "sparsity": null,
+        "warm_up": 256
+      },
+      "import_path": "aberrant.model.sketch.LODA",
+      "name": "Aberrant LODA",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "decay": {
+            "default": 1.0,
+            "type": "number"
+          },
+          "n_bins": {
+            "default": 32,
+            "maximum": 1024,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "n_projections": {
+            "default": 100,
+            "type": "integer"
+          },
+          "pseudocount": {
+            "default": 1.0,
+            "type": "number"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sparsity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warm_up": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_mondrian_isolation_forest": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "mondrian_isolation_forest",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "zero_to_one",
+        "state": "growing",
+        "warm_up": {
+          "required": 2,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "lifetime": 1.0,
+        "n_trees": 100,
+        "seed": null,
+        "subspace_size": 256,
+        "window_size": null
+      },
+      "import_path": "aberrant.model.forest.MondrianIsolationForest",
+      "name": "Aberrant MondrianIsolationForest",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "lifetime": {
+            "default": 1.0,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "n_trees": {
+            "default": 100,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "subspace_size": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_moving_correlation_coefficient": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [
+        "features"
+      ],
+      "catalog_id": "moving_correlation_coefficient",
+      "default_capabilities": {
+        "event_kind": "bivariate",
+        "feature_count": {
+          "maximum": 2,
+          "minimum": 2
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 2,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "bias": true,
+        "window_size": 100
+      },
+      "import_path": "aberrant.model.stat.MovingCorrelationCoefficient",
+      "name": "Aberrant MovingCorrelationCoefficient",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "bias": {
+            "default": true,
+            "type": "boolean"
+          },
+          "window_size": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_moving_covariance": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [
+        "features"
+      ],
+      "catalog_id": "moving_covariance",
+      "default_capabilities": {
+        "event_kind": "bivariate",
+        "feature_count": {
+          "maximum": 2,
+          "minimum": 2
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 2,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "bias": true,
+        "window_size": 100
+      },
+      "import_path": "aberrant.model.stat.MovingCovariance",
+      "name": "Aberrant MovingCovariance",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "bias": {
+            "default": true,
+            "type": "boolean"
+          },
+          "window_size": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_moving_mad": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "moving_mad",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 100,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "min_mad": 1e-12,
+        "warm_up": null,
+        "window_size": 100
+      },
+      "import_path": "aberrant.model.stat.MovingMAD",
+      "name": "Aberrant MovingMAD",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "min_mad": {
+            "default": 1e-12,
+            "type": "number"
+          },
+          "warm_up": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          },
+          "window_size": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_moving_mahalanobis_distance": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [
+        "features"
+      ],
+      "catalog_id": "moving_mahalanobis_distance",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 3,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "bias": true,
+        "window_size": 100
+      },
+      "import_path": "aberrant.model.stat.MovingMahalanobisDistance",
+      "name": "Aberrant MovingMahalanobisDistance",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "bias": {
+            "default": true,
+            "type": "boolean"
+          },
+          "window_size": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_moving_zscore": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "moving_zscore",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 100,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "min_std": 1e-12,
+        "warm_up": null,
+        "window_size": 100
+      },
+      "import_path": "aberrant.model.stat.MovingZScore",
+      "name": "Aberrant MovingZScore",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "min_std": {
+            "default": 1e-12,
+            "type": "number"
+          },
+          "warm_up": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          },
+          "window_size": {
+            "default": 100,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_multivariate_rolling_matrix_profile": {
+      "algorithm_family": "time_series",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "multivariate_rolling_matrix_profile",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 40,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "exclusion_zone": null,
+        "normalize": true,
+        "subsequence_length": 32,
+        "window_size": 512
+      },
+      "import_path": "aberrant.model.timeseries.MultivariateRollingMatrixProfile",
+      "name": "Aberrant MultivariateRollingMatrixProfile",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "exclusion_zone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 0
+          },
+          "normalize": {
+            "default": true,
+            "type": "boolean"
+          },
+          "subsequence_length": {
+            "default": 32,
+            "maximum": 10000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 512,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "required": [
+          "subsequence_length"
+        ],
+        "type": "object"
+      }
+    },
+    "aberrant_online_copod": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "online_copod",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 64,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "aggregation": "paper",
+        "compression": null,
+        "half_life": null,
+        "memory": "sketch",
+        "tail": "empirical",
+        "tail_quantile": null,
+        "warm_up": 64,
+        "window_size": null
+      },
+      "import_path": "aberrant.model.stat.OnlineCOPOD",
+      "name": "Aberrant OnlineCOPOD",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "pyod"
+            ]
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "half_life": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "memory": {
+            "default": "sketch",
+            "enum": [
+              "sketch",
+              "window",
+              "hybrid"
+            ]
+          },
+          "tail": {
+            "default": "empirical",
+            "enum": [
+              "empirical",
+              "pareto"
+            ]
+          },
+          "tail_quantile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warm_up": {
+            "default": 64,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_online_ecod": {
+      "algorithm_family": "statistical",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "online_ecod",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 64,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "aggregation": "paper",
+        "compression": null,
+        "half_life": null,
+        "memory": "sketch",
+        "tail": "empirical",
+        "tail_quantile": null,
+        "warm_up": 64,
+        "window_size": null
+      },
+      "import_path": "aberrant.model.stat.OnlineECOD",
+      "name": "Aberrant OnlineECOD",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "pyod"
+            ]
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "half_life": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "memory": {
+            "default": "sketch",
+            "enum": [
+              "sketch",
+              "window",
+              "hybrid"
+            ]
+          },
+          "tail": {
+            "default": "empirical",
+            "enum": [
+              "empirical",
+              "pareto"
+            ]
+          },
+          "tail_quantile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warm_up": {
+            "default": 64,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_online_isolation_forest": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "online_isolation_forest",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "zero_to_one",
+        "state": "bounded",
+        "warm_up": {
+          "required": 33,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "branching_factor": 2,
+        "max_leaf_samples": 32,
+        "metric": "axisparallel",
+        "n_trees": 100,
+        "seed": null,
+        "subsample": 1.0,
+        "tree_type": "adaptive",
+        "window_size": 2048
+      },
+      "import_path": "aberrant.model.forest.OnlineIsolationForest",
+      "name": "Aberrant OnlineIsolationForest",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "branching_factor": {
+            "default": 2,
+            "maximum": 64,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "max_leaf_samples": {
+            "default": 32,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "metric": {
+            "default": "axisparallel",
+            "enum": [
+              "axisparallel"
+            ]
+          },
+          "n_trees": {
+            "default": 100,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "subsample": {
+            "default": 1.0,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "tree_type": {
+            "default": "adaptive",
+            "enum": [
+              "fixed",
+              "adaptive"
+            ]
+          },
+          "window_size": {
+            "default": 2048,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_random_cut_forest": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "random_cut_forest",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 256,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "n_trees": 40,
+        "sample_size": 256,
+        "seed": null,
+        "shingle_size": 1,
+        "warm_up": null
+      },
+      "import_path": "aberrant.model.forest.RandomCutForest",
+      "name": "Aberrant RandomCutForest",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "n_trees": {
+            "default": 40,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sample_size": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "shingle_size": {
+            "default": 1,
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "warm_up": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_rhf": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "rhf",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 256,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "max_depth": 10,
+        "n_trees": 25,
+        "seed": null,
+        "window_size": 256
+      },
+      "import_path": "aberrant.model.forest.RHF",
+      "name": "Aberrant RHF",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "max_depth": {
+            "default": 10,
+            "maximum": 128,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "n_trees": {
+            "default": 25,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "window_size": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_rolling_matrix_profile": {
+      "algorithm_family": "time_series",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "rolling_matrix_profile",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 40,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "exclusion_zone": null,
+        "normalize": true,
+        "subsequence_length": 32,
+        "window_size": 512
+      },
+      "import_path": "aberrant.model.timeseries.RollingMatrixProfile",
+      "name": "Aberrant RollingMatrixProfile",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "exclusion_zone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "maximum": 1000000,
+            "minimum": 0
+          },
+          "normalize": {
+            "default": true,
+            "type": "boolean"
+          },
+          "subsequence_length": {
+            "default": 32,
+            "maximum": 10000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 512,
+            "maximum": 1000000,
+            "minimum": 1
+          }
+        },
+        "required": [
+          "subsequence_length"
+        ],
+        "type": "object"
+      }
+    },
+    "aberrant_seasonal_naive_forecaster": {
+      "algorithm_family": "forecast",
+      "available": true,
+      "bound_parameters": [
+        "target"
+      ],
+      "catalog_id": "residual_detector",
+      "default_capabilities": {
+        "event_kind": "univariate",
+        "feature_count": {
+          "maximum": 1,
+          "minimum": 1
+        },
+        "feature_schema": "fixed",
+        "requires_unit_interval": false,
+        "score_kind": "non_negative",
+        "state": "bounded",
+        "warm_up": {
+          "required": 2,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "lead": 1,
+        "min_scale": 1e-06,
+        "residual_alpha": 0.05,
+        "score": "scaled",
+        "season_length": 1
+      },
+      "forecaster_id": "seasonal_naive",
+      "import_path": "aberrant.forecast.SeasonalNaive",
+      "name": "Aberrant SeasonalNaive forecaster",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "lead": {
+            "default": 1,
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_scale": {
+            "default": 1e-06,
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "residual_alpha": {
+            "default": 0.05,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "score": {
+            "default": "scaled",
+            "enum": [
+              "absolute",
+              "scaled"
+            ]
+          },
+          "season_length": {
+            "default": 1,
+            "maximum": 500000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "aberrant_xstream": {
+      "algorithm_family": "isolation_forest",
+      "available": true,
+      "bound_parameters": [],
+      "catalog_id": "xstream",
+      "default_capabilities": {
+        "event_kind": "tabular",
+        "feature_count": {
+          "maximum": null,
+          "minimum": 1
+        },
+        "feature_schema": "evolving",
+        "requires_unit_interval": false,
+        "score_kind": "zero_to_one",
+        "state": "bounded",
+        "warm_up": {
+          "required": 256,
+          "unit": "events"
+        }
+      },
+      "default_parameters": {
+        "density": 0.3333333333333333,
+        "depth": 15,
+        "k": 100,
+        "max_feature_cache_size": 10000,
+        "n_chains": 100,
+        "n_hashes": 4,
+        "seed": null,
+        "sketch_width": 1024,
+        "warm_up": 256,
+        "window_size": 256
+      },
+      "import_path": "aberrant.model.forest.XStream",
+      "name": "Aberrant XStream",
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "density": {
+            "default": 0.3333333333333333,
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          },
+          "depth": {
+            "default": 15,
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "k": {
+            "default": 100,
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_feature_cache_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 10000,
+            "maximum": 1000000,
+            "minimum": 1
+          },
+          "n_chains": {
+            "default": 100,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "n_hashes": {
+            "default": 4,
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sketch_width": {
+            "default": 1024,
+            "maximum": 1000000,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "warm_up": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "default": 256,
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "transformers": {
+    "calendar_features": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "CalendarFeatures",
+      "family": "encoding",
+      "id": "calendar_features",
+      "import_path": "aberrant.transform.CalendarFeatures",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "cycles": {
+            "default": [
+              "day",
+              "week"
+            ],
+            "items": {
+              "enum": [
+                "day",
+                "week",
+                "year"
+              ]
+            },
+            "type": "array"
+          },
+          "time_key": {
+            "default": "t",
+            "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "x-python-type": "datetime.tzinfo"
+              }
+            ],
+            "default": "UTC"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "deseasonalize": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Deseasonalize",
+      "family": "sequence",
+      "id": "deseasonalize",
+      "import_path": "aberrant.transform.Deseasonalize",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "memory": {
+            "default": 10,
+            "type": "integer"
+          },
+          "season_length": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season_length"
+        ],
+        "type": "object"
+      }
+    },
+    "despike": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Despike",
+      "family": "sequence",
+      "id": "despike",
+      "import_path": "aberrant.transform.Despike",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "threshold": {
+            "default": 3.0,
+            "type": "number"
+          },
+          "window_size": {
+            "default": 7,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "difference": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Difference",
+      "family": "sequence",
+      "id": "difference",
+      "import_path": "aberrant.transform.Difference",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kind": {
+            "default": "difference",
+            "enum": [
+              "difference",
+              "percent"
+            ]
+          },
+          "lag": {
+            "default": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "exponential_smoother": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "ExponentialSmoother",
+      "family": "sequence",
+      "id": "exponential_smoother",
+      "import_path": "aberrant.transform.ExponentialSmoother",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "span": {
+            "default": 10,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "feature_schema_guard": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "FeatureSchemaGuard",
+      "family": "validation",
+      "id": "feature_schema_guard",
+      "import_path": "aberrant.transform.FeatureSchemaGuard",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sort_features": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "frequency_encoder": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "FrequencyEncoder",
+      "family": "encoding",
+      "id": "frequency_encoder",
+      "import_path": "aberrant.transform.FrequencyEncoder",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "window_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "type": "object"
+      }
+    },
+    "imputer": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Imputer",
+      "family": "validation",
+      "id": "imputer",
+      "import_path": "aberrant.transform.Imputer",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "indicate": {
+            "default": false,
+            "type": "boolean"
+          },
+          "strategy": {
+            "default": "last",
+            "enum": [
+              "last",
+              "mean",
+              "constant"
+            ]
+          },
+          "value": {
+            "default": 0.0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "incremental_pca": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "IncrementalPCA",
+      "family": "projection",
+      "id": "incremental_pca",
+      "import_path": "aberrant.transform.IncrementalPCA",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "forgetting_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "n_components": {
+            "type": "integer"
+          },
+          "tol": {
+            "default": 1e-07,
+            "type": "number"
+          },
+          "warm_up": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n_components"
+        ],
+        "type": "object"
+      }
+    },
+    "lags": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Lags",
+      "family": "sequence",
+      "id": "lags",
+      "import_path": "aberrant.transform.Lags",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "lags": {
+            "default": [
+              1
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "min_max_scaler": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "MinMaxScaler",
+      "family": "preprocessing",
+      "id": "min_max_scaler",
+      "import_path": "aberrant.transform.MinMaxScaler",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "clip": {
+            "default": false,
+            "type": "boolean"
+          },
+          "feature_range": {
+            "default": [
+              0,
+              1
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "one_hot_encoder": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "OneHotEncoder",
+      "family": "encoding",
+      "id": "one_hot_encoder",
+      "import_path": "aberrant.transform.OneHotEncoder",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "categories"
+        ],
+        "type": "object"
+      }
+    },
+    "passthrough": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Passthrough",
+      "family": "composition",
+      "id": "passthrough",
+      "import_path": "aberrant.transform.Passthrough",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    "random_projection": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "RandomProjection",
+      "family": "projection",
+      "id": "random_projection",
+      "import_path": "aberrant.transform.RandomProjection",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "n_components": {
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "n_components"
+        ],
+        "type": "object"
+      }
+    },
+    "rename": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Rename",
+      "family": "composition",
+      "id": "rename",
+      "import_path": "aberrant.transform.Rename",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "mapping"
+        ],
+        "type": "object"
+      }
+    },
+    "rolling_robust_scaler": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "RollingRobustScaler",
+      "family": "preprocessing",
+      "id": "rolling_robust_scaler",
+      "import_path": "aberrant.transform.RollingRobustScaler",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "fallback_scale": {
+            "default": 1.0,
+            "type": "number"
+          },
+          "warm_up": {
+            "default": 1,
+            "type": "integer"
+          },
+          "window_size": {
+            "default": 256,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "rolling_statistic": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "RollingStatistic",
+      "family": "sequence",
+      "id": "rolling_statistic",
+      "import_path": "aberrant.transform.RollingStatistic",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "quantile": {
+            "default": 0.5,
+            "type": "number"
+          },
+          "statistic": {
+            "default": "mean",
+            "enum": [
+              "sum",
+              "mean",
+              "std",
+              "min",
+              "max",
+              "range",
+              "median",
+              "quantile",
+              "iqr",
+              "mad",
+              "slope",
+              "zscore",
+              "robust_zscore",
+              "rank",
+              "rms",
+              "skewness",
+              "kurtosis"
+            ]
+          },
+          "window_size": {
+            "default": 10,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "select": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "Select",
+      "family": "composition",
+      "id": "select",
+      "import_path": "aberrant.transform.Select",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "type": "object"
+      }
+    },
+    "signed_log": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "SignedLog",
+      "family": "preprocessing",
+      "id": "signed_log",
+      "import_path": "aberrant.transform.SignedLog",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "apply_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      }
+    },
+    "standard_scaler": {
+      "available": true,
+      "declarative": true,
+      "dependencies": [],
+      "display_name": "StandardScaler",
+      "family": "preprocessing",
+      "id": "standard_scaler",
+      "import_path": "aberrant.transform.StandardScaler",
+      "kind": "transformer",
+      "optional_extra": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "with_std": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

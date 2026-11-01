@@ -1,0 +1,67 @@
+# Broker route overlay.
+#
+# Merged right after docker-compose.swarm.yml when broker_route_enabled is on.
+# One singleton Tailscale node that joins the network a deployment's brokers
+# live on and offers a SOCKS5 proxy into it; the API and TACTIC reach the hosts that
+# SYSTEM_BROKER_ROUTES covers through that proxy. Installations whose brokers
+# are reachable directly leave it out. References the
+# base's overlay networks, so it is NOT valid on its own.
+
+services:
+
+  broker-route:
+    image: "${TAILSCALE_IMAGE:-tailscale/tailscale:latest}"
+    # Userspace networking needs no extra kernel capabilities, so none are added.
+    volumes:
+      - broker-route-state:/var/lib/tailscale
+
+    environment:
+      # No TS_AUTHKEY: the node identity is restored from the NFS export or a
+      # private seed (docs/operations/recovery.md).
+      - TS_USERSPACE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      # SOCKS5 proxy on port 1055, named by the route's socks_proxy.
+      - TS_SOCKS5_SERVER=0.0.0.0:1055
+    # The proxy has no login, so only the API and TACTIC share its network: other workloads
+    # cannot tunnel through it, and a peer on the source network that reaches
+    # the proxy finds nothing else behind it.
+    networks:
+      - broker-route-network
+    deploy:
+      replicas: 1
+      update_config:
+        # Request shutdown before replacement. A stuck or unreachable old instance
+        # still needs verified shutdown or isolation before this identity is reused.
+        order: stop-first
+      placement:
+        constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
+      restart_policy:
+        condition: any
+
+  api:
+    networks:
+      - broker-route-network
+
+  tactic:
+    networks:
+      - broker-route-network
+
+networks:
+  broker-route-network:
+    driver: overlay
+    driver_opts:
+      com.docker.network.driver.mtu: 1280
+
+volumes:
+  broker-route-state:
+    # Shared NFS export on the Swarm manager holding the node identity (tailscaled.state). Mounting it from any backend
+    # lets the singleton fail over without re-seeding. Ansible seeds and backs it
+    # up to the gitignored stack/state/ on the control host. The explicit name
+    # changes only when the NFS mount spec changes: Docker never updates
+    # driver_opts on an existing named volume.
+    name: "${STACK_NAME}_broker-route-state_${BROKER_ROUTE_NFS_VOLUME_ID}"
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${BROKER_ROUTE_NFS_ADDR},${BROKER_ROUTE_NFS_OPTS}"
+      device: ":${BROKER_ROUTE_NFS_EXPORT}"

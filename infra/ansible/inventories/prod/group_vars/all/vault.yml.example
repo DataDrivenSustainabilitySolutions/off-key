@@ -1,0 +1,70 @@
+# Rename to vault.yml and encrypt:
+#   ansible-vault encrypt inventories/prod/group_vars/all/vault.yml
+
+jwt_secret: "CHANGE_ME"
+# Keep a separate value while pre-membership application images are deployed.
+postgres_password: "CHANGE_ME"
+emqx_dashboard_password: "CHANGE_ME"
+# Erlang distribution cookie for emqx-main (`emqx ctl`, clustering): openssl rand -hex 32
+# Changing it restarts the broker with the new cookie; stored broker data is unaffected.
+emqx_node_cookie: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_HEX"
+# Generate a dedicated CA and a server certificate whose SAN is DNS:emqx-main.
+# Paste PEM files as YAML literal blocks (|), keeping their final newline.
+# Keep the encrypted CA private key offline; only the public CA certificate goes here.
+emqx_ca_cert: |
+  -----BEGIN CERTIFICATE-----
+  TEST_ONLY_REPLACE_WITH_CA_CERTIFICATE
+  -----END CERTIFICATE-----
+emqx_server_cert: |
+  -----BEGIN CERTIFICATE-----
+  TEST_ONLY_REPLACE_WITH_SERVER_CERTIFICATE
+  -----END CERTIFICATE-----
+emqx_server_key: "TEST_ONLY_REPLACE_WITH_SERVER_PRIVATE_KEY_PEM"
+mqtt_proxy_password: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_PASSWORD"
+mqtt_radar_password: "TEST_ONLY_REPLACE_WITH_DIFFERENT_RANDOM_32_BYTE_PASSWORD"
+radar_checkpoint_secret: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_SECRET"
+# Optional. Token shared by the forecast service and the workers that call it. Left
+# out, a release derives it from jwt_secret. To set your own: openssl rand -hex 32
+# forecast_api_token: "CHANGE_ME_generate_with_openssl_rand_hex_32"
+
+# Reusable auth key for the prod management tailnet. The prod inventory maps this to
+# tailscale_os_authkey so new managers/workers can join during provision-prod.
+ingress_ts_authkey: "tskey-auth-CHANGE_ME"
+
+# Token for the EXISTING Cloudflare Tunnel that will serve aberration.app.
+# Dashboard: Networking > Tunnels > select tunnel > Overview > Add a replica.
+# Copy only the eyJ... token from the installation command, not the full command.
+cloudflare_tunnel_token: ""
+
+# ── oauth2-proxy (GitHub OAuth App — one per environment) ─────────────────────
+# Create a GitHub OAuth App (Settings → Developer settings → OAuth Apps). Callback URL for prod:
+#   https://auth.aberration.app/oauth2/callback
+# Cookie secret MUST be exactly 16/24/32 bytes. Generate with:  openssl rand -hex 16  (→ 32 chars).
+# Do NOT use `openssl rand -base64 32` — that is 44 chars, not URL-safe, and oauth2-proxy rejects it.
+oauth2_client_id: "CHANGE_ME"
+oauth2_client_secret: "CHANGE_ME"
+oauth2_cookie_secret: "CHANGE_ME_openssl_rand_hex_16"
+
+# Login for the brokers the broker route covers (see broker_route_* in vars.yml).
+# Leave both out only for a route whose brokers need no login, and then set
+# broker_route_anonymous: true in vars.yml; otherwise deployment stops.
+broker_route_mqtt_username: "existing-broker-username"
+broker_route_mqtt_password: "existing-broker-password"
+
+# The broker route's node identity is restored from the NFS export or a private
+# seed; see docs/operations/recovery.md. No auth key is configured here.
+
+# Hostname suffix for the prod broker route node (a cluster/site id). Valid DNS
+# label. Empty → DDSS-prod.
+ambibox_hostname_id: ""
+
+ghcr_username: "your-github-username"
+ghcr_token: "ghp_CHANGE_ME"
+
+# Replace this placeholder with a Resend sending API key in the encrypted vault.
+email_password: "re_xxxxxxxxx"
+superuser_mail: "admin@example.com"
+anomaly_alert_recipients: "admin@example.com"
+
+access_token_expire_minutes: "30"
+algorithm: HS256

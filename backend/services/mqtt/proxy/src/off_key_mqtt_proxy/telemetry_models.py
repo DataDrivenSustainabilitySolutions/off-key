@@ -1,0 +1,77 @@
+"""Telemetry records, batches, and writer health results."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum, StrEnum
+
+
+class HealthStatus(StrEnum):
+    HEALTHY = "healthy"
+    UNHEALTHY = "unhealthy"
+    DEGRADED = "degraded"
+
+
+@dataclass(frozen=True, slots=True)
+class WriterPerformanceMetrics:
+    total_records_received: int
+    total_records_written: int
+    total_records_failed: int
+    total_records_rejected: int
+    total_batches_processed: int
+    total_batches_failed: int
+    batch_success_rate: float
+    average_write_latency: float
+    pending_batch_size: int
+    processing_batches_count: int
+    failed_batches_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class WriterHealthStatus:
+    status: HealthStatus
+    performance: WriterPerformanceMetrics
+
+
+class WriteStatus(Enum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    FAILED = "failed"
+    RETRYING = "retrying"
+
+
+@dataclass(frozen=True, slots=True)
+class TelemetryRecord:
+    charger_id: str
+    timestamp: datetime
+    value: float | None
+    telemetry_type: str
+    created: datetime
+    data_source: str = "mqtt"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "charger_id": self.charger_id,
+            "timestamp": self.timestamp,
+            "value": self.value,
+            "type": self.telemetry_type,
+            "data_source": self.data_source,
+            "created": self.created,
+        }
+
+
+@dataclass(slots=True)
+class WriteBatch:
+    records: list[TelemetryRecord] = field(default_factory=list)
+    status: WriteStatus = WriteStatus.PENDING
+    last_error: str | None = None
+    failure_counted: bool = False
+    isolate_records: bool = False
+
+    def add_record(self, record: TelemetryRecord) -> None:
+        self.records.append(record)
+
+    def size(self) -> int:
+        return len(self.records)
+
+    def get_charger_ids(self) -> set[str]:
+        return {record.charger_id for record in self.records}

@@ -1,0 +1,47 @@
+---
+- name: Render deployment artifacts with supplied discovery results
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars_files:
+    - ../ansible/inventories/prod/group_vars/all/vars.yml
+    - "../ansible/inventories/{{ validation_environment }}/group_vars/all/vars.yml"
+    - "../ansible/inventories/{{ validation_environment }}/group_vars/all/vault.yml.example"
+    - ../ansible/group_vars/all.yml
+  tasks:
+    - name: Load the production release
+      include_vars: ../ansible/inventories/prod/group_vars/all/release.yml
+
+    - name: Validate the discovered NFS client addresses
+      include_role:
+        name: nfs_server
+        tasks_from: clients
+      when: broker_route_enabled | default(false) | bool
+
+    - name: Run the same rendering tasks as stack preparation
+      include_role:
+        name: stack_prepare
+        tasks_from: render
+
+    - name: Render observability through its separate production renderer
+      include_role:
+        name: observability
+        tasks_from: render
+      when: observability_active | bool
+
+    - name: Render the actual NFS export template
+      template:
+        src: ../ansible/roles/nfs_server/templates/broker-route.exports.j2
+        dest: "{{ stack_dir }}/broker-route.exports"
+        mode: "0600"
+      when: broker_route_enabled | default(false) | bool
+
+    - name: Record the overlay selection consumed by stack deployment
+      copy:
+        dest: "{{ stack_dir }}/validation.json"
+        mode: "0600"
+        content: >-
+          {{ {'compose_files': stack_compose_files,
+              'deployment_secret_material': deployment_secret_material,
+              'deployment_secret_names': deployment_secret_names} | to_json }}

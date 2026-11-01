@@ -1,0 +1,265 @@
+name: Deploy Production
+
+# Also deploys the public demo (off-key-demo) on the same Swarm. After a green
+# main, production and then the demo each release on their own switch, and a
+# demo failure never changes production; a dispatch releases one chosen stack.
+# Both stacks keep their encrypted vault and inventory only as secrets of the
+# production environment, so no machine holds a copy a release depends on.
+on:
+  # CI holds every release gate, so its completion is the only automatic trigger.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full tested main commit SHA (retry or rollback)
+        required: true
+        type: string
+      stack:
+        description: prod, or the public demo
+        default: prod
+        type: choice
+        options: [prod, demo]
+      action:
+        description: deploy releases the revision; initialize (demo only) finishes first-run setup after the administrator accepted the invitation
+        default: deploy
+        type: choice
+        options: [deploy, initialize]
+      bootstrap:
+        description: Controlled first deployment; stop old writers and capture existing monitors
+        default: false
+        type: boolean
+      reset_database:
+        description: Erase the stack's database and start empty; type the stack name (off-key or off-key-demo) to confirm
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  eligibility:
+    if: >-
+      github.repository == 'DataDrivenSustainabilitySolutions/off-key' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.release.outputs.revision }}
+      ready: ${{ steps.release.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Require the latest CI attempt to succeed on the newest main commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 infra/scripts/release_ready.py
+
+  deploy:
+    needs: eligibility
+    if: needs.eligibility.outputs.ready == 'true'
+    strategy:
+      # One stack at a time, production first; each finishes whatever the other does.
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.stack) || '["prod", "demo"]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    # Both stacks share the Swarm and its image cleanup, so one release runs at a time.
+    concurrency:
+      group: offkey-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      id-token: write
+      # Only for the issue that keeps a failed release visible until one completes.
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OFFKEY_RELEASE_REVISION: ${{ needs.eligibility.outputs.revision }}
+      STACK: ${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the private temporary configuration directory
+        run: echo "OFFKEY_DEPLOY_DIRECTORY=$RUNNER_TEMP/offkey-production" >> "$GITHUB_ENV"
+      - name: Keep this workflow's reporting tools apart from the release checkout
+        # The release checkout replaces these files, and a retry or rollback of an
+        # older SHA may predate them; the steps below call the ones this workflow knows.
+        run: |
+          mkdir "$RUNNER_TEMP/release-tools" "$RUNNER_TEMP/release-outcome"
+          cp infra/scripts/failed_tasks.py infra/scripts/check_application.py infra/scripts/task_timings.py \
+            infra/scripts/release_alert.py infra/scripts/ssh_targets.py infra/ansible/retain-release-log.yml infra/ansible/validate-inventory.yml \
+            "$RUNNER_TEMP/release-tools/"
+          echo "OFFKEY_RELEASE_TOOLS=$RUNNER_TEMP/release-tools" >> "$GITHUB_ENV"
+          echo "OFFKEY_RELEASE_OUTCOME=$RUNNER_TEMP/release-outcome" >> "$GITHUB_ENV"
+      - name: Recheck eligibility after waiting for the deployment slot
+        id: release
+        env:
+          AUTO_DEPLOY_ENABLED: ${{ vars.AUTO_DEPLOY_ENABLED }}
+          DEMO_AUTO_DEPLOY_ENABLED: ${{ vars.DEMO_AUTO_DEPLOY_ENABLED }}
+        run: |
+          # Each stack has its own switch, so the demo can stay manual while production releases.
+          enabled=$AUTO_DEPLOY_ENABLED
+          if [ "$STACK" = demo ]; then enabled=$DEMO_AUTO_DEPLOY_ENABLED; fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ "$enabled" != true ]; then
+            echo "Automatic $STACK deployment is disabled until its first controlled release succeeds."
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 infra/scripts/release_ready.py --revision "$OFFKEY_RELEASE_REVISION"
+      - name: Check out the exact tested application and infrastructure commit
+        if: steps.release.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.eligibility.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create private deployment configuration
+        if: steps.release.outputs.ready == 'true'
+        env:
+          OFFKEY_PROD_VAULT: ${{ secrets.OFFKEY_PROD_VAULT }}
+          OFFKEY_PROD_INVENTORY: ${{ secrets.OFFKEY_PROD_INVENTORY }}
+          OFFKEY_DEMO_VAULT: ${{ secrets.OFFKEY_DEMO_VAULT }}
+          OFFKEY_DEMO_INVENTORY: ${{ secrets.OFFKEY_DEMO_INVENTORY }}
+          # The demo vault may have its own password; production's unlocks it otherwise.
+          OFFKEY_VAULT_PASSWORD: ${{ (matrix.stack == 'demo' && secrets.OFFKEY_DEMO_VAULT_PASSWORD) || secrets.OFFKEY_VAULT_PASSWORD }}
+          OFFKEY_DEPLOY_SSH_KEY: ${{ secrets.OFFKEY_DEPLOY_SSH_KEY }}
+          OFFKEY_DEPLOY_KNOWN_HOSTS: ${{ secrets.OFFKEY_DEPLOY_KNOWN_HOSTS }}
+        run: python3 infra/scripts/prepare_ci_secrets.py "$STACK"
+      - name: Connect the ephemeral runner to the management tailnet
+        if: steps.release.outputs.ready == 'true'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:offkey-ci
+          use-cache: 'false'
+      - name: Set up the locked Ansible tooling
+        if: steps.release.outputs.ready == 'true'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: false
+      - name: Deploy the public demo and verify it
+        if: steps.release.outputs.ready == 'true' && env.STACK == 'demo'
+        env:
+          ACTION: ${{ inputs.action || 'deploy' }}
+          BOOTSTRAP: ${{ inputs.bootstrap || false }}
+          RESET_DATABASE: ${{ inputs.reset_database || '' }}
+          # Only to compare SSH targets after a failure; never written beside the demo's inventory.
+          OFFKEY_PROD_INVENTORY: ${{ secrets.OFFKEY_PROD_INVENTORY }}
+          ANSIBLE_PRIVATE_KEY_FILE: ${{ runner.temp }}/offkey-production/deploy-key
+          ANSIBLE_SSH_ARGS: -o ControlMaster=auto -o ControlPersist=60s -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${{ runner.temp }}/offkey-production/known-hosts -o IdentitiesOnly=yes
+          ANSIBLE_CALLBACKS_ENABLED: ansible.posix.profile_tasks
+        run: |
+          set -euo pipefail
+          umask 077
+          # Only the demo's stack name confirms its reset; anything else never reaches Ansible.
+          if [ -n "$RESET_DATABASE" ] && { [ "$RESET_DATABASE" != off-key-demo ] || [ "$ACTION" != deploy ]; }; then
+            echo "A demo reset_database must be off-key-demo, with action deploy."
+            exit 1
+          fi
+          cd infra/ansible
+          export ANSIBLE_CONFIG="$PWD/ansible.cfg"
+          vault=(-i inventories/demo/hosts.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password")
+          log="$OFFKEY_DEPLOY_DIRECTORY/demo.log"
+          # After a failure, name each SSH target, whether the runner trusts its host key,
+          # and whether production reaches the same address, port and user.
+          ssh_targets() {
+            local dir="$OFFKEY_DEPLOY_DIRECTORY/ssh-targets"
+            mkdir -p "$dir/prod"
+            uv run --frozen ansible-inventory "${vault[@]}" --list > "$dir/demo.json" 2> /dev/null \
+              || { echo 'The demo inventory could not be read.'; return 0; }
+            printf '%s\n' "$OFFKEY_PROD_INVENTORY" > "$dir/prod/hosts.yml"
+            uv run --frozen ansible-inventory -i "$dir/prod/hosts.yml" --list > "$dir/prod.json" 2> /dev/null || rm -f "$dir/prod.json"
+            python3 "$OFFKEY_RELEASE_TOOLS/ssh_targets.py" "$dir/demo.json" --known-hosts "$OFFKEY_DEPLOY_DIRECTORY/known-hosts" --compare "$dir/prod.json" || true
+          }
+          # An automatic run skips a demo whose runtime files match its last verified release.
+          demo_changed() {
+            uv run --frozen ansible-playbook deployment-needed.yml "${vault[@]}" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "deployment_decision_file=$OFFKEY_DEPLOY_DIRECTORY/demo-needed" > "$OFFKEY_DEPLOY_DIRECTORY/demo-preflight.log" 2>&1 \
+              || { echo 'Demo preflight failed; check its private inventory and the setup guide.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$OFFKEY_DEPLOY_DIRECTORY/demo-preflight.log"; exit 1; }
+            [ "$(cat "$OFFKEY_DEPLOY_DIRECTORY/demo-needed")" = yes ]
+          }
+          # Logs stay private; a failure prints only the names of the failed tasks.
+          if [ "$ACTION" = initialize ]; then
+            uv run --frozen ansible-playbook bootstrap-demo.yml "${vault[@]}" > "$log" 2>&1 \
+              || { echo 'Demo initialization failed.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; exit 1; }
+          elif [ "$GITHUB_EVENT_NAME" = workflow_run ] && ! demo_changed; then
+            echo 'No runtime changes since the last verified demo release; the demo is unchanged.'
+            exit 0
+          else
+            uv run --frozen ansible-playbook deploy.yml "${vault[@]}" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "release_bootstrap=$BOOTSTRAP" -e "release_reset_database=$RESET_DATABASE" > "$log" 2>&1 \
+              || { echo 'Demo release failed; inspect private server records and retry the attempted SHA.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; ssh_targets; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"; exit 1; }
+          fi
+          python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"
+      - name: Deploy only runtime changes and verify production
+        if: steps.release.outputs.ready == 'true' && env.STACK == 'prod'
+        env:
+          ACTION: ${{ inputs.action || 'deploy' }}
+          BOOTSTRAP: ${{ inputs.bootstrap || false }}
+          RESET_DATABASE: ${{ inputs.reset_database || '' }}
+          ANSIBLE_PRIVATE_KEY_FILE: ${{ runner.temp }}/offkey-production/deploy-key
+          # Replaces ansible.cfg's ssh_args, so it keeps their connection reuse: without it
+          # every task opens a new SSH session through the tailnet.
+          ANSIBLE_SSH_ARGS: -o ControlMaster=auto -o ControlPersist=60s -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${{ runner.temp }}/offkey-production/known-hosts -o IdentitiesOnly=yes
+          ANSIBLE_CALLBACKS_ENABLED: ansible.posix.profile_tasks
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ "$ACTION" != deploy ]; then
+            echo "Only the demo has an initialize action." | tee "$OFFKEY_RELEASE_OUTCOME/production.failed"
+            exit 1
+          fi
+          # Only the stack name confirms a reset; anything else never reaches Ansible.
+          if [ -n "$RESET_DATABASE" ] && [ "$RESET_DATABASE" != off-key ]; then
+            echo "reset_database must be empty or the stack name, off-key." | tee "$OFFKEY_RELEASE_OUTCOME/production.failed"
+            exit 1
+          fi
+          cd infra/ansible
+          export ANSIBLE_CONFIG="$PWD/ansible.cfg"
+          readiness="$OFFKEY_DEPLOY_DIRECTORY/production-readiness"
+          # Logs stay private; a failure prints only the names of the tasks and the
+          # readiness check that failed, which the release issue repeats.
+          failed() {
+            { echo "$1"; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$2" --readiness "$readiness"; } | tee "$OFFKEY_RELEASE_OUTCOME/production.failed"
+          }
+          keep() {
+            uv run --frozen ansible-playbook "$OFFKEY_RELEASE_TOOLS/retain-release-log.yml" --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "release_log=$1" -e "release_log_name=$(date -u +%Y%m%dT%H%M%SZ)-$OFFKEY_RELEASE_REVISION-production.log" > /dev/null 2>&1 || echo 'The private release log could not be kept on the manager.'
+          }
+          uv run --frozen ansible-playbook deployment-needed.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "deployment_decision_file=$OFFKEY_DEPLOY_DIRECTORY/deploy-needed" > "$OFFKEY_DEPLOY_DIRECTORY/preflight.log" 2>&1 || { failed "Production preflight failed; check private SSH/configuration and the setup guide." "$OFFKEY_DEPLOY_DIRECTORY/preflight.log"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(cat "$OFFKEY_DEPLOY_DIRECTORY/deploy-needed")" = yes ]; then
+            uv run --frozen ansible-playbook deploy.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "release_bootstrap=$BOOTSTRAP" -e "release_reset_database=$RESET_DATABASE" -e "readiness_report_file=$readiness" > "$OFFKEY_DEPLOY_DIRECTORY/deploy.log" 2>&1 || { failed "Production release failed; inspect private server records and retry the attempted SHA." "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; exit 1; }
+            python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
+            keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
+            touch "$OFFKEY_RELEASE_OUTCOME/production.released"
+          else
+            echo 'No runtime changes since the last verified release; production is unchanged.'
+          fi
+      - name: Remove all temporary production material
+        if: always()
+        run: |
+          rm -f infra/ansible/inventories/{prod,demo}/hosts.yml infra/ansible/inventories/{prod,demo}/group_vars/all/vault.yml
+          rm -rf "$OFFKEY_DEPLOY_DIRECTORY"
+      - name: Keep a failed release visible in an issue until a release completes
+        if: always() && steps.release.outputs.ready == 'true' && env.STACK == 'prod'
+        env:
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+        run: python3 "$OFFKEY_RELEASE_TOOLS/release_alert.py" "$OFFKEY_RELEASE_OUTCOME" --revision "$OFFKEY_RELEASE_REVISION" --job-status "$JOB_STATUS"

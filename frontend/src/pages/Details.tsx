@@ -1,0 +1,488 @@
+import { epochMilliseconds } from "@/lib/timestamps";
+import AnomalyInvestigation from '@/features/reporting/AnomalyInvestigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePollingLoop } from "@/hooks/use-polling";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Check, Link2, Unlink2 } from "lucide-react";
+
+import {
+  MetricCard,
+  PageHeader,
+  PageShell,
+} from "@/components/DashboardLayout";
+import { ChartSkeleton, NoDataFound } from "@/components/LoadingStates";
+import DynamicTelemetryChart from "@/features/charts/DynamicTelemetryChart";
+import { Button } from "@/components/ui/button";
+import { INTERVALS } from "@/lib/constants";
+import { clientLogger } from "@/lib/logger";
+import { SourceDot } from "@/components/source-state/SourceDot";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { apiUtils } from "@/lib/api-client";
+import { API_CONFIG } from "@/lib/api-config";
+import { drainForward, EVIDENCE_PAGE_SIZE } from "@/lib/forward-pages";
+import {
+  getAlarms,
+  getAllTelemetryData,
+  mergeTelemetryData,
+} from "@/lib/charger-api";
+import type {
+  ActiveService,
+  MonitoringChartEvidence,
+  MonitoringEvidenceCursor,
+} from "@/types/monitoring";
+import { buildSensorClaims } from "@/lib/monitoring-services";
+import { monitoringTargetId } from "@/domain/monitoring/serviceModel";
+import { useLinkedChartNavigation } from "@/features/charts/use-linked-chart-navigation";
+import { getTelemetryExtent } from "@/features/charts/telemetry-data";
+import {
+  getMonitoringEvidenceCursor,
+  mergeMonitoringChartEvidence,
+} from "@/lib/monitoring-chart";
+import type { Alarm, TelemetryCursor, TelemetryTypeData } from "@/types/charger";
+import { useOptionalCatalogue } from "@/features/workspace/catalogue-context";
+import { selectedSourceHref } from "@/features/workspace/catalogue-navigation";
+import {
+  sourceLabel,
+  sourceNode,
+  sourceReadings,
+  type ReadingSource,
+} from "@/features/workspace/reporting-scope";
+import type { SystemSnapshot } from "@/types/system";
+import { useDocumentTitle } from "@/hooks/use-document-title";
+import { CopyToDojo } from "@/features/dojo/CopyToDojo";
+
+const RECENT_TELEMETRY_WINDOW_MS = INTERVALS.DETAILS_UPDATE * 6;
+const EMPTY_EVIDENCE: MonitoringChartEvidence[] = [];
+
+const sameAnomalyWindow = (left: Alarm[], right: Alarm[]): boolean =>
+  left.length === right.length &&
+  left.every((item, index) => item.alarm_id === right[index]?.alarm_id);
+
+// A loop instead of Math.max(...all points): spreading every point of every
+// reading as arguments can exceed the engine's argument limit.
+
+/** Whether values arrive, in the circle and words the catalogue uses. */
+const LiveTelemetryIndicator: React.FC<{
+  hasRecentTelemetry: boolean;
+  hasTelemetry: boolean;
+}> = ({ hasRecentTelemetry, hasTelemetry }) => {
+  const summary = hasRecentTelemetry ? "Receiving" : hasTelemetry ? "Waiting" : "No data yet";
+  const label = hasRecentTelemetry ? "Receiving data" : hasTelemetry ? "Waiting for fresh data" : "No data received yet";
+  return (
+    <span className="inline-flex h-9 items-center gap-2 px-1 text-sm text-muted-foreground" role="status" title={label}>
+      <SourceDot tone={hasTelemetry ? "live" : "off"} filled={hasRecentTelemetry} label={label} />
+      <span className="whitespace-nowrap">{summary}</span>
+    </span>
+  );
+};
+
+type DetailsCursors = {
+  evidenceCursor?: MonitoringEvidenceCursor;
+  evidenceLoaded: boolean;
+  telemetryLoaded: boolean;
+  telemetryCursors: Map<string, TelemetryCursor>;
+};
+const freshCursors = (): DetailsCursors =>
+  ({ evidenceLoaded: false, telemetryLoaded: false, telemetryCursors: new Map() });
+
+/** The readings of one device, or of one broker's readings without a device. */
+const Details: React.FC = () => {
+  const { deviceId, brokerId } = useParams<{ deviceId?: string; brokerId?: string }>();
+  const [params] = useSearchParams();
+  const source = useMemo((): ReadingSource => brokerId !== undefined
+    ? { kind: "broker", id: brokerId }
+    : { kind: "device", id: deviceId ?? "" }, [deviceId, brokerId]);
+  const key = `${source.kind}:${source.id}`;
+  const eventId = params.get('event');
+  if (eventId) return <AnomalyInvestigation eventId={eventId} />;
+  return <SourceDetails key={key} source={source} sourceKey={key} />;
+};
+
+const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({ source, sourceKey }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(true);
+  const [allTelemetryData, setAllTelemetryData] = useState<TelemetryTypeData[]>([]);
+  const [alarms, setAlarms] = useState<Alarm[]>([]);
+  const [monitoringEvidence, setMonitoringEvidence] = useState<MonitoringChartEvidence[]>([]);
+  const [monitoringServices, setMonitoringServices] = useState<ActiveService[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [telemetryUnavailable, setTelemetryUnavailable] = useState(false);
+  const catalogue = useOptionalCatalogue();
+  const snapshot = catalogue?.system.snapshot;
+  // Read by the poll without restarting it when the provider's snapshot refreshes.
+  const snapshotRef = useRef(snapshot);
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+
+  // Cursors for the incremental reads; a different source mounts afresh.
+  const cursorRef = useRef(freshCursors());
+  const refresh = useCallback(async (signal: AbortSignal) => {
+    const cursors = cursorRef.current;
+    const first = !cursors.telemetryLoaded && !cursors.evidenceLoaded;
+    if (first) setIsLoadingTelemetry(true);
+    // A loaded catalogue saves fetching it on every refresh.
+    const loadedCatalogue = snapshotRef.current;
+    const scope = Promise.resolve(
+      loadedCatalogue ?? apiUtils.get<SystemSnapshot>("/v1/catalogue", { signal }),
+    ).then(catalogue => sourceReadings(catalogue.document, source));
+    // A broker's readings without a device are named one by one.
+    const none = (readings: ReturnType<typeof sourceReadings>) =>
+      "readingIds" in readings.scope && readings.scope.readingIds.length === 0;
+    const loadEvidence = async () => {
+      const readings = await scope;
+      if (none(readings)) return [];
+      return drainForward({
+        cursor: cursors.evidenceCursor,
+        fetchPage: cursor =>
+          apiUtils.get<MonitoringChartEvidence[]>(
+            API_CONFIG.ENDPOINTS.MONITORING.CHART_EVIDENCE(readings.scope, cursor),
+            { signal },
+          ),
+        cursorOf: getMonitoringEvidenceCursor,
+        pageSize: EVIDENCE_PAGE_SIZE,
+      });
+    };
+
+    const [telemetryResult, anomaliesResult, evidenceResult, servicesResult] =
+      await Promise.allSettled([
+        scope.then(({ readings }) => getAllTelemetryData(
+          readings,
+          signal,
+          cursors.telemetryLoaded ? cursors.telemetryCursors : undefined,
+        )),
+        scope.then(readings => none(readings) ? [] : getAlarms(readings.scope, signal)),
+        loadEvidence(),
+        apiUtils.get<ActiveService[]>(
+          API_CONFIG.ENDPOINTS.MONITORING.LIST,
+          { signal },
+        ),
+      ]);
+
+    if (!signal.aborted) {
+      const logFailure = (event: string, message: string, error: unknown) =>
+        clientLogger.error({ event, message, error, context: { source: sourceKey } });
+      if (telemetryResult.status === "fulfilled") {
+        setTelemetryUnavailable(false);
+        setAllTelemetryData((current) =>
+          cursors.telemetryLoaded
+            ? mergeTelemetryData(current, telemetryResult.value)
+            : telemetryResult.value
+        );
+        cursors.telemetryLoaded = true;
+        telemetryResult.value.forEach((series) => {
+          if (series.cursor) cursors.telemetryCursors.set(series.type, series.cursor);
+        });
+      } else {
+        setTelemetryUnavailable(true);
+        logFailure("details.telemetry_load_failed", "Error loading device readings", telemetryResult.reason);
+      }
+
+      if (anomaliesResult.status === "fulfilled") {
+        setAlarms((current) =>
+          sameAnomalyWindow(current, anomaliesResult.value)
+            ? current
+            : anomaliesResult.value
+        );
+      } else {
+        logFailure("details.anomalies_load_failed", "Error loading device alarms", anomaliesResult.reason);
+      }
+
+      if (evidenceResult.status === "fulfilled") {
+        const incomingEvidence = evidenceResult.value;
+        setMonitoringEvidence((current) =>
+          cursors.evidenceLoaded
+            ? mergeMonitoringChartEvidence(current, incomingEvidence)
+            : incomingEvidence
+        );
+        cursors.evidenceLoaded = true;
+        cursors.evidenceCursor =
+          getMonitoringEvidenceCursor(incomingEvidence) ?? cursors.evidenceCursor;
+      } else {
+        logFailure("details.monitoring_evidence_load_failed", "Error loading monitoring evidence", evidenceResult.reason);
+      }
+
+      if (servicesResult.status === "fulfilled") {
+        setMonitoringServices(servicesResult.value ?? []);
+      } else {
+        logFailure("details.monitoring_services_load_failed", "Error loading monitoring service status", servicesResult.reason);
+      }
+
+      setNow(Date.now());
+
+      if (first) setIsLoadingTelemetry(false);
+    }
+    // The source is fixed for this component; the page remounts for another.
+  }, [source, sourceKey]);
+  const { reload } = usePollingLoop(refresh, { intervalMs: INTERVALS.DETAILS_UPDATE, overlap: "skip",
+    pauseWhenHidden: true, resumeOnVisible: true, startImmediately: true });
+  const retry = () => {
+    cursorRef.current = freshCursors();
+    void reload();
+  };
+
+  const latestTelemetryTimestamp = useMemo(
+    () => getTelemetryExtent(allTelemetryData)?.[1],
+    [allTelemetryData]
+  );
+  const latestTelemetryAgeMs =
+    latestTelemetryTimestamp === undefined
+      ? undefined
+      : now - latestTelemetryTimestamp;
+  const hasRecentTelemetry =
+    latestTelemetryAgeMs !== undefined &&
+    latestTelemetryAgeMs >= 0 &&
+    latestTelemetryAgeMs <= RECENT_TELEMETRY_WINDOW_MS;
+
+  const telemetryByCategory = useMemo(() => {
+    const grouped = new Map<string, TelemetryTypeData[]>();
+
+    allTelemetryData.forEach(telemetry => {
+      const series = grouped.get(telemetry.category) ?? [];
+      series.push(telemetry);
+      grouped.set(telemetry.category, series);
+    });
+
+    return grouped;
+  }, [allTelemetryData]);
+
+  const selectedCategories = searchParams.getAll("category");
+  const visibleCategories = [...telemetryByCategory].filter(([category]) =>
+    selectedCategories.length === 0 || selectedCategories.includes(category),
+  );
+  const visibleChartCount = visibleCategories.reduce(
+    (count, [, series]) => count + series.length,
+    0,
+  );
+  const selectCategories = (categories: string[]) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("category");
+      categories.forEach((category) => next.append("category", category));
+      return next;
+    }, { replace: true });
+  };
+
+  // A deleted monitor is no longer listed; its retained scores stay in its run history.
+  const evidenceByTelemetry = useMemo(() => {
+    const listed = new Set(monitoringServices.map((service) => service.id));
+    const grouped = new Map<string, MonitoringChartEvidence[]>();
+    monitoringEvidence.forEach((item) => {
+      if (!listed.has(item.monitor_id)) return;
+      item.reading_ids.forEach((readingId) => {
+        const readingEvidence = grouped.get(readingId) ?? [];
+        readingEvidence.push(item);
+        grouped.set(readingId, readingEvidence);
+      });
+    });
+    return grouped;
+  }, [monitoringEvidence, monitoringServices]);
+
+  const serviceByTelemetry = useMemo(() => {
+    if (!source.id) return new Map<string, ActiveService>();
+    const newestRelevantFirst = [...monitoringServices].sort((left, right) => {
+      if (left.active !== right.active) return left.active ? -1 : 1;
+      const rightCreated = epochMilliseconds(right.created_at ?? "") || 0;
+      const leftCreated = epochMilliseconds(left.created_at ?? "") || 0;
+      return rightCreated - leftCreated;
+    });
+    return buildSensorClaims(allTelemetryData, newestRelevantFirst);
+  }, [allTelemetryData, source.id, monitoringServices]);
+
+  const {
+    chartsLinked,
+    linkedTimelineExtent,
+    getNavigationState,
+    handleNavigationStateChange,
+    toggleChartLink,
+  } = useLinkedChartNavigation(allTelemetryData);
+
+  const label = sourceLabel(snapshot?.document, source)
+    ?? `${source.kind === "device" ? "Device" : "Broker"} ${source.id}`;
+  const sourcesHref = selectedSourceHref("/sources", catalogue && sourceNode(catalogue.index, source));
+  const monitoringTarget = monitoringTargetId(source);
+  const recordedReadings = useMemo(() => sourceReadings(snapshot?.document, source).readings, [snapshot?.document, source]);
+  useDocumentTitle(label, "Evidence", "Reporting");
+
+  return (
+    <>
+      <PageShell>
+        <PageHeader
+          title={label}
+          actions={
+            <>
+              <Button variant="ghost" asChild>
+                <Link to={sourcesHref}>View in Sources</Link>
+              </Button>
+              <CopyToDojo compact scope={label} readings={recordedReadings} />
+              <LiveTelemetryIndicator
+                hasRecentTelemetry={hasRecentTelemetry}
+                hasTelemetry={latestTelemetryTimestamp !== undefined}
+              />
+              <Button asChild>
+                <Link to={`/?create=monitoring&target=${encodeURIComponent(monitoringTarget)}`}>
+                  Set up monitoring
+                </Link>
+              </Button>
+            </>
+          }
+        />
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+          <MetricCard
+            label="Readings"
+            value={allTelemetryData.length}
+          />
+          <MetricCard
+            label="Anomalies"
+            value={alarms.length}
+            tone={alarms.length > 0 ? "warning" : "default"}
+          />
+          <MetricCard
+            label="Categories"
+            value={telemetryByCategory.size}
+            tone="info"
+          />
+        </div>
+
+        <section className="space-y-5">
+          <div className="flex items-end justify-between gap-4 border-b border-border/60 pb-4">
+            <h2 className="text-base font-medium">Readings</h2>
+            <div className="flex items-center gap-2">
+              {allTelemetryData.length > 1 && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant={chartsLinked ? "secondary" : "outline"}
+                      size="sm"
+                      className="h-8 gap-1.5 px-2.5 text-xs"
+                      aria-label={
+                        chartsLinked
+                          ? "Unlink chart navigation"
+                          : "Link chart navigation"
+                      }
+                      aria-pressed={chartsLinked}
+                      onClick={toggleChartLink}
+                    >
+                      {chartsLinked ? (
+                        <Link2 className="size-3.5" />
+                      ) : (
+                        <Unlink2 className="size-3.5" />
+                      )}
+                      {chartsLinked ? "Linked" : "Independent"}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="end" className="max-w-64">
+                    {chartsLinked
+                      ? "Time ranges, pan, and zoom are shared. Vertical scales stay independent."
+                      : "Link horizontal time navigation across every chart."}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </div>
+          </div>
+
+          {telemetryUnavailable && allTelemetryData.length > 0 && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 px-3 py-2 text-sm">
+              <span>Readings could not be refreshed.</span>
+              <Button variant="ghost" size="sm" onClick={retry}>
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {!isLoadingTelemetry && allTelemetryData.length > 0 && (
+            <div className="space-y-2">
+              <div
+                role="group"
+                aria-label="Filter charts by category"
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Button
+                  variant={selectedCategories.length === 0 ? "secondary" : "outline"}
+                  size="sm"
+                  aria-pressed={selectedCategories.length === 0}
+                  onClick={() => selectCategories([])}
+                >
+                  {selectedCategories.length === 0 && <Check aria-hidden="true" className="size-3.5" />}
+                  All categories ({allTelemetryData.length})
+                </Button>
+                {[...telemetryByCategory].map(([category, series]) => (
+                  <Button
+                    key={category}
+                    variant={selectedCategories.includes(category) ? "secondary" : "outline"}
+                    size="sm"
+                    className="h-auto max-w-full whitespace-normal break-words py-1.5 text-left"
+                    aria-pressed={selectedCategories.includes(category)}
+                    onClick={() => selectCategories(
+                      selectedCategories.includes(category)
+                        ? selectedCategories.filter((selected) => selected !== category)
+                        : [...selectedCategories, category],
+                    )}
+                  >
+                    {selectedCategories.includes(category) && <Check aria-hidden="true" className="size-3.5" />}
+                    {category} ({series.length})
+                  </Button>
+                ))}
+              </div>
+              <p role="status" className="text-xs text-muted-foreground">
+                Showing {visibleChartCount} of {allTelemetryData.length} charts
+              </p>
+            </div>
+          )}
+
+          {isLoadingTelemetry ? (
+            <div className="space-y-4">
+              <ChartSkeleton />
+              <ChartSkeleton />
+            </div>
+          ) : allTelemetryData.length === 0 ? (
+            <div className="h-80">
+              <NoDataFound
+                message={telemetryUnavailable ? "Readings could not be loaded" : "No recorded readings for this device"}
+                onRefresh={retry}
+              />
+            </div>
+          ) : visibleCategories.length === 0 ? (
+            <p className="py-8 text-sm text-muted-foreground">
+              No charts match the selected categories. Select All categories to show every chart.
+            </p>
+          ) : (
+            <div className="space-y-6">
+              {visibleCategories.map(([category, telemetrySeries]) => (
+                <div key={category} className="space-y-4">
+                  <h3 className="text-sm font-medium text-muted-foreground">
+                    {category}
+                  </h3>
+                  {telemetrySeries.map((telemetryData) => (
+                    <DynamicTelemetryChart
+                      key={telemetryData.type}
+                      telemetryData={telemetryData}
+                      anomalies={alarms}
+                      evidence={
+                        evidenceByTelemetry.get(telemetryData.type) ?? EMPTY_EVIDENCE
+                      }
+                      monitoringService={serviceByTelemetry.get(telemetryData.type)}
+                      navigationState={getNavigationState(telemetryData.type)}
+                      timelineExtent={
+                        chartsLinked ? linkedTimelineExtent : undefined
+                      }
+                      onNavigationStateChange={handleNavigationStateChange}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </PageShell>
+    </>
+  );
+};
+export default Details;

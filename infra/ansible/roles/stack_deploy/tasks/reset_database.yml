@@ -1,0 +1,48 @@
+---
+# Replace the stack's database with an empty one. Only an operator asks for this,
+# by naming the stack it erases: every account, monitor, design, dataset and
+# reading goes, with no backup. The migration preflight then sees a fresh
+# database and the release installs the current schema on it.
+- name: Require the reset to name this stack
+  assert:
+    that: release_reset_database == stack_name
+    fail_msg: >-
+      A database reset erases everything in {{ stack_name }}. Repeat it with
+      RESET_DATABASE={{ stack_name }} to confirm which stack it erases.
+
+- name: Select the database writers to stop before the reset
+  include_tasks: release_writers.yml
+
+- name: Stop writers before the reset
+  include_role:
+    name: swarm_scale
+  vars:
+    swarm_scale_replicas: "{{ dict(release_writers | zip([0] * (release_writers | length))) }}"
+
+- name: Confirm every writer has stopped
+  include_role:
+    name: persistence_switch
+    tasks_from: wait_stopped
+  vars:
+    service_names: "{{ release_writers }}"
+
+- name: Locate the database to reset
+  include_role:
+    name: swarm_task
+  vars:
+    svc: postgres
+
+- name: Replace the database with an empty one
+  shell: |
+    set -euo pipefail
+    cid={{ svc_container | quote }}
+    docker exec "$cid" dropdb -U {{ postgres_user | quote }} --maintenance-db=template1 --if-exists --force {{ postgres_db | quote }}
+    docker exec "$cid" createdb -U {{ postgres_user | quote }} --maintenance-db=template1 --template=template0 {{ postgres_db | quote }}
+    docker exec "$cid" psql -U {{ postgres_user | quote }} -v ON_ERROR_STOP=1 -d {{ postgres_db | quote }} -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
+  args:
+    executable: /bin/bash
+  delegate_to: "{{ svc_node }}"
+
+- name: Report the reset
+  debug:
+    msg: "{{ stack_name }} now has an empty database."

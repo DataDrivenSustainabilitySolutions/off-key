@@ -1,0 +1,945 @@
+.pl-toolbox {
+  padding: 0;
+}
+.pl-component-menu,
+.pl-shortcuts,
+.pl-issue-popover {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(600px, var(--radix-popover-content-available-height));
+  overflow: auto;
+  padding: 14px;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px #0002;
+  z-index: 50;
+}
+.pl-component-menu-heading,
+.pl-inspector-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+/* Include the popover's positioning wrapper when exposing the drop surface. */
+.pl-component-portal.is-dragging {
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-component-menu-heading h3,
+.pl-inspector .pl-inspector-heading h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.pl-component-menu-heading button,
+.pl-inspector-heading button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+}
+.pl-toolbox-count {
+  font-size: var(--text-caption);
+  color: hsl(var(--muted-foreground));
+  margin: 8px 0 0;
+  text-align: right;
+}
+
+.pl-toolbox h4 {
+  font-size: var(--text-caption);
+  color: hsl(var(--muted-foreground));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 18px 0 8px;
+}
+
+.pl-toolbox .pl-help {
+  font-size: var(--text-caption);
+}
+
+.pl-toolbox .pl-toolbox-item {
+  width: 100%;
+  text-align: left;
+  margin: 0;
+  font-size: var(--text-body);
+  padding: 10px;
+  background: hsl(var(--card));
+}
+
+.pl-toolbox-item small {
+  font-size: var(--text-caption);
+  color: hsl(var(--muted-foreground));
+}
+
+.pl-toolbox-item .pl-learning-tag {
+  margin-top: 2px;
+  padding: 0 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  line-height: 16px;
+}
+
+.pl-inspector {
+  border-left: 1px solid hsl(var(--border));
+  padding: 16px;
+  max-height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+  height: 100%;
+}
+.pl-inspector .pl-help,
+.pl-inspector .pl-field {
+  font-size: var(--text-body);
+}
+.pl-inspector .pl-field :is(input, select, textarea) {
+  font-size: var(--text-body);
+}
+
+.pl-inspector h3 {
+  font-size: var(--text-title3);
+  margin: 16px 0 6px;
+}
+
+.pl-inspector h4 {
+  font-size: var(--text-caption);
+  margin: 20px 0 8px;
+}
+
+.pl-inspector > .pl-field:first-child {
+  margin-top: 0;
+}
+
+.pl-inspector fieldset {
+  border: 1px solid hsl(var(--border));
+  padding: 10px;
+  border-radius: var(--radius);
+}
+/* A setting is its name, its control and one line of help. Space sets it apart, not a box. */
+.pl-inspector .parameter-field {
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.pl-inspector .parameter-editor {
+  gap: 1.25rem;
+}
+
+.pl-repeat-item {
+  padding: 8px 0;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.pl-repeat-item:last-child {
+  border-bottom: 0;
+}
+
+.pl-number-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pl-number-list > div {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 70px;
+}
+
+.pl-number-list input {
+  max-width: 110px;
+}
+
+.pl-number-list button {
+  padding: 3px 6px;
+}
+
+.pl-feature-order {
+  padding-left: 20px;
+  font-size: var(--text-caption);
+}
+
+.pl-feature-order li {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.pl-feature-order button {
+  float: right;
+  padding: 1px 7px;
+}
+
+.pl-connections {
+  padding-left: 16px;
+  font-size: var(--text-caption);
+}
+
+.pl-connections li {
+  margin: 8px 0;
+}
+
+.pl-connections li > span {
+  overflow-wrap: anywhere;
+}
+
+.pl-connections li > div {
+  display: inline-flex;
+  gap: 3px;
+  float: right;
+}
+
+.pl-connections button {
+  padding: 1px 5px;
+}
+
+/* A pretrained forecaster's checkpoints: name and size, state, and the download. */
+.pl-forecast-models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+}
+
+.pl-forecast-models li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.pl-forecast-model {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pl-forecast-models small {
+  color: hsl(var(--muted-foreground));
+}
+
+.pl-forecast-models li.is-selected strong::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  vertical-align: middle;
+}
+
+.pl-forecast-state {
+  color: hsl(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+.pl-forecast-state.is-ready {
+  color: #15803d;
+}
+
+.dark .pl-forecast-state.is-ready {
+  color: #86efac;
+}
+
+.pl-forecast-state.is-failed {
+  color: #dc2626;
+}
+
+.pl-forecast-models button {
+  padding: 3px 8px;
+}
+
+.pl-forecast-models progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  accent-color: hsl(var(--primary));
+}
+
+.pl-forecast-models .pl-forecast-error {
+  grid-column: 1 / -1;
+  color: #dc2626;
+  overflow-wrap: anywhere;
+}
+
+.pl-lineage {
+  list-style: none;
+  padding: 0;
+  font-size: var(--text-caption);
+}
+
+.pl-lineage li {
+  padding: 6px 0;
+  border-bottom: 1px solid hsl(var(--border));
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.pl-lineage small {
+  color: hsl(var(--muted-foreground));
+  margin-top: 2px;
+}
+
+/* The keys of the canvas: what each does on the left, its keys on the right, in two
+   columns where the window has room for them. */
+.pl-shortcuts {
+  width: min(560px, calc(100vw - 24px));
+  font-size: var(--text-body);
+}
+.pl-shortcut-groups {
+  columns: 2 220px;
+  column-gap: 28px;
+}
+.pl-shortcut-groups section {
+  break-inside: avoid;
+  margin-bottom: 12px;
+}
+.pl-shortcuts h4 {
+  margin: 0 0 4px;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pl-shortcuts dl {
+  margin: 0;
+}
+.pl-shortcuts dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+.pl-shortcuts dd {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  margin: 0;
+}
+.pl-shortcuts kbd {
+  padding: 1px 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pl-shortcuts > .pl-help {
+  margin: 0;
+}
+
+/* Steps chosen together: one row each, which leads to that step's settings. */
+.pl-chosen-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-chosen-steps li {
+  border-bottom: 1px solid hsl(var(--border));
+}
+.pl-inspector .pl-chosen-steps button {
+  display: block;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pl-inspector .pl-chosen-steps button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A step's settings: a head that names the step, three parts to choose from, and the chosen part, which scrolls. */
+.pl-inspector--step {
+  --pl-step-accent: var(--pl-features);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.pl-inspector--step[data-kind="detector"] { --pl-step-accent: var(--pl-scores); }
+.pl-inspector--step[data-kind="calibration"] { --pl-step-accent: var(--pl-p_values); }
+.pl-inspector--step[data-kind="policy"] { --pl-step-accent: var(--pl-decisions); }
+.pl-inspector--step[data-kind="output"] { --pl-step-accent: var(--pl-evidence); }
+.pl-step-head {
+  flex: none;
+  padding: 8px 10px 12px 16px;
+}
+.pl-step-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 32px;
+}
+.pl-step-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--pl-step-accent);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pl-step-kind::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pl-step-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pl-step-accent) 18%, transparent);
+}
+.pl-step-kind.is-off { --pl-step-accent: hsl(var(--muted-foreground)); }
+.pl-step-kind small {
+  font-size: var(--text-caption);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.pl-step-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.pl-step-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The count is the face of a list of every step: the list lies over it, unseen until it opens. */
+.pl-step-jump {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-control);
+}
+.pl-step-jump > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.pl-step-jump select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: var(--text-body);
+}
+.pl-step-jump:hover {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+.pl-step-jump:focus-within {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.pl-inspector :is(.pl-step-bar, .pl-step-title) button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+}
+.pl-inspector :is(.pl-step-bar, .pl-step-title) button:hover:not(:disabled),
+.pl-inspector .pl-step-bar button[aria-expanded="true"] {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+.pl-inspector .pl-step-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.pl-step-title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding-right: 6px;
+}
+.pl-inspector .pl-step-title h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-title3);
+  font-weight: 600;
+  line-height: var(--leading-title3);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.pl-step-title h3:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+  border-radius: var(--radius-control);
+}
+.pl-step-title input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid hsl(var(--input));
+  border-radius: var(--radius-control);
+  background: hsl(var(--background));
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-title3);
+  font-weight: 600;
+}
+.pl-step-operation,
+.pl-step-lede {
+  margin: 0;
+  padding-right: 6px;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+.pl-step-operation {
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+.pl-step-lede {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.pl-step-tabs {
+  display: flex;
+  flex: none;
+  gap: 20px;
+  padding: 0 16px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.pl-inspector .pl-step-tabs button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding: 8px 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pl-inspector .pl-step-tabs button:hover { color: hsl(var(--foreground)); }
+.pl-inspector .pl-step-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--pl-step-accent);
+  color: hsl(var(--foreground));
+}
+.pl-step-tabs button:not([data-tab="data"]) { flex: none; }
+.pl-step-tabs small {
+  min-width: 0;
+  overflow: hidden;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.pl-step-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  scrollbar-width: thin;
+}
+.pl-step-body > :first-child,
+.pl-step-body > .parameter-editor:first-child > :first-child {
+  margin-top: 0;
+}
+.pl-step-body > :last-child { margin-bottom: 0; }
+/* What arrives and what leaves, each under its own small heading. */
+.pl-inspector :is(.pl-step-body, .pl-step-flow) > h4 {
+  margin: 22px 0 8px;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pl-inspector :is(.pl-step-body, .pl-step-flow) > h4:first-child { margin-top: 0; }
+:is(.pl-step-body, .pl-step-flow) > .pl-connections { margin: 0; padding: 0; list-style: none; font-size: var(--text-body); }
+:is(.pl-step-body, .pl-step-flow) > .pl-connections li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+/* What a step can do besides its settings stands apart below them. */
+.pl-step-more {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid hsl(var(--border));
+}
+.pl-feature-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-feature-chips li {
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--muted));
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.pl-feature-chips li.is-more {
+  background: none;
+  color: hsl(var(--muted-foreground));
+  font-family: inherit;
+}
+
+.pl-issue-popover {
+  width: min(360px, calc(100vw - 24px));
+  font-size: var(--text-body);
+}
+.pl-issue-popover ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.pl-issue-popover li > :is(button, span) {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pl-issue-popover li > span {
+  border: 1px dashed hsl(var(--border));
+}
+.pl-issue-status.has-issues {
+  color: hsl(var(--destructive));
+  border-color: color-mix(in srgb, hsl(var(--destructive)) 45%, hsl(var(--border)));
+}
+.pl-toolbox-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pl-field-error {
+  display: block;
+  margin-top: 4px;
+  color: hsl(var(--destructive));
+  font-size: var(--text-caption);
+}
+.pl-field :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: hsl(var(--destructive));
+}
+.pl-issue-status.is-checking {
+  opacity: 0.6;
+}
+/* Warnings never block applying a design: they stay quieter than errors. */
+.pl-issue-status.has-warnings {
+  border-color: color-mix(in srgb, hsl(var(--warning)) 30%, hsl(var(--border)));
+}
+.pl-issue-warnings {
+  color: hsl(var(--warning));
+  font-weight: 400;
+}
+.pl-issue-popover li.is-warning > :is(button, span) {
+  box-shadow: inset 3px 0 0 hsl(var(--warning));
+}
+
+/* Applies to and Result on learned steps. */
+.pl-scope fieldset.pl-field,
+.pl-formula fieldset.pl-field {
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.pl-scope legend,
+.pl-formula legend {
+  padding: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+/* Like the Select features list, the choices grow with the panel, which scrolls. */
+.pl-scope-features {
+  display: grid;
+}
+.pl-scope .parameter-check,
+.pl-formula .parameter-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.pl-scope .parameter-check.is-missing,
+.pl-formula .parameter-check.is-missing {
+  color: #dc2626;
+}
+.pl-scope .parameter-check small,
+.pl-formula .parameter-check small {
+  color: hsl(var(--muted-foreground));
+}
+
+/* Formula and Gate: text in a fixed-width face, with the arriving features to insert. */
+.pl-field textarea.pl-code {
+  font-family: var(--font-mono);
+  line-height: 1.5;
+  min-height: 64px;
+  overflow-wrap: anywhere;
+}
+.pl-formula-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pl-formula-names button {
+  min-height: 28px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.pl-formula-names button:hover {
+  border-color: hsl(var(--ring));
+}
+
+/* Suggestions follow the caret: a list under the formula, chosen with the arrow keys or the pointer. */
+.pl-formula-input {
+  position: relative;
+}
+.pl-formula-input textarea.pl-code {
+  display: block;
+}
+.pl-formula-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 240px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px #0002;
+}
+.pl-formula-suggestions li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.pl-formula-suggestions li.is-active {
+  background: hsl(var(--muted));
+}
+.pl-formula-suggestions code {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pl-formula-suggestions small {
+  min-width: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-weight: 400;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+/* A fix reads as part of its error: one underlined action after the message. */
+.pl-field-error .pl-formula-fix,
+.pl-warning .pl-formula-fix {
+  display: inline;
+  margin: 0 0 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--primary));
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pl-field-error .pl-formula-fix:hover,
+.pl-warning .pl-formula-fix:hover {
+  text-decoration-thickness: 2px;
+}
+.pl-formula-range {
+  margin-top: 0;
+}
+.pl-formula-range span {
+  margin-right: 4px;
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
+/* Under the canvas: the step's head on one line, then what arrives, the settings and what leaves side by side. */
+.pl-settings-panel--drawer {
+  display: flex;
+  flex-direction: column;
+}
+.pl-drawer-grip {
+  position: relative;
+  flex: none;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.pl-drawer-grip::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 3px;
+  border-radius: var(--radius-control);
+  background: hsl(var(--border));
+}
+.pl-drawer-grip:hover::before { background: hsl(var(--muted-foreground) / 0.6); }
+.pl-drawer-grip:focus-visible { outline: none; }
+.pl-drawer-grip:focus-visible::before {
+  left: calc(50% - 28px);
+  width: 56px;
+  background: hsl(var(--ring));
+}
+.pl-settings-panel--drawer .pl-inspector {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border-left: 0;
+}
+.pl-inspector--drawer { container: pl-drawer / inline-size; }
+.pl-inspector--drawer .pl-step-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px 8px 20px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.pl-inspector--drawer .pl-step-bar { display: contents; }
+.pl-inspector--drawer .pl-step-kind { order: 0; margin-right: 0; }
+.pl-inspector--drawer .pl-step-title { order: 1; flex: 0 1 auto; min-width: 0; max-width: 40%; padding-right: 0; }
+.pl-inspector--drawer .pl-step-title:has(input) { flex: 1 1 auto; }
+.pl-inspector--drawer .pl-step-title h3 {
+  overflow: hidden;
+  font-size: var(--text-title3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-inspector--drawer .pl-step-operation { order: 2; flex: none; padding: 0; white-space: nowrap; }
+.pl-inspector--drawer .pl-step-lede {
+  order: 3;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-inspector--drawer .pl-step-controls { order: 4; flex: none; margin-left: auto; }
+.pl-step-columns {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(200px, 292px) minmax(0, 1fr) minmax(200px, 292px);
+  min-height: 0;
+}
+.pl-step-flow {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px 16px;
+  background: color-mix(in srgb, hsl(var(--muted)) 45%, transparent);
+  scrollbar-width: thin;
+}
+.pl-step-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline: 1px solid hsl(var(--border));
+}
+.pl-inspector--drawer .pl-step-tabs { padding: 0 20px; }
+.pl-inspector--drawer .pl-step-body { padding: 14px 20px 16px; }
+/* The settings stand side by side as far as the width allows; what is folded spans the row. */
+.pl-inspector--drawer .pl-step-body .parameter-editor {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  align-items: start;
+  column-gap: 20px;
+}
+.pl-inspector--drawer .pl-step-body .parameter-more { grid-column: 1 / -1; }
+.pl-inspector--drawer .pl-step-body > .pl-field { max-width: 640px; }
+/* A model is filtered and chosen on one line; what is said about it spans the line under them. */
+.pl-inspector--drawer .pl-step-body > .pl-field:has(> input[type="search"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 6px 8px;
+}
+.pl-inspector--drawer .pl-step-body > .pl-field:has(> input[type="search"]) > :not(input, select) {
+  grid-column: 1 / -1;
+}
+/* What a step is told is a line in its colour, not a box within the drawer. */
+.pl-inspector--drawer .pl-step-body > :is(.pl-warning, .pl-open, .pl-error) {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+/* Too narrow for three columns: the settings come first and what flows through follows, in one scroll. */
+@container pl-drawer (max-width: 780px) {
+  .pl-step-columns {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .pl-step-columns > * { flex: none; overflow: visible; }
+  .pl-step-main { order: -1; border-inline: 0; border-bottom: 1px solid hsl(var(--border)); }
+  .pl-step-flow + .pl-step-flow { border-top: 1px solid hsl(var(--border)); }
+  .pl-inspector--drawer .pl-step-lede { display: none; }
+}

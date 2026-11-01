@@ -1,0 +1,36 @@
+[project]
+name = "off-key-tactic-middleware"
+version = "0.1.0"
+description = "Timely Anomaly Communication / Task Instance Control for off-key platform"
+authors = [
+    { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
+    { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
+]
+maintainers = [
+    { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
+    { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
+]
+keywords = ["off-key", "anomaly", "communication", "container", "management"]
+requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Development Status :: 3 - Alpha"
+]
+dependencies = [
+    "off-key-core[web,mail,auth]",
+    "fastapi>=0.115.8",
+    "uvicorn[standard]>=0.24.0",
+    "sqlalchemy>=2.0.38",
+    "bcrypt>=4.0.1",
+    "pydantic-settings>=2.7.1",
+    "paho-mqtt[proxy]>=2.1.0"
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+off-key-core = { workspace = true }

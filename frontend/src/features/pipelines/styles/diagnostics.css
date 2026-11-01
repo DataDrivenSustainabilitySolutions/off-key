@@ -1,0 +1,180 @@
+.pl-diagnostics {
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  padding: 18px;
+  margin: 18px 0;
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+
+.pl-diagnostics h3 {
+  font-size: var(--text-body);
+  margin: 0 0 10px;
+}
+
+.pl-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 20px;
+  margin: 15px 0;
+}
+
+.pl-metrics > div {
+  min-width: 0;
+}
+
+.pl-metrics dt {
+  font-size: var(--text-caption);
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+
+.pl-metrics dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pl-switch {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0;
+}
+
+.pl-switch button[aria-pressed="true"] {
+  background: hsl(var(--muted));
+  border-color: hsl(var(--primary));
+}
+
+.pl-sample {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: top;
+  width: calc(50% - 8px);
+  margin: 8px 8px 8px 0;
+  padding: 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  gap: 6px;
+}
+
+.pl-sample > strong {
+  font-size: var(--text-caption);
+  color: hsl(var(--muted-foreground));
+}
+
+.pl-sample dl {
+  margin: 0;
+}
+
+.pl-sample dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pl-sample dt {
+  overflow-wrap: anywhere;
+}
+
+.pl-sample dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-history ul {
+  padding-left: 16px;
+  line-height: 2;
+}
+
+.pl-history a {
+  text-decoration: underline;
+}
+
+/* Each detector's part in a sampled observation of combined detectors. */
+.pl-observed-detectors {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.pl-observed-detectors table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.pl-observed-detectors th,
+.pl-observed-detectors td {
+  padding: 4px 6px;
+  border-bottom: 1px solid hsl(var(--border));
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pl-observed-detectors thead th {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+.pl-observed-detectors tbody th button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: hsl(var(--primary));
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* A run's lifecycle, newest first; the tone marks what needs attention. */
+.pl-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+}
+.pl-timeline-head .pl-help {
+  margin: 0;
+}
+.pl-timeline-ended {
+  margin: 8px 0;
+  color: hsl(var(--destructive));
+}
+.pl-timeline-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-timeline-entry {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, auto) minmax(0, 1fr);
+  gap: 12px;
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid hsl(var(--border));
+}
+.pl-timeline-entry time {
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+.pl-timeline-entry p {
+  margin: 2px 0 0;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+.pl-timeline-entry--positive {
+  border-left-color: hsl(var(--primary));
+}
+.pl-timeline-entry--warning {
+  border-left-color: hsl(var(--warning));
+}
+.pl-timeline-entry--danger {
+  border-left-color: hsl(var(--destructive));
+}
+@media (max-width: 640px) {
+  .pl-timeline-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

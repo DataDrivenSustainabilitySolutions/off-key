@@ -215,19 +215,24 @@ def design(strategy, steps, edges, *, last, slots=("a", "b")):
     detector, policy = DETECTORS[strategy]
     return PipelineDefinition.model_validate(
         {
-            "strategy": strategy,
             "input_slots": [{"id": slot, "label": slot.title()} for slot in slots],
             "nodes": [
                 {"id": "input", "kind": "source", "component": "source.aligned"},
                 *steps,
                 {"id": "model", "kind": "detector", "component": detector},
+                {
+                    "id": "calibrate",
+                    "kind": "calibration",
+                    "component": "calibrate.fixed_split",
+                },
                 {"id": "policy", "kind": "policy", "component": policy},
                 {"id": "output", "kind": "output", "component": "output.evidence"},
             ],
             "edges": [
                 *edges,
                 {"source": last, "target": "model"},
-                {"source": "model", "target": "policy"},
+                {"source": "model", "target": "calibrate"},
+                {"source": "calibrate", "target": "policy"},
                 {"source": "policy", "target": "output"},
             ],
             "settings": {"training_window_size": 20, "calibration_window_size": 5},

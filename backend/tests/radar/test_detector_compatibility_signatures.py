@@ -1,8 +1,8 @@
 """Pin the hashes that decide whether a saved detector state may be restored.
 
 A changed digest silently discards every checkpoint written by the previous
-release, so each one is a literal here. They last changed when last-known-value
-alignment replaced the strict barrier, which changes every monitor's input.
+release, so each one is a literal here. They last changed when designs were
+stored as schema 2 only, which changes every design's fingerprint.
 """
 
 import json
@@ -56,14 +56,14 @@ def _pipeline():
 def test_static_detector_schema_signature_is_unchanged():
     assert (
         StaticConformalDetectionService._build_schema_signature_from_config(_static())
-        == "d2c81cd9dabe0eba38bea6024e9b21be44eca72119c4af39cb7e1cbac7c2de03"
+        == "09c9662aff6b0820a73bbdb94b61778479febc5cd8a6e32e3c32618bbfc55011"
     )
 
 
 def test_adaptive_detector_schema_signature_requires_relearning_on_upgrade():
     # Includes the installed Aberrant version: an upgrade invalidates states.
     assert AdaptiveStreamDetectionService._build_schema_signature(_adaptive()) == (
-        "cc1ca247e4ab425bc0ca1605284c0f739b78390e282dab404189427bf420c34d"
+        "752abeb3cccb0411958066ab856657d0a786f6998310f02eb5c2b34c042d71fa"
     )
 
 
@@ -80,10 +80,10 @@ def test_checkpoint_fingerprints_preserve_static_and_upgrade_adaptive():
     }
 
     assert fingerprints == {
-        "static": "637ffafe60e52e798353308ea399d5212063dc73a7457ceaea6e76c66103340a",
+        "static": "8c439a10e74dc1900e53dce80a366d2a0e871b36586cea01cbdeb019fa38ac46",
         # The explicit library version is the migration boundary: 1.5.0 -> 2.0.0.
-        "adaptive": "b191f929f67ad9a1cdf9bce64f9fe987e8326275cfe02e07ebd58d7c3e254865",
-        "pipeline": "2836dbeed6e86737c1b6a205d39947f3448a004d8ad3d1cb25a66cf737a7b909",
+        "adaptive": "470baa6cc1e43a07d79fa0a90c368d8edbb3bd0b23de1650137de2a357de618e",
+        "pipeline": "37503943b07ed3df557576be5aade82a0e05a705d35928a8e98293d72985f7f0",
     }
 
 

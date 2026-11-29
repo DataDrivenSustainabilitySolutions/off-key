@@ -1291,19 +1291,13 @@ A service that hangs is left alone for
 15 seconds after a slow failure. A service that does not offer the checkpoint
 ends the run (`FatalExecutionError`), because no later value could be scored.
 
-Schema 1 designs are read as schema 2: `upgrade()` moves the policy's inputs onto
-a `calibrate.fixed_split` step and its `fusion` onto that step, and drops the
-stored strategy. A design holds 65 nodes and 129 edges, the calibration step and
-its edge into the policy included; a schema 1 design is held to its own 64 and
-128 before the step is added. The serializer writes `downgrade()`, the schema 1
-form with the strategy its learned steps share, whenever a design has one: a
-single fixed split in front of the policy and learned steps that all learn one
-way. Stored designs and fingerprints therefore do not change. The editor reads
-and writes schema 2: every response that carries a design for the editor
-(`EditorDefinition`) serializes `editor_form()`, the upgraded design without a
-strategy, and the catalog serves schema 2 components and templates, with the
-calibration step, its ports and each calibration method's `family`, `coverage`
-and `reference`. Validation reports list the calibration step like any other.
+Designs are schema 2, stored and served as the editor holds them: no lane, and
+the detectors feed a calibration step, which feeds the policy and holds the
+`fusion` setting. A design holds 65 nodes and 129 edges, the calibration step
+and its edge into the policy included. The catalog serves the components and
+templates with the calibration step, its ports and each calibration method's
+`family`, `coverage` and `reference`. Validation reports list the calibration
+step like any other.
 
 The compiler checks schema 2 designs by learning mode instead of by lane
 (`_validate_learning`):
@@ -1337,8 +1331,7 @@ it directly, and a score at or above its `value` alarms. It suits a rule, whose
 score means what it says. `derive_monitoring_config` gives the run a
 `FixedThresholdConfig` (`mode: fixed`), and the adaptive service skips
 calibration: a rule scores from its first observation, a learning detector after
-its warm-up. Such a design stays schema 2 when written, since schema 1 reads a
-policy without a calibration step as one behind a fixed split.
+its warm-up.
 
 A rule detector is the component `rule.score` (`RULE_DETECTOR`). It learns
 nothing, so its learning is `none`, and it scores every observation as it
@@ -1362,8 +1355,7 @@ leaves it out: a rule needs a step before it, and the deployment rehearsal
 expects settings for every model that field discovery lists.
 
 No design stores a lane. `PipelineDefinition.lane` is derived: the strategy all
-a design's learned steps share, or none. Routing and the schema 1 written form
-use it; the compiler does not.
+a design's learned steps share, or none. Routing uses it; the compiler does not.
 
 `derive_monitoring_config` follows the policy: the martingale gives static
 baseline settings, the score threshold adaptive stream settings named after the

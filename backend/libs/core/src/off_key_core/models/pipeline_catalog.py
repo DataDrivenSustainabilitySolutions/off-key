@@ -635,6 +635,7 @@ def pipeline_catalog(authoring_enabled: bool = False) -> PipelineCatalog:
             "input",
             *(item["id"] for item in lags),
             "detector",
+            "calibrate",
             "policy",
             "output",
         ]
@@ -648,6 +649,11 @@ def pipeline_catalog(authoring_enabled: bool = False) -> PipelineCatalog:
                         "id": "detector",
                         "kind": "detector",
                         "component": f"detector:{detector}",
+                    },
+                    {
+                        "id": "calibrate",
+                        "kind": "calibration",
+                        "component": FIXED_SPLIT,
                     },
                     {"id": "policy", "kind": "policy", "component": f"policy.{policy}"},
                     {"id": "output", "kind": "output", "component": "output.evidence"},

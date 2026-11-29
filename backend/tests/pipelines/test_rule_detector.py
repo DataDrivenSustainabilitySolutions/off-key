@@ -159,9 +159,7 @@ def test_a_design_of_rule_detectors_runs_on_the_stream():
     alone = rule_definition()
 
     assert alone.lane == "adaptive_stream"
-    # It is still written as the schema 1 design it can be, and reads back the same.
     written = alone.model_dump(mode="json")
-    assert (written["schema_version"], written["strategy"]) == (1, "adaptive_stream")
     assert (
         compile_pipeline(PipelineDefinition.model_validate(written)).fingerprint
         == compile_pipeline(alone).fingerprint

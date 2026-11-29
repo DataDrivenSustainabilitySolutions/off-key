@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from off_key_core.models.pipelines import compile_pipeline, execution_fingerprint
+from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.pipelines import (
     BoundInput,
     PipelineDefinition,
@@ -87,6 +88,7 @@ def adaptive_pipeline_config(
                 "component": f"detector:{model}",
                 "params": params,
             },
+            {"id": "calibrate", "kind": "calibration", "component": FIXED_SPLIT},
             {
                 "id": "policy",
                 "kind": "policy",
@@ -99,14 +101,14 @@ def adaptive_pipeline_config(
     edges.extend(
         [
             {"source": "joined" if branched else "input", "target": "model"},
-            {"source": "model", "target": "policy"},
+            {"source": "model", "target": "calibrate"},
+            {"source": "calibrate", "target": "policy"},
             {"source": "policy", "target": "output"},
         ]
     )
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             {
-                "strategy": "adaptive_stream",
                 "input_slots": [{"id": key, "label": key.title()} for key in slots],
                 "nodes": nodes,
                 "edges": edges,

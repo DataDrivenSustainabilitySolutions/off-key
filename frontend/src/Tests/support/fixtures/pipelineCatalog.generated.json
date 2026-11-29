@@ -6893,7 +6893,9 @@
       "id": "calibrate",
       "kind": "calibration",
       "component": "calibrate.fixed_split",
-      "params": {}
+      "contract_version": 1,
+      "params": {},
+      "label": null
      },
      {
       "id": "policy",
@@ -6942,13 +6944,13 @@
       "order": 0
      },
      {
-      "source": "policy",
-      "target": "output",
+      "source": "calibrate",
+      "target": "policy",
       "order": 0
      },
      {
-      "source": "calibrate",
-      "target": "policy",
+      "source": "policy",
+      "target": "output",
       "order": 0
      }
     ],
@@ -7046,7 +7048,9 @@
       "id": "calibrate",
       "kind": "calibration",
       "component": "calibrate.fixed_split",
-      "params": {}
+      "contract_version": 1,
+      "params": {},
+      "label": null
      },
      {
       "id": "policy",
@@ -7085,13 +7089,13 @@
       "order": 0
      },
      {
-      "source": "policy",
-      "target": "output",
+      "source": "calibrate",
+      "target": "policy",
       "order": 0
      },
      {
-      "source": "calibrate",
-      "target": "policy",
+      "source": "policy",
+      "target": "output",
       "order": 0
      }
     ],

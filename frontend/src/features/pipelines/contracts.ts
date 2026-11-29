@@ -19,11 +19,11 @@ export type PipelineNode = Omit<Wire.PipelineNode, "params"> & {
   params: Record<string, JsonValue>;
 };
 export type PipelineEdge = Required<Wire.PipelineEdge>;
-/** A design as the editor holds it: schema 2, where each step says how it learns and a
- * calibration step sits between the detectors and the policy. It has no strategy. */
+/** A design as the editor holds it, where each step says how it learns and a
+ * calibration step sits between the detectors and the policy. */
 export type PipelineDefinition = Omit<
   Wire.PipelineDefinition,
-  "nodes" | "edges" | "settings" | "input_slots" | "strategy"
+  "nodes" | "edges" | "settings" | "input_slots"
 > & {
   nodes: PipelineNode[];
   edges: PipelineEdge[];
@@ -93,11 +93,8 @@ export type PipelineServiceView = Omit<
 export function normalizeDefinition(
   definition: Wire.PipelineDefinition,
 ): PipelineDefinition {
-  // A strategy written with an older design is read by the server and means nothing here.
-  const rest = { ...definition };
-  delete rest.strategy;
   return {
-    ...rest,
+    ...definition,
     schema_version: 2,
     input_slots: definition.input_slots ?? [],
     nodes: (definition.nodes ?? []).map((node) => ({

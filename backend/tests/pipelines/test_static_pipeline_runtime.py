@@ -50,6 +50,7 @@ def execution(*, projection=False, scaler="static.standard_scaler"):
             component="detector:pyod_iforest",
             params={"n_estimators": 10},
         ),
+        dict(id="calibrate", kind="calibration", component="calibrate.fixed_split"),
         dict(id="policy", kind="policy", component="policy.martingale"),
         dict(id="output", kind="output", component="output.evidence"),
     ]
@@ -62,7 +63,8 @@ def execution(*, projection=False, scaler="static.standard_scaler"):
             ("scale", "merge", 0),
             ("raw", "merge", 1),
             ("merge", "model", 0),
-            ("model", "policy", 0),
+            ("model", "calibrate", 0),
+            ("calibrate", "policy", 0),
             ("policy", "output", 0),
         ]
     ]
@@ -83,7 +85,6 @@ def execution(*, projection=False, scaler="static.standard_scaler"):
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             dict(
-                strategy="static_baseline",
                 input_slots=[
                     dict(id="z", label="Temperature"),
                     dict(id="a", label="Power"),
@@ -282,6 +283,7 @@ def parallel_pca_execution(*, warm_up, width=1):
                 component="detector:aberrant_online_isolation_forest",
                 params={"n_trees": 4, "max_leaf_samples": 4},
             ),
+            dict(id="calibrate", kind="calibration", component="calibrate.fixed_split"),
             dict(id="policy", kind="policy", component="policy.quantile"),
             dict(id="output", kind="output", component="output.evidence"),
         ]
@@ -290,7 +292,8 @@ def parallel_pca_execution(*, warm_up, width=1):
         dict(source=left, target=right)
         for left, right in (
             ("merge", "model"),
-            ("model", "policy"),
+            ("model", "calibrate"),
+            ("calibrate", "policy"),
             ("policy", "output"),
         )
     )
@@ -298,7 +301,6 @@ def parallel_pca_execution(*, warm_up, width=1):
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             dict(
-                strategy="adaptive_stream",
                 input_slots=[dict(id=slot, label=slot) for slot in slots],
                 nodes=nodes,
                 edges=edges,

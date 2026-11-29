@@ -1,6 +1,6 @@
 """Monitors from before pipelines are removed; pipeline monitors and catalogues stay."""
 
-from off_key_core.db.migrate import apply_migrations
+from off_key_core.db.migrate import apply_migrations, migration_files
 from off_key_core.db.models import (
     MonitoringPipeline,
     MonitoringService,
@@ -14,8 +14,11 @@ MIGRATION = "008_pipeline_runs_only.sql"
 
 
 def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
+    migrations = migration_files()
     with disposable_database.begin() as connection:
-        apply_migrations(connection)
+        apply_migrations(
+            connection, {k: v for k, v in migrations.items() if k < MIGRATION}
+        )
     with disposable_database.begin() as connection:
         connection.execute(
             text(
@@ -23,10 +26,6 @@ def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
                 "ALTER COLUMN execution DROP NOT NULL, "
                 "ALTER COLUMN revision_id DROP NOT NULL"
             )
-        )
-        connection.execute(
-            text("DELETE FROM off_key_schema_migrations WHERE version = :version"),
-            {"version": MIGRATION},
         )
         session = Session(bind=connection)
         session.add_all(
@@ -65,7 +64,10 @@ def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
         )
         session.flush()
     with disposable_database.begin() as connection:
-        assert apply_migrations(connection)["applied"] == [MIGRATION]
+        applied = apply_migrations(
+            connection, {k: v for k, v in migrations.items() if k <= MIGRATION}
+        )["applied"]
+    assert applied == [MIGRATION]
     with disposable_database.connect() as connection:
         services = connection.scalars(text("SELECT id FROM services")).all()
         runs = connection.execute(

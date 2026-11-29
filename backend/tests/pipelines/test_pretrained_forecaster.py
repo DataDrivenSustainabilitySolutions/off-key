@@ -147,7 +147,7 @@ def test_timestral_rejects_settings_it_does_not_have(params):
         validate_adaptive_model_params(TIMESTRAL, params)
 
 
-def test_timestral_in_a_stored_design_runs_as_an_adaptive_stream():
+def test_timestral_in_a_design_runs_as_an_adaptive_stream():
     data = template("adaptive_stream").model_dump(mode="json")
     detector = next(node for node in data["nodes"] if node["kind"] == "detector")
     detector["component"] = TIMESTRAL
@@ -161,12 +161,6 @@ def test_timestral_in_a_stored_design_runs_as_an_adaptive_stream():
         TIMESTRAL,
     )
     assert monitoring.model_params["lead"] == 2
-
-    # A strategy written with an older design is read and then ignored.
-    data["strategy"] = "static_baseline"
-    relabelled = PipelineDefinition.model_validate(data)
-    assert validate_pipeline(relabelled).valid
-    assert derive_monitoring_config(relabelled) == monitoring
 
 
 def test_timestral_reads_one_feature_and_sits_beside_other_detectors():

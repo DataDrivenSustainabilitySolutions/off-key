@@ -28,7 +28,6 @@ from off_key_core.models.pipelines import (
     validate_pipeline,
 )
 from off_key_core.schemas.pipeline_versions import derived_strategy
-from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
 from off_key_mqtt_radar.calibration_catalog import generate_calibration_catalog
 
@@ -303,12 +302,8 @@ def test_a_method_that_tracks_the_boundary_itself_needs_no_window():
     assert result.valid and result.issues == []
 
 
-def test_a_design_stored_with_a_strategy_can_take_a_step_that_adapts():
-    stored = fused_definition("adaptive_stream", fusion="mean", quantile=0.99)
-    written = stored.model_dump(mode="json")
-    assert written["strategy"] == "adaptive_stream"
-    definition = PipelineDefinition.model_validate(written)
-    assert definition.strategy is None
+def test_a_design_of_one_lane_can_take_a_step_that_adapts():
+    definition = fused_definition("adaptive_stream", fusion="mean", quantile=0.99)
     for node in definition.nodes:
         if node.kind == "calibration":
             node.component, node.params = "calibrate.aci", {"alpha": 0.2}
@@ -316,7 +311,6 @@ def test_a_design_stored_with_a_strategy_can_take_a_step_that_adapts():
             node.component, node.params = "policy.exceedance", {}
 
     assert issues(definition) == []
-    assert definition.model_dump(mode="json")["strategy"] is None
 
 
 @pytest.mark.parametrize(

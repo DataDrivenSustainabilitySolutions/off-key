@@ -33,6 +33,9 @@ APPLIED_CHECKSUMS = {
     "008_pipeline_runs_only.sql": (
         "36386d54aa53717b49c1608588c7a63638a1b12f7f73d18758f3116f1f84f9f5"
     ),
+    "009_schema_2_designs.sql": (
+        "4a748e5af48b0fbdbb29ed91dba332b1989b78d741442f1fd5c29107bc64b19b"
+    ),
 }
 
 

@@ -82,7 +82,6 @@ def execution(
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             {
-                "strategy": strategy,
                 "input_slots": [{"id": slot, "label": slot.title()} for slot in SLOTS],
                 "nodes": [
                     {"id": "input", "kind": "source", "component": "source.aligned"},
@@ -101,6 +100,11 @@ def execution(
                         "component": detector,
                         "params": params,
                     },
+                    {
+                        "id": "calibrate",
+                        "kind": "calibration",
+                        "component": "calibrate.fixed_split",
+                    },
                     {"id": "policy", "kind": "policy", "component": policy},
                     {"id": "output", "kind": "output", "component": "output.evidence"},
                 ],
@@ -110,7 +114,8 @@ def execution(
                         for source, target in pairwise(ids)
                     ),
                     {"source": ids[-1], "target": "model"},
-                    {"source": "model", "target": "policy"},
+                    {"source": "model", "target": "calibrate"},
+                    {"source": "calibrate", "target": "policy"},
                     {"source": "policy", "target": "output"},
                 ],
                 "settings": {

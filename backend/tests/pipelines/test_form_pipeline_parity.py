@@ -5,6 +5,7 @@ from itertools import pairwise
 import numpy as np
 import pytest
 from off_key_core.models.pipelines import form_inputs, lower_form_monitor
+from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.radar import FormMonitorConfig
 from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
 from off_key_mqtt_radar.service import RadarService
@@ -135,6 +136,7 @@ def test_incremental_pca_pipeline_warms_the_projection_before_the_model():
 SLOTS = [{"id": "input_1", "label": "L1"}, {"id": "input_2", "label": "L2"}]
 SOURCE = {"id": "input", "kind": "source", "component": "source.aligned"}
 OUTPUT = {"id": "output", "kind": "output", "component": "output.evidence"}
+CALIBRATE = {"id": "calibrate", "kind": "calibration", "component": FIXED_SPLIT}
 
 
 def lowered(form):
@@ -163,6 +165,7 @@ def test_static_form_lowers_to_a_martingale_graph():
                     "random_state": 42,
                 },
             },
+            CALIBRATE,
             {
                 "id": "policy",
                 "kind": "policy",
@@ -186,7 +189,7 @@ def test_static_form_lowers_to_a_martingale_graph():
             },
             OUTPUT,
         ],
-        "edges": chain("input", "detector", "policy", "output"),
+        "edges": chain("input", "detector", "calibrate", "policy", "output"),
         "settings": {"training_window_size": 60, "calibration_window_size": 20},
     }
 
@@ -194,7 +197,6 @@ def test_static_form_lowers_to_a_martingale_graph():
 def test_adaptive_form_lowers_steps_in_order_and_renames_incremental_pca():
     pca = {"type": "incremental_pca", "n_components": 2, "warm_up": 30, "tol": 1e-7}
     assert lowered(adaptive_form(STANDARD, pca)) == {
-        "strategy": "adaptive_stream",
         "input_slots": SLOTS,
         "nodes": [
             SOURCE,
@@ -230,6 +232,7 @@ def test_adaptive_form_lowers_steps_in_order_and_renames_incremental_pca():
                     "window_size": 2048,
                 },
             },
+            CALIBRATE,
             {
                 "id": "policy",
                 "kind": "policy",
@@ -239,7 +242,13 @@ def test_adaptive_form_lowers_steps_in_order_and_renames_incremental_pca():
             OUTPUT,
         ],
         "edges": chain(
-            "input", "transform_1", "transform_2", "detector", "policy", "output"
+            "input",
+            "transform_1",
+            "transform_2",
+            "detector",
+            "calibrate",
+            "policy",
+            "output",
         ),
         "settings": {"training_window_size": 40, "calibration_window_size": 20},
     }

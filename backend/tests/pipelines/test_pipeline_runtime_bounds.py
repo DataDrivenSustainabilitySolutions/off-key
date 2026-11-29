@@ -18,15 +18,14 @@ pytestmark = pytest.mark.radar_integration
 
 @pytest.mark.parametrize(
     "workload,edges",
-    [("maximum_edges", 128), pytest.param("maximum_width", 63, marks=pytest.mark.slow)],
+    [("maximum_edges", 129), pytest.param("maximum_width", 64, marks=pytest.mark.slow)],
 )
 def test_maximum_graph_executes_once_per_node_with_observation_equivalence(
     workload, edges
 ):
     execution = build_workload(workload, trees=2)
-    # The schema 1 form: the policy still combines the detectors.
     design = execution.definition.model_dump()
-    assert len(design["nodes"]) == 64
+    assert len(design["nodes"]) == 65
     assert len(design["edges"]) == edges
     assert len(execution.bindings) == 100
     values = observations(100, 128, seed=42)
@@ -115,7 +114,6 @@ def test_readiness_reasons_and_dependencies_stay_bounded_at_graph_limits(charact
         node.id: node.id + "x" * (100 - len(node.id))
         for node in execution.definition.nodes
     }
-    # The stored form, as this runtime reports it: the policy reads the detectors.
     design = execution.definition.model_dump()
     parents = {
         identifiers[node["id"]]: tuple(
@@ -143,7 +141,9 @@ def test_readiness_reasons_and_dependencies_stay_bounded_at_graph_limits(charact
     )
     snapshot = diagnostics.snapshot()
     assert len(json.dumps(snapshot, allow_nan=False).encode()) <= 128 * 1024
-    assert sum(len(node["blocked_by"]) for node in snapshot["nodes"].values()) == 128
+    # The calibration step reports with its own runtime, so neither its input
+    # nor the policy's wire from it blocks a node here.
+    assert sum(len(node["blocked_by"]) for node in snapshot["nodes"].values()) == 127
     for identifier in diagnostics.nodes:
         diagnostics.fail(identifier, RuntimeError(character * 10_000))
     snapshot = diagnostics.snapshot()

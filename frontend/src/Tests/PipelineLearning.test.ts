@@ -85,12 +85,6 @@ const nodes = (definition: ReturnType<typeof continuous>) =>
   Object.fromEntries(definition.nodes.map((node) => [node.id, node]));
 
 describe("a design without a strategy", () => {
-  it("drops a strategy written with an older design", () => {
-    const read = normalizeDefinition({ strategy: "static_baseline", nodes: [] });
-    expect("strategy" in read).toBe(false);
-    expect(read.schema_version).toBe(2);
-  });
-
   it("says how its detectors learn", () => {
     expect(detectorLearning(continuous(), components)).toEqual(["online"]);
     expect(learningSummary(continuous(), components)).toBe("Learns continuously");

@@ -40,7 +40,6 @@ def definition(strategy, steps, edges, *, last):
     detector, params = DETECTORS[strategy]
     return PipelineDefinition.model_validate(
         {
-            "strategy": strategy,
             "input_slots": [{"id": slot, "label": slot.title()} for slot in SLOTS],
             "nodes": [
                 {"id": "input", "kind": "source", "component": "source.aligned"},
@@ -51,13 +50,19 @@ def definition(strategy, steps, edges, *, last):
                     "component": detector,
                     "params": params,
                 },
+                {
+                    "id": "calibrate",
+                    "kind": "calibration",
+                    "component": "calibrate.fixed_split",
+                },
                 {"id": "policy", "kind": "policy", "component": POLICIES[strategy]},
                 {"id": "output", "kind": "output", "component": "output.evidence"},
             ],
             "edges": [
                 *edges,
                 {"source": last, "target": "model"},
-                {"source": "model", "target": "policy"},
+                {"source": "model", "target": "calibrate"},
+                {"source": "calibrate", "target": "policy"},
                 {"source": "policy", "target": "output"},
             ],
             "settings": {"training_window_size": 20, "calibration_window_size": 5},
@@ -165,16 +170,16 @@ def features(design):
 # scope settings existed. Scope settings at their defaults must never change them.
 PINNED = {
     ("template", "static_baseline"): (
-        "a7b976c0d7beb1cce6651a92fc8e1644abb9dba949979faebaa4ed87b23f59ad"
+        "049cb1760f95d4eec24b80194a5f5c682ecf28dd5110b701411ef72f773e6535"
     ),
     ("template", "adaptive_stream"): (
-        "a0e91b29fed300bf2a6326395227befcb56cd1ee830231e9c2d918776dcfe22f"
+        "0f7ec256dc4f59da88307458bd9ae3d886915e816ffedcff673f513da4fe3587"
     ),
     ("branched", "static_baseline"): (
-        "9b7ed493e229e4cd1f5e99ad4307031af96dd461238a0ebbe6f86331cd86caa0"
+        "bed3968df56fb4b6672682232eae9cccac74c4439193e83084ec61c0ac3d2a97"
     ),
     ("branched", "adaptive_stream"): (
-        "f78247a2a8df077e99515c28dce04dfac45627c33ac3230ad7fb732632f91cde"
+        "44a6be847a9f78c819c3d2223a4cdea14d50eee811724caa06b5dcd6cef06412"
     ),
 }
 

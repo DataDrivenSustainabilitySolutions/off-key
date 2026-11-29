@@ -8,7 +8,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    WrapSerializer,
     field_validator,
     model_serializer,
     model_validator,
@@ -18,14 +17,7 @@ from off_key_core.utils.json_budget import fits_json_budget
 
 from .collection_policy import CollectionPolicy
 from .forecast import ForecastModelInfo
-from .pipeline_versions import (
-    Learning,
-    Strategy,
-    derived_strategy,
-    downgrade,
-    editor_form,
-    upgrade,
-)
+from .pipeline_versions import Learning, Strategy, derived_strategy
 from .public_names import public
 
 # The one monitoring-strategy vocabulary; forms, pipelines and RADAR share it.
@@ -140,65 +132,24 @@ class PipelineSettings(PipelineModel):
 
 
 class PipelineDefinition(PipelineModel):
-    """A monitoring design; held as schema 2, written as schema 1 when it can be.
+    """A monitoring design.
 
     A design has no lane of its own: how it runs follows from how its steps
-    learn. ``strategy`` is read from schema 1 designs and then dropped. The
-    schema 1 form that is written carries the lane the steps share, which is
-    what a schema 1 design stored, so stored designs and fingerprints stay as
-    they were.
+    learn, and a calibration step sits between the detectors and the alarm
+    policy.
     """
 
-    schema_version: Literal[1, 2] = 1
-    strategy: PipelineStrategy | None = None
+    schema_version: Literal[2] = 2
     input_slots: list[InputSlot] = Field(default_factory=list, max_length=100)
-    # Drafts intentionally allow incomplete/disconnected graphs. The limits
-    # count the calibration step and its connection into the policy, which
-    # schema 1 designs did not have: 64 nodes and 128 edges of their own.
+    # Drafts intentionally allow incomplete/disconnected graphs.
     nodes: list[PipelineNode] = Field(default_factory=list, max_length=65)
     edges: list[PipelineEdge] = Field(default_factory=list, max_length=129)
     settings: PipelineSettings = Field(default_factory=PipelineSettings)
-
-    @model_validator(mode="after")
-    def upgrade_schema_1(self) -> "PipelineDefinition":
-        """Read a schema 1 design as schema 2, after its own limits held."""
-        if self.schema_version == 1:
-            if len(self.nodes) > 64:
-                raise ValueError("A schema 1 design has at most 64 nodes")
-            if len(self.edges) > 128:
-                raise ValueError("A schema 1 design has at most 128 edges")
-            data = upgrade(
-                {"schema_version": 1, "nodes": self.nodes, "edges": self.edges}
-            )
-            self.schema_version = 2
-            self.nodes = [PipelineNode.model_validate(item) for item in data["nodes"]]
-            self.edges = [PipelineEdge.model_validate(item) for item in data["edges"]]
-        self.strategy = None
-        return self
 
     @property
     def lane(self) -> PipelineStrategy | None:
         """The lane all the design's learned steps share, if they share one."""
         return derived_strategy([node.model_dump() for node in self.nodes])
-
-    @model_serializer(mode="wrap")
-    def schema_1_when_possible(self, handler, info):
-        data = downgrade(handler(self))
-        if info.exclude_defaults and data.get("schema_version") == 1:
-            # Schema 1's own defaults, as a schema 1 design always left them out.
-            data.pop("schema_version")
-            if data.get("strategy") == "static_baseline":
-                data.pop("strategy")
-        return data
-
-
-def _editor_form(definition: "PipelineDefinition", handler):
-    return editor_form(handler(definition))
-
-
-# A design in a response the editor reads: always schema 2, with its
-# calibration step and without a lane.
-EditorDefinition = Annotated[PipelineDefinition, WrapSerializer(_editor_form)]
 
 
 class CanvasPosition(PipelineModel):
@@ -535,7 +486,7 @@ class PipelineValidationReport(PipelineModel):
 
     valid: bool
     issues: list[PipelineIssue] = Field(default_factory=list)
-    definition: EditorDefinition | None
+    definition: PipelineDefinition | None
     order: list[str] = Field(default_factory=list)
     features: dict[str, list[FeatureDescription]] = Field(default_factory=dict)
     fingerprint: str | None = None
@@ -692,7 +643,7 @@ class PipelineComponent(PipelineModel):
 class PipelineTemplate(PipelineModel):
     id: str
     name: str
-    definition: EditorDefinition
+    definition: PipelineDefinition
     layout: PipelineLayout
 
 
@@ -818,7 +769,7 @@ class PipelineRevisionSummary(PipelineModel):
 
 
 class PipelineRevisionView(PipelineRevisionSummary):
-    definition: EditorDefinition
+    definition: PipelineDefinition
 
 
 class PipelineRevisionPage(PipelineModel):
@@ -865,7 +816,7 @@ class PipelineView(PipelineModel):
     archived: bool
     is_template: bool = True
     version: int
-    draft: EditorDefinition
+    draft: PipelineDefinition
     layout: PipelineLayout
     revisions: list[PipelineRevisionSummary] = Field(
         default_factory=list, max_length=100
@@ -1069,7 +1020,7 @@ class PipelineProposalSummary(PipelineModel):
 
 
 class PipelineProposalView(PipelineProposalSummary):
-    definition: EditorDefinition
+    definition: PipelineDefinition
     layout: PipelineLayout
     bindings: dict[str, str]
 
@@ -1247,7 +1198,7 @@ class PipelineRunExecution(_RunProjection):
     """What a run executes: its definition and the readings bound to it."""
 
     schema_version: Literal[1] = 1
-    definition: EditorDefinition
+    definition: PipelineDefinition
     bindings: list[PipelineRunInput]
     revision_id: str
     run_id: str
@@ -1340,7 +1291,7 @@ class PipelineServiceView(PipelineModel):
         default=None,
         **public("history_next_monitor_id", "history_next_service_id"),
     )
-    definition: EditorDefinition
+    definition: PipelineDefinition
     layout: PipelineLayout
     validation: PipelineValidationReport | None = None
 

@@ -28,7 +28,8 @@ def maximum_definition():
     definition["edges"] = [
         *edges,
         {"source": previous, "target": "detector"},
-        {"source": "detector", "target": "policy"},
+        {"source": "detector", "target": "calibrate"},
+        {"source": "calibrate", "target": "policy"},
         {"source": "policy", "target": "output"},
     ]
     return PipelineDefinition.model_validate(definition)

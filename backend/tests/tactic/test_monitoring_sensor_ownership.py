@@ -107,7 +107,7 @@ async def test_sensor_claim_stays_reserved_until_reconciliation_confirms_stop():
         container_name="radar-dead",
         container_id="missing-container",
         mqtt_topic=["telemetry/charger-1/L1"],
-        status=True,
+        active=True,
         operational_status={},
         operational_stage="operational",
         operational_updated_at=None,
@@ -122,7 +122,6 @@ async def test_sensor_claim_stays_reserved_until_reconciliation_confirms_stop():
             container_name="radar-replacement",
         )
 
-    assert stale_service.status is True
     service.workloads.get_status_and_labels.assert_not_awaited()
 
 
@@ -136,7 +135,7 @@ async def test_unverified_or_starting_workload_keeps_sensor_claim(workload_statu
         stop_requested_at=None,
         desired_state="running",
         lifecycle_version=1,
-        status=True,
+        active=True,
         container_name="existing",
         container_id="ctr-1",
         mqtt_topic=["telemetry/charger-1/L1"],
@@ -151,7 +150,6 @@ async def test_unverified_or_starting_workload_keeps_sensor_claim(workload_statu
             mqtt_topics=monitor.mqtt_topic,
             container_name="replacement",
         )
-    assert monitor.status is True
     session.flush.assert_not_awaited()
 
     with pytest.raises(ValueError, match="not confirmed stopped"):
@@ -176,7 +174,7 @@ async def test_a_running_workload_being_stopped_is_not_reused(desired_state):
         stop_requested_at=None,
         desired_state=desired_state,
         lifecycle_version=1,
-        status=False,
+        active=False,
         container_name="existing",
         container_id="ctr-1",
         mqtt_topic=["telemetry/charger-1/L1"],
@@ -194,4 +192,3 @@ async def test_a_running_workload_being_stopped_is_not_reused(desired_state):
             model_type="pyod_iforest",
             config_fingerprint="fingerprint",
         )
-    assert monitor.status is False

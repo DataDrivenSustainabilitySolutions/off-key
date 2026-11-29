@@ -120,7 +120,6 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
                 id=service_id,
                 container_name=config.container_name,
                 mqtt_topic=config.mqtt_topics,
-                status=True,
                 desired_state="running",
                 lifecycle_version=1,
                 launch_config=config.model_dump(mode="json"),
@@ -260,7 +259,7 @@ async def test_cancelled_creation_is_adopted_once_and_keeps_sensor_claim(
     workloads.validate_started = original_validation
     async with sessions() as session:
         pending = await session.get(MonitoringService, service_id)
-        assert pending.container_id is None and pending.status
+        assert pending.container_id is None and pending.active
         orchestration = radar_module.RadarOrchestrationService(session)
         with pytest.raises(ValueError, match="overlaps active service"):
             await orchestration._assert_topics_available(
@@ -339,7 +338,6 @@ async def test_admission_rejects_stale_generation_and_collection_stop(
                 id="generation",
                 container_name="generation",
                 mqtt_topic=[],
-                status=True,
                 lifecycle_version=2,
                 desired_state="running",
             )
@@ -387,7 +385,6 @@ async def test_pending_configuration_failure_is_visible_without_releasing_claim(
                 container_name="failed",
                 mqtt_topic=config.mqtt_topics,
                 desired_state="running",
-                status=True,
                 lifecycle_version=1,
                 launch_config=config.model_dump(mode="json"),
                 config_fingerprint="obsolete",
@@ -397,7 +394,7 @@ async def test_pending_configuration_failure_is_visible_without_releasing_claim(
         with pytest.raises(RuntimeError, match="differs from this runtime"):
             await RadarLifecycleController(session, None).complete_creation("failed")
         monitor = await session.get(MonitoringService, "failed", populate_existing=True)
-        assert monitor.status and monitor.desired_state == "running"
+        assert monitor.active and monitor.desired_state == "running"
         assert monitor.container_id is None
         assert monitor.operational_stage == "failed"
         assert monitor.operational_status["error"] == "RuntimeError"
@@ -438,7 +435,7 @@ async def test_reconciliation_latency_does_not_block_or_overwrite_heartbeat(
             )
     async with sessions() as session:
         current = await session.get(MonitoringService, service_id)
-        assert current.status, observations
+        assert current.active, observations
         assert current.operational_stage == "operational"
         assert current.operational_status == payload
         assert current.operational_updated_at == heartbeat
@@ -466,7 +463,7 @@ async def test_delete_holds_claim_until_the_child_stops_without_database_lock(
         async with asyncio.timeout(1), sessions.begin() as concurrent:
             await lock_collection_configuration(concurrent)
             row = await concurrent.get(MonitoringService, service_id)
-            assert row is not None and row.status and row.desired_state == "deleted"
+            assert row is not None and row.active and row.desired_state == "deleted"
             row.operational_updated_at = datetime.now(UTC)
         assert await deleting
         assert time.monotonic() - started >= 1.5
@@ -499,7 +496,7 @@ async def test_a_stop_keeps_the_claim_while_no_replica_confirms_it(
         assert await service.delete_radar_service(service_id) is False
     async with sessions() as session:
         retained = await session.get(MonitoringService, service_id)
-        assert retained is not None and retained.status
+        assert retained is not None and retained.active
         assert retained.desired_state == "deleted"
         assert await session.get(RadarWorkload, workload.id) is not None
 
@@ -614,7 +611,6 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
                         id="new-pending",
                         container_name="new-pending",
                         mqtt_topic=[topic],
-                        status=True,
                         desired_state="running",
                     )
                 )
@@ -634,6 +630,6 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
         if concurrent_change == "catalogue":
             assert latest.document.label == "Concurrent save"
         else:
-            assert (await session.get(MonitoringService, "new-pending")).status
+            assert (await session.get(MonitoringService, "new-pending")).active
         assert latest.document.streams[0].payload_pointer != "/changed"
-        assert not monitor.status and monitor.desired_state == "stopped"
+        assert not monitor.active and monitor.desired_state == "stopped"

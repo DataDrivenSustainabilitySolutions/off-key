@@ -258,7 +258,6 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                         id="old-id",
                         container_id="old",
                         container_name="first",
-                        status=True,
                         mqtt_topic=config.mqtt_topics,
                         launch_config=config.model_dump(mode="json"),
                     ),
@@ -267,7 +266,6 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                         id="stopping-id",
                         container_id="stopping",
                         container_name="stopping",
-                        status=True,
                         mqtt_topic=config.mqtt_topics,
                         launch_config=config2.model_dump(mode="json"),
                         stop_requested_at=datetime.now(UTC),
@@ -403,7 +401,6 @@ async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
                     id="pending-id",
                     container_id=None,
                     container_name=config.container_name,
-                    status=True,
                     desired_state="running",
                     config_fingerprint="known-configuration",
                     lifecycle_version=1,
@@ -419,7 +416,7 @@ async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
             await session.rollback()
             retained = await session.get(MonitoringService, "pending-id")
             assert retained.desired_state == "deleted"
-            assert retained.status
+            assert retained.active
             assert retained.lifecycle_version == 2
             operation = await session.get(DeploymentMaintenance, 1)
             assert operation.phase == "preparing"

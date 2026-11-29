@@ -79,7 +79,6 @@ def complete_stop(
     status = RadarOperationalStatus(
         stage="stopped", detail=detail, updated_at=datetime.now(UTC)
     )
-    service.status = False
     service.desired_state = "stopped"
     service.lifecycle_version = next_lifecycle_version(service)
     service.operational_stage = status.stage

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from ..utils.mqtt_topics import mqtt_topic_filters_overlap
 from .models import MonitoringService, PipelineActivation
@@ -11,10 +11,8 @@ TERMINAL_ACTIVATION_PHASES = frozenset({"succeeded", "cancelled", "failed"})
 
 
 def monitor_claim_condition():
-    """Desired running intent retains its claim across a derived status outage."""
-    return or_(
-        MonitoringService.status.is_(True), MonitoringService.desired_state == "running"
-    )
+    """A monitor keeps its claim until its stop completes."""
+    return MonitoringService.active
 
 
 async def pending_activations(session):

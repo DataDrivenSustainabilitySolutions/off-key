@@ -130,7 +130,7 @@ class RadarOrchestrationService:
         existing_service = result.scalars().first()
 
         if existing_service:
-            if existing_service.config_fingerprint and existing_service.status:
+            if existing_service.config_fingerprint and existing_service.active:
                 return await self._resume_managed_service(
                     existing_service, config_fingerprint
                 )
@@ -174,7 +174,6 @@ class RadarOrchestrationService:
             mqtt_topic=mqtt_topics,
             # The column has no time zone; every reader takes it as UTC.
             created_at=datetime.now(UTC).replace(tzinfo=None),
-            status=True,
             desired_state="running",
             lifecycle_version=1,
             config_fingerprint=config_fingerprint,
@@ -367,9 +366,6 @@ class RadarOrchestrationService:
                 f"RADAR service '{container_name}' is stopping. "
                 "Wait for it to stop before restarting."
             )
-        if not existing_service.status:
-            existing_service.status = True
-
         self._assert_existing_configuration(
             existing_service,
             labels,

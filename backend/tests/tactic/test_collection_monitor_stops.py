@@ -39,7 +39,6 @@ def stops(monkeypatch, tmp_path):
                     id=str(index),
                     container_id=f"ctr-{index}",
                     container_name=f"monitor-{index}",
-                    status=True,
                     mqtt_topic=[f"telemetry/{index}"],
                     operational_stage="operational",
                     operational_status={"stage": "operational"},
@@ -84,14 +83,14 @@ async def test_partial_pause_survives_rollback_and_reconciliation_finishes(stops
             session.get(MonitoringService, "0"),
             session.get(MonitoringService, "1"),
         )
-        assert not stopped.status and stopped.stop_requested_at is None
+        assert not stopped.active and stopped.stop_requested_at is None
         assert (
             RadarOperationalStatus.model_validate(
                 derive_operational_status(stopped)
             ).stage
             == "stopped"
         )
-        assert pending.status and pending.stop_requested_at is not None
+        assert pending.active and pending.stop_requested_at is not None
 
     reconciler = object.__new__(RadarStatusReconciliationService)
     reconciler._remove_workload_if_present = AsyncMock(return_value=False)
@@ -116,7 +115,7 @@ async def test_partial_pause_survives_rollback_and_reconciliation_finishes(stops
     reconciler._remove_workload_if_present.assert_awaited_once_with("ctr-1")
     with sessions() as session:
         pending = session.get(MonitoringService, "1")
-        assert not pending.status and pending.stop_requested_at is None
+        assert not pending.active and pending.stop_requested_at is None
 
 
 @pytest.mark.asyncio
@@ -130,7 +129,7 @@ async def test_catalog_failure_does_not_undo_successful_stops(stops, monkeypatch
     assert workloads.remove.await_count == 2
     with sessions() as session:
         assert all(
-            not session.get(MonitoringService, str(index)).status for index in range(2)
+            not session.get(MonitoringService, str(index)).active for index in range(2)
         )
 
 

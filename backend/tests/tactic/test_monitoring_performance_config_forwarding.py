@@ -333,7 +333,7 @@ def test_tactic_resolves_minimal_adaptive_request(monkeypatch):
 
 def test_tactic_operational_status_marks_failed_from_docker_exit():
     service = SimpleNamespace(
-        status=True,
+        active=True,
         operational_stage="operational",
         operational_status={
             "stage": "operational",
@@ -351,7 +351,7 @@ def test_tactic_operational_status_marks_failed_from_docker_exit():
 
 def test_tactic_operational_status_marks_running_heartbeat_stale():
     service = SimpleNamespace(
-        status=True,
+        active=True,
         operational_stage="collecting_training",
         operational_status={
             "stage": "collecting_training",

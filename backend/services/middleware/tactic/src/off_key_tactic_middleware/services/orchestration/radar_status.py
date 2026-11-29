@@ -72,7 +72,7 @@ def normalize_operational_status(service: MonitoringService) -> dict[str, Any]:
         **raw_status,
         "stage": raw_status.get("stage")
         or service.operational_stage
-        or ("starting" if service.status else "stopped"),
+        or ("starting" if service.active else "stopped"),
         "message_count": raw_status.get("message_count", 0),
         "processed_message_count": raw_status.get("processed_message_count", 0),
         "updated_at": updated_at,
@@ -104,7 +104,7 @@ def derive_operational_status(
             "stopped",
             f"RADAR workload is {workload_state}",
         )
-    if not service.status:
+    if not service.active:
         return _override_operational_status(status, "stopped", "Service stopped")
 
     if workload_state in UNVERIFIED_WORKLOAD_STATES:

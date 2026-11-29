@@ -153,7 +153,6 @@ async def test_cancelling_hands_an_unconfirmed_delete_to_reconciliation(
                 container_id="workload",
                 container_name="cancel-handoff",
                 mqtt_topic=["fixture/current"],
-                status=True,
                 desired_state="running",
                 config_fingerprint="fingerprint",
             )

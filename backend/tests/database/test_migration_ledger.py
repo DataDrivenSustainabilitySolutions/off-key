@@ -36,6 +36,9 @@ APPLIED_CHECKSUMS = {
     "009_schema_2_designs.sql": (
         "4a748e5af48b0fbdbb29ed91dba332b1989b78d741442f1fd5c29107bc64b19b"
     ),
+    "010_derived_monitor_status.sql": (
+        "fabfa6a6b4cd86f80d23eb88d4db1e1d48eb3fb4aa1ae6431f623f7f19f005e8"
+    ),
 }
 
 

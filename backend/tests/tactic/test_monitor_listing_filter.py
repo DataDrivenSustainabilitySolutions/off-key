@@ -14,10 +14,10 @@ from sqlalchemy.orm import sessionmaker
 NOW = datetime(2026, 11, 29, tzinfo=UTC)
 # Each lifecycle as the stop and delete transitions leave the row.
 LIFECYCLES = {
-    "running": {"status": True, "desired_state": "running"},
-    "stopping": {"status": True, "desired_state": "stopped", "stop_requested_at": NOW},
-    "deleting": {"status": True, "desired_state": "deleted", "stop_requested_at": NOW},
-    "stopped": {"status": False, "desired_state": "stopped"},
+    "running": {"desired_state": "running"},
+    "stopping": {"desired_state": "stopped", "stop_requested_at": NOW},
+    "deleting": {"desired_state": "deleted", "stop_requested_at": NOW},
+    "stopped": {"desired_state": "stopped"},
 }
 
 

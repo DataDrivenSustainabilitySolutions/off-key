@@ -16,11 +16,14 @@ from sqlalchemy import (
     Sequence,
     Text,
     UniqueConstraint,
+    and_,
     event,
     func,
+    not_,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..auth.permissions import (
@@ -289,7 +292,6 @@ class MonitoringService(Base):
     container_name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     mqtt_topic: Mapped[Any] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=func.now())
-    status: Mapped[bool | None] = mapped_column(Boolean, default=True)
     operational_stage: Mapped[str] = mapped_column(
         Text, nullable=False, default="stopped"
     )
@@ -312,6 +314,19 @@ class MonitoringService(Base):
     )
     config_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
     collection_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @hybrid_property
+    def active(self) -> bool:
+        """True until a stop completes; a stopping or deleting monitor is active."""
+        return not (self.desired_state == "stopped" and self.stop_requested_at is None)
+
+    @active.inplace.expression
+    @classmethod
+    def _active_expression(cls):
+        return not_(
+            and_(cls.desired_state == "stopped", cls.stop_requested_at.is_(None))
+        )
+
     __table_args__ = (
         CheckConstraint(
             "desired_state IN ('running', 'stopped', 'deleted')",

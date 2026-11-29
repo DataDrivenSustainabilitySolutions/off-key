@@ -367,7 +367,7 @@ class RadarStatusReconciliationService:
     ) -> None:
         if service.desired_state == "deleted":
             await purge_service_rows(session, [service.id])
-        elif service.stop_requested_at is not None or service.status:
+        elif service.stop_requested_at is not None or service.active:
             complete_stop(service)
             await complete_stopped_runs(session, [service.id])
         elif self._is_purge_due(service):
@@ -377,7 +377,7 @@ class RadarStatusReconciliationService:
         apply_terminal_operational_status(service, workload_status)
 
     def _is_purge_due(self, service: MonitoringService) -> bool:
-        if service.status:
+        if service.active:
             return False
         reference_time = coerce_utc(
             service.operational_updated_at or service.created_at

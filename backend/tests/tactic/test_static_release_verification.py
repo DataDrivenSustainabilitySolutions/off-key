@@ -15,7 +15,7 @@ from off_key_tactic_middleware import deployment
 async def test_static_verification_requires_live_healthy_existing_monitors(fault):
     run = SimpleNamespace(ended_at=None, status="running")
     service = SimpleNamespace(
-        status=True,
+        active=True,
         operational_updated_at=datetime.now(UTC),
         operational_stage="running",
     )
@@ -24,7 +24,7 @@ async def test_static_verification_requires_live_healthy_existing_monitors(fault
     elif fault == "failed":
         run.status = "failed"
     elif fault == "inactive":
-        service.status = False
+        service.active = False
     elif fault == "stale":
         service.operational_updated_at -= timedelta(hours=1)
     elif fault == "degraded":
@@ -77,7 +77,7 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
     service = SimpleNamespace(
         container_id="original-worker",
         stop_requested_at=None,
-        status=True,
+        active=True,
         operational_updated_at=datetime.now(UTC),
         operational_stage="waiting_for_data",
     )

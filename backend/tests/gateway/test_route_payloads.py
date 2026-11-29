@@ -45,7 +45,6 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
         id="m1",
         container_name="workload",
         mqtt_topic=["telemetry/fixture/temperature"],
-        status=True,
         operational_status={"pipeline_state": {"nodes": 3}},
     )
     session.scalars.return_value = SimpleNamespace(all=lambda: [record])

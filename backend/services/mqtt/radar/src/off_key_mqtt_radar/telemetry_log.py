@@ -170,9 +170,8 @@ class TelemetryLogReader:
                     return
                 await self._hand_over(row, sample=tail or index == len(rows))
             if not rows:
-                # Caught up: follow the wall clock as of this read. Only the
-                # collector's batch in flight, seconds old, can still commit
-                # with an earlier receipt time.
+                # Caught up: follow the wall clock as of this read. A batch the
+                # collector commits later keeps its earlier receipt times.
                 self.clock.advance(read_at)
             self.caught_up = len(rows) < self.batch_size
             if self.caught_up:

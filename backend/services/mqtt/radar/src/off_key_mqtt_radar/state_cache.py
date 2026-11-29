@@ -134,21 +134,9 @@ class SensorStateCache:
                     status="observation_rejected", rejection_reason=rejection
                 )
             entity = self._entities.setdefault(charger_id, _Entity())
-            # Every well-formed arrival teaches the reading's interval, also one
-            # that is too old to use.
-            cadence = entity.cadences.setdefault(sensor_type, ArrivalCadence())
-            cadence.add(event_timestamp)
-            interval = cadence.typical_seconds
-            limit = self._limit(sensor_type, interval)
-            if interval is not None and now - event_timestamp > limit:
-                return AlignmentUpdate(
-                    status="observation_rejected",
-                    rejection_reason="observation_too_old",
-                )
-            if self._monotonic() - received > limit:
-                return AlignmentUpdate(
-                    status="observation_rejected", rejection_reason="receipt_too_old"
-                )
+            entity.cadences.setdefault(sensor_type, ArrivalCadence()).add(
+                event_timestamp
+            )
             value = _extract_numeric_value(values, sensor_type)
             if self.required_sensors and value is None:
                 return AlignmentUpdate(

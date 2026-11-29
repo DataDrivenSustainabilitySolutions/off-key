@@ -1,7 +1,6 @@
 """Tests for RADAR MessageProcessor feature normalization and alignment."""
 
 import json
-import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -54,21 +53,6 @@ def test_align_features_uses_sensor_key_when_present():
 
     assert features == {"current": 18.2}
     assert alignment["aligned_vector"] is False
-
-
-def test_single_sensor_rejects_queue_delay_using_its_receipt_limit():
-    processor = _build_processor(
-        required_sensors={"x"}, timing=MonitorTiming(minimum_hold_seconds=0.01)
-    )
-    features, context = processor._align_features(
-        "entity",
-        "x",
-        {"value": 1},
-        sample_timestamp=time.time(),
-        received_monotonic=time.monotonic() - 0.02,
-    )
-    assert features is None
-    assert context["rejection_reason"] == "receipt_too_old"
 
 
 class Clock:

@@ -1039,9 +1039,11 @@ latest value of every reading:
 - A reading that has arrived only once has no interval yet. It is waited for
   and never held, so a monitor starts with fresh values only.
 
-RADAR rejects nonfinite times, values older than their reading's limit, times
+RADAR rejects nonfinite times, times
 more than `future_tolerance_seconds` (5 by default) ahead of the worker, and
-duplicate or regressing timestamps for the same reading. Rejected inputs are
+duplicate or regressing timestamps for the same reading. A value that reaches
+the monitor late, such as one the collector stored after a stall, still counts
+with its own time. Rejected inputs are
 counted as coverage gaps and cannot refresh valid-input activity or advance the
 detector. Without a source timestamp or event identity, distinct deliveries
 cannot be deduplicated reliably.

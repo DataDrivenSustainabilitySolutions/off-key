@@ -63,7 +63,7 @@ describe("remembered session recovery", () => {
   });
 
   it("retires an in-flight renewal when another tab changes the remembered member", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     let finishOld!: (value: Response) => void;
     let finishCurrent!: (value: Response) => void;
     const currentToken = token(3600, "other-tab", 43);
@@ -97,24 +97,24 @@ describe("remembered session recovery", () => {
   });
 
   it("clears setup drafts when the signed-in account changes", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
     storeDraft("pipeline-setup:42", { name: "Private setup" });
-    await act(async () => { tokenManager.setToken(token(3600, "other", 43), true); });
+    await act(async () => { tokenManager.setToken(token(3600, "other", 43)); });
     expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
   });
 
   it("never writes a remembered access token to browser storage", () => {
     const saved = token();
-    tokenManager.setToken(saved, true);
+    tokenManager.setToken(saved);
     expect(tokenManager.getToken()).toBe(saved);
     expect(Object.values(localStorage)).not.toContain(saved);
     expect(Object.values(sessionStorage)).not.toContain(saved);
   });
 
   it("restores a remembered session in a new tab from the cookie", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     // A newly opened tab shares the storage marker but not the in-memory token.
     const restored = token(3600, "restored");
     tokenManager.removeToken();
@@ -159,7 +159,7 @@ describe("remembered session recovery", () => {
 
   it("renews an expired saved token before rendering protected content", async () => {
     const renewed = token(3600, "renewed");
-    tokenManager.setToken(token(-1), true);
+    tokenManager.setToken(token(-1));
     fetchMock.mockResolvedValueOnce(response(renewed));
     renderSession();
     expect(screen.getByText("Authentication is loading...")).toBeTruthy();
@@ -171,7 +171,7 @@ describe("remembered session recovery", () => {
 
   it("keeps a saved login after a temporary profile failure and supports retry", async () => {
     const saved = token();
-    tokenManager.setToken(saved, true);
+    tokenManager.setToken(saved);
     getCurrentMember.mockRejectedValueOnce(new ApiRequestError("Unavailable", 503));
     renderSession();
     expect(await screen.findByRole("alert")).toBeTruthy();
@@ -183,7 +183,7 @@ describe("remembered session recovery", () => {
 
   it.each([503, "network"] as const)("keeps an expired remembered login during a %s renewal failure", async (failure) => {
     const saved = token(-1);
-    tokenManager.setToken(saved, true);
+    tokenManager.setToken(saved);
     if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("Offline"));
     else fetchMock.mockResolvedValueOnce(new Response("Unavailable", { status: failure }));
     renderSession();
@@ -198,7 +198,7 @@ describe("remembered session recovery", () => {
   });
 
   it("discards a definitively revoked remembered session", async () => {
-    tokenManager.setToken(token(-1), true);
+    tokenManager.setToken(token(-1));
     fetchMock.mockResolvedValueOnce(new Response("Revoked", { status: 401 }));
     render(<AuthProvider><Consumer /></AuthProvider>);
     await waitFor(() => expect(tokenManager.getToken()).toBeNull());
@@ -206,17 +206,10 @@ describe("remembered session recovery", () => {
     expect(screen.getByText("signed out")).toBeTruthy();
   });
 
-  it("does not renew unchecked sessions after expiry", async () => {
-    tokenManager.setToken(token(-1), false);
-    render(<AuthProvider><Consumer /></AuthProvider>);
-    await waitFor(() => expect(tokenManager.getToken()).toBeNull());
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("renews an open remembered session before expiry", async () => {
     vi.useFakeTimers();
     const renewed = token(3600, "timer-renewed");
-    tokenManager.setToken(token(600), true);
+    tokenManager.setToken(token(600));
     fetchMock.mockResolvedValueOnce(response(renewed));
     await act(async () => { renderSession(); });
     expect(screen.getByText(member.email)).toBeTruthy();
@@ -226,8 +219,8 @@ describe("remembered session recovery", () => {
     expect(screen.getByText(member.email)).toBeTruthy();
   });
 
-  it.each([false, true])("observes logout in another tab with remembered=%s", async (remembered) => {
-    tokenManager.setToken(token(), remembered);
+  it("observes logout in another tab", async () => {
+    tokenManager.setToken(token());
     render(<AuthProvider><Consumer /></AuthProvider>);
     await screen.findByText(member.email);
     act(() => {
@@ -240,7 +233,7 @@ describe("remembered session recovery", () => {
   it("keeps the page while renewing when returning to a tab after its access token expired", async () => {
     vi.useFakeTimers();
     const now = Date.now();
-    tokenManager.setToken(token(600), true);
+    tokenManager.setToken(token(600));
     const view = renderSession();
     await act(async () => {});
     let complete!: (result: Response) => void;
@@ -256,7 +249,7 @@ describe("remembered session recovery", () => {
   });
 
   it("keeps workspace state when a valid session returns to a visible tab", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     renderWorkspace();
     fireEvent.click(await screen.findByRole("button", { name: "Inspection 0" }));
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
@@ -267,7 +260,7 @@ describe("remembered session recovery", () => {
 
   it.each([false, true])("keeps workspace state during background renewal, with profile outage %s", async (outage) => {
     vi.useFakeTimers();
-    tokenManager.setToken(token(600), true);
+    tokenManager.setToken(token(600));
     await act(async () => { renderWorkspace(); });
     fireEvent.click(screen.getByRole("button", { name: "Inspection 0" }));
     const renewed = token(3600, "background-renewal");
@@ -290,7 +283,7 @@ describe("gentle session endings", () => {
 
   it("keeps the page through a renewal outage and retries with backoff until it recovers", async () => {
     vi.useFakeTimers();
-    tokenManager.setToken(token(600), true);
+    tokenManager.setToken(token(600));
     await act(async () => { renderWorkspace(); });
     fireEvent.click(screen.getByRole("button", { name: "Inspection 0" }));
     fetchMock.mockImplementation(async () => unavailable());
@@ -311,7 +304,7 @@ describe("gentle session endings", () => {
 
   it("keeps drafts when a sign-in ends and drops them when another member signs in", async () => {
     clearNavigationDrafts();
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
     storeDraft("pipeline-setup:42", { name: "Unsaved design" });
@@ -319,15 +312,15 @@ describe("gentle session endings", () => {
     await act(async () => { await refreshSession().catch(() => undefined); });
     expect(tokenManager.getToken()).toBeNull();
     expect(readStoredDraft("pipeline-setup:42")).toEqual({ name: "Unsaved design" });
-    await act(async () => { tokenManager.setToken(token(3600, "signed-in-again"), true); });
+    await act(async () => { tokenManager.setToken(token(3600, "signed-in-again")); });
     expect(readStoredDraft("pipeline-setup:42")).toEqual({ name: "Unsaved design" });
-    await act(async () => { tokenManager.setToken(token(3600, "someone-else", 43), true); });
+    await act(async () => { tokenManager.setToken(token(3600, "someone-else", 43)); });
     expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
   });
 
   it("drops drafts when the member signs out on purpose, here or in another tab", async () => {
     clearNavigationDrafts();
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
     storeDraft("pipeline-setup:42", { name: "Private setup" });
@@ -343,7 +336,7 @@ describe("gentle session endings", () => {
 
   it("warns five minutes before the sign-in ends and lets the member sign in again", async () => {
     vi.useFakeTimers();
-    tokenManager.setToken(token(3600), true, { expiresIn: 3600, sessionExpiresIn: 10 * 60 });
+    tokenManager.setToken(token(3600), { expiresIn: 3600, sessionExpiresIn: 10 * 60 });
     await act(async () => { renderSession(); });
     expect(screen.queryByRole("status")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000 + 15_000); });
@@ -356,21 +349,21 @@ describe("gentle session endings", () => {
   it("judges token expiry on the server's clock, not the browser's", async () => {
     // This browser's clock runs an hour ahead of the server's.
     const skewed = (seconds: number, label: string) => `header.${btoa(JSON.stringify({ user_id: 42, exp: Math.floor(Date.now() / 1000) - 3600 + seconds, label }))}.signature`;
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     const renewed = skewed(1800, "skewed");
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: renewed, expires_in: 1800, session_expires_in: 7200 }), { status: 200 }));
     await expect(refreshSession()).resolves.toBe(renewed);
     expect(tokenManager.isTokenExpired(renewed)).toBe(false);
     expect(tokenManager.isTokenExpired(skewed(-1, "expired"))).toBe(true);
     // Back on a matching clock for the tests that follow.
-    tokenManager.setToken(token(1800), true, { expiresIn: 1800 });
+    tokenManager.setToken(token(1800), { expiresIn: 1800 });
   });
 });
 
 describe("authenticated API renewal", () => {
   it.each([true, false])("preserves the login and distinguishes challenged API calls: challenge=%s", async challenge => {
     const saved = token();
-    tokenManager.setToken(saved, true);
+    tokenManager.setToken(saved);
     apiClient.defaults.adapter = async config => {
       throw new AxiosError("Forbidden", "403", config, undefined, {
         status: 403, statusText: "Forbidden", config,
@@ -385,7 +378,7 @@ describe("authenticated API renewal", () => {
 
   it("shares renewal across concurrent requests and attaches the new token", async () => {
     const renewed = token(3600, "concurrent");
-    tokenManager.setToken(token(-1), true);
+    tokenManager.setToken(token(-1));
     let complete!: (result: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
     apiClient.defaults.adapter = async config => {
@@ -401,7 +394,7 @@ describe("authenticated API renewal", () => {
 
   it("renews once and retries a server-rejected access token", async () => {
     const renewed = token(3600, "retry");
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     fetchMock.mockResolvedValueOnce(response(renewed));
     let calls = 0;
     apiClient.defaults.adapter = async config => {
@@ -416,7 +409,7 @@ describe("authenticated API renewal", () => {
   });
 
   it("does not loop if the server rejects the renewed access token", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     fetchMock.mockResolvedValueOnce(response(token(3600, "rejected")));
     let calls = 0;
     apiClient.defaults.adapter = async config => {
@@ -431,14 +424,14 @@ describe("authenticated API renewal", () => {
 
   it("preserves the saved login when API-triggered renewal is temporarily unavailable", async () => {
     const saved = token(-1);
-    tokenManager.setToken(saved, true);
+    tokenManager.setToken(saved);
     fetchMock.mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
     await expect(apiClient.get("/protected")).rejects.toMatchObject({ status: 503 });
     expect(tokenManager.getToken()).toBe(saved);
   });
 
   it("keeps a new login when an older retried request later returns unauthorized", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     fetchMock.mockResolvedValueOnce(response(token(3600, "renewed-old-session")));
     let complete!: () => void;
     let calls = 0;
@@ -450,14 +443,14 @@ describe("authenticated API renewal", () => {
     const rejected = expect(apiUtils.get("/protected")).rejects.toMatchObject({ status: 401 });
     await waitFor(() => expect(calls).toBe(2));
     const newLogin = token(3600, "new-login");
-    tokenManager.setToken(newLogin, true);
+    tokenManager.setToken(newLogin);
     complete();
     await rejected;
     expect(tokenManager.getToken()).toBe(newLogin);
   });
 
   it("does not restore a session from a late renewal after logout", async () => {
-    tokenManager.setToken(token(-1), true);
+    tokenManager.setToken(token(-1));
     let complete!: (result: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
     const pending = refreshSession();
@@ -470,7 +463,7 @@ describe("authenticated API renewal", () => {
   });
 
   it("does not replay an old request under another newly signed-in account", async () => {
-    tokenManager.setToken(token(), true);
+    tokenManager.setToken(token());
     let complete!: () => void;
     const adapter = vi.fn(async config => {
       await new Promise<void>(resolve => { complete = resolve; });
@@ -480,7 +473,7 @@ describe("authenticated API renewal", () => {
     const rejected = expect(apiUtils.post("/protected", {})).rejects.toMatchObject({ status: 401 });
     await waitFor(() => expect(adapter).toHaveBeenCalledOnce());
     const newLogin = token(3600, "other-member", 84);
-    tokenManager.setToken(newLogin, true);
+    tokenManager.setToken(newLogin);
     complete();
     await rejected;
     expect(adapter).toHaveBeenCalledOnce();
@@ -489,7 +482,7 @@ describe("authenticated API renewal", () => {
   });
 
   it("cancels a waiting request when another account signs in during renewal", async () => {
-    tokenManager.setToken(token(-1), true);
+    tokenManager.setToken(token(-1));
     let complete!: (result: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
     const adapter = vi.fn();
@@ -497,7 +490,7 @@ describe("authenticated API renewal", () => {
     const rejected = expect(apiUtils.post("/protected", {})).rejects.toMatchObject({ status: 401 });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const newLogin = token(3600, "other-member", 84);
-    tokenManager.setToken(newLogin, true);
+    tokenManager.setToken(newLogin);
     complete(response(token(3600, "old-renewal")));
     await rejected;
     expect(adapter).not.toHaveBeenCalled();
@@ -517,9 +510,9 @@ describe("authenticated API renewal", () => {
     expect(ready).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])("sends the bearer for revocation before clearing remembered=%s", async (remembered) => {
+  it("sends the bearer for revocation before clearing the sign-in", async () => {
     const bearer = token();
-    tokenManager.setToken(bearer, remembered);
+    tokenManager.setToken(bearer);
     fetchMock.mockResolvedValueOnce(new Response("", { status: 200 }));
     await endSession();
     expect(tokenManager.getToken()).toBeNull();

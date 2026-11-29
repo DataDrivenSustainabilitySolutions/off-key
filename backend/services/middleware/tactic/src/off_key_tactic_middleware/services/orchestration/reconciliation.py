@@ -11,7 +11,6 @@ from off_key_core.db.collection import lock_collection_configuration
 from off_key_core.db.models import MonitoringService, PipelineRun, PipelineRunEvent
 from off_key_core.db.pipeline_locks import complete_stopped_runs, lock_execution_records
 from off_key_core.db.run_events import RUN_EVENT_LIMIT, run_event
-from off_key_core.schemas.radar import RadarOperationalStatus
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -298,10 +297,6 @@ class RadarStatusReconciliationService:
             return
         if observation == "stop_confirmed":
             await self._apply_stopped(session, service)
-        elif observation == "running":
-            if not service.status:
-                service.status = True
-                self._mark_revived(service)
         elif terminal:
             # A heartbeat arriving after the workload snapshot is newer evidence.
             if service.operational_updated_at == snapshot.operational_updated_at:
@@ -379,10 +374,6 @@ class RadarStatusReconciliationService:
             await purge_service_rows(session, [service.id])
 
     def _apply_terminal(self, service: MonitoringService, workload_status: str) -> None:
-        # Only rows that want to run reach here: every other row is inspected
-        # as a stop. Desired intent owns the claim, including legacy rows whose
-        # derived status was cleared by an older controller.
-        service.status = True
         apply_terminal_operational_status(service, workload_status)
 
     def _is_purge_due(self, service: MonitoringService) -> bool:
@@ -399,16 +390,3 @@ class RadarStatusReconciliationService:
 
     async def _remove_workload_if_present(self, container_id: str | None) -> bool:
         return await self.workloads.remove(container_id)
-
-    @staticmethod
-    def _mark_revived(service: MonitoringService) -> None:
-        raw = service.operational_status or {}
-        stage = (raw.get("stage") or service.operational_stage or "").strip().lower()
-        if stage in {"failed", "stopped"}:
-            service.operational_stage = "starting"
-            service.operational_status = RadarOperationalStatus(
-                stage="starting",
-                detail="Runtime heartbeat has not arrived",
-                is_stale=True,
-            ).model_dump(mode="json", exclude_none=True)
-            service.operational_updated_at = None

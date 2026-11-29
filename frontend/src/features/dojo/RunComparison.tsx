@@ -12,9 +12,9 @@ import { useRunAlarms, useSeriesPoints } from "./hooks";
 import { MethodsPanel } from "./MethodsPanel";
 import { formatScore } from "./suites";
 import { formatDuration, formatInstant, formatPerDay, formatRate, runName } from "./model";
-import { LOCALE } from "@/lib/locale";
+import { getLocalTimeZone, LOCALE } from "@/lib/locale";
 
-const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const timeZone = getLocalTimeZone();
 const CHART_SERIES = 2;
 
 type Row = {

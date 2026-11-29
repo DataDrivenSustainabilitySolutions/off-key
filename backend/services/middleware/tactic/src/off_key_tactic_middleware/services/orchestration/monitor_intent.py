@@ -10,9 +10,17 @@ from typing import Any, cast
 from off_key_core.db.models import MonitoringService, MqttTopic
 from off_key_core.db.pipeline_locks import complete_stopped_runs
 from off_key_core.schemas.radar import RadarOperationalStatus
-from sqlalchemy import CursorResult, delete
+from sqlalchemy import CursorResult, and_, delete
 
 COLLECTION_CHANGED_DETAIL = "Collection changed. Restart with fresh calibration."
+
+
+def meant_to_run():
+    """Rows whose monitor should run: no stop or delete has been requested."""
+    return and_(
+        MonitoringService.desired_state == "running",
+        MonitoringService.stop_requested_at.is_(None),
+    )
 
 
 def request_stop_values() -> dict:
@@ -28,13 +36,11 @@ def next_lifecycle_version(service: MonitoringService) -> int:
     return (getattr(service, "lifecycle_version", None) or 1) + 1
 
 
-def mark_deleting(service: MonitoringService, *, hold_claim: bool = False) -> None:
-    """Record delete intent; holding the claim keeps the inputs reserved."""
+def mark_deleting(service: MonitoringService) -> None:
+    """Record delete intent."""
     service.desired_state = "deleted"
     service.lifecycle_version = next_lifecycle_version(service)
     service.stop_requested_at = datetime.now(UTC)
-    if hold_claim:
-        service.status = True
 
 
 async def retire_workload(

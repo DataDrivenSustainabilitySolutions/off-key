@@ -647,3 +647,22 @@ async def test_a_run_whose_worker_vanished_is_failed_by_the_next_poll(dojo_engin
     assert await DojoWorker(engine, WorkerOptions(worker_id="w1")).run_once() is False
     run, _ = await stored_run(sessions)
     assert (run.status, run.error) == ("failed", STALE_ERROR)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_whose_worker_vanished_ends_cancelled(dojo_engine):
+    engine, sessions = dojo_engine
+    await seed(sessions, status="running")
+    async with sessions() as session:
+        await session.execute(
+            update(DojoRun).values(
+                worker="gone",
+                heartbeat_at=datetime.now(UTC) - timedelta(minutes=5),
+                cancel_requested=True,
+            )
+        )
+        await session.commit()
+    assert await DojoWorker(engine, WorkerOptions(worker_id="w1")).run_once() is False
+    run, _ = await stored_run(sessions)
+    assert (run.status, run.error) == ("cancelled", None)
+    assert run.finished_at is not None

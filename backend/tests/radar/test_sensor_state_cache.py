@@ -3,6 +3,7 @@
 import pytest
 from off_key_core.schemas.radar import MonitorTiming
 from off_key_mqtt_radar.state_cache import SensorStateCache
+from off_key_mqtt_radar.telemetry_log import LogClock
 
 
 class Clock:
@@ -249,28 +250,24 @@ def test_a_reading_its_sampler_forwards_late_is_used_from_its_first_value():
         assert outcome.features == {"a": at}
 
 
-def test_a_value_older_than_its_readings_limit_is_rejected():
-    clock = Clock()
+def test_readings_that_reach_the_log_late_are_still_used():
+    """The log reader moves its clock to the wall clock on an empty read. A
+    batch the collector commits after that keeps its receipt times, and its
+    readings still count, as they do in a replayed backlog."""
+    clock = LogClock()
     cache = _cache({"a"}, clock)
-    for at in range(1000, 1110, 10):
-        _send(cache, clock, "a", at)
-    # The reading arrives every 10 s, so its values count for 30 s.
-    clock.now = 1200
-    rejected = cache.update_with_status("entity", "a", {"a": -1}, sample_timestamp=1150)
-    assert rejected.rejection_reason == "observation_too_old"
-    assert _send(cache, clock, "a", 1201).features == {"a": 1201}
 
+    def read(at):
+        clock.advance(at)
+        return cache.update_with_status(
+            "entity", "a", {"a": at}, sample_timestamp=at, received_monotonic=clock()
+        )
 
-def test_receipt_age_measures_this_workers_own_queue():
-    clock = Clock()
-    cache = SensorStateCache(
-        {"a"}, MonitorTiming(minimum_hold_seconds=1), clock=clock, monotonic=lambda: 5
-    )
-    rejected = cache.update_with_status(
-        "entity", "a", {"a": 1}, sample_timestamp=999, received_monotonic=3
-    )
-    assert rejected.rejection_reason == "receipt_too_old"
-    assert cache.export_watermarks() == {}
+    for at in range(1000, 1010):
+        read(at)
+    clock.advance(1070)
+    late = [read(at) for at in range(1010, 1070)]
+    assert {outcome.status for outcome in late} == {"aligned"}
 
 
 def test_restored_watermarks_reject_replays_and_values_start_over():

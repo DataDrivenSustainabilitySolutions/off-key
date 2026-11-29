@@ -11,10 +11,13 @@ import pytest
 from aberrant import __version__
 from aberrant.calibration import CALIBRATORS as RUNTIME
 from aberrant.calibration import ScoreCalibrator
+from aberrant.calibration._extreme import MIN_SCORES
 from off_key_core.models.pipeline_calibration import (
     CALIBRATION_CATALOG,
     CALIBRATION_MODELS,
     CALIBRATORS,
+    TAIL_FIT_METHODS,
+    TAIL_FIT_SCORES,
     calibrator_id,
     minimum_window,
 )
@@ -188,6 +191,10 @@ def test_the_rule_counts_at_least_one_exceedance():
         (("forest", "mad"), "calibrate.aci", {"alpha": 0.01, "fusion": "mean"}, 199),
         # Ranks need the window whatever the method.
         (("forest", "mad"), "calibrate.pid", {"alpha": 0.01}, 399),
+        # Below the scores of a tail fit, SPOT is the window's own quantile.
+        (("mad",), "calibrate.spot", {"alpha": 0.01}, 50),
+        (("mad",), "calibrate.dspot", {"alpha": 0.001}, 50),
+        (("mad",), "calibrate.spot", {"alpha": 0.1}, 19),
     ],
 )
 def test_a_window_whose_boundary_is_its_largest_score_does_not_run(
@@ -278,6 +285,11 @@ def test_the_warning_writes_a_small_alarm_rate_out():
     assert result.issues[0].message.startswith(
         "An alarm rate of 0.0000082672 needs at least 241,919 calibration observations"
     )
+
+
+def test_an_extreme_value_method_fits_its_tail_from_as_many_scores_as_aberrant():
+    assert TAIL_FIT_SCORES == MIN_SCORES
+    assert {"spot", "dspot"} == TAIL_FIT_METHODS
 
 
 def test_a_method_that_tracks_the_boundary_itself_needs_no_window():

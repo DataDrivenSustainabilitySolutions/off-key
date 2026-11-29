@@ -1,5 +1,6 @@
 import type { ActiveService } from "@/types/monitoring";
 import type { SystemDocument, SystemReadingBinding, SystemRuntime, SystemStream } from "@/types/system";
+import { LOCALE } from "@/lib/locale";
 
 export type MonitoringInput = { stream: SystemStream; binding: SystemReadingBinding; path: string };
 /** The readings one monitor may watch: a device's, or a broker's readings without a device. */
@@ -76,7 +77,7 @@ export function buildMonitoringIndex(document: SystemDocument, runtime: SystemRu
       ids.add(service.id); byStream.set(stream.id, ids);
     }
   }
-  return { targets: [...targets.values()].sort((a, b) => a.label.localeCompare(b.label)), inputs, byStream };
+  return { targets: [...targets.values()].sort((a, b) => a.label.localeCompare(b.label, LOCALE)), inputs, byStream };
 }
 
 export function servicesForScope(services: ActiveService[], index: MonitoringIndex, streamIds?: readonly string[]): ActiveService[] {

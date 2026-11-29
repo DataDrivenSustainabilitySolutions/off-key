@@ -83,7 +83,7 @@ export default function AnomalyTable() {
   });
   const readingOptions = useMemo(() => (page?.readings ?? []).map(item => ({ id: item.reading_id,
     label: `${item.label}${!scopedSource && item.device_label ? ` · ${item.device_label}` : ''}` }))
-    .sort((a, b) => a.label.localeCompare(b.label)), [page, scopedSource]);
+    .sort((a, b) => a.label.localeCompare(b.label, LOCALE)), [page, scopedSource]);
   const description = `${scopeLabel} · ${range.label}${reading !== 'any' ? ` · ${readingOptions.find(item => item.id === reading)?.label ?? reading}` : ''}${probability.id !== 'any' ? ` · ${probability.label}` : ''}.`;
   const canDelete = can('manage_alarms');
   const columns = canDelete ? 6 : 5;

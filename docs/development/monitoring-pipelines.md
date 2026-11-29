@@ -1410,7 +1410,8 @@ There are three stages, and each claims only what it can:
    holds is the long-run share of scores above the boundary, at `alpha`. That
    share counts every score above the boundary, anomalies included, so it is not
    a false alarm rate, and a method that adapts also gets used to a lasting
-   anomaly. Methods of the Bayesian family hold no such rate (`coverage: none`).
+   anomaly. Methods with `coverage: none` (the Bayesian and extreme-value
+   families, and ECI) hold no such rate.
 3. `policy.exceedance`, the detection rule, alarms once `consecutive` scores in a
    row are above the boundary. With more than one the alarm rate falls below
    `alpha`, but not to `alpha` to that power, because exceedances come together.
@@ -1424,7 +1425,9 @@ is the largest score of the window: one spike lifts it until the window lets the
 spike go, and the monitor misses anything smaller meanwhile. At 0.002 and 720
 observations every 10 s, that was two hours. Several detectors need that for any
 method, and `ceil(2k / alpha) - 1` for k detectors under `max`, because each
-reaches the top of its window about once in n scores. Below that the design does
+reaches the top of its window about once in n scores. SPOT and DSPOT are such a
+window until it holds 50 scores, enough to fit their tail, so one detector needs
+the smaller of 50 and `ceil(2 / alpha) - 1`. Below that the design does
 not run: the compiler reports a `calibration_window` error (`minimum_window`).
 
 #### Comparing calibration methods in the Dojo

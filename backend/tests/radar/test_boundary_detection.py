@@ -8,9 +8,11 @@ under it.
 
 import math
 import pickle
+import tracemalloc
 from datetime import UTC, datetime
 
 import pytest
+from aberrant.calibration import ScoreCalibrator
 from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline, derive_monitoring_config
@@ -315,6 +317,33 @@ def test_the_boundary_issues_a_threshold_before_it_learns_the_score():
         boundary.learn(judgement)
     # The window dropped 0 and took 100 in.
     assert boundary.judge([100.0]).threshold == 19.0
+
+
+@pytest.mark.parametrize("method", ["spot", "dspot"])
+def test_sizing_counts_the_window_an_extreme_value_method_keeps(method):
+    window = 2_000
+
+    def held(name):
+        calibrator = ScoreCalibrator(name, alpha=0.01, window_size=window)
+        tracemalloc.start()
+        for key in range(window):
+            calibrator.predict(key)
+            calibrator.update(key, math.sin(key / 5))
+        size = tracemalloc.get_traced_memory()[0]
+        tracemalloc.stop()
+        return size
+
+    def estimate(name):
+        definition = boundary_definition(
+            ("mad",),
+            calibration=f"calibrate.{name}",
+            params={"alpha": 0.01},
+            calibration_window=window,
+        )
+        plan = ExecutionPlan(bound(definition).pipeline)
+        return estimate_resources(plan, 512).fusion_state_bytes
+
+    assert held(method) - held("split") <= estimate(method) - estimate("split")
 
 
 def test_preflight_sizing_and_health_cover_the_boundary():

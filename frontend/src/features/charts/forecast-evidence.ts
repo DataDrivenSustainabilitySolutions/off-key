@@ -2,6 +2,7 @@ import type { MonitoringChartEvidence, MonitoringIssuedForecast } from "@/types/
 import type { FutureForecastPoint } from "./forecast-future";
 import { epochMilliseconds } from "@/lib/timestamps";
 import { getPauseLimit } from "./telemetry-data";
+import { LOCALE } from "@/lib/locale";
 
 export type ForecastValue = [time: number, expected: number | null, lower: number | null, upper: number | null];
 export interface ForecastObservation {
@@ -85,7 +86,7 @@ export function buildForecastEvidence(
     }
     previous = time;
   }
-  return [...series.values()].sort((a, b) => (a.lead ?? Infinity) - (b.lead ?? Infinity) || a.id.localeCompare(b.id));
+  return [...series.values()].sort((a, b) => (a.lead ?? Infinity) - (b.lead ?? Infinity) || a.id.localeCompare(b.id, LOCALE));
 }
 
 export const latestForecast = (series: ForecastEvidenceSeries) => series.data[series.data.length - 1]?.forecastObservation;

@@ -113,12 +113,9 @@ async def list_monitors(
     """Every monitor with its state, strategy and the readings it watches.
 
     `active=true` keeps the monitors that should run, `active=false` the
-    stopped ones.
+    ones stopped or being stopped or deleted.
     """
-    monitors = await service.list_radar_services(active is True, False)
-    if active is False:
-        monitors = [item for item in monitors if not item.get("status")]
-    return monitors
+    return await service.list_radar_services(active)
 
 
 @router.post("", response_model=MonitorStarted, status_code=202)

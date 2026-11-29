@@ -36,7 +36,9 @@ STALE_ERROR = "The Dojo worker stopped during the run"
 MAX_SAMPLE_BYTES = 256 * 1024
 
 FAIL_STALE = text(
-    "UPDATE dojo_runs SET status = 'failed', error = :error, finished_at = now() "
+    "UPDATE dojo_runs SET status = CASE WHEN cancel_requested THEN 'cancelled' "
+    "ELSE 'failed' END, error = CASE WHEN cancel_requested THEN NULL "
+    "ELSE :error END, finished_at = now() "
     "WHERE status = 'running' "
     "AND heartbeat_at < now() - make_interval(secs => :stale)"
 )

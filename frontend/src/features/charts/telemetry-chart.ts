@@ -470,8 +470,8 @@ export const buildMonitoringChartOption = ({
     : compact
     ? panes.map((_, index) => ({
         ...CHART_INSETS.compact,
-        top: index === 0 ? 26 : 242 + (index - 1) * 164,
-        ...(panes.length === 1 ? { bottom: 76 } : { height: index === 0 ? 164 : 112 }),
+        top: index === 0 ? 12 : 242 + (index - 1) * 164,
+        ...(panes.length === 1 ? { bottom: 76 } : { height: index === 0 ? 178 : 112 }),
       }))
     : panes.length === 1
     ? [{ left: 68, right: 40, top: 58, bottom: 84 }]
@@ -814,9 +814,7 @@ export const buildMonitoringChartOption = ({
         ...(reading.valueType === "boolean" ? { scale: false, min: 0, max: 1, interval: 1 } : {}),
         ...(compact ? { splitNumber: 4 } : {}),
         gridIndex: index,
-        ...(compact && !monitoring ? { nameGap: 10 } : {}),
-        name: compact && !monitoring ? reading.unit : reading.unit
-          ? `${reading.name} (${reading.unit})` : reading.name,
+        ...(compact && !monitoring ? {} : { name: reading.unit ? `${reading.name} (${reading.unit})` : reading.name }),
         nameTextStyle: { color: monitoring ? reading.color : colors.mutedForeground, fontSize: 12, align: "left" as const,
           ...(monitoring ? { overflow: "truncate" as const, width: 220 } : {}) },
         axisLabel: { color: colors.mutedForeground, fontSize: 12, formatter: formatTick(compactAxis([

@@ -91,32 +91,10 @@ async def test_reconciliation_purges_old_terminal_rows_and_keeps_recent_rows():
 
 
 @pytest.mark.asyncio
-async def test_reconciliation_revives_inactive_rows_when_the_pool_runs_them():
-    service = _service(service_id="live", status=False, desired_state="running")
-    reconciliation = _reconciler(
-        retention_hours=24,
-        workload_statuses=["running"],
-    )
-
-    session = AsyncMock()
-    session.execute = AsyncMock(return_value=scalars_result(all=[service]))
-    session.get.return_value = service
-
-    await reconciliation._reconcile_with_session(session)
-
-    assert service.status is True
-    assert service.operational_stage == "starting"
-    assert service.operational_status["is_stale"] is True
-    reconciliation._remove_workload_if_present.assert_not_awaited()
-    session.execute.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("previous_status", [True, False])
-async def test_reconciliation_retains_desired_running_legacy_claims(previous_status):
+async def test_reconciliation_retains_the_claim_of_a_monitor_meant_to_run():
     service = _service(
         service_id="dead",
-        status=previous_status,
+        status=True,
         desired_state="running",
         stage="operational",
         updated_at=datetime.now(UTC) - timedelta(days=7),
@@ -231,30 +209,6 @@ def test_is_purge_due_without_reference_time_depends_only_on_zero_retention(
     assert reconciler._is_purge_due(service) is due
 
 
-def test_mark_revived_from_terminal_stage_updates_operational_state():
-    service = _service(
-        service_id="revive",
-        status=False,
-        stage="failed",
-        updated_at=None,
-    )
-    service.operational_status = {
-        "stage": "failed",
-        "detail": "old",
-        "message_count": 5,
-        "processed_message_count": 4,
-        "is_stale": False,
-    }
-
-    RadarStatusReconciliationService._mark_revived(service)
-
-    assert service.operational_stage == "starting"
-    assert service.operational_status["stage"] == "starting"
-    assert service.operational_status["detail"] == "Runtime heartbeat has not arrived"
-    assert service.operational_status["is_stale"] is True
-    assert service.operational_updated_at is None
-
-
 def test_apply_terminal_operational_status_marks_error_only_for_failed_state():
     failed_service = _service(service_id="failed", status=False, stage="operational")
     stopped_service = _service(service_id="stopped", status=False, stage="operational")
@@ -270,10 +224,10 @@ def test_apply_terminal_operational_status_marks_error_only_for_failed_state():
 
 @pytest.mark.asyncio
 async def test_one_failing_row_does_not_block_the_rest_of_the_pass():
-    broken = _service(service_id="broken", status=False, desired_state="running")
-    healthy = _service(service_id="healthy", status=False, desired_state="running")
+    broken = _service(service_id="broken", status=True, stage="operational")
+    healthy = _service(service_id="healthy", status=True, stage="operational")
     reconciliation = _reconciler(
-        retention_hours=24, workload_statuses=["running", "running"]
+        retention_hours=24, workload_statuses=["failed", "failed"]
     )
     session = AsyncMock()
     session.execute = AsyncMock(return_value=scalars_result(all=[broken, healthy]))
@@ -281,7 +235,7 @@ async def test_one_failing_row_does_not_block_the_rest_of_the_pass():
 
     await reconciliation._reconcile_with_session(session)
 
-    assert healthy.status is True
+    assert healthy.operational_stage == "failed"
     session.rollback.assert_awaited_once()
 
 
@@ -289,10 +243,10 @@ async def test_one_failing_row_does_not_block_the_rest_of_the_pass():
 async def test_lost_database_connection_still_aborts_the_pass():
     from sqlalchemy.exc import OperationalError
 
-    first = _service(service_id="first", status=False, desired_state="running")
-    second = _service(service_id="second", status=False, desired_state="running")
+    first = _service(service_id="first", status=True, stage="operational")
+    second = _service(service_id="second", status=True, stage="operational")
     reconciliation = _reconciler(
-        retention_hours=24, workload_statuses=["running", "running"]
+        retention_hours=24, workload_statuses=["failed", "failed"]
     )
     session = AsyncMock()
     session.execute = AsyncMock(return_value=scalars_result(all=[first, second]))
@@ -300,7 +254,7 @@ async def test_lost_database_connection_still_aborts_the_pass():
 
     with pytest.raises(OperationalError):
         await reconciliation._reconcile_with_session(session)
-    assert second.status is False
+    assert second.operational_stage == "operational"
 
 
 def _managed(stage: str):

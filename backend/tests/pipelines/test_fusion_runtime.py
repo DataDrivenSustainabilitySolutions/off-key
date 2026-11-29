@@ -376,8 +376,9 @@ def _robust_before_the_split():
         {"source": "robust", "target": "only_b"},
         {"source": "only_a", "target": "detector"},
         {"source": "only_b", "target": "detector_2"},
-        {"source": "detector", "target": "policy", "order": 0},
-        {"source": "detector_2", "target": "policy", "order": 1},
+        {"source": "detector", "target": "calibrate", "order": 0},
+        {"source": "detector_2", "target": "calibrate", "order": 1},
+        {"source": "calibrate", "target": "policy"},
         {"source": "policy", "target": "output"},
     ]
     return PipelineDefinition.model_validate(design)

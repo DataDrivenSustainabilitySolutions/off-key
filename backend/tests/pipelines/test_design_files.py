@@ -2,7 +2,6 @@
 
 import pytest
 from off_key_core.models.pipelines import compile_pipeline
-from off_key_core.schemas.pipeline_versions import editor_form
 from off_key_core.schemas.pipelines import (
     DESIGN_FILE_FORMAT,
     DESIGN_FILE_SCHEMA,
@@ -17,8 +16,7 @@ from tests.support.pipelines import template
 
 
 def test_design_file_needs_its_marker_and_takes_the_address_of_its_schema():
-    stored = template("adaptive_stream").model_dump(mode="json")
-    definition = editor_form(stored)
+    definition = template("adaptive_stream").model_dump(mode="json")
     file = PipelineDesignFile.model_validate(
         {
             "$schema": DESIGN_FILE_SCHEMA,
@@ -38,8 +36,11 @@ def test_design_file_needs_its_marker_and_takes_the_address_of_its_schema():
         {"format": DESIGN_FILE_FORMAT},
         {"format": DESIGN_FILE_FORMAT, "definition": definition, "schema_version": 2},
         {"format": DESIGN_FILE_FORMAT, "definition": definition, "bindings": {}},
-        # A file holds the design as the composer shows it, which is schema 2.
-        {"format": DESIGN_FILE_FORMAT, "definition": stored},
+        # A file says which schema its design is.
+        {
+            "format": DESIGN_FILE_FORMAT,
+            "definition": {**definition, "schema_version": 1},
+        },
         {"format": DESIGN_FILE_FORMAT, "definition": {"nodes": [], "edges": []}},
     ):
         with pytest.raises(ValidationError):

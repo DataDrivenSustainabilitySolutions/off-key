@@ -7,6 +7,7 @@ from off_key_core.models.pipeline_catalog import pipeline_components
 from off_key_core.models.pipeline_combine import Aggregate, Formula, Gate, row_step
 from off_key_core.models.pipeline_prepare import PrepareFailure, stage_split
 from off_key_core.models.pipelines import compile_pipeline, validate_pipeline
+from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.pipelines import PipelineDefinition
 
 DETECTORS = {
@@ -17,6 +18,7 @@ DETECTORS = {
     ),
 }
 CLIP = ("clip", "prepare.range", {"low": 0.0, "high": 10.0})
+CALIBRATE = {"id": "calibrate", "kind": "calibration", "component": FIXED_SPLIT}
 
 
 def chain(*steps, strategy="adaptive_stream", slots=("a", "b", "c")):
@@ -25,7 +27,6 @@ def chain(*steps, strategy="adaptive_stream", slots=("a", "b", "c")):
     ids = ["input", *(identifier for identifier, _, _ in steps)]
     return PipelineDefinition.model_validate(
         {
-            "strategy": strategy,
             "input_slots": [{"id": slot, "label": slot.upper()} for slot in slots],
             "nodes": [
                 {"id": "input", "kind": "source", "component": "source.aligned"},
@@ -39,13 +40,15 @@ def chain(*steps, strategy="adaptive_stream", slots=("a", "b", "c")):
                     for identifier, component, params in steps
                 ),
                 {"id": "model", "kind": "detector", "component": detector},
+                CALIBRATE,
                 {"id": "policy", "kind": "policy", "component": policy},
                 {"id": "output", "kind": "output", "component": "output.evidence"},
             ],
             "edges": [
                 *({"source": s, "target": t} for s, t in pairwise(ids)),
                 {"source": ids[-1], "target": "model"},
-                {"source": "model", "target": "policy"},
+                {"source": "model", "target": "calibrate"},
+                {"source": "calibrate", "target": "policy"},
                 {"source": "policy", "target": "output"},
             ],
             "settings": {"training_window_size": 20, "calibration_window_size": 5},

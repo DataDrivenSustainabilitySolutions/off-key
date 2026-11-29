@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from off_key_core.models.pipelines import compile_pipeline, execution_fingerprint
+from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.pipelines import (
     BoundInput,
     PipelineDefinition,
@@ -98,12 +99,16 @@ def fused_definition(
             }
         )
         edges.append({"source": inputs[index], "target": identifier})
-        edges.append({"source": identifier, "target": "policy", "order": index})
+        edges.append({"source": identifier, "target": "calibrate", "order": index})
     policy = {"quantile": quantile} if adaptive else {}
-    if fusion is not None:
-        policy["fusion"] = fusion
     nodes.extend(
         [
+            {
+                "id": "calibrate",
+                "kind": "calibration",
+                "component": FIXED_SPLIT,
+                "params": {} if fusion is None else {"fusion": fusion},
+            },
             {
                 "id": "policy",
                 "kind": "policy",
@@ -113,10 +118,10 @@ def fused_definition(
             {"id": "output", "kind": "output", "component": "output.evidence"},
         ]
     )
+    edges.append({"source": "calibrate", "target": "policy"})
     edges.append({"source": "policy", "target": "output"})
     return PipelineDefinition.model_validate(
         {
-            "strategy": strategy,
             "input_slots": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
             "nodes": nodes,
             "edges": edges,

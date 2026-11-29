@@ -442,8 +442,7 @@ export type PipelineCreate = {
 };
 
 export type PipelineDefinition = {
-  schema_version?: 1 | 2;
-  strategy?: "static_baseline" | "adaptive_stream" | null;
+  schema_version?: 2;
   input_slots?: Array<InputSlot>;
   nodes?: Array<PipelineNode>;
   edges?: Array<PipelineEdge>;

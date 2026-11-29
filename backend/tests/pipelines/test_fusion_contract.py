@@ -89,25 +89,17 @@ def test_combine_is_left_out_at_its_default_and_with_one_detector():
     strongest = validate_pipeline(fused_definition(fusion="max"))
     default = validate_pipeline(fused_definition())
     average = validate_pipeline(fused_definition(fusion="mean"))
-    # The calibration step holds the setting; the schema 1 form keeps it on
-    # the policy, as the editor knows it.
     calibration = {node.id: node for node in average.definition.nodes}["calibrate"]
-    policy = next(
-        node
-        for node in average.definition.model_dump()["nodes"]
-        if node["id"] == "policy"
-    )
 
     assert strongest.fingerprint == default.fingerprint != average.fingerprint
     assert calibration.params["fusion"] == "mean"
-    assert policy["params"]["fusion"] == "mean"
     assert not any("fusion" in node.params for node in default.definition.nodes)
     # One detector has nothing to combine, so the setting does not change it.
     single = template("adaptive_stream").model_dump(mode="json")
     plain = validate_pipeline(PipelineDefinition.model_validate(single))
-    next(node for node in single["nodes"] if node["kind"] == "policy")["params"] = {
-        "fusion": "mean"
-    }
+    next(node for node in single["nodes"] if node["kind"] == "calibration")[
+        "params"
+    ] = {"fusion": "mean"}
     combined = validate_pipeline(PipelineDefinition.model_validate(single))
     assert combined.valid and combined.fingerprint == plain.fingerprint
 

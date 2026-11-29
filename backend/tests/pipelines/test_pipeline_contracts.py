@@ -28,8 +28,6 @@ def test_complete_catalog_and_templates_have_bounded_controls():
         "static_baseline",
         "adaptive_stream",
     }
-    # A design has no lane; the templates differ in what they are made of.
-    assert {item.definition.strategy for item in catalog.templates} == {None}
     for item in catalog.templates:
         assert compile_pipeline(item.definition).valid
     # The listing leaves the schemas out; a component read alone has its own.

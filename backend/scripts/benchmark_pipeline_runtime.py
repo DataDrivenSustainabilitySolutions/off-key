@@ -139,17 +139,22 @@ def build_workload(name: str, *, trees: int = 100) -> PipelineExecutionConfig:
     nodes.extend(
         [
             _node("model", f"detector:{model}", kind="detector", params=params),
+            _node("calibrate", "calibrate.fixed_split", kind="calibration"),
             _node("policy", "policy.quantile", kind="policy"),
             _node("output", "output.evidence", kind="output"),
         ]
     )
     edges.extend(
-        [_edge(output, "model"), _edge("model", "policy"), _edge("policy", "output")]
+        [
+            _edge(output, "model"),
+            _edge("model", "calibrate"),
+            _edge("calibrate", "policy"),
+            _edge("policy", "output"),
+        ]
     )
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             {
-                "strategy": "adaptive_stream",
                 "input_slots": [{"id": slot, "label": slot} for slot in slots],
                 "nodes": nodes,
                 "edges": edges,
@@ -468,7 +473,9 @@ def sustained_bounds(execution, *, samples=2000, seed=42) -> dict:
         "retained_diagnostic_bytes": after,
         "retention_measurement": "Collector-owned Python objects, counted once",
         "node_keys_stable": set(payload["nodes"])
-        == {node["id"] for node in execution.definition.model_dump()["nodes"]},
+        == {
+            node.id for node in execution.definition.nodes if node.kind != "calibration"
+        },
         "maximum_preview_values": max(
             (
                 len(preview[side])

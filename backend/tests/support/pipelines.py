@@ -9,6 +9,7 @@ from off_key_core.models.pipelines import (
     execution_fingerprint,
     pipeline_catalog,
 )
+from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.pipelines import PipelineDefinition, PipelineExecutionConfig
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
@@ -21,7 +22,6 @@ def minimal_static_execution(topic="telemetry/entity/a"):
     definition = compile_pipeline(
         PipelineDefinition.model_validate(
             dict(
-                strategy="static_baseline",
                 input_slots=[dict(id="a", label="Power")],
                 nodes=[
                     dict(id="input", kind="source", component="source.aligned"),
@@ -31,12 +31,14 @@ def minimal_static_execution(topic="telemetry/entity/a"):
                         component="detector:pyod_iforest",
                         params={"n_estimators": 10},
                     ),
+                    dict(id="calibrate", kind="calibration", component=FIXED_SPLIT),
                     dict(id="policy", kind="policy", component="policy.martingale"),
                     dict(id="output", kind="output", component="output.evidence"),
                 ],
                 edges=[
                     dict(source="input", target="model"),
-                    dict(source="model", target="policy"),
+                    dict(source="model", target="calibrate"),
+                    dict(source="calibrate", target="policy"),
                     dict(source="policy", target="output"),
                 ],
                 settings=dict(training_window_size=20, calibration_window_size=5),

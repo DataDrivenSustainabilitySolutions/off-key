@@ -3,7 +3,11 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..schemas.pipeline_versions import FIXED_THRESHOLD, component_learning
+from ..schemas.pipeline_versions import (
+    FIXED_SPLIT,
+    FIXED_THRESHOLD,
+    component_learning,
+)
 from ..schemas.pipelines import BoundInput, PipelineDefinition
 from ..schemas.radar import (
     AdaptiveStreamConfig,
@@ -160,6 +164,7 @@ def lower_form_monitor(parsed: FormMonitorConfig) -> PipelineDefinition:
                 "component": detector_component(parsed.monitoring.model_type),
                 "params": parsed.monitoring.model_params,
             },
+            {"id": "calibrate", "kind": "calibration", "component": FIXED_SPLIT},
             {
                 "id": "policy",
                 "kind": "policy",
@@ -172,13 +177,13 @@ def lower_form_monitor(parsed: FormMonitorConfig) -> PipelineDefinition:
     edges.extend(
         [
             {"source": previous, "target": "detector"},
-            {"source": "detector", "target": "policy"},
+            {"source": "detector", "target": "calibrate"},
+            {"source": "calibrate", "target": "policy"},
             {"source": "policy", "target": "output"},
         ]
     )
     return PipelineDefinition.model_validate(
         {
-            "strategy": parsed.monitoring.strategy,
             "input_slots": slots,
             "nodes": nodes,
             "edges": edges,

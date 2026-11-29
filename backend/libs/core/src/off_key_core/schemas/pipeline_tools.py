@@ -11,7 +11,6 @@ from pydantic import Field, model_serializer
 
 from .pipeline_versions import Learning
 from .pipelines import (
-    EditorDefinition,
     NodeKind,
     PipelineDefinition,
     PipelineLayout,
@@ -236,7 +235,7 @@ class DesignEditRequest(PipelineModel):
 class DesignEditResult(PipelineModel):
     """The design after the changes, and what a check says about it."""
 
-    definition: EditorDefinition
+    definition: PipelineDefinition
     layout: PipelineLayout
     added: list[str] = Field(
         default_factory=list,

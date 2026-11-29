@@ -16,7 +16,6 @@ def chain(*steps, slots=("a", "b", "c")):
     ids = ["input", *(identifier for identifier, _, _ in steps)]
     return PipelineDefinition.model_validate(
         {
-            "strategy": "adaptive_stream",
             "input_slots": [{"id": slot, "label": slot.upper()} for slot in slots],
             "nodes": [
                 {"id": "input", "kind": "source", "component": "source.aligned"},
@@ -30,13 +29,19 @@ def chain(*steps, slots=("a", "b", "c")):
                     "kind": "detector",
                     "component": "detector:aberrant_moving_mahalanobis_distance",
                 },
+                {
+                    "id": "calibrate",
+                    "kind": "calibration",
+                    "component": "calibrate.fixed_split",
+                },
                 {"id": "policy", "kind": "policy", "component": "policy.quantile"},
                 {"id": "output", "kind": "output", "component": "output.evidence"},
             ],
             "edges": [
                 *({"source": s, "target": t} for s, t in pairwise(ids)),
                 {"source": ids[-1], "target": "model"},
-                {"source": "model", "target": "policy"},
+                {"source": "model", "target": "calibrate"},
+                {"source": "calibrate", "target": "policy"},
                 {"source": "policy", "target": "output"},
             ],
             "settings": {"training_window_size": 20, "calibration_window_size": 5},

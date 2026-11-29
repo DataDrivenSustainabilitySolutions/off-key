@@ -43,10 +43,10 @@ RADAR_SETTINGS = (
 # TACTIC-private keys travelling in the same dict.
 NOT_READ_BY_RADAR = {"RADAR_RUNTIME_IMAGE", "RADAR_COLLECTION_FINGERPRINT"}
 GOLDEN_FINGERPRINTS = {
-    "static": "9a82ad92cf50aedb3536f5afb85b22590f1cbb79c9c3a767bb0bff0422aec17e",
+    "static": "aa2f615654d2cc7f2db415de95641b81dda154cb392b7f5b46971a191c67bacf",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "b402f303f45a835b35dd5616e22ff49d47e7dce3db93342fc979fcbf901edef5",
-    "pipeline": "c098ee2965ae0a3a0fe94581d083b14b999c814972788d8b1ae6c1ee33ddc6cf",
+    "adaptive": "592cce02f8997d0b2f26f11e3b9f3b35fdc444ace6e47cd6eb7b6f0c2c3c86b7",
+    "pipeline": "51233dfc75cedcb7e5c6b2fc7b00030ab0499568f9b952d2298ddff27c19eedf",
 }
 
 

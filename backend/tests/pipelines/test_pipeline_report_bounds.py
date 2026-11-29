@@ -26,7 +26,7 @@ pytestmark = pytest.mark.radar_integration
 @pytest.fixture(scope="module")
 def maximum_compilation():
     result = compile_pipeline(maximum_definition())
-    assert len(result.definition.model_dump()["nodes"]) == 64
+    assert len(result.definition.nodes) == 65
     assert all(len(columns) == 100 for columns in result.features.values())
     # Establish the expansion without ever serializing that 60+MiB payload.
     assert (

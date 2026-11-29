@@ -6,12 +6,12 @@ import {
   buildTelemetryChartOption,
   formatChartTime,
   formatTelemetryTooltip,
-  getLocalTimeZone,
   type ChartThemeColors,
   type TelemetryChartModel,
   type TelemetryChartOption,
 } from "@/features/charts/telemetry-chart";
 import { normalizeTelemetry } from "@/features/charts/telemetry-data";
+import { getLocalTimeZone } from "@/lib/locale";
 import {
   collectTelemetryChartDetectors,
   getDefaultDetectorId,

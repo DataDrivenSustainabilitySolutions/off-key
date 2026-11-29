@@ -582,10 +582,10 @@ class RadarOrchestrationService:
         return True
 
     async def list_radar_services(
-        self, active_only: bool = False, include_workload_status: bool = False
+        self, active: bool | None = None, include_workload_status: bool = False
     ) -> list[dict[str, Any]]:
         return await RadarServiceQueries(self.session, self.workloads).list(
-            active_only=active_only, include_workload_status=include_workload_status
+            active=active, include_workload_status=include_workload_status
         )
 
     async def rename_radar_service(self, service_id: str, display_name: str) -> bool:

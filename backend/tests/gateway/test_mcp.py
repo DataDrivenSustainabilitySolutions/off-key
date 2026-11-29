@@ -18,7 +18,7 @@ from off_key_core.auth.agents import new_agent_key
 from off_key_core.db.base import get_db_async
 from off_key_core.db.models import Agent
 from off_key_core.models.pipelines import pipeline_catalog
-from off_key_tactic_middleware.domain import ForbiddenError
+from off_key_tactic_middleware.domain import ForbiddenError, InfrastructureError
 
 from tests.support.gateway import BY_KEY, BY_MEMBER, Callers, agent, member, returning
 
@@ -273,6 +273,28 @@ async def test_only_the_key_of_an_agent_opens_the_door(gateway, key, stores):
         assert agent.headers["content-type"].startswith("application/json")
         assert len(agent.json()["result"]["tools"]) == len(WITHOUT_THE_GRANT)
     assert stores.asked() == []
+
+
+@pytest.mark.asyncio
+async def test_a_reading_whose_values_could_not_be_read_says_so(gateway, key, stores):
+    stores.data.device_readings.return_value = [
+        {"id": key, "label": key, "broker_id": "plant", "topic": f"pump/{key}"}
+        for key in ("r-quiet", "r-down")
+    ]
+    stores.monitors.list_radar_services.return_value = []
+
+    def measurements(reading_id, **_):
+        if reading_id == "r-down":
+            raise InfrastructureError("The database did not answer")
+        return [{"timestamp": SAID, "value": 1.0, "created": THEN}]
+
+    stores.data.measurements.side_effect = measurements
+    async with connected(gateway) as client:
+        listed = said(await client.call_tool("list_readings", {"device_id": "pump"}))
+    # One value gives no rhythm; a failed read is not mistaken for that.
+    assert [item["interval_seconds"] for item in listed] == [None, None]
+    assert "interval_unknown" not in listed[0]
+    assert listed[1]["interval_unknown"].startswith("Its values could not be read")
 
 
 @pytest.mark.asyncio

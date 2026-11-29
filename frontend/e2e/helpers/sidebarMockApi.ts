@@ -1,5 +1,5 @@
 import type { Page, Request } from "@playwright/test";
-import { fulfillJson } from "./detailsMockApi";
+import { fulfillJson, fulfillSessionRefresh } from "./detailsMockApi";
 
 const BROKER = { protocol: "mqtt", port: 1883, transport: "tcp", tls: false };
 const reading = (id: string, label: string, broker_id: string, topic: string, extra: Record<string, unknown> = {}) =>
@@ -62,11 +62,8 @@ export async function installSidebarMockApi(page: Page, {
 }: SidebarMock = {}) {
   const writes: string[] = [];
   await page.addInitScript(({ preferredTheme, signedIn }) => {
-    if (signedIn) {
-      const payload = btoa(JSON.stringify({ sub: "1", user_id: 1, exp: 4_102_444_800 }));
-      sessionStorage.setItem("auth_token", `e2e.${payload}.signature`);
-    }
-    localStorage.setItem("token_storage_type", "sessionStorage");
+    if (signedIn) localStorage.setItem("token_storage_type", "remembered");
+    else localStorage.removeItem("token_storage_type");
     localStorage.setItem("vite-ui-theme", preferredTheme);
   }, { preferredTheme: theme, signedIn: authenticated });
   const admin = role === "admin";
@@ -78,6 +75,9 @@ export async function installSidebarMockApi(page: Page, {
     // Reporting reads its alarm list through a query body.
     if (request.method() === "POST" && path === "/v1/alarms/query") return fulfillJson(route,
       { items: [], next: null, summary: { count: 0, devices: 0, latest: null }, readings: [], unknown_reading_ids: [] });
+    if (request.method() === "POST" && path === "/v1/auth/refresh") {
+      return authenticated ? fulfillSessionRefresh(route) : route.fulfill({ status: 401, json: { detail: "Not signed in" } });
+    }
     if (request.method() !== "GET") {
       writes.push(`${request.method()} ${path}`);
       return route.fulfill({ status: 409, json: { detail: "Mocked API is read-only." } });

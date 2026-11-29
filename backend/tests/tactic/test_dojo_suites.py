@@ -3,9 +3,12 @@ complete studies ranked and two studies compared dataset by dataset."""
 
 import math
 from datetime import UTC, datetime, timedelta
+from itertools import count
 
 import pytest
 import pytest_asyncio
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.db.models import (
     Agent,
@@ -15,6 +18,8 @@ from off_key_core.db.models import (
     DojoStudy,
     DojoSuite,
     MonitorEventRecord,
+    PipelineProposal,
+    User,
 )
 from off_key_core.schemas.dojo import (
     CsvImportQuery,
@@ -356,46 +361,124 @@ async def test_a_running_study_is_cancelled_before_it_is_deleted(sessions):
         await DojoDatasets(session).remove(view.id)
 
 
+# What may name a run as its test, and whether that keeps the run.
+TEST_REFERENCES = {
+    "monitor": True,
+    "open": True,
+    "accepted": True,
+    "declined": False,
+    "withdrawn": False,
+}
+unique = count()
+
+
 @pytest.mark.asyncio
-async def test_a_suite_whose_test_a_monitor_names_is_deleted_and_the_test_stays(
-    sessions,
+@settings(
+    max_examples=25,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(
+    references=st.lists(
+        st.lists(st.sampled_from(sorted(TEST_REFERENCES)), max_size=3),
+        min_size=1,
+        max_size=3,
+    ),
+    whole_suite=st.booleans(),
+)
+async def test_deleting_a_suite_or_study_keeps_exactly_its_evidence_runs(
+    sessions, references, whole_suite
 ):
     _, factory = sessions
-    creator = await bootstrap(factory)
-    first = await labelled(factory, creator, "First", 50)
-    second = await labelled(factory, creator, "Second", 60)
+    async with factory() as session:
+        creator = await session.scalar(select(User.id).limit(1))
+    if creator is None:
+        creator = await bootstrap(factory)
+    datasets = [
+        await labelled(factory, creator, f"Dataset {next(unique)}", 50)
+        for _ in references
+    ]
     async with factory() as session:
         suites = DojoSuites(session)
         suite = await suites.create_suite(
-            SuiteCreate(name="Kept test", dataset_ids=[first.id, second.id]),
+            SuiteCreate(
+                name=f"Suite {next(unique)}", dataset_ids=[d.id for d in datasets]
+            ),
             created_by=creator,
         )
         study = await suites.create_study(
             StudyCreate(suite_id=suite.id, definition=one_input()), created_by=creator
         )
         await suites.cancel_study(study.id)
-        runs = (
-            await session.scalars(
-                select(DojoRun.id).where(DojoRun.study_id == study.id)
-            )
-        ).all()
-        evidence = runs[0]
-        session.add(
-            MonitorEventRecord(
-                service_id="service-1",
-                event="started",
-                author="Member",
-                author_kind="member",
-                test_run_id=evidence,
-            )
+        by_dataset = dict(
+            (
+                await session.execute(
+                    select(DojoRun.dataset_id, DojoRun.id).where(
+                        DojoRun.study_id == study.id
+                    )
+                )
+            ).all()
         )
+        run_ids = [by_dataset[dataset.id] for dataset in datasets]
+        evidence = set()
+        for run_id, named_by in zip(run_ids, references, strict=True):
+            session.add(
+                DojoRunResult(
+                    run_id=run_id, sequence=1, timestamp=T0, phase="ready", score=0.5
+                )
+            )
+            for reference in named_by:
+                if TEST_REFERENCES[reference]:
+                    evidence.add(run_id)
+                if reference == "monitor":
+                    session.add(
+                        MonitorEventRecord(
+                            service_id=f"service-{next(unique)}",
+                            event="started",
+                            author="Member",
+                            author_kind="member",
+                            test_run_id=run_id,
+                        )
+                    )
+                else:
+                    session.add(
+                        PipelineProposal(
+                            id=f"proposal-{next(unique)}",
+                            name="Proposal",
+                            reason="Why",
+                            definition={},
+                            test_run_id=run_id,
+                            author="Member",
+                            author_kind="member",
+                            status=reference,
+                        )
+                    )
         await session.commit()
-        await suites.remove_suite(suite.id)
+        if whole_suite:
+            await suites.remove_suite(suite.id)
+        else:
+            await suites.remove_study(study.id)
     async with factory() as session:
-        assert await session.get(DojoSuite, suite.id) is None
         assert await session.get(DojoStudy, study.id) is None
-        left = (await session.scalars(select(DojoRun))).all()
-    assert [(run.id, run.study_id) for run in left] == [(evidence, None)]
+        assert (await session.get(DojoSuite, suite.id) is None) == whole_suite
+        left = dict(
+            (
+                await session.execute(
+                    select(DojoRun.id, DojoRun.study_id).where(DojoRun.id.in_(run_ids))
+                )
+            ).all()
+        )
+        results = dict(
+            (
+                await session.execute(
+                    select(DojoRunResult.run_id, func.count())
+                    .where(DojoRunResult.run_id.in_(run_ids))
+                    .group_by(DojoRunResult.run_id)
+                )
+            ).all()
+        )
+    assert left == dict.fromkeys(evidence)
+    assert results == dict.fromkeys(evidence, 1)
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,7 @@ import type { Menu, MenuItem } from "./contextMenu";
 import { changeDetector, changeNotice, hasFittedDetector, LEARNING_HELP, learningLabel, type Learning } from "./learning";
 import { addBlocker, connectionIssue, detectorIds, freePosition, removeElements, type GraphDocument } from "./model";
 import { componentFor, NODE_SIZE, nodePosition, outputKind } from "./semantics";
+import { LOCALE } from "@/lib/locale";
 
 /** The flow a new service starts from: the one whose detector learns from the stream. */
 export const starterTemplate = (catalog: PipelineCatalog) =>
@@ -119,7 +120,7 @@ export function detectorMenu(
   pick: (component: PipelineComponent) => void,
 ): Menu {
   const detectors = components.filter((component) => component.kind === "detector")
-    .sort((left, right) => left.label.localeCompare(right.label));
+    .sort((left, right) => left.label.localeCompare(right.label, LOCALE));
   const entry = (component: PipelineComponent, detail?: string): MenuItem => ({
     key: component.id, label: component.label, detail, help: component.description, blocked: component.unavailable,
     run: () => pick(component),

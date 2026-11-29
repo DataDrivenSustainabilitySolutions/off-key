@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -154,6 +155,11 @@ class CsvImportQuery(DojoModel):
         "that marks known anomalies. It is not stored as a series; each run of "
         "rows marked 1 becomes one label of the dataset.",
     )
+    request_id: UUID | None = Field(
+        default=None,
+        description="Send the same id again to retry a request whose answer was "
+        "lost: the dataset it made is returned instead of a second copy.",
+    )
 
     @model_validator(mode="after")
     def label_layout(self):
@@ -178,6 +184,11 @@ class DatasetFromHistory(DojoModel):
         description="Omit to copy everything stored, from the first recorded value.",
     )
     end: datetime
+    request_id: UUID | None = Field(
+        default=None,
+        description="Send the same id again to retry a request whose answer was "
+        "lost: the dataset it made is returned instead of a second copy.",
+    )
 
     @model_validator(mode="after")
     def window(self):

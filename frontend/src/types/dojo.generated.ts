@@ -85,6 +85,7 @@ export type CsvImportQuery = {
   value_column?: string;
   delimiter?: "," | ";" | "\t" | "|" | null;
   label_column?: string | null;
+  request_id?: string | null;
 };
 
 export type DatasetChange = {
@@ -98,6 +99,7 @@ export type DatasetFromHistory = {
   reading_ids: Array<string>;
   start?: string | null;
   end: string;
+  request_id?: string | null;
 };
 
 export type DatasetListPage = {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { LOCALE } from "@/lib/locale";
 
 /** A column a list can be ordered by, with how to read its value from a row. */
 export type SortColumn<Row> = { id: string; value: (row: Row) => string | number };
@@ -12,7 +13,7 @@ export function sortRows<Row>(rows: Row[], columns: SortColumn<Row>[], order: So
   return rows.map((row, index) => ({ row, index })).sort((a, b) => {
     const left = column.value(a.row); const right = column.value(b.row);
     const difference = typeof left === "number" && typeof right === "number" ? left - right
-      : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: "base" });
+      : String(left).localeCompare(String(right), LOCALE, { numeric: true, sensitivity: "base" });
     return difference * sign || a.index - b.index;
   }).map(item => item.row);
 }

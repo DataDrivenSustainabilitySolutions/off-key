@@ -4,6 +4,7 @@ import type {
 } from '@/types/monitoring';
 import type { Alarm } from '@/types/charger';
 import { compareTimestamps, epochMicroseconds, epochMilliseconds } from '@/lib/timestamps';
+import { LOCALE } from "@/lib/locale";
 
 /** Keep alarm markers in the same monitor scope as the displayed detector result. */
 export function filterServiceAnomalies(
@@ -77,7 +78,7 @@ export function mergeMonitoringChartEvidence(
   return [...rows.values()]
     .sort((left, right) =>
       compareTimestamps(left.timestamp, right.timestamp) ||
-      left.monitor_id.localeCompare(right.monitor_id) ||
+      left.monitor_id.localeCompare(right.monitor_id, LOCALE) ||
       left.sequence_number - right.sequence_number
     )
     .slice(-limit);

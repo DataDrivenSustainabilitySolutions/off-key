@@ -12,7 +12,7 @@ from aberrant.calibration import CALIBRATORS
 def generate_calibration_catalog() -> dict:
     return {
         "aberrant_version": __version__,
-        # The order the methods are offered in: conformal, then Bayesian.
+        # The order the methods are offered in: conformal, Bayesian, extreme value.
         "order": list(CALIBRATORS),
         "calibrators": {
             spec.id: {

@@ -3,8 +3,8 @@
 A calibration method from ``aberrant.calibration`` issues the boundary for
 each observation before its score is known, then learns the score. The
 calibration window seeds it; from then on every scored observation updates
-it, anomalous or not. The method holds the long-run share of scores above
-the boundary at its alarm rate, so it also gets used to a lasting anomaly.
+it, anomalous or not. Most methods hold the long-run share of scores above
+the boundary at its alarm rate, so they also get used to a lasting anomaly.
 
 One detector's raw score is the method's score. Several detectors meet as
 ranks against their own latest scores, combined into one surprise; a score

@@ -6,9 +6,10 @@ from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.models import MonitoringService
 from off_key_core.schemas.system_collection import SystemCollectionDefinition
 from off_key_core.utils.timestamps import as_utc
-from sqlalchemy import select
+from sqlalchemy import not_, select
 
 from ..pipelines.history import origins
+from .monitor_intent import meant_to_run
 from .radar_status import derive_operational_status, name_inputs_by_reading
 
 
@@ -83,12 +84,15 @@ class RadarServiceQueries:
         self.workloads = workloads
 
     async def list(
-        self, *, active_only: bool = False, include_workload_status: bool = False
+        self, *, active: bool | None = None, include_workload_status: bool = False
     ) -> list[dict[str, Any]]:
-        """List services; workload labels override saved strategy when probed."""
+        """List services; workload labels override saved strategy when probed.
+
+        ``active`` keeps the monitors meant to run (True) or every other (False).
+        """
         query = select(MonitoringService)
-        if active_only:
-            query = query.where(MonitoringService.status.is_(True))
+        if active is not None:
+            query = query.where(meant_to_run() if active else not_(meant_to_run()))
 
         result = await self.session.execute(query)
         services = result.scalars().all()

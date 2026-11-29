@@ -8,7 +8,7 @@ from struct import calcsize
 from typing import Any
 
 import numpy as np
-from off_key_core.models.pipeline_calibration import calibrator_id
+from off_key_core.models.pipeline_calibration import TAIL_FIT_METHODS, calibrator_id
 from off_key_core.models.pipeline_prepare import LANE_COMPONENTS, Kernel
 from off_key_core.models.pipeline_scope import step_scope
 from pydantic import BaseModel
@@ -179,10 +179,15 @@ def _boundary_state(plan: ExecutionPlan) -> int:
     It collects the calibration window as lists of floats, then holds that
     window sorted and the latest scores in arrival order. Several detectors
     each keep their window twice, in arrival order and sorted. The method's
-    own state is bounded by the largest one, 5,000 weighted scores.
+    own state is bounded by the largest one, 5,000 weighted scores, except
+    that an extreme-value method keeps its own window, in order and sorted,
+    in a deque whose blocks cost about a pointer more per score.
     """
     identifier = plan.compiled.calibration_id
-    if identifier is None or calibrator_id(plan.nodes[identifier].component) is None:
+    method_id = (
+        None if identifier is None else calibrator_id(plan.nodes[identifier].component)
+    )
+    if method_id is None:
         return 0
     rows = plan.compiled.definition.settings.calibration_window_size
     width = len(plan.detector_ids)
@@ -191,6 +196,8 @@ def _boundary_state(plan: ExecutionPlan) -> int:
     history = (rows + max(rows, 1024)) * score
     ranks = 2 * rows * width * score if plan.fused else 0
     method = 5000 * (sys.getsizeof((0.0, 0)) + sys.getsizeof(0) + score)
+    if method_id in TAIL_FIT_METHODS:
+        method += rows * (score + 2 * calcsize("P"))
     return collected + history + ranks + method
 
 

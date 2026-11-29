@@ -251,7 +251,7 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
       {monitors.length > 0 && <p className="an-aimed" aria-hidden="true">{monitors.filter(monitor => monitor.id === aimed)
         .map(monitor => <Fragment key={monitor.id}><i style={{ background: monitor.color }} />{monitor.name}</Fragment>)}</p>}
     </div> : <div className="ex-preview-chart-empty" aria-busy={monitoring.loading || stored.loading || undefined}><Radio size={24} strokeWidth={1.3} /><strong>{monitoring.loading || stored.loading ? "Loading history…"
-      : history.length ? "No values in selected range" : binding?.policy.mode !== undefined && binding.policy.mode !== "off" ? "Waiting for recorded values" : "Waiting for live values"}</strong></div>}
+      : stored.error || (history.length ? "No values in selected range" : binding?.policy.mode !== undefined && binding.policy.mode !== "off" ? "Waiting for recorded values" : "Waiting for live values")}</strong></div>}
     {hasValues && model.secondarySeries.length > 0 && <ChartKey entries={[
       ...(model.detectorInputs?.some(series => series.reading) ? [{ kind: "observed" as const, label: "Observed", color: colors.primary },
         { kind: "forecast" as const, label: "Forecast" },
@@ -265,7 +265,7 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
     {hasValues && stored.loading && <p className="ex-preview-note" role="status">Loading {preference.mode === "raw" ? "raw readings" : "history"}…</p>}
     {valuesOpen && !stored.loading && visibleHistory && visibleHistory.points.length > 0 && <HistoryValues key={visibleHistory.representation}
       history={visibleHistory} unit={stream.unit} />}
-    {stored.error && <p className="ex-preview-note" role="status">{stored.error}</p>}
+    {hasValues && stored.error && <p className="ex-preview-note" role="status">{stored.error}</p>}
     {monitoring.error && <p className="ex-preview-note" role="status">{monitoring.error}</p>}
   </section>;
 }

@@ -384,27 +384,46 @@ async def _holders(api: Api) -> dict[str, dict[str, Any]]:
 async def list_readings(api: Api, args: Device):
     """The readings of one device with their label, unit and kind of value,
     `interval_seconds` measured between its newest values, and `held_by` the
-    running monitor that watches it. A design's inputs are bound to reading
-    ids, and a reading belongs to one monitor at a time."""
+    running monitor that watches it. `interval_seconds` is null when too few
+    values were recorded to measure it; `interval_unknown` then says why it
+    was not measured instead. A design's inputs are bound to reading ids, and
+    a reading belongs to one monitor at a time."""
     readings = await api.get(f"/v1/devices/{_segment(args.device_id)}/readings")
     held = await _holders(api)
     intervals: dict[str, float | None] = {}
+    unknown: dict[str, str] = {}
     limit = anyio.Semaphore(8)
 
     async def measure(reading: str) -> None:
         async with limit:
-            intervals[reading] = await _interval(api, reading)
+            try:
+                intervals[reading] = await _interval(api, reading)
+            except ApiRefusal as refusal:
+                unknown[reading] = (
+                    f"Its values could not be read ({refusal.status}): "
+                    f"{refusal.detail}. Ask again later, or use profile_reading."
+                )
 
     async with anyio.create_task_group() as group:
         for item in readings[:CADENCE_READINGS]:
             if item.get("id"):
                 group.start_soon(measure, item["id"])
+    for item in readings[CADENCE_READINGS:]:
+        unknown[item.get("id")] = (
+            f"Not measured: only a device's first {CADENCE_READINGS} readings are."
+            " Use profile_reading."
+        )
     return [
         item
         | {
             "interval_seconds": intervals.get(item.get("id")),
             "held_by": held.get(item.get("id")),
         }
+        | (
+            {"interval_unknown": unknown[item.get("id")]}
+            if item.get("id") in unknown
+            else {}
+        )
         for item in readings
     ]
 
@@ -416,13 +435,11 @@ CADENCE_VALUES = 50
 
 async def _interval(api: Api, reading: str) -> float | None:
     """The usual time between a reading's newest values, as they were recorded,
-    which can differ from what its recording policy says."""
-    try:
-        values = await api.get(
-            f"/v1/readings/{_segment(reading)}/measurements", {"limit": CADENCE_VALUES}
-        )
-    except ApiRefusal:
-        return None
+    which can differ from what its recording policy says. None when too few
+    values were recorded; a failed read is the route's refusal."""
+    values = await api.get(
+        f"/v1/readings/{_segment(reading)}/measurements", {"limit": CADENCE_VALUES}
+    )
     if not isinstance(values, list):
         return None
     times = sorted(

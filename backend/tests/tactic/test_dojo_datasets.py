@@ -1,5 +1,6 @@
 """Dojo datasets: CSV parsing, frozen copies of history, and admin-only routes."""
 
+import asyncio
 import math
 from datetime import UTC, datetime, timedelta
 
@@ -24,7 +25,11 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_tactic_middleware.domain import NotFoundError, ValidationError
+from off_key_tactic_middleware.domain import (
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from off_key_tactic_middleware.services.accounts.members import MemberService
 from off_key_tactic_middleware.services.dojo import datasets as dataset_module
 from off_key_tactic_middleware.services.dojo.csv_import import (
@@ -34,7 +39,7 @@ from off_key_tactic_middleware.services.dojo.csv_import import (
 )
 from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
 from pydantic import ValidationError as SchemaError
-from sqlalchemy import MetaData, func, select
+from sqlalchemy import MetaData, func, select, text
 
 from tests.support.dojo import create_dojo_tables
 from tests.support.env import set_auth_env
@@ -539,3 +544,117 @@ def test_csv_bounds_unused_long_columns_and_handles_quoted_multiline_records():
     assert rows == [("sensor,one", T0, 2.0)]
     with pytest.raises(ValidationError, match="could not be read"):
         points('time,"unfinished')
+
+
+async def dataset_and_point_counts(sessions):
+    async with sessions() as session:
+        return (
+            await session.scalar(select(func.count()).select_from(DojoDataset)),
+            await session.scalar(select(func.count()).select_from(DojoPoint)),
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_retried_history_copy_returns_the_first_dataset(dojo_database):
+    await seed_history(dojo_database)
+    request = DatasetFromHistory(
+        name="Office",
+        reading_ids=["temperature-1"],
+        end=T0 + timedelta(days=1),
+        request_id="5b0c4f4e-7a51-4f43-9d0e-1c2a3b4c5d6e",
+    )
+    async with dojo_database() as session:
+        first = await DojoDatasets(session).import_history(request, created_by=None)
+    # The answer was lost; the dialog sends the same request with a later end.
+    retry = request.model_copy(update={"end": T0 + timedelta(days=2)})
+    async with dojo_database() as session:
+        second = await DojoDatasets(session).import_history(retry, created_by=None)
+    assert second.id == first.id
+    assert await dataset_and_point_counts(dojo_database) == (1, 10)
+
+
+async def wait_for_a_blocked_insert(sessions):
+    """Return once some transaction waits on a lock another one holds."""
+    async with sessions() as session:
+        for _ in range(500):
+            waiting = await session.scalar(
+                text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+            )
+            await session.rollback()
+            if waiting:
+                return
+    raise AssertionError("The retry never waited for the running copy")
+
+
+@pytest.mark.asyncio
+async def test_a_retry_while_the_first_copy_runs_returns_that_copy(
+    dojo_database, monkeypatch
+):
+    await seed_history(dojo_database)
+    request = DatasetFromHistory(
+        name="Office",
+        reading_ids=["temperature-1"],
+        end=T0 + timedelta(days=1),
+        request_id="0d9c8b7a-6f5e-4d3c-2b1a-0f9e8d7c6b5a",
+    )
+    claimed, release = asyncio.Event(), asyncio.Event()
+    store = DojoDatasets._store_series
+
+    async def store_once_released(self, *args):
+        claimed.set()
+        await release.wait()
+        return await store(self, *args)
+
+    monkeypatch.setattr(DojoDatasets, "_store_series", store_once_released)
+    async with dojo_database() as running, dojo_database() as retrying:
+        first = asyncio.create_task(
+            DojoDatasets(running).import_history(request, created_by=None)
+        )
+        await claimed.wait()
+        retry = asyncio.create_task(
+            DojoDatasets(retrying).import_history(request, created_by=None)
+        )
+        await wait_for_a_blocked_insert(dojo_database)
+        release.set()
+        made, returned = await first, await retry
+        await retrying.commit()
+    assert returned.id == made.id
+    assert returned.point_count == 10
+    assert await dataset_and_point_counts(dojo_database) == (1, 10)
+
+
+@pytest.mark.asyncio
+async def test_a_retried_csv_import_returns_the_first_dataset(dojo_database):
+    body = b"time,a\n2026-03-01T00:00:00Z,1\n2026-03-01T00:01:00Z,2\n"
+    query = CsvImportQuery(
+        name="Pump", request_id="9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a"
+    )
+    async with dojo_database() as session:
+        first = await DojoDatasets(session).import_csv(body, query, created_by=None)
+    async with dojo_database() as session:
+        second = await DojoDatasets(session).import_csv(body, query, created_by=None)
+    assert second.id == first.id
+    assert await dataset_and_point_counts(dojo_database) == (1, 2)
+
+
+@pytest.mark.asyncio
+async def test_a_request_id_names_one_kind_of_import(dojo_database):
+    await seed_history(dojo_database)
+    request_id = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    async with dojo_database() as session:
+        await DojoDatasets(session).import_csv(
+            b"time,a\n2026-03-01T00:00:00Z,1\n",
+            CsvImportQuery(name="Pump", request_id=request_id),
+            created_by=None,
+        )
+    async with dojo_database() as session:
+        with pytest.raises(ConflictError, match="request id"):
+            await DojoDatasets(session).import_history(
+                DatasetFromHistory(
+                    name="Office",
+                    reading_ids=["temperature-1"],
+                    end=T0 + timedelta(days=1),
+                    request_id=request_id,
+                ),
+                created_by=None,
+            )

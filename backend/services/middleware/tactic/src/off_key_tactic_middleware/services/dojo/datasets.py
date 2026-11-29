@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from asyncpg.exceptions import UniqueViolationError
 from off_key_core.config.logs import log_security_event
@@ -51,6 +51,7 @@ from off_key_core.schemas.dojo import (
     SeriesProfile,
 )
 from sqlalchemy import Text, delete, func, insert, literal, select, update
+from sqlalchemy.exc import IntegrityError
 
 from ...domain import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from .csv_import import LabelRuns, read_points
@@ -329,6 +330,20 @@ class DojoDatasets:
         created_by_agent: Agent | None = None,
     ) -> DatasetView:
         await require_application_writes(self.session)
+        earlier = await self._earlier(
+            query.request_id, "csv", created_by, created_by_agent
+        )
+        return earlier or await self._import_csv(
+            body, query, created_by, created_by_agent
+        )
+
+    async def _import_csv(
+        self,
+        body: bytes,
+        query: CsvImportQuery,
+        created_by: int | None,
+        created_by_agent: Agent | None,
+    ) -> DatasetView:
         labels = LabelRuns() if query.label_column else None
         declared, points = read_points(body, query, labels)
         if len(declared) > MAX_DATASET_SERIES:
@@ -346,6 +361,9 @@ class DojoDatasets:
             created_by,
             created_by_agent,
         )
+        earlier = await self._claim(dataset, query.request_id, created_by_agent)
+        if earlier is not None:
+            return earlier
         series = {
             name: _Series(id=str(uuid4()), position=position, name=name)
             for position, name in enumerate(declared)
@@ -460,6 +478,11 @@ class DojoDatasets:
         created_by_agent: Agent | None = None,
     ) -> DatasetView:
         await require_application_writes(self.session)
+        earlier = await self._earlier(
+            request.request_id, "history", created_by, created_by_agent
+        )
+        if earlier is not None:
+            return earlier
         snapshot = await read_collection_runtime(self.session)
         streams = {
             stream.definition.id: stream
@@ -507,6 +530,9 @@ class DojoDatasets:
             created_by,
             created_by_agent,
         )
+        earlier = await self._claim(dataset, request.request_id, created_by_agent)
+        if earlier is not None:
+            return earlier
         names = _unique_names(stream.definition.label for stream in chosen)
         series = [
             _Series(
@@ -692,6 +718,53 @@ class DojoDatasets:
         )
         self.session.add(dataset)
         return dataset
+
+    async def _earlier(
+        self,
+        request_id: UUID | None,
+        origin: str,
+        created_by: int | None,
+        agent: Agent | None,
+    ) -> DatasetView | None:
+        """The dataset an earlier attempt of the same import made, if any."""
+        if request_id is None:
+            return None
+        row = await self.session.scalar(
+            select(DojoDataset).where(DojoDataset.request_id == str(request_id))
+        )
+        if row is None:
+            return None
+        if (row.origin, row.created_by, row.created_by_agent_id) != (
+            origin,
+            created_by,
+            agent.id if agent else None,
+        ):
+            raise ConflictError(
+                "This request id already made another dataset; send a new one"
+            )
+        return await self.get(row.id)
+
+    async def _claim(
+        self, dataset: DojoDataset, request_id: UUID | None, agent: Agent | None
+    ) -> DatasetView | None:
+        """Store a new dataset's row first, so a retry running alongside waits.
+
+        When an attempt already running commits first, its dataset is returned
+        and this one is dropped before it copies anything.
+        """
+        if request_id is None:
+            return None
+        dataset.request_id = str(request_id)
+        self.session.expunge(dataset)
+        try:
+            async with self.session.begin_nested():
+                self.session.add(dataset)
+                await self.session.flush()
+        except IntegrityError:
+            return await self._earlier(
+                request_id, dataset.origin, dataset.created_by, agent
+            )
+        return None
 
     async def _store_series(self, dataset_id: str, series: Iterable[_Series]) -> None:
         new = [item for item in series if not item.stored]

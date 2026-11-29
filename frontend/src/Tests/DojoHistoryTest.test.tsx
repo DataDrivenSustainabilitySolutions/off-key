@@ -699,3 +699,25 @@ describe("the test panel", () => {
     expect(dojoApi.metrics).not.toHaveBeenCalled();
   });
 });
+
+describe("a copy whose answer was lost", () => {
+  it("is sent again with the same request id, and a copy of other readings gets a new one", async () => {
+    vi.mocked(dojoApi.importHistory).mockRejectedValueOnce(new Error("Request failed with status 524")).mockResolvedValue(copy);
+    vi.mocked(dojoApi.createRun).mockResolvedValue(run("run-1"));
+    const test = createHistoryTest();
+    await test.start({ definition, readings, name: "" });
+    expect(test.getSnapshot().error).toMatch(/524/);
+    await test.start({ definition, readings, name: "" });
+    const [lost, retried] = vi.mocked(dojoApi.importHistory).mock.calls.map(([request]) => request.request_id);
+    expect(lost).toBeTruthy();
+    expect(retried).toBe(lost);
+
+    const other = createHistoryTest();
+    vi.mocked(dojoApi.importHistory).mockRejectedValueOnce(new Error("Request failed with status 524"));
+    await other.start({ definition, readings, name: "" });
+    await other.start({ definition, readings: { voltage: "r-voltage", current: "r-voltage" }, name: "" });
+    const [, , first, changed] = vi.mocked(dojoApi.importHistory).mock.calls.map(([request]) => request.request_id);
+    expect(first).not.toBe(lost);
+    expect(changed).not.toBe(first);
+  });
+});

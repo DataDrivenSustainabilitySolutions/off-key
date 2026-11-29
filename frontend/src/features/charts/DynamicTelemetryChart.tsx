@@ -36,12 +36,12 @@ import {
   buildTelemetryChartModel,
   buildTelemetryChartOption,
   DEFAULT_CHART_NAVIGATION,
-  getLocalTimeZone,
   areChartNavigationStatesEqual,
   type ChartNavigationState,
 } from "./telemetry-chart";
 import type { Alarm, TelemetryTypeData } from "@/types/charger";
 import type { ActiveService, MonitoringChartEvidence } from "@/types/monitoring";
+import { getLocalTimeZone } from "@/lib/locale";
 
 interface DynamicTelemetryChartProps {
   telemetryData: TelemetryTypeData;

@@ -199,9 +199,6 @@ const formatNumber = (value: number): string => {
 
 export { formatNumber };
 
-export const getLocalTimeZone = (): string =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-
 export const formatChartTime = (
   epochMilliseconds: number,
   timeZone: string,

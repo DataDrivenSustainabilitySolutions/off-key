@@ -7,6 +7,7 @@ import {
   addBlocker, addComponent, connectNodes, connectionIssue, EDGE_LIMIT_REACHED, insertBlocker, insertOnEdge, lastNode,
   NODE_LIMIT_REACHED, nodeLabel, PIPELINE_LIMITS, setNodeLabel, stepTitle, type GraphDocument, type Link,
 } from "./model";
+import { LOCALE } from "@/lib/locale";
 
 /** The steps a block can hold from a step on: the step and those that follow it one
  * after another, up to a branch, a merge, a detector or the length a block may have. */
@@ -171,7 +172,7 @@ export function useBlocks(enabled: boolean) {
   const save = useCallback(async (request: PipelineBlockCreate) => {
     const saved = await pipelinesApi.createBlock(request);
     setBlocks((previous) => [...previous, saved].sort((left, right) =>
-      left.name.localeCompare(right.name, undefined, { sensitivity: "base" })));
+      left.name.localeCompare(right.name, LOCALE, { sensitivity: "base" })));
   }, []);
   return { blocks: enabled ? blocks : [], save };
 }

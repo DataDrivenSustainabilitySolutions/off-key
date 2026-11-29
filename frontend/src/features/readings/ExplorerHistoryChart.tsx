@@ -13,7 +13,7 @@ import { useDetectorPanes } from "@/features/charts/use-detector-panes";
 import { createAnomalyMarkers, filterAnomalies } from "@/lib/anomaly-utils";
 import { filterServiceAnomalies, getEvidenceTimeForSensor } from "@/lib/monitoring-chart";
 import { buildDetectorInputSeries, withoutReadingCopies } from "@/features/charts/detector-inputs";
-import { buildTelemetryChartModel, buildTelemetryChartOption, getLocalTimeZone } from "@/features/charts/telemetry-chart";
+import { buildTelemetryChartModel, buildTelemetryChartOption } from "@/features/charts/telemetry-chart";
 import { normalizeTelemetry } from "@/features/charts/telemetry-data";
 import { getChartDomain } from "@/features/charts/telemetry-thresholds";
 import type { LiveNodeSnapshot } from "@/types/system-live";
@@ -35,6 +35,7 @@ import { MonitorViews, RAW_VIEW } from "@/features/charts/MonitorViews";
 import { monitorColors } from "@/features/charts/monitor-colors";
 import { CHART_INSETS } from "@/features/charts/telemetry-chart";
 import { ChartKey } from "@/features/charts/ChartKey";
+import { getLocalTimeZone } from "@/lib/locale";
 
 type Inspection = { startMs: number; endMs: number; windowStartMs: number };
 type Props = { stream: SystemStream; connection?: SystemConnection; snapshot?: LiveNodeSnapshot; binding?: SystemReadingBinding; historyCache?: ReadingHistoryCache;

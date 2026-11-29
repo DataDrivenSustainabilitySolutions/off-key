@@ -21,6 +21,7 @@ import { useAlarmDeletion } from './useAlarmDeletion';
 import { getEventReadings } from './readings';
 import { MonitorWatches } from './MonitorWatches';
 import './reporting.css';
+import { getLocalTimeZone } from "@/lib/locale";
 
 export default function AnomalyInvestigation({ eventId }: { eventId?: string }) {
   const { alarmId } = useParams();
@@ -63,7 +64,7 @@ function EventView({ detail }: { detail: AlarmDetail }) {
     .catch(() => toast.error('The anomaly link could not be copied.'));
   const copyId = () => void navigator.clipboard.writeText(alarm.alarm_id).then(() => toast.success('Anomaly ID copied'))
     .catch(() => toast.error('The anomaly ID could not be copied.'));
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = getLocalTimeZone();
   const selectedIds = signal ? alarm.reading_ids.filter(id => id === signal) : alarm.reading_ids;
   const device = alarm.device_label ?? 'Removed source';
   useDocumentTitle(`${device} · ${description.title}`, 'Reporting');

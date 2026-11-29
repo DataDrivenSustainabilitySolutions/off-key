@@ -6,6 +6,7 @@ import { epochMilliseconds } from "@/lib/timestamps";
 
 import { ANOMALY_SAMPLE_TOLERANCE_MS } from './constants';
 import type { Alarm, TelemetryDataPoint } from '@/types/charger';
+import { LOCALE } from "@/lib/locale";
 
 export interface AnomalySample extends TelemetryDataPoint {
   time: number;
@@ -92,7 +93,7 @@ export const createAnomalyMarkers = (
 
   return [...eventsByIdentity.values()]
     .sort((left, right) =>
-      left.time - right.time || (left.anomaly.alarm_id ?? "").localeCompare(right.anomaly.alarm_id ?? ""),
+      left.time - right.time || (left.anomaly.alarm_id ?? "").localeCompare(right.anomaly.alarm_id ?? "", LOCALE),
     )
     .map(({ anomaly, time }) => {
       let lower = 0;

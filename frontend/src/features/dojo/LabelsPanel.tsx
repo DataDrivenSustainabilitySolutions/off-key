@@ -15,10 +15,10 @@ import { CHART_POINTS, useSeriesPoints } from "./hooks";
 import { LabelSuggestions } from "./LabelSuggestions";
 import { formatInstant, fromLocalInput, suggestionNote, toLocalInput } from "./model";
 import { PendingLabels, type RuleRequest } from "./PendingLabels";
-import { LOCALE } from "@/lib/locale";
+import { getLocalTimeZone, LOCALE } from "@/lib/locale";
 
 const SHOWN_SERIES = 4;
-const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const timeZone = getLocalTimeZone();
 
 /** The dataset's values with its labels: zoom to a problem, then mark it. */
 export function LabelsPanel({ dataset, labels, onLabelsChange }: {

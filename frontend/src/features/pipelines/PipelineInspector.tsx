@@ -36,6 +36,7 @@ import { switchOn } from "./stepSwitch";
 import { Power } from "lucide-react";
 import { CONDITION_STEPS, FORMULA_STEPS, FUSION_CHOICES, fusionChoice, stepFields } from "./steps";
 import type { HistoryMode } from "./types";
+import { LOCALE } from "@/lib/locale";
 
 /** Detector models by how they learn, in the order the picker lists them. */
 const LEARNING_GROUPS: { mode: Learning; label: string }[] = [
@@ -349,7 +350,7 @@ export function PipelineInspector({
               (item.id === node.component ||
                 `${item.label} ${item.description} ${item.library ?? ""} ${learningLabel(item) ?? ""}`.toLocaleLowerCase().includes(query)),
           )
-          .sort((left, right) => left.label.localeCompare(right.label));
+          .sort((left, right) => left.label.localeCompare(right.label, LOCALE));
         return (
           <div className="pl-field">
             <label htmlFor={`${node.id}-detector-model`}>Detector model</label>

@@ -5,7 +5,7 @@ import { TelemetryDetectorControls } from "@/features/charts/TelemetryDetectorCo
 import { useChartColors } from "@/features/charts/use-chart-colors";
 import { useDetectorSelection } from "@/features/charts/use-detector-selection";
 import { useNavigationDraft } from "@/lib/navigation-draft";
-import { buildMonitoringChartOption, formatChartTime, getLocalTimeZone } from "@/features/charts/telemetry-chart";
+import { buildMonitoringChartOption, formatChartTime } from "@/features/charts/telemetry-chart";
 import { alarmText } from "@/features/charts/telemetry-detectors";
 import { getChartDomain } from "@/features/charts/telemetry-thresholds";
 import type { ActiveService } from "@/types/monitoring";
@@ -31,6 +31,7 @@ import { CHART_INSETS } from "@/features/charts/telemetry-chart";
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
 import { forecastLeadKey, intervalCoverage } from "@/features/charts/forecast-evidence";
 import { historyMarkers } from "@/domain/monitoring/monitorOrigin";
+import { getLocalTimeZone } from "@/lib/locale";
 
 type Inspection = { startMs: number; endMs: number };
 

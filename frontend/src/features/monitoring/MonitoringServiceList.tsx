@@ -30,7 +30,7 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
     // Problems first, then favourites, then everything else by name.
     const rank = state.category === "attention" ? 0 : favourites.has(service.id) ? 1 : 2;
     return { service, name, scope, state, rank, search: `${name} ${scope} ${service.model_type ?? ""} ${inputs.map(input => input.stream.label).join(" ")} ${service.reading_ids.join(" ")}`.toLocaleLowerCase() };
-  }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || a.service.id.localeCompare(b.service.id)), [services, index, favourites]);
+  }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, LOCALE) || a.service.id.localeCompare(b.service.id, LOCALE)), [services, index, favourites]);
   const matching = useMemo(() => rows.filter(row => !deferred || row.search.includes(deferred.toLocaleLowerCase())), [rows, deferred]);
   const shown = useMemo(() => matching.filter(row => filter === "all" || (filter === "favourites" ? favourites.has(row.service.id) : row.state.category === filter)),
     [matching, filter, favourites]);

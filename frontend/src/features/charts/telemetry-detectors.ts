@@ -12,6 +12,7 @@ import {
   type DetectionTimeValue,
   type DetectionValueBounds,
 } from "./telemetry-thresholds";
+import { LOCALE } from "@/lib/locale";
 
 export type DetectionPane = "static" | "adaptive";
 
@@ -88,7 +89,7 @@ export const getDefaultDetectorId = (
   detectors: readonly ChartDetector[],
   pane: DetectionPane,
 ): string | undefined => {
-  const candidates = detectors.filter((detector) => detector.pane === pane).sort((left, right) => left.id.localeCompare(right.id));
+  const candidates = detectors.filter((detector) => detector.pane === pane).sort((left, right) => left.id.localeCompare(right.id, LOCALE));
   return (candidates.find((detector) => detector.trackerId === "primary") ?? candidates[0])?.id;
 };
 
@@ -165,7 +166,7 @@ function collectChartDetectors(
   // Buffered or wholly unavailable observations cannot create a detector choice.
   return [...groups.values()]
     .filter((group) => group.observations.some((observation) => isEvaluatedObservation(observation, group.pane)))
-    .sort((left, right) => left.id.localeCompare(right.id));
+    .sort((left, right) => left.id.localeCompare(right.id, LOCALE));
 }
 
 /** Results this far under the threshold all sit on the floor of the log scale. */

@@ -77,3 +77,13 @@ def test_journey_settings_are_not_lookups(check, tmp_path):
     lost = removed(check, 'format(value, "en-US")', "format(value)")
 
     assert check.broken(lost, sources="format(value)") == []
+
+
+def test_an_absence_assertion_needs_no_text(check, tmp_path):
+    journey(
+        tmp_path,
+        'await expect(page.getByTestId("application-header")).toHaveCount(0);',
+    )
+    lost = removed(check, 'data-testid="application-header"', "")
+
+    assert check.broken(lost, sources="") == []

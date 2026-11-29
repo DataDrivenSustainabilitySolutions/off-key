@@ -33,6 +33,7 @@ LOOKUP = re.compile(
 )
 REGEX = re.compile(r"(?<![\w)\]])/((?:\\.|[^/\n\\])+)/[dgimsuvy]*")
 REGEX_SYNTAX = re.compile(r"\\.|[.^$*+?()\[\]{}|]")
+ABSENCE = re.compile(r"\.not\.|toHaveCount\(0\)|toBeHidden\(|toBeDetached\(")
 MOCKED = re.compile(r"const MOCKED_SPECS = /\(([^)]*)\)")
 SHORTEST = 3
 
@@ -63,7 +64,10 @@ def committed(revision, path):
 
 
 def current_sources():
-    """All of frontend/src as one string, to ask whether a text still exists."""
+    """All of frontend/src as one string, to ask whether a text still exists.
+
+    Unit tests count: they often quote text the app composes from parts.
+    """
     return "\n".join(
         path.read_text(errors="replace")
         for path in (ROOT / SOURCES).rglob("*")
@@ -85,7 +89,12 @@ def production_specs():
 
 
 def wanted(line):
-    """The strings, regex fragments and class names a journey line looks for."""
+    """The strings, regex fragments and class names a journey line needs to find.
+
+    A line that asserts absence (`.not.`, `toHaveCount(0)`) needs nothing.
+    """
+    if ABSENCE.search(line):
+        return
     for match in REGEX.finditer(line):
         for fragment in REGEX_SYNTAX.split(match.group(1)):
             if len(fragment.strip()) >= 8:

@@ -127,6 +127,13 @@ deployment tests, which take their access token from the same file.
 CI browser journeys retain one retry for diagnostic evidence. Any test that passes
 only on retry is classified as flaky and fails CI.
 
+Journeys find elements by visible text, accessible names, regular expressions and
+class names. `make check` runs `python3 dev/journey_text.py` for frontend changes:
+it fails when the branch removed text from `frontend/src` that a journey still
+looks for and that no longer appears anywhere in the sources, and lists each
+journey line. It cannot see an element that disappears while its text stays
+elsewhere; only running the journeys catches that.
+
 The member-management browser journeys read invitation links from the local mail
 sink. Set `MAILPIT_BASE_URL` to its reachable HTTP endpoint when using custom ports.
 The disposable production Swarm rehearsal publishes its SMTP fixture's API on

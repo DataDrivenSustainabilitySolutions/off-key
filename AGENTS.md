@@ -58,6 +58,14 @@ in CI's order. Add `ARGS=--browser` for frontend journeys (needs Docker).
 - An environment-gated test must belong to a CI lane that runs it
   (`backend/tests/test_suite_layout.py` enforces this). Choose the marker, don't skip.
 - No sleeps or retries to make a test pass. Fix flaky tests, don't rerun them.
+- Browser journeys in `frontend/e2e` find elements by visible text, names and
+  classes. `make check` fails when a branch removes text a journey still looks
+  for (`dev/journey_text.py`); update the journey in the same change.
+- Pull requests skip the production journeys (specs outside `MOCKED_SPECS`) and
+  the `postgres` database tests. Add the `full-ci` label when a change touches
+  what they cover, or main breaks after merging.
+- A fresh database is built from the ORM models (`bootstrap_schema`); only
+  existing databases run `db/migrations`. A schema change starts in the models.
 
 ## Running the app
 

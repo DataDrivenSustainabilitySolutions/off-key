@@ -53,6 +53,7 @@ BACKEND = [
     ],
 ]
 FRONTEND = [
+    ["python3", "dev/journey_text.py"],
     ["npm", "--prefix", "frontend", "ci"],
     ["npm", "--prefix", "frontend", "run", "lint"],
     ["npm", "--prefix", "frontend", "run", "knip"],

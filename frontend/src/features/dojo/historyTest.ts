@@ -155,6 +155,7 @@ export function createHistoryTest() {
             end: new Date(now + 1000).toISOString(),
             request_id: copies.forForm([form, window.label]),
           });
+          copies.forget();
           // Later tests run on the same copy, so their results compare.
           selection++;
           update({ ...getSnapshot(), choice: dataset.id, dataset, chosen: {} });

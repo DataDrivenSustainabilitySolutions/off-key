@@ -711,12 +711,19 @@ describe("a copy whose answer was lost", () => {
     const [lost, retried] = vi.mocked(dojoApi.importHistory).mock.calls.map(([request]) => request.request_id);
     expect(lost).toBeTruthy();
     expect(retried).toBe(lost);
+    // Choosing the window again after a copy made copies the values recorded since.
+    vi.mocked(dojoApi.run).mockResolvedValueOnce(run("run-1", "succeeded"));
+    vi.mocked(dojoApi.metrics).mockResolvedValue(metrics("run-1"));
+    await test.refresh(signal());
+    await test.choose("window:week");
+    await test.start({ definition, readings, name: "" });
+    expect(vi.mocked(dojoApi.importHistory).mock.calls[2]![0].request_id).not.toBe(lost);
 
     const other = createHistoryTest();
     vi.mocked(dojoApi.importHistory).mockRejectedValueOnce(new Error("Request failed with status 524"));
     await other.start({ definition, readings, name: "" });
     await other.start({ definition, readings: { voltage: "r-voltage", current: "r-voltage" }, name: "" });
-    const [, , first, changed] = vi.mocked(dojoApi.importHistory).mock.calls.map(([request]) => request.request_id);
+    const [, , , first, changed] = vi.mocked(dojoApi.importHistory).mock.calls.map(([request]) => request.request_id);
     expect(first).not.toBe(lost);
     expect(changed).not.toBe(first);
   });

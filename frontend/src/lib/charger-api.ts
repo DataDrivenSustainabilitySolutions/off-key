@@ -49,19 +49,12 @@ export const getTelemetryRange = (
   get<TelemetryDataPoint[]>(API_CONFIG.ENDPOINTS.READINGS.BUCKETS(readingId, range), signal);
 
 /** Original samples or labelled means, calculated from the stored measurements. */
-export const getTelemetryHistory = async (
+export const getTelemetryHistory = (
   readingId: string,
   range: HistoryRequest & { view: "auto" | "raw" },
   signal?: AbortSignal,
-): Promise<TelemetryHistory> => {
-  const history = await get<TelemetryHistory>(API_CONFIG.ENDPOINTS.READINGS.BUCKETS(readingId, range), signal);
-  // During rolling upgrades the old endpoint may still return extrema alone.
-  // Those are neither raw samples nor a valid basis for calculating averages.
-  if (!history || !Array.isArray(history.points) || !["raw", "mean"].includes(history.representation)) {
-    throw new Error("This server does not yet provide automatic history views.");
-  }
-  return history;
-};
+): Promise<TelemetryHistory> =>
+  get<TelemetryHistory>(API_CONFIG.ENDPOINTS.READINGS.BUCKETS(readingId, range), signal);
 
 /** Recorded values of one catalogue reading; a cursor returns those that arrived since. */
 export const getTelemetryData = (

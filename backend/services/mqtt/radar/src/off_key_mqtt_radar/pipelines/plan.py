@@ -46,8 +46,6 @@ class ExecutionPlan:
     def names(self, identifier: str) -> list[str]:
         return self._names[identifier]
 
-    # Derived IDs are cached lazily: plans unpickled from older checkpoints
-    # never ran __post_init__ beyond the fields they stored.
     @cached_property
     def source_id(self) -> str:
         return self.compiled.source_id

@@ -104,10 +104,7 @@ export function PipelineDiagnostics({
         className="pl-diagnostics"
         aria-label="Live component diagnostics"
       >
-        <p>
-          Waiting for a runtime snapshot. Legacy workers may not provide
-          component diagnostics.
-        </p>
+        <p>Waiting for a runtime snapshot.</p>
       </section>
     );
   // A runtime that calibrates inside its detection rule reports both under the rule.

@@ -41,5 +41,5 @@ export const getAnomalyValueLabel = (
   if (isSilenceAnomalyValue(valueType)) {
     return "Silent for";
   }
-  return "Legacy score";
+  return "Score";
 };

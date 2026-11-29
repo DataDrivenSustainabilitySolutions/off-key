@@ -62,6 +62,8 @@ class DojoDataset(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # The client's id for the import that made it, so a retry finds it.
+    request_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     __table_args__ = (
         CheckConstraint(
             "origin IN ('csv', 'history', 'benchmark')", name="ck_dojo_dataset_origin"

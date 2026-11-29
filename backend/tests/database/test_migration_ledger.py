@@ -27,6 +27,9 @@ APPLIED_CHECKSUMS = {
     "006_dojo_suites.sql": (
         "728e3266cd58f065ec08412c2ddfefe8871f31b0d56d45cd847827b2e0ad98d8"
     ),
+    "007_dojo_dataset_request_id.sql": (
+        "6d02d76c0c642397b4caa11907db8d85508d27dec39ccdd6dce8077b4a1074ed"
+    ),
 }
 
 

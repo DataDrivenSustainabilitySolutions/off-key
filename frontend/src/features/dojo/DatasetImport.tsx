@@ -7,6 +7,7 @@ import { DOJO_LIMITS } from "@/types/dojo.generated";
 import type { SystemStream } from "@/types/system";
 import { dojoApi } from "./api";
 import { fromLocalInput, toLocalInput } from "./model";
+import { requestIds } from "./requestId";
 import { LOCALE } from "@/lib/locale";
 
 type Layout = CsvImportQuery["layout"];
@@ -52,21 +53,25 @@ export function CsvImportDialog({ open, onOpenChange, onCreated }: {
   const [labelColumn, setLabelColumn] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [requestId] = useState(requestIds);
   const tooLarge = !!file && file.size > DOJO_LIMITS.uploadBytes;
   const reset = (next: boolean) => {
-    if (!next) { setFile(null); setName(""); setError(""); }
+    if (!next) { setFile(null); setName(""); setError(""); requestId.forget(); }
     onOpenChange(next);
   };
   const submit = async () => {
     if (!file) return;
     setBusy(true); setError("");
+    const query = {
+      name: name.trim(), filename: file.name, layout,
+      ...(timestampColumn.trim() ? { timestamp_column: timestampColumn.trim() } : {}),
+      ...(layout === "long" ? { series_column: seriesColumn.trim(), value_column: valueColumn.trim() } : {}),
+      ...(delimiter ? { delimiter } : {}),
+      ...(layout === "wide" && labelColumn.trim() ? { label_column: labelColumn.trim() } : {}),
+    };
     try {
       const dataset = await dojoApi.importCsv(file, {
-        name: name.trim(), filename: file.name, layout,
-        ...(timestampColumn.trim() ? { timestamp_column: timestampColumn.trim() } : {}),
-        ...(layout === "long" ? { series_column: seriesColumn.trim(), value_column: valueColumn.trim() } : {}),
-        ...(delimiter ? { delimiter } : {}),
-        ...(layout === "wide" && labelColumn.trim() ? { label_column: labelColumn.trim() } : {}),
+        ...query, request_id: requestId.forForm([query, file.size, file.lastModified]),
       });
       reset(false);
       onCreated(dataset);
@@ -242,8 +247,9 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
   const custom = windowId === "custom";
   const startAt = fromLocalInput(start), endAt = fromLocalInput(end);
   const windowValid = !custom || (!!startAt && !!endAt && endAt > startAt);
+  const [requestId] = useState(requestIds);
   const close = (next: boolean) => {
-    if (!next) { setChosen(null); setName(""); setError(""); setWindowId("all"); }
+    if (!next) { setChosen(null); setName(""); setError(""); setWindowId("all"); requestId.forget(); }
     onOpenChange(next);
   };
   /** The window to copy, measured when the copy starts so "now" is current. */
@@ -259,11 +265,15 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
     const chosenWindow = copyWindow();
     if (!chosenWindow) return;
     setBusy(true); setError("");
+    const form = {
+      name: (name.trim() || scope || "Recorded readings").slice(0, 120),
+      reading_ids: numeric.filter(item => selected.has(item.id)).map(item => item.id),
+    };
     try {
       const dataset = await dojoApi.importHistory({
-        name: (name.trim() || scope || "Recorded readings").slice(0, 120),
-        reading_ids: numeric.filter(item => selected.has(item.id)).map(item => item.id),
-        ...chosenWindow,
+        ...form, ...chosenWindow,
+        // A rolling window ends "now", which moves on between attempts.
+        request_id: requestId.forForm([form, custom ? chosenWindow : windowId]),
       });
       close(false);
       onCreated(dataset);

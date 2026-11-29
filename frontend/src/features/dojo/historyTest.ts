@@ -8,6 +8,7 @@ import type { PipelineDefinition } from "../pipelines/contracts";
 import type { DesignEvidence } from "../pipelines/designTest";
 import { dojoApi } from "./api";
 import { formatDuration, formatInstant, isActive, suggestBindings } from "./model";
+import { requestIds } from "./requestId";
 import { dateTimeFormat, LOCALE } from "@/lib/locale";
 
 const DAY_MS = 86_400_000;
@@ -113,6 +114,7 @@ export function createHistoryTest() {
     () => ({ choice: "window:week", chosen: {}, error: "" }), () => undefined);
   // A newer choice retires the dataset an older one was loading.
   let selection = 0;
+  const copies = requestIds();
   const busy = () => !!getSnapshot().step || (!!getSnapshot().current && isActive(getSnapshot().current!.run));
   return {
     getSnapshot,
@@ -142,13 +144,18 @@ export function createHistoryTest() {
         if (window) {
           update({ ...getSnapshot(), step: "copying", error: "" });
           const now = Date.now();
-          dataset = await dojoApi.importHistory({
+          const form = {
             name: `${(scope || name.trim() || "Recorded readings").slice(0, 100)} · ${window.label.toLowerCase()}`,
             reading_ids: [...new Set(slots.flatMap((slot) => readings[slot.id] ?? []))],
+          };
+          dataset = await dojoApi.importHistory({
+            ...form,
             start: new Date(now - window.span).toISOString(),
             // A second past now keeps a value that arrives while the copy starts.
             end: new Date(now + 1000).toISOString(),
+            request_id: copies.forForm([form, window.label]),
           });
+          copies.forget();
           // Later tests run on the same copy, so their results compare.
           selection++;
           update({ ...getSnapshot(), choice: dataset.id, dataset, chosen: {} });

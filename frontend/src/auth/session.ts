@@ -2,7 +2,6 @@ import { getUserIdFromToken, isTokenExpired, parseNumericUserId, syncServerClock
 import { API_CONFIG, getApiUrl } from '@/lib/api-config';
 import { browserVerificationRequired } from '@/lib/browser-verification';
 
-const TOKEN_KEY = 'auth_token';
 const STORAGE_TYPE_KEY = 'token_storage_type';
 const REMEMBERED = 'remembered';
 // Non-secret marker that tells other tabs a different member signed in.
@@ -14,8 +13,7 @@ let generation = 0;
 // Every sign-in is backed by the HttpOnly session cookie ("remembered" below,
 // a name kept from when only "Remember this device" set one). The bearer token
 // stays in memory; each tab restores it from the cookie, so injected scripts
-// cannot lift it from storage. Tokens in sessionStorage come from releases
-// before every sign-in had a cookie and simply run out.
+// cannot lift it from storage.
 let rememberedToken: string | null = null;
 // When the sign-in behind the cookie ends, on this browser's clock.
 let sessionEndsAt: number | null = null;
@@ -34,15 +32,6 @@ const readStorageType = (): string | null => {
   }
 };
 
-// Releases before this one persisted remembered tokens in localStorage.
-try {
-  if (readStorageType() === 'localStorage') {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.setItem(STORAGE_TYPE_KEY, REMEMBERED);
-  }
-} catch {
-  // Storage can be unavailable; the in-memory session still works.
-}
 let renewal: Promise<string | null> | null = null;
 let logoutRequest: Promise<void> | null = null;
 const invalidateRenewal = () => { generation++; renewal = null; };
@@ -65,25 +54,20 @@ export const tokenManager = {
   },
 
   getToken(): string | null {
-    return this.isRemembered()
-      ? rememberedToken
-      : sessionStorage.getItem(TOKEN_KEY);
+    return this.isRemembered() ? rememberedToken : null;
   },
 
   isRemembered(): boolean {
     return readStorageType() === REMEMBERED;
   },
 
-  setToken(token: string, rememberMe = false, lifetimes: SessionLifetimes = {}): void {
+  setToken(token: string, lifetimes: SessionLifetimes = {}): void {
     syncServerClock(token, lifetimes.expiresIn);
     const { sessionExpiresIn } = lifetimes;
     sessionEndsAt = typeof sessionExpiresIn === 'number' && sessionExpiresIn > 0
       ? Date.now() + sessionExpiresIn * 1000 : null;
-    localStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
-    rememberedToken = rememberMe ? token : null;
-    if (!rememberMe) sessionStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(STORAGE_TYPE_KEY, rememberMe ? REMEMBERED : 'sessionStorage');
+    rememberedToken = token;
+    localStorage.setItem(STORAGE_TYPE_KEY, REMEMBERED);
     localStorage.setItem(MEMBER_KEY, String(getUserIdFromToken(token) ?? ''));
     invalidateRenewal();
     window.dispatchEvent(new Event(SESSION_CHANGED));
@@ -92,8 +76,6 @@ export const tokenManager = {
   removeToken(): void {
     rememberedToken = null;
     sessionEndsAt = null;
-    localStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(STORAGE_TYPE_KEY);
     localStorage.removeItem(MEMBER_KEY);
     invalidateRenewal();
@@ -105,11 +87,10 @@ export const tokenManager = {
 
 export const subscribeToSession = (onChange: () => void): (() => void) => {
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === TOKEN_KEY || event.key === STORAGE_TYPE_KEY || event.key === MEMBER_KEY) {
+    if (event.key === null || event.key === STORAGE_TYPE_KEY || event.key === MEMBER_KEY) {
       // Another tab signed out or switched accounts; drop this tab's copy so
       // it restores the current member from the shared cookie.
       if (!tokenManager.isRemembered() || event.key === MEMBER_KEY || event.key === null) rememberedToken = null;
-      sessionStorage.removeItem(TOKEN_KEY);
       invalidateRenewal();
       onChange();
     }
@@ -152,7 +133,7 @@ export const refreshSession = (): Promise<string | null> => {
     if (typeof data.access_token !== 'string' || isTokenExpired(data.access_token)) {
       throw new SessionRequestError('The session service returned an invalid response.', 502);
     }
-    tokenManager.setToken(data.access_token, true, { expiresIn: data.expires_in, sessionExpiresIn: data.session_expires_in });
+    tokenManager.setToken(data.access_token, { expiresIn: data.expires_in, sessionExpiresIn: data.session_expires_in });
     return data.access_token;
   })().finally(() => { if (renewal === pending) renewal = null; });
   renewal = pending;

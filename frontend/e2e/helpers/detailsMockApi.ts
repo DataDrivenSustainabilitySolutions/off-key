@@ -9,6 +9,12 @@ const CATEGORIES: Record<string, string> = { systemVoltage: "Voltage", systemCur
 
 export const fulfillJson = (route: Route, json: unknown) => route.fulfill({ json, headers: CORS });
 
+const E2E_TOKEN = `e2e.${Buffer.from(JSON.stringify({ sub: "1", user_id: 1, exp: 4_102_444_800 })).toString("base64")}.signature`;
+
+/** What the session cookie renews into: a mocked sign-in that never expires. */
+export const fulfillSessionRefresh = (route: Route) =>
+  fulfillJson(route, { access_token: E2E_TOKEN, expires_in: 3600, session_expires_in: 12 * 3600 });
+
 export type DetailsFeeds = {
   deviceId: string;
   sensors?: string[];
@@ -33,10 +39,7 @@ export async function installDetailsMockApi(page: Page, {
 }: DetailsFeeds) {
   const released = { telemetry: false, evidence: false };
   await page.addInitScript((preferredTheme) => {
-    const payload = btoa(JSON.stringify({ sub: "1", user_id: 1, exp: 4_102_444_800 }));
-    // An unchecked session keeps its token in sessionStorage, so no refresh is mocked.
-    sessionStorage.setItem("auth_token", `e2e.${payload}.signature`);
-    localStorage.setItem("token_storage_type", "sessionStorage");
+    localStorage.setItem("token_storage_type", "remembered");
     localStorage.setItem("vite-ui-theme", preferredTheme);
   }, theme);
 
@@ -51,6 +54,8 @@ export async function installDetailsMockApi(page: Page, {
       return fulfillJson(route, !incremental ? telemetry : released.telemetry ? laterTelemetry : []);
     }
     switch (path) {
+      case "/v1/auth/refresh":
+        return fulfillSessionRefresh(route);
       case "/v1/me":
         return fulfillJson(route, {
           id: 1, email: "charts@example.test", role: "admin",

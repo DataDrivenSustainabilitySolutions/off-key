@@ -65,10 +65,6 @@ const knownMember = (profile: ProfileState | null, token: string | null): Member
 const reusableMember = (profile: ProfileState | null, token: string | null): Member | null =>
   token && !tokenManager.isTokenExpired(token) ? knownMember(profile, token) : null;
 
-/** Expired cookie-backed sign-ins keep their member while renewal is retried. */
-const keptMember = (profile: ProfileState | null, token: string | null): Member | null =>
-  tokenManager.isRemembered() ? knownMember(profile, token) : reusableMember(profile, token);
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -113,8 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const resolveProfile = async () => {
       try {
         if (tokenManager.isTokenExpired(token)) {
-          if (tokenManager.isRemembered()) await refreshSession();
-          else tokenManager.removeToken();
+          await refreshSession();
           return;
         }
         const member = await getCurrentMember();
@@ -125,7 +120,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (status === 401) {
           tokenManager.removeToken();
         } else {
-          setProfile(previous => ({ token, attempt, member: keptMember(previous, token), error: authenticationError(error, "We couldn’t connect to your account. Your saved login is still available.") }));
+          setProfile(previous => ({ token, attempt, member: knownMember(previous, token), error: authenticationError(error, "We couldn’t connect to your account. Your saved login is still available.") }));
         }
       }
     };
@@ -139,7 +134,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (!token) return;
     const current = token;
-    const remembered = tokenManager.isRemembered();
     let cancelled = false;
     let timer: number | undefined;
     let failures = 0;
@@ -148,12 +142,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       timer = window.setTimeout(renew, Math.max(0, Math.min(delay, MAX_TIMER)));
     };
     function renew() {
-      if (!remembered) {
-        // Sign-ins from before every session had a cookie cannot renew.
-        if (tokenManager.isTokenExpired(current)) tokenManager.removeToken();
-        else schedule(tokenRemainingMs(current) ?? 0);
-        return;
-      }
       void refreshSession().catch((error: { status?: number }) => {
         // A 401 ended the sign-in; the session store has already signed out.
         if (cancelled || error.status === 401) return;
@@ -170,7 +158,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (document.visibilityState === "visible") onResume();
     };
     const remaining = tokenRemainingMs(current) ?? 0;
-    schedule(remembered ? remaining - renewalLead(remaining) : remaining);
+    schedule(remaining - renewalLead(remaining));
     window.addEventListener("online", onResume);
     window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onVisibility);
@@ -205,7 +193,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const memberId = getUserIdFromToken(newToken);
     // Before the token is visible, so another member never sees these drafts.
     if (memberId) claimNavigationDrafts(memberId);
-    tokenManager.setToken(newToken, true, lifetimes);
+    tokenManager.setToken(newToken, lifetimes);
   };
 
   /**
@@ -223,7 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // so a slow or failed renewal never unmounts unsaved work.
   const member = !expired
     ? resolved?.member ?? reusableMember(profile, token)
-    : remembered ? knownMember(profile, token) : null;
+    : knownMember(profile, token);
   const restoreError = restoring && restoreFailure?.attempt === attempt ? restoreFailure.error : null;
   const demoError = !token && !restoring && demoFailure?.attempt === attempt ? demoFailure.error : null;
   const failure = member ? null : resolved?.error ?? restoreError ?? demoError;
@@ -239,7 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
   const isLoading = (restoring && !restoreError)
     || (!token && !restoring && !demo && !demoError)
-    || (!!token && !member && (resolved === null || (expired && tokenManager.isRemembered() && !authError)));
+    || (!!token && !member && (resolved === null || (expired && !authError)));
   const isAuthenticated = !!token && (!expired || !!member);
   const isGuest = !token && !restoring && demo?.enabled === true;
   const can = (permission: Permission) => !!member?.permissions?.includes(permission);

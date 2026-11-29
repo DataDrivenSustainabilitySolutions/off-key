@@ -1,28 +1,26 @@
-"""Tell Claude when a frontend change removes text a browser journey still looks for.
+"""Fail when a branch removes text that a browser journey still looks for.
 
-The Playwright journeys in frontend/e2e find elements by their visible text,
-accessible names and class names. `make check` skips them (they need Docker),
-and the production journeys run only on main after merging, so a renamed
-heading or button used to surface as a failed CI run, or a broken main.
+The Playwright journeys in frontend/e2e find elements by visible text,
+accessible names, regex fragments and class names. `make check` runs them only
+with --browser (Docker), and the production journeys run only on main after
+merging, so a renamed heading or button used to surface as a failed CI run or a
+broken main.
 
-    edit  PostToolUse on Edit, MultiEdit and Write in frontend/src: compares
-          what the edit removed with the journeys.
-    stop  Stop: compares the whole branch with where it left origin/main, which
-          also covers edits made through Bash and deleted files. It asks for one
-          repair and then lets Claude stop, showing what is left.
+This compares every frontend/src file the branch changed since it left
+origin/main (committed, staged, unstaged, untracked or deleted) with the
+journeys. A journey string counts only when the branch removed text containing
+it and it no longer appears anywhere in frontend/src, so strings that come from
+fixtures or the backend never match.
 
-A journey string counts only when it no longer appears anywhere in
-frontend/src and the change removed text that contains it, so strings that
-come from fixtures or the backend never match.
+    python3 dev/journey_text.py
 """
 
-import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SOURCES = "frontend/src/"
 JOURNEYS = ROOT / "frontend" / "e2e"
 SUFFIXES = (".ts", ".tsx")
@@ -139,62 +137,32 @@ def report(hits):
         "longer appears anywhere in frontend/src:\n"
         + "\n".join(lines)
         + "\nUpdate each journey in the same change, or keep the text. "
-        "Run the route-mocked ones with `make check ARGS=--browser` where Docker "
-        "is available. Production journeys are not run on pull requests, so CI "
-        "will not catch them before merging."
+        "Run the route-mocked ones with `make check ARGS=--browser` (needs Docker). "
+        "Pull requests do not run the production journeys, so add the `full-ci` "
+        "label when one is listed."
     )
 
 
-def edit(event):
-    tool_input = event.get("tool_input", {})
-    path = Path(tool_input.get("file_path", ""))
-    try:
-        relative = path.resolve().relative_to(ROOT).as_posix()
-    except ValueError:
-        return 0
-    if not relative.startswith(SOURCES) or path.suffix not in SUFFIXES:
-        return 0
-    tool = event.get("tool_name")
-    if tool == "Write":
-        before = texts(committed(base_revision(), relative))
-        after = texts(tool_input.get("content", ""))
-    else:
-        edits = tool_input.get("edits") or [tool_input]
-        before = set().union(*(texts(item.get("old_string", "")) for item in edits))
-        after = set().union(*(texts(item.get("new_string", "")) for item in edits))
-    hits = broken(before - after, current_sources())
-    if hits:
-        print(json.dumps({"decision": "block", "reason": report(hits)}))
-    return 0
-
-
-def stop(event):
+def removed_by_branch():
     base = base_revision()
     changed = set(git("diff", "--name-only", base).split())
     changed |= set(git("ls-files", "--others", "--exclude-standard").split())
-    changed = {
-        path for path in changed if path.startswith(SOURCES) and path.endswith(SUFFIXES)
-    }
     removed = set()
     for path in changed:
+        if not (path.startswith(SOURCES) and path.endswith(SUFFIXES)):
+            continue
         file = ROOT / path
         now = file.read_text(errors="replace") if file.exists() else ""
         removed |= texts(committed(base, path)) - texts(now)
-    hits = broken(removed, current_sources())
-    if not hits:
-        return 0
-    if event.get("stop_hook_active"):
-        message = "Still open after one repair attempt.\n" + report(hits)
-        print(json.dumps({"systemMessage": message}))
-    else:
-        print(json.dumps({"decision": "block", "reason": report(hits)}))
-    return 0
+    return removed
 
 
 def main():
-    mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    event = json.load(sys.stdin)
-    return {"edit": edit, "stop": stop}[mode](event)
+    hits = broken(removed_by_branch(), current_sources())
+    if hits:
+        print(report(hits), file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

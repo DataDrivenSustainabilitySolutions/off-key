@@ -74,7 +74,10 @@ npm-debug.log*
 # Local tool state
 /.agent/execplans/
 /.agents/
-/.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
+!/.claude/rules/
 /.codex/
 /.crush/
 /.pre-commit-cache/

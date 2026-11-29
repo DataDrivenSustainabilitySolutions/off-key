@@ -67,7 +67,7 @@ def service_summary(
         ),
         # Catalogue readings the monitor watches; its topics stay inside.
         "stream_ids": catalogue.watched_by(service.mqtt_topic),
-        "status": service.status,
+        "status": service.active,
         "operational_status": operational_status,
         "shadow": _shadow(configuration),
         "created_at": _created_at(service),
@@ -139,7 +139,7 @@ class RadarServiceQueries:
                 "performance_config": configuration.get("performance_config") or {},
             },
             "stream_ids": catalogue.watched_by(service.mqtt_topic),
-            "status": service.status,
+            "status": service.active,
             "workload_status": workload_status,
             "operational_status": _public_status(
                 derive_operational_status(service, workload_status),

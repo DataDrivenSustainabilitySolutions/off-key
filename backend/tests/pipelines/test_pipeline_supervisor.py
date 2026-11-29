@@ -72,7 +72,6 @@ async def test_slow_preflight_and_cleanup_do_not_delay_heartbeat_or_queued_cance
                 container_name=healthy.launch_config["container_name"],
                 mqtt_topic=healthy.launch_config["mqtt_topics"],
                 launch_config=healthy.launch_config,
-                status=True,
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="starting",

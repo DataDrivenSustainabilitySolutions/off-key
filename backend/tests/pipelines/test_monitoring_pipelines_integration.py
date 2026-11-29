@@ -15,7 +15,6 @@ from off_key_core.db.models import (
     RadarRuntimeCheckpoint,
 )
 from off_key_core.models.pipelines import pipeline_catalog
-from off_key_core.schemas.collection_policy import CollectionPolicy
 from off_key_core.schemas.pipelines import (
     PipelineActivationRequest,
     PipelineApplyRequest,
@@ -34,9 +33,6 @@ from off_key_mqtt_radar.database import DatabaseWriter
 from off_key_tactic_middleware.config.config import get_tactic_settings
 from off_key_tactic_middleware.deployment import reserve
 from off_key_tactic_middleware.domain import ConflictError, ValidationError
-from off_key_tactic_middleware.services.catalogue.system_collection import (
-    SystemCollectionService,
-)
 from off_key_tactic_middleware.services.orchestration.radar import (
     RadarOrchestrationService,
 )
@@ -228,7 +224,6 @@ async def test_run_history_and_layout_survive_service_and_checkpoint_removal(
                 container_name=run.launch_config["container_name"],
                 mqtt_topic=run.launch_config["mqtt_topics"],
                 launch_config=run.launch_config,
-                status=True,
             )
         )
         await session.flush()
@@ -361,63 +356,6 @@ async def test_expired_activation_controller_cannot_overwrite_new_owner(
 
 
 @pytest.mark.asyncio
-async def test_running_intent_keeps_claim_when_legacy_status_is_false(
-    pipeline_database, monkeypatch
-):
-    async with pipeline_database() as session:
-        _, revision = await published_design(session)
-        snapshot = await read_collection_runtime(session)
-        topic = next(
-            stream.accepted_topic
-            for stream in snapshot.catalog.streams()
-            if stream.definition.id == "current"
-        )
-        session.add(
-            MonitoringService(
-                id="restarting-legacy",
-                container_name="restarting-legacy",
-                mqtt_topic=[topic],
-                status=False,
-                desired_state="running",
-            )
-        )
-        await session.commit()
-        with pytest.raises(ConflictError, match="only one monitoring service"):
-            await PipelineActivations(session).submit(
-                PipelineActivationRequest(
-                    revision_id=revision.id,
-                    bindings={"value": "current"},
-                    display_name="Conflicting graph",
-                    idempotency_key="restarting-legacy-graph-conflict",
-                )
-            )
-        await session.rollback()
-        with pytest.raises(ValueError, match="overlaps active service"):
-            await RadarOrchestrationService(session)._assert_topics_available(
-                mqtt_topics=[topic], container_name="conflicting-legacy"
-            )
-        await session.rollback()
-        proposed = snapshot.catalog.model_copy(deep=True)
-        proposed.document.streams[0].policy = CollectionPolicy(mode="off")
-        affected = await SystemCollectionService(session).affected(
-            snapshot.catalog, proposed
-        )
-        assert affected == [{"id": "restarting-legacy", "name": "restarting-legacy"}]
-        await session.rollback()
-        monkeypatch.setenv("TACTIC_RADAR_MAX_ACTIVE_MONITORS", "1")
-        get_tactic_settings.cache_clear()
-        with pytest.raises(ConflictError, match="capacity"):
-            await PipelineActivations(session).submit(
-                PipelineActivationRequest(
-                    revision_id=revision.id,
-                    bindings={"value": "temperature"},
-                    display_name="Capacity conflict",
-                    idempotency_key="restarting-legacy-capacity-conflict",
-                )
-            )
-
-
-@pytest.mark.asyncio
 async def test_runtime_failure_cannot_be_overwritten_by_heartbeat_verification(
     pipeline_database, monkeypatch
 ):
@@ -443,7 +381,6 @@ async def test_runtime_failure_cannot_be_overwritten_by_heartbeat_verification(
                 id=row.service_id,
                 container_name=row.launch_config["container_name"],
                 mqtt_topic=row.launch_config["mqtt_topics"],
-                status=True,
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="operational",

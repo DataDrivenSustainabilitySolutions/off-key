@@ -127,7 +127,6 @@ class RadarLifecycleController:
                 await self.session.scalars(
                     select(MonitoringService.id).where(
                         MonitoringService.desired_state == "running",
-                        MonitoringService.status.is_(True),
                         MonitoringService.stop_requested_at.is_(None),
                         MonitoringService.container_id.is_(None),
                         MonitoringService.config_fingerprint.is_not(None),

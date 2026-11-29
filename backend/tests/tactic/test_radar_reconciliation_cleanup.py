@@ -20,7 +20,7 @@ from tests.support.orchestration import FakeWorkloads, purge_results, scalars_re
 def _service(
     *,
     service_id: str,
-    status: bool,
+    active: bool,
     stage: str = "stopped",
     updated_at=None,
     created_at=None,
@@ -31,8 +31,8 @@ def _service(
         stop_requested_at=None,
         container_id=f"ctr-{service_id}",
         container_name=f"radar-{service_id}",
-        status=status,
-        desired_state=desired_state or ("running" if status else "stopped"),
+        active=active,
+        desired_state=desired_state or ("running" if active else "stopped"),
         lifecycle_version=1,
         config_fingerprint=None,
         operational_stage=stage,
@@ -62,12 +62,12 @@ async def test_reconciliation_purges_old_terminal_rows_and_keeps_recent_rows():
     now = datetime.now(UTC)
     old_service = _service(
         service_id="old",
-        status=False,
+        active=False,
         updated_at=now - timedelta(hours=25),
     )
     recent_service = _service(
         service_id="recent",
-        status=False,
+        active=False,
         updated_at=now - timedelta(hours=1),
     )
     reconciliation = _reconciler(
@@ -94,7 +94,7 @@ async def test_reconciliation_purges_old_terminal_rows_and_keeps_recent_rows():
 async def test_reconciliation_retains_the_claim_of_a_monitor_meant_to_run():
     service = _service(
         service_id="dead",
-        status=True,
+        active=True,
         desired_state="running",
         stage="operational",
         updated_at=datetime.now(UTC) - timedelta(days=7),
@@ -110,7 +110,6 @@ async def test_reconciliation_retains_the_claim_of_a_monitor_meant_to_run():
 
     await reconciliation._reconcile_with_session(session)
 
-    assert service.status is True
     assert service.desired_state == "running"
     assert service.operational_stage == "stopped"
     reconciliation._remove_workload_if_present.assert_not_awaited()
@@ -119,7 +118,7 @@ async def test_reconciliation_retains_the_claim_of_a_monitor_meant_to_run():
 
 @pytest.mark.asyncio
 async def test_reconciliation_skips_retry_later_statuses_without_mutation():
-    service = _service(service_id="retry", status=True)
+    service = _service(service_id="retry", active=True)
     reconciliation = _reconciler(
         retention_hours=24,
         workload_statuses=["error"],
@@ -130,7 +129,6 @@ async def test_reconciliation_skips_retry_later_statuses_without_mutation():
 
     await reconciliation._reconcile_with_session(session)
 
-    assert service.status is True
     reconciliation._remove_workload_if_present.assert_not_awaited()
     session.execute.assert_awaited_once()
 
@@ -149,7 +147,7 @@ async def test_reconcile_workload_removal_returns_false_when_missing():
 async def test_reconciliation_keeps_running_rows_even_with_stale_heartbeat():
     service = _service(
         service_id="running",
-        status=True,
+        active=True,
         stage="operational",
         updated_at=datetime.now(UTC) - timedelta(days=7),
     )
@@ -164,7 +162,6 @@ async def test_reconciliation_keeps_running_rows_even_with_stale_heartbeat():
 
     await reconciliation._reconcile_with_session(session)
 
-    assert service.status is True
     assert service.operational_stage == "operational"
     reconciliation._remove_workload_if_present.assert_not_awaited()
     session.execute.assert_awaited_once()
@@ -198,7 +195,7 @@ def test_is_purge_due_without_reference_time_depends_only_on_zero_retention(
 ):
     service = SimpleNamespace(
         id="missing-time",
-        status=False,
+        active=False,
         operational_updated_at=None,
         created_at=None,
     )
@@ -210,8 +207,8 @@ def test_is_purge_due_without_reference_time_depends_only_on_zero_retention(
 
 
 def test_apply_terminal_operational_status_marks_error_only_for_failed_state():
-    failed_service = _service(service_id="failed", status=False, stage="operational")
-    stopped_service = _service(service_id="stopped", status=False, stage="operational")
+    failed_service = _service(service_id="failed", active=False, stage="operational")
+    stopped_service = _service(service_id="stopped", active=False, stage="operational")
 
     apply_terminal_operational_status(failed_service, "failed")
     apply_terminal_operational_status(stopped_service, "stopped")
@@ -224,8 +221,8 @@ def test_apply_terminal_operational_status_marks_error_only_for_failed_state():
 
 @pytest.mark.asyncio
 async def test_one_failing_row_does_not_block_the_rest_of_the_pass():
-    broken = _service(service_id="broken", status=True, stage="operational")
-    healthy = _service(service_id="healthy", status=True, stage="operational")
+    broken = _service(service_id="broken", active=True, stage="operational")
+    healthy = _service(service_id="healthy", active=True, stage="operational")
     reconciliation = _reconciler(
         retention_hours=24, workload_statuses=["failed", "failed"]
     )
@@ -243,8 +240,8 @@ async def test_one_failing_row_does_not_block_the_rest_of_the_pass():
 async def test_lost_database_connection_still_aborts_the_pass():
     from sqlalchemy.exc import OperationalError
 
-    first = _service(service_id="first", status=True, stage="operational")
-    second = _service(service_id="second", status=True, stage="operational")
+    first = _service(service_id="first", active=True, stage="operational")
+    second = _service(service_id="second", active=True, stage="operational")
     reconciliation = _reconciler(
         retention_hours=24, workload_statuses=["failed", "failed"]
     )
@@ -260,7 +257,7 @@ async def test_lost_database_connection_still_aborts_the_pass():
 def _managed(stage: str):
     service = _service(
         service_id="managed",
-        status=True,
+        active=True,
         desired_state="running",
         stage=stage,
         updated_at=datetime.now(UTC) - timedelta(minutes=5),

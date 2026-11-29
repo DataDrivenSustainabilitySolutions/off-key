@@ -417,7 +417,6 @@ class PipelineActivations:
         )
         if request.replace_service_id and (
             predecessor is None
-            or not predecessor.status
             or predecessor.desired_state != "running"
             or predecessor.stop_requested_at is not None
         ):

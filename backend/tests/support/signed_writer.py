@@ -47,7 +47,6 @@ async def signed_graph_writer(pipeline_database, monkeypatch):
                 id=activation.service_id,
                 container_name=run.launch_config["container_name"],
                 mqtt_topic=run.launch_config["mqtt_topics"],
-                status=True,
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="operational",

@@ -105,7 +105,7 @@ def _db_row(**overrides):
             "id": "svc-1",
             "container_id": "ctr-1",
             "container_name": "radar-static",
-            "status": True,
+            "active": True,
             **overrides,
         }
     )
@@ -487,5 +487,4 @@ async def test_existing_active_service_rejects_config_fingerprint_mismatch(
             deployment_revision="release",
         )
 
-    assert db_row.status is True
     session.commit.assert_awaited_once()

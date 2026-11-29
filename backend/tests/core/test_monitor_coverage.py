@@ -51,7 +51,6 @@ def test_every_monitor_summary_lists_its_readings():
         id="m1",
         container_name="workload",
         mqtt_topic=["telemetry/line/temperature", "telemetry/line/pressure"],
-        status=True,
     )
     summary = service_summary(service, CATALOGUE)
     assert summary["stream_ids"] == ["line-pressure", "line-temperature"]
@@ -65,7 +64,6 @@ def test_a_monitor_summary_says_when_the_monitor_runs_in_shadow():
         id="m1",
         container_name="workload",
         mqtt_topic=["telemetry/line/temperature"],
-        status=True,
         launch_config={"shadow": True},
     )
     assert service_summary(service, CATALOGUE)["shadow"] is True
@@ -76,7 +74,6 @@ def test_monitor_activity_names_its_inputs_by_reading():
         id="m1",
         container_name="workload",
         mqtt_topic=["telemetry/line/temperature", "telemetry/line/pressure"],
-        status=True,
         operational_stage="degraded",
         operational_status={
             "stage": "degraded",

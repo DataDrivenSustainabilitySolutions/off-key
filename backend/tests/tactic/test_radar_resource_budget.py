@@ -106,7 +106,6 @@ async def test_concurrent_monitor_admissions_share_real_database_capacity_lock(
                     id=name,
                     container_name=name,
                     mqtt_topic=[f"telemetry/entity/{name}"],
-                    status=True,
                     desired_state="running",
                     operational_stage="starting",
                 )

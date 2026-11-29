@@ -56,7 +56,10 @@ def test_designs_and_monitors_are_removed_and_the_catalogue_kept(
         )
         session.flush()
     with disposable_database.begin() as connection:
-        assert apply_migrations(connection)["applied"] == [MIGRATION]
+        applied = apply_migrations(
+            connection, {k: v for k, v in migrations.items() if k <= MIGRATION}
+        )
+        assert applied["applied"] == [MIGRATION]
     with disposable_database.connect() as connection:
         counts = {
             table: connection.scalar(text(f"SELECT count(*) FROM {table}"))

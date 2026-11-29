@@ -267,7 +267,6 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
                 id=service_id,
                 container_name="radar-" + service_id,
                 mqtt_topic=topics,
-                status=True,
                 desired_state="running",
                 lifecycle_version=1,
             )

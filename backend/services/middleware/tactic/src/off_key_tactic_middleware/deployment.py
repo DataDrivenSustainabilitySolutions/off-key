@@ -225,7 +225,7 @@ async def verify_monitor(session, service_id, *, lock: bool = False):
         or run.ended_at is not None
         or run.status == "failed"
         or service is None
-        or not service.status
+        or not service.active
         or service.operational_updated_at is None
         or heartbeat_age_seconds(service.operational_updated_at)
         > RUNTIME_STATUS_STALE_AFTER_SECONDS

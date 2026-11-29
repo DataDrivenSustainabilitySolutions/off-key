@@ -36,7 +36,7 @@ def row(config=None):
         container_name="stable-workload",
         launch_config=config,
         mqtt_topic=["telemetry/room-input/temperature"],
-        status=True,
+        active=True,
         created_at=None,
     )
 

@@ -28,6 +28,12 @@ CALIBRATORS: dict[str, dict[str, Any]] = {
 # Methods whose boundary is a quantile of the calibration window itself: with
 # too few scores for the alarm rate, it is the window's largest score.
 WINDOW_QUANTILE_METHODS = frozenset({"split", "aci", "dtaci", "agaci"})
+# Extreme-value methods fit their tail once the window holds this many scores;
+# with fewer, their boundary is the window's quantile, as a rolling split's is.
+TAIL_FIT_SCORES = 50
+TAIL_FIT_METHODS = frozenset(
+    method for method, spec in CALIBRATORS.items() if spec["family"] == "extreme_value"
+)
 EXCEEDANCE_RULE = "policy.exceedance"
 
 Fusion = Annotated[
@@ -150,9 +156,13 @@ def minimum_window(method: str, alpha: float, detectors: int, fusion: str) -> in
     the largest score of the window: one spike lifts it for as long as the
     window holds the spike, and the monitor misses anything smaller. Several
     detectors meet as ranks in the window, whose largest value each of them
-    reaches about once in n scores.
+    reaches about once in n scores. An extreme-value method is such a window
+    until it holds enough scores to fit its tail.
     """
-    if detectors < 2 and method not in WINDOW_QUANTILE_METHODS:
-        return 1
     reach = detectors if detectors > 1 and fusion == "max" else 1
-    return max(math.ceil(2 * reach / alpha - 1e-9) - 1, 1)
+    needed = max(math.ceil(2 * reach / alpha - 1e-9) - 1, 1)
+    if detectors > 1 or method in WINDOW_QUANTILE_METHODS:
+        return needed
+    if method in TAIL_FIT_METHODS:
+        return min(needed, TAIL_FIT_SCORES)
+    return 1

@@ -75,7 +75,7 @@ from .history import record
 from .library import require_authoring
 from .preflight import PipelinePreflight, PreflightRejected
 from .proposals import require_tested
-from .runs import ensure_predecessor_run
+from .runs import service_run
 
 FORM_DESCRIPTION = "Created by the monitoring setup form"
 
@@ -256,7 +256,9 @@ class PipelineActivations:
         collection_fingerprint = await monitoring_collection_fingerprint(
             self.session, topics
         )
-        predecessor_run = await self._predecessor_run(predecessor, now)
+        predecessor_run = (
+            await service_run(self.session, predecessor.id) if predecessor else None
+        )
         launch = config.model_dump(mode="json")
         run = PipelineRun(
             id=run_id,
@@ -567,16 +569,6 @@ class PipelineActivations:
                 "start. Stop another monitor before activation"
             )
         return claims
-
-    async def _predecessor_run(self, predecessor, now):
-        if predecessor is None:
-            return None
-        return await ensure_predecessor_run(
-            self.session,
-            service_id=predecessor.id,
-            launch_config=predecessor.launch_config,
-            created_at=now,
-        )
 
     async def cancel(self, identifier):
         await lock_collection_configuration(self.session)

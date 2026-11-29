@@ -13,7 +13,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import { clearNavigationDrafts } from "@/lib/navigation-draft";
 import type { ActiveService } from "@/types/monitoring";
 import type { PipelineProposalSummary } from "@/types/pipelines.generated";
-import { asServed } from "./support/fixtures/pipelines";
+import { asServed, runOf } from "./support/fixtures/pipelines";
 
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, can: () => false }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
@@ -470,7 +470,7 @@ describe("proposals", () => {
     const runs = normalizeDefinition({ ...definition,
       nodes: definition.nodes.map((node) => node.id === "detector" ? { ...node, label: null } : node) });
     vi.mocked(pipelinesApi.proposal).mockResolvedValue(proposal({ replace_monitor_id: "old" }));
-    vi.mocked(pipelinesApi.service).mockResolvedValue({ run: null, history: [], definition: runs, layout: normalizeLayout() });
+    vi.mocked(pipelinesApi.service).mockResolvedValue({ run: runOf(runs), history: [], definition: runs, layout: normalizeLayout() });
     workspace("/?create=monitoring&proposal=p1&replace=old", [old]);
     expect(await screen.findByText("Compared with what runs now: 1 changed step.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Update monitoring" })).toBeTruthy();

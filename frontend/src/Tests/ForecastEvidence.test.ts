@@ -105,7 +105,7 @@ describe("forecast evidence presentation", () => {
       nodes: [{ id: "timestral", kind: "detector", component: "detector:forecast.timestral" },
         { id: "calibration", kind: "calibration", component: "calibrate.nexcp" }], edges: [{ source: "features", target: "timestral" }] };
     const view: PipelineServiceView = { definition, history: [], layout: {},
-      run: { id: "run", monitor_id: "monitor", revision_id: "revision", predecessor_run_id: null, status: "active", created_at: at(0), ended_at: null,
+      run: { id: "run", monitor_id: "monitor", revision_id: "revision", pipeline_id: "pipeline", predecessor_run_id: null, status: "active", created_at: at(0), ended_at: null,
         execution: { definition, revision_id: "revision", run_id: "run", fingerprint: "test", bindings: [{ slot_id: "input_1", reading_id: "reading" }] } },
       validation: { valid: true, definition, features: { features: [{ name: "raw", raw: true, slots: ["input_1"] }, { name: "frequency", raw: false, slots: ["input_1"] }] } } };
     expect(historyPresentation(view)).toEqual({ bindings: { input_1: "reading" }, intervalLabel: "NexCP interval",

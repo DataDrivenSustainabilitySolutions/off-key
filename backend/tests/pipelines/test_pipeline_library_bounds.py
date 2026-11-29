@@ -42,10 +42,12 @@ async def test_shared_stop_transition_preserves_outcome_and_first_end_time(
     pipeline_database, status, expected
 ):
     async with pipeline_database() as session:
+        _, revision = await published_design(session)
         row = PipelineRun(
             id=str(uuid4()),
             service_id="terminal-" + status,
-            execution=None,
+            revision_id=revision.id,
+            execution={},
             launch_config={},
             layout={},
             status=status,
@@ -174,10 +176,11 @@ async def test_maximum_revision_and_run_histories_are_paged_without_executable_c
         )
         compiled = compile_pipeline(definition)
         now = datetime.now(UTC)
-        for number in range(1, 106):
+        revision_ids = [str(uuid4()) for _ in range(105)]
+        for number, revision_id in enumerate(revision_ids, start=1):
             session.add(
                 PipelineRevision(
-                    id=str(uuid4()),
+                    id=revision_id,
                     pipeline_id=design.id,
                     number=number,
                     definition=compiled.definition.model_dump(mode="json"),
@@ -192,8 +195,8 @@ async def test_maximum_revision_and_run_histories_are_paged_without_executable_c
                 id=str(uuid4()),
                 service_id=f"history-service-{index}",
                 predecessor_run_id=predecessor,
-                revision_id=None,
-                execution=None,
+                revision_id=revision_ids[index],
+                execution={},
                 launch_config={},
                 layout={},
                 status="stopped",

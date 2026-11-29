@@ -106,6 +106,21 @@ def stored_revision(launch: RadarStartConfig) -> list:
     ]
 
 
+def stored_run(launch: RadarStartConfig, service_id: str):
+    """The run a monitor started with this launch keeps; needs stored_revision."""
+    from off_key_core.db.pipelines import PipelineRun
+
+    return PipelineRun(
+        id=f"run-{service_id}",
+        service_id=service_id,
+        revision_id=launch.pipeline.revision_id,
+        execution=launch.pipeline.model_dump(mode="json"),
+        launch_config=launch.model_dump(mode="json"),
+        layout={},
+        status="running",
+    )
+
+
 def set_pipeline_environment(monkeypatch, monitoring=None, topics=None):
     """Give RadarSettings the pipeline TACTIC would launch."""
     pipeline = form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"])

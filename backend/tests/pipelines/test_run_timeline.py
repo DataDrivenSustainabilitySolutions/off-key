@@ -25,6 +25,7 @@ from off_key_tactic_middleware.services.pipelines.activation import PipelineActi
 from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
 from sqlalchemy import delete, func, select
 
+from tests.support.pipeline_database import published_design
 from tests.support.signed_writer import healthy_metrics
 
 
@@ -38,10 +39,12 @@ def steps(timeline):
 
 
 async def bare_run(session, service_id):
+    _, revision = await published_design(session)
     run = PipelineRun(
         id=str(uuid4()),
         service_id=service_id,
-        execution=None,
+        revision_id=revision.id,
+        execution={},
         launch_config={},
         layout={},
         status="running",

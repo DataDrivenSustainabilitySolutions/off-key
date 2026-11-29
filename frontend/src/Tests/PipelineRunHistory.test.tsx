@@ -11,7 +11,7 @@ vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { history: vi.fn() } 
 const run = (id: string, serviceId: string): PipelineRunSummary => ({
   id,
   monitor_id: serviceId,
-  revision_id: null,
+  revision_id: "revision",
   predecessor_run_id: null,
   status: "stopped",
   created_at: "2026-10-20T12:00:00Z",

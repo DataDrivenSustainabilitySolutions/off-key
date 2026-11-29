@@ -4,11 +4,10 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
-from off_key_core.models.pipelines import form_inputs
+from off_key_core.models.pipelines import form_inputs, lower_form_monitor
 from off_key_core.schemas.radar import FormMonitorConfig
 from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
 from off_key_mqtt_radar.service import RadarService
-from off_key_tactic_middleware.services.pipelines.library import legacy_definition
 from pydantic import ValidationError
 
 from tests.support.form_pipeline import form_pipeline
@@ -139,8 +138,8 @@ OUTPUT = {"id": "output", "kind": "output", "component": "output.evidence"}
 
 
 def lowered(form):
-    config = FormMonitorConfig.model_validate(form).model_dump(mode="json")
-    return legacy_definition(config).model_dump(mode="json", exclude_defaults=True)
+    config = FormMonitorConfig.model_validate(form)
+    return lower_form_monitor(config).model_dump(mode="json", exclude_defaults=True)
 
 
 def chain(*node_ids):

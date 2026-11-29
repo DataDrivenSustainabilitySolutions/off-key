@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 from off_key_core.db.collection_runtime import read_collection_runtime
-from off_key_core.models.pipelines import form_inputs
+from off_key_core.models.pipelines import form_inputs, lower_form_monitor
 from off_key_core.schemas.pipelines import (
     PipelineActivationView,
     PipelineApplyRequest,
@@ -16,7 +16,6 @@ from pydantic import ValidationError as PydanticValidationError
 
 from ...domain import ValidationError
 from .activation import PipelineActivations
-from .library import legacy_definition
 
 
 def _numeric_readings(snapshot) -> dict:
@@ -55,7 +54,7 @@ def _setup_form(setup: MonitorSetup, readings: dict) -> FormMonitorConfig:
 def _form_request(config: FormMonitorConfig, readings: dict) -> PipelineApplyRequest:
     """The pipeline apply request equivalent to a form configuration."""
     try:
-        definition = legacy_definition(config)
+        definition = lower_form_monitor(config)
         inputs = form_inputs(config)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc

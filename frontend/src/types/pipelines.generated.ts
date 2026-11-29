@@ -731,7 +731,7 @@ export type PipelineRunReading = {
 export type PipelineRunSummary = {
   id: string;
   monitor_id: string;
-  revision_id: string | null;
+  revision_id: string;
   predecessor_run_id: string | null;
   status: string;
   created_at: string;
@@ -754,14 +754,14 @@ export type PipelineRunTimeline = {
 export type PipelineRunView = {
   id: string;
   monitor_id: string;
-  revision_id: string | null;
+  revision_id: string;
   predecessor_run_id: string | null;
   status: string;
   created_at: string;
   ended_at: string | null;
   error?: string | null;
-  pipeline_id?: string | null;
-  execution: PipelineRunExecution | null;
+  pipeline_id: string;
+  execution: PipelineRunExecution;
   binding_metadata?: PipelineRunBindings | null;
 };
 
@@ -782,12 +782,11 @@ export type PipelineRuntimeState = {
 };
 
 export type PipelineServiceView = {
-  run: PipelineRunView | null;
+  run: PipelineRunView;
   history: Array<PipelineRunSummary>;
   history_next_monitor_id?: string | null;
   definition: PipelineDefinition;
   layout: PipelineLayout;
-  legacy?: boolean;
   validation?: PipelineValidationReport | null;
 };
 

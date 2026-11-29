@@ -33,7 +33,7 @@ CLASS_TOKEN = re.compile(r"(?<![\w-])\.([a-z][a-z0-9]*(?:-[a-z0-9]+)+)")
 LOOKUP = re.compile(
     r"getBy\w+\(|locator\(|filter\(|toHave\w*\(|toContainText\(|hasText|name:"
 )
-REGEX = re.compile(r"(?<![\w)\]])/((?:\\.|[^/\n])+)/[dgimsuvy]*")
+REGEX = re.compile(r"(?<![\w)\]])/((?:\\.|[^/\n\\])+)/[dgimsuvy]*")
 REGEX_SYNTAX = re.compile(r"\\.|[.^$*+?()\[\]{}|]")
 MOCKED = re.compile(r"const MOCKED_SPECS = /\(([^)]*)\)")
 SHORTEST = 3

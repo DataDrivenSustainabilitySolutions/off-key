@@ -951,7 +951,6 @@ STATS = {
     "pipeline_observation_rejected": (
         "a step skipped it, such as a division by 0 or a gate that held it back"
     ),
-    "observation_too_old": "it was already older than its reading's limit on arrival",
 }
 
 

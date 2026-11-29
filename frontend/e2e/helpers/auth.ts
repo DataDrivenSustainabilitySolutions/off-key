@@ -69,8 +69,6 @@ export const acceptInvitationAndLogin = async (page: Page, email: string): Promi
 /** Access tokens live only in page memory; mint one from the session cookie. */
 export const accessToken = async (page: Page): Promise<string | null> =>
   page.evaluate(async () => {
-    const unchecked = sessionStorage.getItem("auth_token");
-    if (unchecked) return unchecked;
     const response = await fetch("/api/v1/auth/refresh", {
       method: "POST",
       credentials: "include",

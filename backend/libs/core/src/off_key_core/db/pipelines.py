@@ -186,13 +186,13 @@ class PipelineRun(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     # Deliberately no service FK: stop and retention purge delete service rows.
     service_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    revision_id: Mapped[str | None] = mapped_column(
-        Text, ForeignKey("monitoring_pipeline_revisions.id"), nullable=True
+    revision_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("monitoring_pipeline_revisions.id"), nullable=False
     )
     predecessor_run_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("monitoring_pipeline_runs.id"), nullable=True
     )
-    execution: Mapped[Any | None] = mapped_column(document(), nullable=True)
+    execution: Mapped[Any] = mapped_column(document(), nullable=False)
     launch_config: Mapped[Any] = mapped_column(document(), nullable=False)
     layout: Mapped[Any] = mapped_column(document(), nullable=False, default=dict)
     binding_metadata: Mapped[Any | None] = mapped_column(document(), nullable=True)

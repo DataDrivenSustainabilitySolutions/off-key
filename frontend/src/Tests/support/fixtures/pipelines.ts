@@ -77,3 +77,10 @@ export function asServed<T extends Stated>(component: T): T {
 /** A hand-built catalog list, each real step in it checked as {@link asServed} does. */
 export const asServedList = <T extends Stated = Wire.PipelineComponent>(components: NoInfer<T>[]): T[] =>
   components.map(asServed);
+
+/** The run a monitor executes the design with, bound to no readings. */
+export const runOf = (definition: Wire.PipelineDefinition, monitorId = "old"): Wire.PipelineRunView => ({
+  id: `run-${monitorId}`, monitor_id: monitorId, revision_id: "revision", pipeline_id: "pipeline",
+  predecessor_run_id: null, status: "running", created_at: "2026-01-01T00:00:00Z", ended_at: null,
+  execution: { definition, revision_id: "revision", run_id: `run-${monitorId}`, fingerprint: "test", bindings: [] },
+});

@@ -392,7 +392,6 @@ def assert_graph_restored(client, entity, saved, workers, release):
     assert service_id not in saved.service_ids
     view = get_json(client, f"/v1/monitors/{service_id}/pipeline")
     run = view["run"]
-    assert not view["legacy"]
     assert run["status"] == "running" and run["ended_at"] is None
     assert run["id"] not in saved.run_ids
     assert run["predecessor_run_id"] == saved.run_ids[-1]

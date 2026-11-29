@@ -40,7 +40,7 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from tests.support.env import DATABASE_ENVIRONMENT, set_environment
-from tests.support.form_pipeline import form_launch, stored_revision
+from tests.support.form_pipeline import form_launch, stored_revision, stored_run
 
 
 class _Preflight:
@@ -262,6 +262,7 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                         mqtt_topic=config.mqtt_topics,
                         launch_config=config.model_dump(mode="json"),
                     ),
+                    stored_run(config, "old-id"),
                     MonitoringService(
                         id="stopping-id",
                         container_id="stopping",
@@ -410,6 +411,7 @@ async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
                     launch_config=config.model_dump(mode="json"),
                 )
             )
+            session.add(stored_run(config, "pending-id"))
             await session.commit()
             orchestration = RadarOrchestrationService(session, workloads=workloads)
             with pytest.raises(ValueError, match="could not stop"):
@@ -448,14 +450,19 @@ async def test_abort_reopens_writes_and_reports_monitors_left_stopped(
     revision = "b" * 40
     try:
         async with AsyncSession(engine) as session:
-            session.add(
-                PipelineRun(
-                    id="replacement-run",
-                    service_id="replacement",
-                    launch_config={},
-                    status="starting",
-                )
+            launch = form_launch(
+                container_name="replacement",
+                mqtt_topics=["telemetry/charger-1/sine"],
+                monitoring={
+                    "strategy": "static_baseline",
+                    "model_type": "pyod_iforest",
+                },
             )
+            session.add_all(stored_revision(launch))
+            await session.flush()
+            run = stored_run(launch, "replacement")
+            run.id, run.status = "replacement-run", "starting"
+            session.add(run)
             session.add(
                 DeploymentMaintenance(
                     id=1,

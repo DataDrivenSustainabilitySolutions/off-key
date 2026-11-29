@@ -12,11 +12,11 @@ from off_key_core.models.pipelines import (
     execution_fingerprint,
 )
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
-from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
+from off_key_core.schemas.radar import RadarStartConfig
 from sqlalchemy import select
 
 from .preflight import PipelinePreflight
-from .runs import ensure_predecessor_run
+from .runs import service_run
 
 # Aberrant versions whose saved launches this release restarts. A release that
 # changes the pin adds the version it replaces once its settings are reviewed.
@@ -35,15 +35,6 @@ def _reviewed_saved_launch(value: dict) -> dict:
             )
         monitoring["aberrant_version"] = ABERRANT_VERSION
     return value
-
-
-def saved_form_monitor(value: dict) -> FormMonitorConfig:
-    """Read a launch saved by the setup forms; historical records stay as saved."""
-    value = _reviewed_saved_launch(value)
-    for key in ("pipeline", "runtime_image"):
-        if value.get(key) is None:
-            value.pop(key, None)
-    return FormMonitorConfig.model_validate(value)
 
 
 def normalize_saved_launch(value: dict) -> RadarStartConfig:
@@ -66,19 +57,6 @@ def normalize_saved_launch(value: dict) -> RadarStartConfig:
     return RadarStartConfig.model_validate(value)
 
 
-async def _previous_run(session, monitor):
-    original = monitor.get("previous_config") or monitor["config"]
-    execution = original.get("pipeline")
-    return await ensure_predecessor_run(
-        session,
-        service_id=monitor["previous_id"],
-        launch_config=original,
-        execution=execution,
-        revision_id=execution["revision_id"] if execution else None,
-        created_at=datetime.now(UTC),
-    )
-
-
 async def prepare_release_monitors(session, operation, workloads):
     snapshots = list(operation.monitors)
     for index, monitor in enumerate(snapshots):
@@ -86,7 +64,7 @@ async def prepare_release_monitors(session, operation, workloads):
             continue
         config = normalize_saved_launch(monitor["config"])
         if not monitor.get("previous_run_id"):
-            previous = await _previous_run(session, monitor)
+            previous = await service_run(session, monitor["previous_id"])
             monitor = monitor | {"previous_run_id": previous.id}
         monitor = await _prepare_graph_run(session, monitor, config, workloads)
         snapshots[index] = monitor

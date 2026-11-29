@@ -30,6 +30,9 @@ APPLIED_CHECKSUMS = {
     "007_dojo_dataset_request_id.sql": (
         "6d02d76c0c642397b4caa11907db8d85508d27dec39ccdd6dce8077b4a1074ed"
     ),
+    "008_pipeline_runs_only.sql": (
+        "36386d54aa53717b49c1608588c7a63638a1b12f7f73d18758f3116f1f84f9f5"
+    ),
 }
 
 

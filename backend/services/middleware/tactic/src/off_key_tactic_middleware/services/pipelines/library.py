@@ -19,7 +19,6 @@ from off_key_core.models.pipeline_reports import (
 )
 from off_key_core.models.pipelines import (
     compile_pipeline,
-    lower_form_monitor,
     pipeline_catalog_id,
     validate_pipeline,
 )
@@ -42,7 +41,6 @@ from off_key_core.schemas.pipelines import (
     PipelineView,
     PipelineWorkspace,
 )
-from off_key_core.schemas.radar import FormMonitorConfig
 from off_key_core.utils.json_budget import bounded_utf8_text
 from sqlalchemy import select
 
@@ -71,7 +69,7 @@ def revision_view(revision) -> PipelineRevisionView:
     )
 
 
-def run_view(run, pipeline_id=None) -> PipelineRunView:
+def run_view(run, pipeline_id: str) -> PipelineRunView:
     return PipelineRunView.model_validate(
         {
             key: getattr(run, key)
@@ -254,42 +252,28 @@ class PipelineLibrary:
         source = (
             await self.session.execute(
                 select(PipelineRun, PipelineRevision.pipeline_id)
-                .outerjoin(
-                    PipelineRevision, PipelineRevision.id == PipelineRun.revision_id
-                )
+                .join(PipelineRevision, PipelineRevision.id == PipelineRun.revision_id)
                 .where(PipelineRun.service_id == service_id)
             )
         ).one_or_none()
         if source is None:
-            service = await self.session.get(MonitoringService, service_id)
-            if service is None:
-                raise NotFoundError("Monitoring service not found")
-            run, pipeline_id, config = None, None, service.launch_config
-        else:
-            run, pipeline_id = source
-            config = run.launch_config
-        execution = config.get("pipeline") if config else None
-        if execution:
-            definition = PipelineDefinition.model_validate(execution["definition"])
-        else:
-            definition = legacy_definition(config or {})
-        return run, pipeline_id, definition, execution
+            raise NotFoundError("Monitoring service not found")
+        run, pipeline_id = source
+        definition = PipelineDefinition.model_validate(run.execution["definition"])
+        return run, pipeline_id, definition
 
     async def service(self, service_id: str, selected_node_id=None):
-        run, pipeline_id, definition, execution = await self._service_source(service_id)
+        run, pipeline_id, definition = await self._service_source(service_id)
         validation = bounded_validation_report(
             validate_pipeline(definition), selected_node_id
         )
         history = await run_history(self.session, service_id, PipelineHistoryQuery())
         return PipelineServiceView(
-            run=run_view(run, pipeline_id) if run else None,
+            run=run_view(run, pipeline_id),
             history=history.items,
             history_next_service_id=history.next_service_id,
             definition=definition,
-            layout=PipelineLayout.model_validate(run.layout or {})
-            if run
-            else PipelineLayout(),
-            legacy=execution is None,
+            layout=PipelineLayout.model_validate(run.layout or {}),
             validation=validation,
         )
 
@@ -343,7 +327,7 @@ class PipelineLibrary:
         )
 
     async def service_metadata(self, service_id, selected_node_id):
-        _, _, definition, _ = await self._service_source(service_id)
+        _, _, definition = await self._service_source(service_id)
         return focused_validation_report(
             validate_pipeline(definition), selected_node_id
         )
@@ -370,13 +354,3 @@ class PipelineLibrary:
         run.layout = layout.model_dump(mode="json")
         await self.session.commit()
         return layout
-
-
-def legacy_definition(config: dict | FormMonitorConfig) -> PipelineDefinition:
-    """The graph equivalent of a form-configured monitor."""
-    from .release import saved_form_monitor
-
-    # Read reviewed older launch schemas without changing their saved provenance.
-    return lower_form_monitor(
-        config if isinstance(config, FormMonitorConfig) else saved_form_monitor(config)
-    )

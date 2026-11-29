@@ -26,7 +26,7 @@ import { useDesignTest } from "@/features/dojo/designTest";
 import { DesignTestContext } from "@/features/pipelines/designTest";
 import { clearNavigationDrafts } from "@/lib/navigation-draft";
 import { ApiRequestError } from "@/lib/api-client";
-import { asServedList } from "./support/fixtures/pipelines";
+import { asServedList, runOf } from "./support/fixtures/pipelines";
 
 const access = vi.hoisted(() => ({ dojo: false }));
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1,
@@ -389,7 +389,7 @@ describe("simple monitoring setup", () => {
     const old: ActiveService = { id: "old", display_name: "Existing health", reading_ids: [], active: true, shadow: true,
       operational_status: { stage: "operational", is_stale: false, message_count: 10, processed_message_count: 10 } };
     render(<MemoryRouter><PipelineCreate {...props()} initialDesign={pipeline()} replaceService={old}
-      predecessor={{ run: null, history: [], definition, layout: normalizeLayout() }} /></MemoryRouter>);
+      predecessor={{ run: runOf(definition), history: [], definition, layout: normalizeLayout() }} /></MemoryRouter>);
     await settings();
     expect(shadow().checked).toBe(true);
     expect(screen.getByRole("button", { name: "Update in shadow" })).toBeTruthy();

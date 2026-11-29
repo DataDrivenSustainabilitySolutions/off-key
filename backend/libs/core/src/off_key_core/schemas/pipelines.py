@@ -1221,7 +1221,7 @@ class PipelineBindingMetadata(PipelineModel):
 class PipelineRunSummary(PipelineModel):
     id: str
     service_id: str = Field(**public("monitor_id", "service_id"))
-    revision_id: str | None
+    revision_id: str
     predecessor_run_id: str | None
     status: str
     created_at: datetime
@@ -1290,8 +1290,8 @@ class PipelineRunBindings(_RunProjection):
 
 
 class PipelineRunView(PipelineRunSummary):
-    pipeline_id: str | None = None
-    execution: PipelineRunExecution | None
+    pipeline_id: str
+    execution: PipelineRunExecution
     binding_metadata: PipelineRunBindings | None = None
 
 
@@ -1334,7 +1334,7 @@ class PipelineRunTimeline(PipelineModel):
 
 
 class PipelineServiceView(PipelineModel):
-    run: PipelineRunView | None
+    run: PipelineRunView
     history: list[PipelineRunSummary] = Field(max_length=100)
     history_next_service_id: str | None = Field(
         default=None,
@@ -1342,7 +1342,6 @@ class PipelineServiceView(PipelineModel):
     )
     definition: EditorDefinition
     layout: PipelineLayout
-    legacy: bool = False
     validation: PipelineValidationReport | None = None
 
 

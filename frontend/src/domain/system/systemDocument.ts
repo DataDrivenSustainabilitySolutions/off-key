@@ -455,17 +455,8 @@ function parseJson(contents: string): unknown {
   }
 }
 
-/** Files saved before the API said brokers and readings use the older names. */
-const LEGACY_NAMES: Record<string, string> = { connections: "brokers", streams: "readings", connection_id: "broker_id" };
-function currentNames(value: unknown, depth = 0): unknown {
-  if (Array.isArray(value)) return value.map((item) => currentNames(item, depth + 1));
-  if (!record(value) || depth > 2) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-    [LEGACY_NAMES[key] ?? key, currentNames(item, depth + 1)]));
-}
-
 export function parseSystemDocument(contents: string): SystemDocument {
-  return validateSystemDocument(currentNames(parseJson(contents)));
+  return validateSystemDocument(parseJson(contents));
 }
 
 export function serializeSystemDocument(document: SystemDocument): string {

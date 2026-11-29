@@ -32,7 +32,9 @@ async function installEditableCatalogue(page: Page, canEdit = true) {
     return route.fulfill({ json: snapshot });
   });
   await page.route("**/api/v1/recording/status", route => route.fulfill({ json: { revision: snapshot.revision, runtime: snapshot.runtime } }));
-  await page.route("**/api/v1/readings/*/measurements/buckets*", route => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/readings/*/measurements/buckets*", route => route.fulfill({
+    json: { representation: "raw", points: [], interval_ms: 0, sample_count: 0, extent: null },
+  }));
   return state;
 }
 

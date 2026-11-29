@@ -231,6 +231,17 @@ describe("workspace chart navigation and monitoring", () => {
     vi.mocked(useStoredRange).mockReturnValue({ history: undefined, overview: undefined, loading: false, error: "" });
   });
 
+  it("headlines a failed history load instead of saying it waits for values", () => {
+    const binding = { broker_id: "broker", policy: { mode: "sample" as const, interval_seconds: 10 } };
+    const failed = "History could not be updated. Retrying automatically.";
+    vi.mocked(useStoredRange).mockReturnValue({ history: undefined, overview: undefined, loading: false, error: failed });
+    vi.mocked(useReadingMonitoring).mockReturnValue({ binding: { readingId: "temperature" }, error: "", services: [], evidence: [], anomalies: [], telemetry: [] });
+    render(<ExplorerHistoryChart stream={system.readings[0]!} connection={system.brokers[0]} binding={binding} />);
+    expect(screen.queryByText("Waiting for recorded values")).toBeNull();
+    expect(screen.getAllByText(failed)).toHaveLength(1);
+    vi.mocked(useStoredRange).mockReturnValue({ history: undefined, overview: undefined, loading: false, error: "" });
+  });
+
   it("keeps the chosen range when another reading is opened, but not its zoom", () => {
     const historyCache = new ReadingHistoryCache("range-user");
     vi.mocked(useReadingMonitoring).mockReturnValue({ binding: { readingId: "temperature" }, error: "", services: [], evidence: [], anomalies: [],

@@ -1,4 +1,3 @@
-.pl-setup-header { align-items: center; margin: 8px 0 12px; }
 /* The name is the page's visible title; the h1 above it is for assistive technology. */
 .pl-setup-identity { flex: 1 1 320px; min-width: 0; display: grid; gap: 4px; justify-items: start; }
 .pl-name-input { width: min(100%, 560px); margin-left: -8px; padding: 2px 8px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: hsl(var(--foreground)); font: inherit; font-size: var(--text-title2); line-height: var(--leading-title2); font-weight: 600; letter-spacing: -0.015em; }
@@ -44,7 +43,6 @@
 .pl-reading-option input[type="checkbox"] { flex-shrink: 0; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: hsl(var(--primary)); }
 .pl-reading-option > span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-body); }
 .pl-reading-option small { display: block; margin-top: 3px; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
-.pl-setup .pl-canvas-toolbar { padding: 4px 0; margin-top: 18px; }
 .pl-spin { animation: pl-spin 1s linear infinite; }
 @keyframes pl-spin { to { transform: rotate(360deg); } }
 .pl-dialog-overlay { position: fixed; inset: 0; z-index: 80; background: #0007; }
@@ -74,10 +72,8 @@
 .pl-compared { display: block; }
 @media (max-width: 900px) { .pl-issue-startup { display: none; } }
 @media (max-width: 680px) {
-  .pl-setup-header { margin-top: 16px; gap: 12px; }
   .pl-setup .pl-setup-input { min-height: 36px; padding: 6px 12px; }
   .pl-toolbox-grid { grid-template-columns: minmax(0, 1fr); }
   .pl-setup input, .pl-setup select, .pl-template-dialog input, .pl-template-dialog textarea { font-size: 16px; }
-  .pl-setup .pl-canvas-toolbar { gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .pl-spin { animation: none; } }

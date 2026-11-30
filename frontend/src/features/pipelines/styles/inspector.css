@@ -919,6 +919,23 @@
 }
 .pl-inspector--drawer .pl-step-body .parameter-more { grid-column: 1 / -1; }
 .pl-inspector--drawer .pl-step-body > .pl-field { max-width: 640px; }
+/* A model is filtered and chosen on one line; what is said about it spans the line under them. */
+.pl-inspector--drawer .pl-step-body > .pl-field:has(> input[type="search"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 6px 8px;
+}
+.pl-inspector--drawer .pl-step-body > .pl-field:has(> input[type="search"]) > :not(input, select) {
+  grid-column: 1 / -1;
+}
+/* What a step is told is a line in its colour, not a box within the drawer. */
+.pl-inspector--drawer .pl-step-body > :is(.pl-warning, .pl-open, .pl-error) {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 /* Too narrow for three columns: the settings come first and what flows through follows, in one scroll. */
 @container pl-drawer (max-width: 780px) {
   .pl-step-columns {

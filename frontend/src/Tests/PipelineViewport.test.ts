@@ -177,6 +177,17 @@ describe("revealNode", () => {
       { duration: 200, interpolate: "linear" });
   });
 
+  it("keeps a revealed component clear of the tool strip at the canvas's left edge", async () => {
+    const start = { x: 0, y: 0, zoom: 1 };
+    const { flow, instance } = canvas([{ id: "model", x: 10, y: 100, width: 100, height: 80 }], { viewport: start });
+
+    await revealNode(instance, surface(600, 400), "model", VIEW_MARGIN, { left: 80 });
+
+    // The card starts a margin to the right of the strip.
+    expect(flow.setViewport).toHaveBeenCalledExactlyOnceWith({ x: 80 + VIEW_MARGIN - 10, y: 0, zoom: 1 },
+      { duration: 200, interpolate: "linear" });
+  });
+
   it.each([
     ["the component is gone", "removed", surface(500, 300)],
     ["the surface has no size yet", "model", surface(500, 0)],

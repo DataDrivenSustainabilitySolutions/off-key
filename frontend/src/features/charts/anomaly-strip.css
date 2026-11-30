@@ -4,7 +4,7 @@
 .an-strip__track { fill: var(--ex-line, hsl(var(--border))); opacity: .7; }
 
 /* The view of a reading: its raw data, or one of the monitors that watch it. */
-.an-views { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--ex-line); border-radius: var(--radius-control); background: hsl(var(--card)); }
+.an-views { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .an-views button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ex-muted); font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
 .an-views button[aria-pressed="true"], .an-views button.is-aimed { color: var(--ex-ink); background: var(--ex-active); }
 .an-views button[aria-pressed="true"] { font-weight: 550; }

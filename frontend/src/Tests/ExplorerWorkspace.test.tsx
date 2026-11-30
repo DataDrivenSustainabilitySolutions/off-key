@@ -291,6 +291,23 @@ describe("service-centred monitoring workspace", () => {
     expect(within(details).getByText("Last evidence saved")).toBeTruthy();
   });
 
+  it("leaves activity and coverage out while a monitor watches without gaps", async () => {
+    const monitor = service();
+    monitor.operational_status.activity = {
+      stale_after_seconds: {}, last_input_at: "2026-10-11T10:00:00Z", last_inference_at: "2026-10-11T10:00:00Z",
+      stale_reading_ids: [], missing_reading_ids: [], inputs_stalled: false, inference_stalled: false, persistence_stalled: false,
+    };
+    monitor.operational_status.coverage = {
+      delivery: "best_effort", has_gaps: false, received_message_count: 1100, dropped_message_count: 0,
+      dropped_by_reason: {}, possible_gap_count: 0, last_gap_at: null, last_gap_reason: null,
+    };
+    withServices([monitor]);
+    mount("/?service=service-one");
+    const details = await screen.findByRole("region", { name: "Monitor details" });
+    expect(within(details).queryByText("Monitoring activity")).toBeNull();
+    expect(within(details).queryByText("Coverage")).toBeNull();
+  });
+
   it("reports missing monitoring coverage after traffic has resumed", async () => {
     const monitor = service();
     monitor.operational_status.coverage = {

@@ -161,8 +161,7 @@ button.ex-disclosure:hover { color: var(--ex-ink); background: color-mix(in srgb
 .ex-preview-section-heading h3 { font-size: var(--text-body); font-weight: 550; margin: 0; }
 .ex-preview-section-heading button { min-height: 32px; border-radius: var(--radius-control); padding: 0 8px; display: flex; gap: 6px; align-items: center; color: var(--ex-muted); font-size: var(--text-caption); }
 .ex-preview-section-heading select { font: inherit; font-size: var(--text-body); border: 1px solid hsl(var(--input)); padding: 5px 7px; border-radius: var(--radius-control); background: hsl(var(--card)); color: var(--ex-muted); }
-.ex-preview-history { padding: 16px; background: var(--ex-side); border: 1px solid var(--ex-line); border-radius: var(--radius); }
-.light .ex-preview-history { background: hsl(var(--card)); }
+.ex-preview-history { padding: 0; }
 .ex-preview-chart { width: 100%; height: 280px; margin-top: 8px; }
 .ex-preview-chart--2 { height: 430px; }
 .ex-preview-chart--3 { height: 594px; }
@@ -170,10 +169,10 @@ button.ex-disclosure:hover { color: var(--ex-ink); background: color-mix(in srgb
 .ex-history-tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .ex-history-tools button:disabled { opacity: .4; cursor: default; }
 .ex-history-tools button:not(:disabled):hover { color: var(--ex-accent); background: var(--ex-hover); }
-.ex-history-ranges { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--ex-line); border-radius: var(--radius-control); background: hsl(var(--card)); }
+.ex-history-ranges { display: inline-flex; gap: 2px; }
 .ex-preview-section-heading .ex-history-ranges button { min-height: 26px; min-width: 34px; padding: 0 8px; border-radius: var(--radius-control); justify-content: center; font-variant-numeric: tabular-nums; }
 .ex-preview-section-heading .ex-history-ranges button[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-active); font-weight: 550; }
-.ex-preview-section-heading .ex-history-view[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
+.ex-preview-section-heading .ex-history-view[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-active); font-weight: 550; }
 .ex-history-values { margin-top: 10px; color: var(--ex-muted); font-size: var(--text-caption); }
 .ex-history-values table { width: 100%; margin: 8px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ex-history-values th, .ex-history-values td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--ex-line); overflow-wrap: anywhere; }
@@ -239,7 +238,6 @@ button.ex-disclosure:hover { color: var(--ex-ink); background: color-mix(in srgb
   .ex-workspace-empty p { font-size: var(--text-body); }
   .ex-preview-title { font-size: var(--text-title3); }
   .ex-preview-facts { gap: 12px 28px; }
-  .ex-preview-history { padding: 12px; }
   .ex-history-tools { gap: 4px; }
   .ex-history-tools button { min-height: 44px; }
   .ex-history-tools button[aria-label] { min-width: 44px; justify-content: center; }

@@ -524,6 +524,17 @@ describe("generic live preview lease lifecycle", () => {
     expect(source.getStatus().phase).toBe("live");
     source.stop();
   });
+  it("reads only its own view's readings, while an observer reads every open view", async () => {
+    const owner = harness();
+    await owner.source.start();
+    expect(owner.api.read).toHaveBeenLastCalledWith(expect.any(Number), expect.any(AbortSignal), "lease");
+    owner.source.stop();
+    const observer = harness(false);
+    await observer.source.start();
+    expect(observer.api.create).not.toHaveBeenCalled();
+    expect(observer.api.read).toHaveBeenLastCalledWith(expect.any(Number), expect.any(AbortSignal), undefined);
+    observer.source.stop();
+  });
   it("releases an all-failed attempt and preserves broker diagnostics for retry", async () => {
     const { source, api } = harness();
     const failure = batch({

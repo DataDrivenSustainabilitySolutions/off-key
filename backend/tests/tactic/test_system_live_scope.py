@@ -193,3 +193,27 @@ def test_a_restarting_broker_is_not_reported_as_a_bad_login():
     assert refusal(134) == refusal(135)
     assert "credentials" in refusal(134)
     assert refusal(136) == "The broker refused the connection (Server unavailable)."
+
+
+@pytest.mark.asyncio
+async def test_each_view_reads_only_its_own_readings():
+    service, _ = harness()
+    snapshot = configuration()
+    snapshot.document.streams.append(
+        snapshot.document.streams[0].model_copy(
+            update={"id": "humidity", "payload_pointer": "/humidity"}
+        )
+    )
+    lease_a = (await service.acquire(snapshot, 1, snapshot.revision, ["temperature"]))
+    lease_b = (await service.acquire(snapshot, 2, snapshot.revision, ["humidity"]))
+    service.workers[0].message("room/values", b'{"temperature":20,"humidity":40}', False)
+
+    first = service.read(1, lease_a["lease_id"], 0)
+    second = service.read(2, lease_b["lease_id"], 0)
+    assert [item["stream_id"] for item in first["samples"]] == ["temperature"]
+    assert [item["stream_id"] for item in second["samples"]] == ["humidity"]
+    assert [item["stream_id"] for item in first["streams"]] == ["temperature"]
+    with pytest.raises(LiveSessionError) as refused:
+        service.read(2, lease_a["lease_id"], 0)
+    assert refused.value.status == 404
+    await service.stop()

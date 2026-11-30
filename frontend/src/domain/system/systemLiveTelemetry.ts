@@ -24,7 +24,8 @@ type TimeoutKind = "brokers" | "read" | "renew";
 type Transport = {
   create: (revision: number, streamIds?: string[]) => Promise<LiveLease>;
   renew: (leaseId: string, signal: AbortSignal, streamIds?: string[]) => Promise<LiveLease>;
-  read: (sequence: number, signal: AbortSignal) => Promise<LiveBatch>;
+  /** With a view id, only that view's readings; without one, every open view. */
+  read: (sequence: number, signal: AbortSignal, viewId?: string) => Promise<LiveBatch>;
   release: (leaseId: string) => Promise<unknown>;
 };
 const options = { timeout: 10000 };
@@ -41,11 +42,11 @@ const transport: Transport = {
       { reading_ids: streamIds },
       { ...options, signal },
     ),
-  read: (sequence, signal) =>
+  read: (sequence, signal, viewId) =>
     apiUtils.get(`${LIVE_ENDPOINT}/measurements`, {
       ...options,
       signal,
-      params: { after_sequence: sequence },
+      params: viewId ? { after_sequence: sequence, view_id: viewId } : { after_sequence: sequence },
     }),
   release: (id) =>
     apiUtils.delete(
@@ -425,7 +426,7 @@ export class SystemLiveTelemetry implements LiveTelemetryStore {
     );
     let delay = POLL_MS;
     try {
-      const batch = await this.api.read(this.sequence, controller.signal);
+      const batch = await this.api.read(this.sequence, controller.signal, this.leaseId);
       if (context !== this.generation) return;
       this.clearTimeout("read");
       this.accept(batch, true);

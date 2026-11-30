@@ -266,7 +266,7 @@ readings that have none. Changes need
 | `POST` | `/recording/status` | Recording state and latest values of the given `reading_ids` | Member |
 | `GET` | `/recording/health` | Recording `diagnosis` (first failing check, with code and explanation) plus the raw ingress/collector reports | Member |
 | `GET` | `/storage` | Storage size and managed retention status | Member |
-| `GET` | `/live/measurements` | Open live views: brokers, readings and samples after `after_sequence` | Member |
+| `GET` | `/live/measurements` | Open live views: brokers, readings and samples after `after_sequence`; `view_id` narrows it to the readings of your own view | Member |
 | `POST` | `/live/views` | Open a bounded live view of `reading_ids`; answers its `view_id` and first `measurements` | `manage_sources` |
 | `POST` | `/live/views/{view_id}/renew` | Keep a live view open, optionally with other `reading_ids` | `manage_sources` |
 | `DELETE` | `/live/views/{view_id}` | Close a live view; 204 | `manage_sources` |

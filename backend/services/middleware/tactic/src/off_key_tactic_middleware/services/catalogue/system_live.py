@@ -601,10 +601,17 @@ class SystemLiveService:
         return {
             "lease_id": lease,
             "expires_in_seconds": self.settings.SYSTEM_LIVE_LEASE_SECONDS,
-            "telemetry": self.snapshot(after_sequence),
+            "telemetry": self.snapshot(after_sequence, self.lease_streams[lease]),
         }
 
-    def snapshot(self, after_sequence: int) -> dict:
+    def read(self, owner: int, lease: str, after_sequence: int) -> dict:
+        """What one live view watches, after the given sequence number."""
+        existing = self.leases.get(lease)
+        if existing is None or existing[0] != owner:
+            raise LiveSessionError(404, "This live session ended. Start listening again.")
+        return self.snapshot(after_sequence, self.lease_streams.get(lease, set()))
+
+    def snapshot(self, after_sequence: int, scope: set[str] | None = None) -> dict:
         with self.guard:
             now = self.clock()
             cutoff = int(now) - self.settings.limits["history_seconds"]
@@ -632,13 +639,15 @@ class SystemLiveService:
                 ],
                 "streams": [
                     state.copy()
-                    for state in self.streams.values()
-                    if reset or state["sequence"] > after_sequence
+                    for key, state in self.streams.items()
+                    if (scope is None or key in scope)
+                    and (reset or state["sequence"] > after_sequence)
                 ],
                 "samples": [
                     sample.copy()
-                    for sample in self.samples.values()
-                    if reset or sample["sequence"] > after_sequence
+                    for (stream_id, _), sample in self.samples.items()
+                    if (scope is None or stream_id in scope)
+                    and (reset or sample["sequence"] > after_sequence)
                 ],
                 "limits": self.settings.limits,
             }

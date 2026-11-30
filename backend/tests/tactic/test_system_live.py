@@ -628,7 +628,11 @@ def test_admin_route_starts_renews_and_releases_with_no_database_telemetry_write
         service.workers[0].message("room/values", b'{"temperature":20}', False)
         live = client.get("/v1/live/measurements").json()
         assert live["samples"][0]["value"] == 20
+        own = client.get("/v1/live/measurements", params={"view_id": view_id})
+        assert own.json()["samples"][0]["value"] == 20
         assert client.delete(f"{VIEW}/{view_id}").status_code == 204
+        ended = client.get("/v1/live/measurements", params={"view_id": view_id})
+        assert ended.status_code == 404
         live = client.get("/v1/live/measurements").json()
         assert live["mode"] == "configured_only"
     session.add.assert_not_called()

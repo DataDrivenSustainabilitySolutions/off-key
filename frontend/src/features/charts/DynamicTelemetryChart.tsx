@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { serviceState } from "@/lib/monitor-state";
 import { ChevronDown } from "lucide-react";
 import { HistoryViewControls } from "./HistoryViewControls";
 import { combineHistory, DEFAULT_HISTORY_PREFERENCE, presentHistory } from "./history-presentation";
@@ -64,8 +65,6 @@ const formatDisplayName = (value: string): string =>
     .replace(/^./u, (character) => character.toUpperCase())
     .trim();
 
-const formatOperationalStage = (stage: string): string =>
-  stage.replace(/_/gu, " ");
 
 
 export const DynamicTelemetryChart: React.FC<DynamicTelemetryChartProps> = ({
@@ -454,9 +453,7 @@ export const DynamicTelemetryChart: React.FC<DynamicTelemetryChartProps> = ({
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 py-1 text-xs font-semibold text-muted-foreground">
               {awaitingFirstScore
                 ? "Awaiting first score"
-                : `Monitoring: ${formatOperationalStage(
-                    monitoringService.operational_status.stage,
-                  )}`}
+                : serviceState(monitoringService).label}
             </span>
           )}
           {pendingTelemetryTimestamps.length > 0 && (

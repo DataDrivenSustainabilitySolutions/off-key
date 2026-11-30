@@ -15,7 +15,7 @@ import DynamicTelemetryChart from "@/features/charts/DynamicTelemetryChart";
 import { Button } from "@/components/ui/button";
 import { INTERVALS } from "@/lib/constants";
 import { clientLogger } from "@/lib/logger";
-import { cn } from "@/lib/utils";
+import { SourceDot } from "@/components/source-state/SourceDot";
 import {
   Tooltip,
   TooltipContent,
@@ -65,34 +65,18 @@ const sameAnomalyWindow = (left: Alarm[], right: Alarm[]): boolean =>
 // A loop instead of Math.max(...all points): spreading every point of every
 // reading as arguments can exceed the engine's argument limit.
 
+/** Whether values arrive, in the circle and words the catalogue uses. */
 const LiveTelemetryIndicator: React.FC<{
   hasRecentTelemetry: boolean;
   hasTelemetry: boolean;
 }> = ({ hasRecentTelemetry, hasTelemetry }) => {
-  const label = hasRecentTelemetry
-    ? "Live telemetry"
-    : hasTelemetry
-      ? "Telemetry ready"
-      : "Waiting for telemetry";
-
+  const summary = hasRecentTelemetry ? "Receiving" : hasTelemetry ? "Waiting" : "No data yet";
+  const label = hasRecentTelemetry ? "Receiving data" : hasTelemetry ? "Waiting for fresh data" : "No data received yet";
   return (
-    <div
-      className="inline-flex h-9 items-center gap-2 rounded-lg border border-border/70 bg-card px-3 text-sm text-muted-foreground shadow-xs"
-      aria-label={label}
-      title={label}
-    >
-      <span
-        className={cn(
-          "size-2.5 rounded-full",
-          hasRecentTelemetry
-            ? "live-pulse-ring bg-emerald-500"
-            : hasTelemetry
-              ? "bg-amber-400"
-              : "bg-muted-foreground/50"
-        )}
-      />
-      <span className="whitespace-nowrap">{label}</span>
-    </div>
+    <span className="inline-flex h-9 items-center gap-2 px-1 text-sm text-muted-foreground" role="status" title={label}>
+      <SourceDot tone={hasTelemetry ? "live" : "off"} filled={hasRecentTelemetry} label={label} />
+      <span className="whitespace-nowrap">{summary}</span>
+    </span>
   );
 };
 

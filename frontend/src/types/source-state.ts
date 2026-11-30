@@ -4,5 +4,6 @@
  * `problem` (a watching monitor gets no data, or the broker connection fails)
  * and `off` (nothing listens). Fill says whether values are arriving.
  */
-export type SourceTone = "live" | "anomaly" | "problem" | "off";
-export type SourceState = { tone: SourceTone; filled: boolean; label: string };
+type SourceTone = "live" | "anomaly" | "problem" | "off";
+/** `summary` is the state in a word or two, as a page says it beside a name; `label` explains it. */
+export type SourceState = { tone: SourceTone; filled: boolean; summary: string; label: string };

@@ -648,11 +648,8 @@
   border: 1px dashed hsl(var(--border));
 }
 .pl-issue-status.has-issues {
-  color: #b45309;
-  border-color: color-mix(in srgb, #f59e0b 45%, hsl(var(--border)));
-}
-.dark .pl-issue-status.has-issues {
-  color: #fcd34d;
+  color: hsl(var(--destructive));
+  border-color: color-mix(in srgb, hsl(var(--destructive)) 45%, hsl(var(--border)));
 }
 .pl-toolbox-item:disabled {
   opacity: 0.55;
@@ -661,28 +658,25 @@
 .pl-field-error {
   display: block;
   margin-top: 4px;
-  color: #dc2626;
+  color: hsl(var(--destructive));
   font-size: var(--text-caption);
 }
 .pl-field :is(input, select, textarea)[aria-invalid="true"] {
-  border-color: #dc2626;
+  border-color: hsl(var(--destructive));
 }
 .pl-issue-status.is-checking {
   opacity: 0.6;
 }
 /* Warnings never block applying a design: they stay quieter than errors. */
 .pl-issue-status.has-warnings {
-  border-color: color-mix(in srgb, #f59e0b 30%, hsl(var(--border)));
+  border-color: color-mix(in srgb, hsl(var(--warning)) 30%, hsl(var(--border)));
 }
 .pl-issue-warnings {
-  color: #b45309;
+  color: hsl(var(--warning));
   font-weight: 400;
 }
-.dark .pl-issue-warnings {
-  color: #fcd34d;
-}
 .pl-issue-popover li.is-warning > :is(button, span) {
-  box-shadow: inset 3px 0 0 #f59e0b;
+  box-shadow: inset 3px 0 0 hsl(var(--warning));
 }
 
 /* Applies to and Result on learned steps. */

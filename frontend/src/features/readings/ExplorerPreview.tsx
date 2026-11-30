@@ -12,6 +12,9 @@ import { ExplorerHistoryChart } from "./ExplorerHistoryChart";
 import { readingHistoryKey, useReadingHistorySnapshot, type ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import { navigationTrail, type ExplorerNode, type NavigationIndex } from "@/domain/system/navigationIndex";
 import { LOCALE } from "@/lib/locale";
+import { SourceDot } from "@/components/source-state/SourceDot";
+import { brokerRecording } from "@/domain/system/sourceState";
+import type { SourceState } from "@/types/source-state";
 
 type Props = {
   node: ExplorerNode;
@@ -36,6 +39,8 @@ type Props = {
    * shared header and chart, so a source looks the same, and stays in place, on every tab.
    */
   children?: ReactNode;
+  /** The selected reading's circle, as its catalogue row shows it. */
+  readingState?: SourceState;
 };
 
 const phases: Record<LiveStatus["phase"], string> = {
@@ -74,7 +79,7 @@ function Binding({ label, value }: { label: string; value: string }) {
 
 export default function ExplorerPreview({
   node, index, document, telemetry, historyCache, canEdit, saving, error, onRename, onEdit, runtime, connectionCheck, favourite, onFavourite,
-  actions, children,
+  actions, children, readingState,
 }: Props) {
   const status = useSyncExternalStore(telemetry.subscribeUpdates, telemetry.getStatus);
   const streamsById = useMemo(() => new Map(document.readings.map((stream) => [stream.id, stream])), [document.readings]);
@@ -141,23 +146,18 @@ export default function ExplorerPreview({
   const recordProblem = sources.find(source => ["error", "blocked"].includes(source.state));
   const recordConnected = sources.length === sourceIds.size && sources.length > 0 && sources.every(source => source.state === "connected");
   const persistentConnection = runtime?.ingress?.sources?.[node.connectionId ?? ""];
-  const brokerLabel = persistentConnection?.state === "connected" ? "Connected"
-    : persistentConnection?.state === "error" || persistentConnection?.state === "blocked" ? "Unavailable"
-      : persistentConnection?.state ? persistentConnection.state[0]!.toUpperCase() + persistentConnection.state.slice(1)
-        : connectionCheck && connection?.state !== "connected" ? "Unreachable" : liveLabel;
+  const brokerLabel = persistentConnection ? brokerRecording(persistentConnection, 0)
+    : connectionCheck && connection?.state !== "connected" ? "Unreachable" : liveLabel;
   const label = connectionStatusOnly ? brokerLabel : recording ? recordProblem || runtime?.collection?.status === "disabled" ? "Unavailable"
     : runtime?.collection?.status !== "applied" ? "Applying…"
       : recordConnected ? "Recording" : sources.some(source => source.state === "reconnecting") ? "Reconnecting" : "Waiting"
     : isReading && status.phase === "idle" && savedBinding?.policy.mode === "off" ? "Recording off" : liveLabel;
-  const active = connectionStatusOnly ? label === "Connected" : recording ? label === "Recording" : connection?.state === "connected";
+  const active = connectionStatusOnly ? label === "Recording" || label === "Connected" : recording ? label === "Recording" : connection?.state === "connected";
   const tone = active ? "positive" : label === "Unavailable" || label === "Unreachable" ? "danger" : label === "Reconnecting" ? "warning" : "neutral";
-  // A reading is stale once it has missed several of its usual arrivals, recorded or previewed.
-  const typicalSeconds = (stream ? runtime?.ingress?.readings?.[stream.id]?.typical_interval_seconds : undefined) ?? snapshot?.typicalInterval;
-  const staleAfterMs = Math.max(60_000, 5 * 1000 * (typicalSeconds ?? 60));
-  const now = useNow(1_000, isReading && receivedAt != null);
-  const stale = isReading && active && receivedAt != null && now - receivedAt > staleAfterMs;
-  const dotTone = stale ? "stale" : tone;
-  const dotLabel = stale ? "No new values" : label;
+  // A value that is no longer arriving says how old it is, as the reading's outline circle does.
+  const receiving = !!readingState?.filled;
+  const now = useNow(1_000, isReading && receivedAt != null && !receiving);
+  const stale = isReading && receivedAt != null && !!readingState && !receiving;
   const showStatusDetail = connectionStatusOnly || !isReading || (!recording && status.phase !== "idle");
   const statusDetail = connectionStatusOnly ? "Broker connection"
     : recording ? stream && stream.value_type !== "number" ? "Recorded state" : "Recorded history"
@@ -214,10 +214,11 @@ export default function ExplorerPreview({
                 editable={editable} disabledReason={saving ? "Saving changes…" : undefined}
                 saveError={error} ariaLabel={`Rename ${kind.toLowerCase()}`} /> : title}
             </h1>
-            {isReading && <span className={`ex-status-dot ex-status-dot--${dotTone}`} role="status" title={dotLabel}>
-              <span className="ex-sr-only">{dotLabel}</span></span>}</div>
-            {isReading && (parent || !active) && <p className="ex-preview-parent">
-              {parent?.label}{!active && <span className={`ex-preview-state ex-preview-state--${dotTone}`}>{parent ? " · " : ""}{dotLabel}</span>}
+            {readingState && <SourceDot {...readingState} />}
+            {readingState && receiving && <span className="ex-sr-only" role="status">{readingState.summary}</span>}</div>
+            {isReading && (parent || (readingState && !receiving)) && <p className="ex-preview-parent">
+              {parent?.label}{readingState && !receiving && <>{parent ? " · " : ""}<span className="ex-preview-state"
+                data-tone={readingState.tone} role="status" title={readingState.label}>{readingState.summary}</span></>}
             </p>}
           </div>
         </div>

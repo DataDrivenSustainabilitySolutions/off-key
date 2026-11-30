@@ -312,34 +312,21 @@
   font-weight: 600;
   line-height: 1.5;
 }
+/* One status language: errors red, warnings amber, ready in the accent, waiting and the rest muted. */
 .pl-node-issue,
-.pl-node-sample--waiting {
-  color: #92400e;
+.pl-node-sample--failed {
+  color: hsl(var(--destructive));
+}
+.pl-node-issue.is-warning {
+  color: hsl(var(--warning));
 }
 .pl-node-sample--ready {
-  color: #15803d;
+  color: hsl(var(--primary));
 }
-.pl-node-sample--failed {
-  color: #b91c1c;
-}
+.pl-node-issue.is-open,
+.pl-node-sample--waiting,
 .pl-node-sample--neutral {
   color: hsl(var(--muted-foreground));
-}
-.dark .pl-node-issue,
-.dark .pl-node-sample--waiting {
-  color: #fcd34d;
-}
-.pl-node-issue.is-warning,
-.dark .pl-node-issue.is-warning,
-.pl-node-issue.is-open,
-.dark .pl-node-issue.is-open {
-  color: hsl(var(--muted-foreground));
-}
-.dark .pl-node-sample--ready {
-  color: #86efac;
-}
-.dark .pl-node-sample--failed {
-  color: #fca5a5;
 }
 .pl-node .react-flow__handle {
   background: transparent;

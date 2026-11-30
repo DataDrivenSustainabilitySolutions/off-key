@@ -3,7 +3,7 @@
 .mn-filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .ex-shell .mn-filters button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: var(--radius-control); font-size: var(--text-control); color: var(--ex-muted); }
 .mn-filter-count { font-size: var(--text-caption); color: var(--ex-muted); font-variant-numeric: tabular-nums; }
-.mn-filter-count.is-alert { color: hsl(var(--destructive)); opacity: 1; font-weight: 600; }
+.mn-filter-count.is-alert { color: hsl(var(--warning)); opacity: 1; font-weight: 600; }
 .ex-shell .mn-filters button:hover { background: var(--ex-hover); }
 .ex-shell .mn-filters button[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-side); }
 .mn-search { background: hsl(var(--card)); display: flex; align-items: center; gap: 8px; border: 1px solid hsl(var(--input)); padding: 7px 10px; border-radius: var(--radius-control); color: var(--ex-muted); min-width: 180px; max-width: 260px; }

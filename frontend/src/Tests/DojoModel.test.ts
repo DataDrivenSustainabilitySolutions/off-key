@@ -52,7 +52,7 @@ describe("Dojo model", () => {
   });
 
   it("shows a running run's progress", () => {
-    expect(runState({ status: "running", points_read: 250, points_total: 1000 })).toEqual({ label: "Running 25%", tone: "warning" });
+    expect(runState({ status: "running", points_read: 250, points_total: 1000 })).toEqual({ label: "Running 25%", tone: "neutral" });
     expect(runState({ status: "failed", points_read: 0, points_total: 0 }).tone).toBe("danger");
   });
 });

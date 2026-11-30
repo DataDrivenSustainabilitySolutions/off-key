@@ -45,8 +45,8 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
   return <nav id="catalogue-browser" className="ex-sidebar app-sidebar-catalogue" aria-labelledby={heading}>
     <div className="app-sidebar-heading-row">
       <h2 id={heading} className="app-sidebar-heading">Catalogue</h2>
-      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Recently active"
-        title="Show topics that received data recently" aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>
+      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Active only"
+        title="Active only" aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>
         <ListFilter size={14} aria-hidden="true" />
       </button>}
       <button type="button" className="app-sidebar-tool" aria-label="Collapse all" title="Collapse all" onClick={props.onCollapseAll}>

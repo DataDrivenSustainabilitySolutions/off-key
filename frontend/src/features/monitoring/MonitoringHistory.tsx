@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+import { serviceState } from "@/lib/monitor-state";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { EChart } from "@/features/charts/EChart";
 import { TelemetryDetectorControls } from "@/features/charts/TelemetryDetectorControls";
@@ -137,7 +138,7 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
   const errors = [...new Set([history.monitoring.error, ...[...history.histories.values()].map(item => item.error)].filter(Boolean))];
   // Both requests keep polling, so a failure clears itself once the service answers again.
   const problem = errors.length ? `${errors.join(" ")} Retrying automatically.` : "";
-  const stage = service.operational_status.stage.replace(/_/g, " ");
+  const phase = serviceState(service).label;
   const panes = model.readings.length + Number(Boolean(model.detectorInputs?.length) || Boolean(model.forecasts?.some(forecast => !forecast.readingId)))
     + (showResiduals ? model.forecasts?.length ?? 0 : 0) + new Set(model.secondarySeries.map(series => series.pane)).size;
   const latestSeries = completeModel.secondarySeries[0];
@@ -172,7 +173,7 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
       selected={selection.selectedDetectorIds} unavailableIds={selection.unavailableIds} onSelect={selection.onSelect} />}
     {forecasts.length > 0 && presentation.error && <p className="mn-history-problem" role="status">{presentation.error} <button onClick={presentation.retry}>Retry</button></p>}
     {model.extent ? <>
-      {!latest && <p className="ex-history-monitoring" role="status">{loading ? "Loading history…" : `Monitoring: ${stage} · Awaiting evaluated observations`}</p>}
+      {!latest && <p className="ex-history-monitoring" role="status">{loading ? "Loading history…" : `${phase} · awaiting evaluated observations`}</p>}
       <div className="ex-history-navigation" role="group" aria-label="Chart navigation" tabIndex={0} onKeyDown={navigate}
         style={{ height: `${panes * 148 + 60 + (forecasts.length ? model.readings.length * 60 : 0)}px` }}>
         <EChart option={option} resolvedTheme={resolvedTheme} accessibleDescription={description} onViewportChange={inspect} onGutter={setGutter}
@@ -186,7 +187,7 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
       <ForecastCoverage forecasts={shownForecasts} coverage={coverage} />
     </> : <div className={`mn-history-empty${problem && !loading ? " is-error" : ""}`} role="status">
       <strong>{loading ? "Loading recorded inputs…" : problem ? "History could not be loaded" : "Waiting for recorded inputs and detector results"}</strong>
-      {!loading && <span>{problem || `Monitoring is ${stage}. The chart appears with the first recorded inputs.`}</span>}
+      {!loading && <span>{problem || `${phase}. The chart appears with the first recorded inputs.`}</span>}
     </div>}
     {latest && (!forecasts.length || showScores) && <output className="mn-history-result" aria-label="Latest detector result">
       <span>Latest {inputs.length > 1 ? "joint " : ""}result · {formatChartTime(latest.timeMs, timeZone, "tooltip")}</span>

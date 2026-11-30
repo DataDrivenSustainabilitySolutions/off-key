@@ -224,7 +224,7 @@ describe("dedicated Sources configuration", () => {
     mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
     // The Record button says that recording is off, so no label repeats it.
-    expect(within(overview).queryByText("Recording off")).toBeNull();
+    expect(within(overview).queryByText("Not recorded")).toBeNull();
     fireEvent.click(within(overview).getByRole("button", { name: "Record Workshop broker" }));
     await waitFor(() => expect(apiUtils.put).toHaveBeenCalledOnce());
     expect(apiUtils.put).toHaveBeenCalledWith("/v1/recording", expect.objectContaining({ rule_changes: [{
@@ -318,7 +318,7 @@ describe("dedicated Sources configuration", () => {
     });
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText("Unavailable")).toBeTruthy();
+    expect(within(overview).getByText("Unreachable")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check connections" }));
     // The recording's own reason stays on the "!", with the check's outcome after it.
     expect(await within(overview).findByRole("img", { name: `${message} · Reachable · Checked at ${formatTimeOfDay(now)}` })).toBeTruthy();

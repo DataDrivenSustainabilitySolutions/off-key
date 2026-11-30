@@ -295,7 +295,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await page.reload();
     const sidebar = page.getByRole("navigation", { name: "Catalogue", exact: true });
     const search = sidebar.getByRole("searchbox", { name: "Search catalogue", exact: true });
-    const toggle = sidebar.getByRole("button", { name: "Recently active", exact: true });
+    const toggle = sidebar.getByRole("button", { name: "Active only", exact: true });
     const collapseAll = sidebar.getByRole("button", { name: "Collapse all", exact: true });
     const active = sidebar.getByRole("button", { name: "North value 01, preview", exact: true });
     const quiet = sidebar.getByRole("button", { name: "North value 02, preview", exact: true });

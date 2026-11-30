@@ -12,6 +12,7 @@ import { buildMonitoringIndex, readingTargetId, serviceName, servicesForScope } 
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
+import { useReadingState } from "../workspace/use-reading-state";
 import { CopyToDojo } from "../dojo/CopyToDojo";
 import { useDesignTest } from "../dojo/designTest";
 import { DesignTestContext } from "../pipelines/designTest";
@@ -34,6 +35,7 @@ export function ExplorerWorkspace() {
   const [params, setParams] = useSearchParams();
   const { system, document, index, selected, selectionMissing, streamIds, liveStreamIds, telemetry, history,
     favourites: starred, toggleFavourite, openEditor } = useCatalogue();
+  const readingState = useReadingState(selected);
   const requestedService = params.get("service");
   const requestedReading = params.get("reading") ?? undefined;
   const requestedStream = requestedReading ? document.readings.find(stream => stream.id === requestedReading) : undefined;
@@ -134,7 +136,7 @@ export function ExplorerWorkspace() {
         index={index} document={document} telemetry={telemetry} historyCache={history} canEdit={system.canEdit} saving={system.saving}
         error={system.error} onRename={rename} onEdit={openEditor}
         runtime={system.snapshot?.runtime} favourite={starred.some(item => item.kind === "reading" && item.id === selected.objectId)}
-        onFavourite={id => toggleFavourite("reading", id)}
+        onFavourite={id => toggleFavourite("reading", id)} readingState={readingState}
         actions={<CopyToDojo compact scope={selectedLabel ?? selected.label} readings={previewReadings} />}>
         {services}
       </Preview>

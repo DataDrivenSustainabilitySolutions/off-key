@@ -55,7 +55,7 @@ class SystemCollectionDefinition(SystemModel):
 
     def streams(self, *, selected_only: bool = False) -> list:
         connections = {
-            item.id: item.model_dump(exclude={"label", "appearance"})
+            item.id: item.model_dump(exclude={"label"})
             for item in self.document.connections
         }
         return [

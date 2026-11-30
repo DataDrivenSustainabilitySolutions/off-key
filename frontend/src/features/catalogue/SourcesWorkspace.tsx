@@ -16,8 +16,6 @@ import { catalogueSelectionLabel, missingSelectionMessage } from "../workspace/c
 import { systemApi } from "@/domain/system/systemApi";
 import type { SystemDocument, SystemRuntime, SystemStream } from "@/types/system";
 import "./sources.css";
-import { SourceIcon } from "@/components/source-icons/SourceIcon";
-import { setSourceAppearance } from "@/domain/system/sourceAppearance";
 
 const Preview = lazy(() => import("../readings/ExplorerPreview"));
 
@@ -108,7 +106,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       const stream = document.readings.find(item => item.id === id);
       const node = index.nodes.get(index.objectKeys.get(id)?.[0] ?? "");
       return stream && node ? <button key={id} className="source-broker" onClick={() => selectSource(node)}>
-        <strong className="source-identity"><SourceIcon kind="stream" appearance={stream.appearance} />{stream.label}</strong><span>{stream.topic}</span><span>{policyLabel(runtime?.bindings?.[id]?.policy)}</span>
+        <strong>{stream.label}</strong><span>{stream.topic}</span><span>{policyLabel(runtime?.bindings?.[id]?.policy)}</span>
       </button> : [];
     }) : <p className="ex-muted">No readings registered for this device.</p>}
   </section>;
@@ -147,7 +145,6 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     {selectionMissing ? <p role="alert">{missingSelectionMessage(params)}</p> : selected ? <Suspense fallback={<p role="status">Opening source…</p>}>
       <Preview node={{ ...selected, streamIds: ids }} index={index} document={document} telemetry={telemetry} historyCache={history}
         canEdit={system.canEdit} saving={system.saving} error={system.error} onRename={rename} onEdit={openEditor}
-        onAppearanceChange={appearance => system.save(setSourceAppearance(document, selected, appearance), system.revision ?? 0)}
         runtime={runtime} favourite={favouriteReading} onFavourite={id => toggleFavourite("reading", id)}
         actions={sourceActions?.(catalogueSelectionLabel(document, selected) ?? selected.label, previewReadings)}
         connectionCheck={selectedBroker && !selectedState ? checkProblem(brokerChecks.checks[selectedBroker]) : undefined}>
@@ -165,7 +162,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         const node = index.nodes.get(index.objectKeys.get(item.id)![0]!)!;
         return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
           <button type="button" className="source-broker-open" onClick={() => { selectSource(node); setExpanded(node.key, true); }}>
-            <strong className="source-identity"><SourceIcon kind="connection" appearance={item.appearance} />{item.label}<BrokerCheckMark check={check} problem={reason}
+            <strong className="source-identity">{item.label}<BrokerCheckMark check={check} problem={reason}
               tone={status.reason || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger"} /></strong></button>
           {/* The reason shares the count's line, so a problem never makes its row taller. */}
           <span className="source-broker-meta">{readings} {readings === 1 ? "reading" : "readings"}{enabled > 0 && readings > 1 ? ` · ${enabled} enabled` : ""}

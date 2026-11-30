@@ -1,6 +1,9 @@
 import { useNow } from "@/hooks/use-now";
 import { useDeferredValue, useMemo, type Ref } from "react";
 import { onlineNavigationIndex } from "@/domain/system/onlineNavigation";
+import { scopeReadingIds } from "@/domain/system/collectionRules";
+import { anomalyCount, readingWatchers } from "@/domain/system/sourceState";
+import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
 import { useSettingsNavigation } from "@/lib/settings-navigation";
 import { CatalogueBrowser } from "./CatalogueBrowser";
 import { catalogueRoots, catalogueSearchRows, catalogueTreeRows } from "./catalogue-tree";
@@ -21,9 +24,15 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
   const deferredQuery = useDeferredValue(query);
   const streams = useMemo(() => new Map(document.readings.map(stream => [stream.id, stream])), [document.readings]);
   const searching = !!deferredQuery.trim();
-  const rows = useMemo(() => searching ? catalogueSearchRows(visibleIndex, deferredQuery, streams)
+  const { services } = useMonitoringServices(true);
+  const watchers = useMemo(() => readingWatchers(services), [services]);
+  const listed = useMemo(() => searching ? catalogueSearchRows(visibleIndex, deferredQuery, streams)
     : catalogueTreeRows(visibleIndex, catalogueRoots(visibleIndex, collection), expanded, streams),
   [searching, visibleIndex, deferredQuery, streams, collection, expanded]);
+  // An open branch leaves the count to its rows, so a number shows once on each path.
+  const rows = useMemo(() => listed.map(row => row.expanded ? row
+    : { ...row, anomalies: anomalyCount(scopeReadingIds(index, row.node), watchers) }),
+    [listed, index, watchers]);
   const viewKey = searching ? `search:${JSON.stringify([deferredQuery, onlineOnly])}`
     : `tree:${JSON.stringify([collection?.id ?? null, onlineOnly])}`;
   const emptyCatalogue = !document.brokers.length && !document.readings.length && !document.devices.length;
@@ -32,7 +41,7 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
   return <CatalogueBrowser rows={rows} viewKey={viewKey} query={query} resultsQuery={deferredQuery} selectedKey={selected?.key ?? null}
     positions={positions} loading={loading} error={error} searchRef={searchRef}
     collection={collection ? { label: collection.label, onClear: () => showCollection(null) } : undefined}
-    activity={activity} onlineOnly={onlineOnly}
+    activity={activity} watchers={watchers} onlineOnly={onlineOnly}
     onOnlineOnlyChange={value => { setPreferences(previous => ({ ...previous, onlineOnly: value })); }}
     onQuery={setQuery}
     onOpen={node => { selectSource(node); onDismiss?.(); }}

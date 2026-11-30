@@ -34,7 +34,7 @@ function preview(snapshot: Partial<LiveNodeSnapshot> = {}): ReadingActivitySourc
 
 describe("topic activity", () => {
   it("shows fresh traffic independently of a long recording interval and old stored history", () => {
-    expect(readingActivity(node, recording(), undefined, now)).toEqual({ receiving: true, label: "Receiving data (last 2 minutes)" });
+    expect(readingActivity(node, recording(), undefined, now)).toEqual({ receiving: true, listening: true, label: "Receiving data (last 2 minutes)" });
   });
 
   it.each([0, 119_999, 120_000, 180_000, -60_000])("expires persistent activity at age %s milliseconds", age => {
@@ -49,7 +49,7 @@ describe("topic activity", () => {
     const reading = source.runtime!.ingress!.readings!.temperature!;
     reading.typical_interval_seconds = 180;
     reading.fresh_received_at = time(5 * 60_000);
-    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: true, label: "Receiving data (last 9 minutes)" });
+    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: true, listening: true, label: "Receiving data (last 9 minutes)" });
     reading.fresh_received_at = time(9 * 60_000);
     expect(readingActivity(node, source, undefined, now).receiving).toBe(false);
     expect(readingActivity(node, preview({ lastSeen: now - 5 * 60_000, typicalInterval: 180 }), liveStatus, now).receiving).toBe(true);
@@ -64,7 +64,7 @@ describe("topic activity", () => {
     const source = recording();
     source.runtime!.ingress!.readings = {};
     source.runtime!.latest_readings!.temperature = { value: 20, received_at: time(), is_snapshot: true };
-    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, label: "Listening, waiting for fresh data" });
+    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, listening: true, label: "Waiting for fresh data" });
     expect(readingActivity(node, preview({ received: 0, lastSeen: 0, retained: true }), liveStatus, now).receiving).toBe(false);
   });
 
@@ -72,9 +72,9 @@ describe("topic activity", () => {
     const source = recording();
     source.runtime!.ingress!.sources!.broker!.state = "reconnecting";
     source.runtime!.ingress!.readings!.temperature = { fresh_received_at: time(60_000), typical_interval_seconds: 1 };
-    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: true, label: "Broker reconnecting, received data (last 2 minutes)" });
+    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: true, listening: true, label: "Broker reconnecting, received data (last 2 minutes)" });
     source.runtime!.ingress!.readings!.temperature!.fresh_received_at = time(120_000);
-    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, label: "Not listening" });
+    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, listening: false, label: "Not recorded" });
     const status = structuredClone(liveStatus);
     status.phase = "reconnecting";
     status.connections[0]!.state = "reconnecting";
@@ -87,7 +87,7 @@ describe("topic activity", () => {
     if (state === "disconnected") source.runtime!.ingress!.sources!.broker!.state = "error";
     if (state === "old-revision") source.runtime!.ingress!.revision = 6;
     if (state === "applying") source.runtime!.collection!.status = "applying";
-    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, label: "Not listening" });
+    expect(readingActivity(node, source, undefined, now)).toEqual({ receiving: false, listening: false, label: "Not recorded" });
   });
 
   it("uses fresh live receipts and labels simulated previews explicitly", () => {
@@ -102,10 +102,10 @@ describe("topic activity", () => {
     if (state === "paused") status.phase = "paused";
     if (state === "wrong-broker") status.connections[0]!.broker_id = "other";
     if (state === "outside-scope") source.liveStreamIds = [];
-    expect(readingActivity(node, source, status, now)).toEqual({ receiving: false, label: "Not listening" });
+    expect(readingActivity(node, source, status, now)).toEqual({ receiving: false, listening: false, label: "Not recorded" });
   });
 
   it("ages out a live receipt without requiring another network response", () => {
-    expect(readingActivity(node, preview(), liveStatus, now + 120_000)).toEqual({ receiving: false, label: "Listening, waiting for fresh data" });
+    expect(readingActivity(node, preview(), liveStatus, now + 120_000)).toEqual({ receiving: false, listening: true, label: "Waiting for fresh data" });
   });
 });

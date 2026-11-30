@@ -117,14 +117,6 @@ def test_system_document_conformance_cases(case):
             SystemDocument.model_validate(conformance_document(case))
 
 
-def test_a_group_without_a_colour_gets_the_editor_default():
-    data = conformance_document(
-        {"group": {"id": "line", "label": "Line", "member_ids": []}}
-    )
-    group = SystemDocument.model_validate(data).groups[0]
-    assert group.color == CONFORMANCE["default_group_color"]
-
-
 @pytest.mark.parametrize(
     "host", ["localhost", "192.168.1.20", "2001:db8::1", "broker.example.com"]
 )
@@ -205,7 +197,6 @@ def test_streams_accept_generic_concrete_mqtt_topics(topic):
         ("connections", "label", "\x00name"),
         ("groups", "member_ids", ["missing"]),
         ("groups", "member_ids", ["room-1", "room-1"]),
-        ("groups", "color", "red"),
     ],
 )
 def test_invalid_structure_and_embedded_secrets_are_rejected(section, field, value):
@@ -316,21 +307,7 @@ async def test_structure_saves_survive_reopen(database):
         changed.streams[0].label = "Air temperature"
         changed.streams[0].topic = "sensors/office/temperature"
         changed.streams[0].device_id = None
-        changed.groups[0].color = "#abcdef"
-        from off_key_core.schemas.system import SourceAppearance, TopicAppearance
-
-        for item in [
-            *changed.connections,
-            *changed.devices,
-            *changed.streams,
-            *changed.groups,
-        ]:
-            item.appearance = SourceAppearance(icon="pump", color="sage")
-        changed.topic_appearances = [
-            TopicAppearance(
-                broker_id="broker-1", topic="sensors", appearance={"icon": "factory"}
-            )
-        ]
+        changed.groups[0].label = "Renamed line"
         saved = await service.save(
             SystemChange(expected_revision=1, document=changed),
             actor="other-admin@example.com",
@@ -343,12 +320,7 @@ async def test_structure_saves_survive_reopen(database):
         assert restored.revision == 2
         assert restored.document.connections[0].host == "new.example.com"
         assert restored.document.streams[0].topic == "sensors/office/temperature"
-        assert restored.document.groups[0].color == "#abcdef"
-        assert restored.document.connections[0].appearance.icon == "pump"
-        assert restored.document.devices[0].appearance.color == "sage"
-        assert restored.document.streams[0].appearance.icon == "pump"
-        assert restored.document.groups[0].appearance.color == "sage"
-        assert restored.document.topic_appearances[0].appearance.icon == "factory"
+        assert restored.document.groups[0].label == "Renamed line"
         assert len(list(session.scalars(select(SystemRevision)))) == 2
 
 

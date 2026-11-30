@@ -2,9 +2,10 @@ import { useNow } from "@/hooks/use-now";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight } from "lucide-react";
-import { SourceIcon } from "@/components/source-icons/SourceIcon";
+import { AnomalyCount, SourceDot } from "@/components/source-state/SourceDot";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
-import { isReadingLeaf, readingActivity, type ReadingActivitySource } from "@/domain/system/readingActivity";
+import { isReadingLeaf, type ReadingActivitySource } from "@/domain/system/readingActivity";
+import { brokerProblem, readingState, type ReadingWatchers } from "@/domain/system/sourceState";
 import type { CatalogueRow } from "./catalogue-tree";
 import { useLiveStatus } from "./use-live-status";
 
@@ -20,6 +21,8 @@ type Props = {
   /** Shows or hides a row's children. Expanding never changes the selected source. */
   onToggle?: (row: CatalogueRow) => void;
   activity?: ReadingActivitySource;
+  /** The running monitors of each reading, for anomaly and problem states. */
+  watchers?: ReadingWatchers;
   emptyMessage?: string;
   emptyAction?: { label: string; onClick: () => void };
 };
@@ -32,7 +35,7 @@ const SEARCH_ROW = 48;
  * list of buttons with one tab stop; arrow keys move between them and open or
  * close branches like a file tree, while Enter shows the row's source.
  */
-export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, onToggle, activity, emptyMessage = "No items here.", emptyAction }: Props) {
+export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, onToggle, activity, watchers, emptyMessage = "No items here.", emptyAction }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const activityId = useId();
   const liveStatus = useLiveStatus(activity?.telemetry);
@@ -114,7 +117,8 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
       {items.map((item) => {
         const row = rows[item.index]!;
         const node = row.node;
-        const indicator = isReadingLeaf(node) ? readingActivity(node, activity, liveStatus, now) : undefined;
+        const indicator = isReadingLeaf(node) ? readingState(node, activity, liveStatus, now, watchers)
+          : node.kind === "connection" ? brokerProblem(activity?.runtime, node.connectionId) : undefined;
         const descriptionId = `${activityId}-${item.index}`;
         const selected = selectedKey === node.key;
         return <li key={item.key} data-index={item.index} ref={virtualizer.measureElement} aria-level={row.depth + 1}
@@ -130,18 +134,16 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
               tabIndex={node.key === tabbable ? 0 : -1}
               aria-current={selected ? "true" : undefined}
               aria-expanded={row.expandable && onToggle ? row.expanded : undefined}
-              aria-label={`${row.label}${node.children.length ? ", open" : ", preview"}`}
+              aria-label={`${row.label}${row.anomalies ? `, ${row.anomalies === 1 ? "1 anomaly" : `${row.anomalies} anomalies`}` : ""}${node.children.length ? ", open" : ", preview"}`}
               aria-describedby={indicator ? descriptionId : undefined}
               title={row.path} onClick={() => { setActiveKey(node.key); onOpen(node); }} onKeyDown={(event) => keyboard(event, item.index)}
               onFocus={() => setActiveKey(node.key)}>
-              <span className="ex-row-icon" title={indicator?.label}>
-                <SourceIcon kind={node.entityKind ?? node.kind} appearance={node.appearance} color={row.color ?? node.color} />
-                {indicator && <><span className={`source-activity-dot${indicator.receiving ? " is-receiving" : ""}`} aria-hidden="true" />
-                  <span id={descriptionId} className="ex-sr-only">{indicator.label}</span></>}
-              </span>
+              {indicator && <span className="ex-row-icon"><SourceDot {...indicator} />
+                <span id={descriptionId} className="ex-sr-only">{indicator.label}</span></span>}
               <span className="ex-row-text"><span className="ex-row-label">{row.label}</span>
                 {row.detail && <span className="ex-row-detail">{row.detail}</span>}
               </span>
+              {!!row.anomalies && <AnomalyCount count={row.anomalies} />}
             </button>
           </div>
         </li>;

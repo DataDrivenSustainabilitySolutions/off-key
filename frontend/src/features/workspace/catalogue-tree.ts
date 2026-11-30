@@ -13,7 +13,8 @@ export type CatalogueRow = {
   detail?: string;
   /** Every ancestor and the node itself, for the row's full name. */
   path: string;
-  color?: string;
+  /** Anomalies of the last 24 hours in the row's readings. */
+  anomalies?: number;
 };
 
 type Streams = ReadonlyMap<string, SystemStream>;
@@ -39,21 +40,21 @@ function fullPath(index: NavigationIndex, node: ExplorerNode, label: string) {
  * expanded node beneath them. Collapsed branches cost nothing, so a catalogue of
  * any size renders only what its open branches show.
  */
-export function catalogueTreeRows(index: NavigationIndex, roots: Array<{ node: ExplorerNode; label: string; color?: string }>,
+export function catalogueTreeRows(index: NavigationIndex, roots: Array<{ node: ExplorerNode; label: string }>,
   expanded: ReadonlySet<string>, streams: Streams): CatalogueRow[] {
   const rows: CatalogueRow[] = [];
   const stack = roots.map(root => ({ ...root, depth: 0 })).reverse();
   while (stack.length) {
-    const { node, label: chainLabel, depth, color } = stack.pop()!;
+    const { node, label: chainLabel, depth } = stack.pop()!;
     const label = rowLabel(node, chainLabel, streams);
     const expandable = node.children.length > 0;
     const open = expandable && expanded.has(node.key);
     const stream = node.entityKind === "stream" ? streams.get(node.objectId ?? "") : undefined;
-    rows.push({ node, label, depth, expandable, expanded: open, color, detail: stream?.unit || undefined, path: fullPath(index, node, label) });
+    rows.push({ node, label, depth, expandable, expanded: open, detail: stream?.unit || undefined, path: fullPath(index, node, label) });
     if (!open) continue;
     const children = navigationRows(index, node.key);
     for (let position = children.length - 1; position >= 0; position -= 1) {
-      stack.push({ node: children[position]!.node, label: children[position]!.label, depth: depth + 1, color: undefined });
+      stack.push({ node: children[position]!.node, label: children[position]!.label, depth: depth + 1 });
     }
   }
   return rows;
@@ -64,7 +65,7 @@ export function catalogueRoots(index: NavigationIndex, collection?: SystemGroup)
   if (!collection) return navigationRows(index, index.rootKey).map(({ node, label }) => ({ node, label }));
   return collection.member_ids.flatMap(id => {
     const node = index.nodes.get(index.objectKeys.get(id)?.[0] ?? "");
-    return node ? [{ node, label: node.label, color: collection.color }] : [];
+    return node ? [{ node, label: node.label }] : [];
   });
 }
 

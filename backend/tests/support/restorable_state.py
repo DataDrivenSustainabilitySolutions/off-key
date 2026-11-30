@@ -212,7 +212,6 @@ def add_group(operator: httpx.Client, entity: RecordedEntity, group_id: str) -> 
         {
             "id": group_id,
             "label": "Rehearsal collection",
-            "color": "#8a4f7d",
             "member_ids": [entity.device_id],
         }
     )

@@ -1,6 +1,5 @@
 {
   "description": "Broker, reading and group cases that the backend SystemDocument model and the frontend validator must judge alike; the backend is canonical.",
-  "default_group_color": "#397f74",
   "base": {
     "format": "aberration-system",
     "schema_version": 1,
@@ -44,7 +43,6 @@
     {"name": "HTTP request path with a fragment", "valid": false, "connection": {"protocol": "http", "port": 8080}, "reading": {"id": "reading", "label": "Reading", "broker_id": "broker", "topic": "/api/v1/status#one"}},
     {"name": "HTTP request path with a plus", "valid": false, "connection": {"protocol": "http", "port": 8080}, "reading": {"id": "reading", "label": "Reading", "broker_id": "broker", "topic": "/api/v1/status?q=a+b"}},
     {"name": "source timestamp that is not a pointer", "valid": false, "connection": {"protocol": "http", "port": 8080}, "reading": {"id": "reading", "label": "Reading", "broker_id": "broker", "topic": "/api/v1/status", "timestamp_pointer": "updated_at"}},
-    {"name": "group without a colour", "valid": true, "group": {"id": "group", "label": "Group", "member_ids": ["broker"]}},
-    {"name": "group with a short colour", "valid": false, "group": {"id": "group", "label": "Group", "color": "#abc", "member_ids": []}}
+    {"name": "group", "valid": true, "group": {"id": "group", "label": "Group", "member_ids": ["broker"]}}
   ]
 }

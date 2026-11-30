@@ -34,7 +34,7 @@ function sidebarCatalogue(benches = 240) {
       }),
     ],
     groups: [
-      { id: "building-a", label: "Building A", color: "#4f7cac", member_ids: ["roof", "power"] },
+      { id: "building-a", label: "Building A", member_ids: ["roof", "power"] },
       { id: "lab-benches", label: "Lab benches", member_ids: ["lab"] },
     ],
   };

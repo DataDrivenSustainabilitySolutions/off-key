@@ -18,7 +18,6 @@ import { DesignTestContext } from "../pipelines/designTest";
 import { useOpenProposals } from "../pipelines/proposals";
 import { catalogueSelectionLabel, missingSelectionMessage, withCatalogueSource } from "../workspace/catalogue-navigation";
 import "../monitoring/monitoring.css";
-import { setSourceAppearance } from "@/domain/system/sourceAppearance";
 
 const Preview = lazy(() => import("../readings/ExplorerPreview"));
 const ServiceDetail = lazy(() => import("../monitoring/MonitoringServiceDetail"));
@@ -134,7 +133,6 @@ export function ExplorerWorkspace() {
     return <Suspense fallback={<p className="ex-muted" role="status">Opening source…</p>}><Preview key={selected.key} node={{ ...selected, streamIds: streamIds ?? [] }}
         index={index} document={document} telemetry={telemetry} historyCache={history} canEdit={system.canEdit} saving={system.saving}
         error={system.error} onRename={rename} onEdit={openEditor}
-        onAppearanceChange={appearance => system.save(setSourceAppearance(document, selected, appearance), system.revision ?? 0)}
         runtime={system.snapshot?.runtime} favourite={starred.some(item => item.kind === "reading" && item.id === selected.objectId)}
         onFavourite={id => toggleFavourite("reading", id)}
         actions={<CopyToDojo compact scope={selectedLabel ?? selected.label} readings={previewReadings} />}>

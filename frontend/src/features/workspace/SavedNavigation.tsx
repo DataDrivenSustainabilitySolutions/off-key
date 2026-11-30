@@ -1,7 +1,13 @@
 import { useId, useMemo, type ReactNode } from "react";
 import { ChevronRight, Pencil } from "lucide-react";
-import { SourceIcon } from "@/components/source-icons/SourceIcon";
+import { useNow } from "@/hooks/use-now";
+import { AnomalyCount, SourceDot } from "@/components/source-state/SourceDot";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
+import { scopeReadingIds } from "@/domain/system/collectionRules";
+import { isReadingLeaf } from "@/domain/system/readingActivity";
+import { anomalyCount, readingState, readingWatchers } from "@/domain/system/sourceState";
+import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
+import { useLiveStatus } from "./use-live-status";
 import { catalogueLocation } from "./catalogue-tree";
 import { useCatalogue } from "./catalogue-context";
 import type { SidebarSection } from "./preferences";
@@ -28,7 +34,13 @@ function Category({ section, title, count, children }: { section: SidebarSection
  * nothing on the page.
  */
 export function SavedNavigation({ onNavigate }: { onNavigate?: () => void }) {
-  const { document, index, favourites, selected, selectSource, collection, showCollection, setQuery, system, editingLocked, openEditor } = useCatalogue();
+  const { document, index, favourites, selected, selectSource, collection, showCollection, setQuery, system, editingLocked, openEditor,
+    telemetry, previewStreamIds } = useCatalogue();
+  const { services } = useMonitoringServices(true);
+  const watchers = useMemo(() => readingWatchers(services), [services]);
+  const activity = useMemo(() => ({ telemetry, liveStreamIds: previewStreamIds, runtime: system.snapshot?.runtime }),
+    [telemetry, previewStreamIds, system.snapshot?.runtime]);
+  const liveStatus = useLiveStatus(telemetry);
   const streams = useMemo(() => new Map(document.readings.map(stream => [stream.id, stream])), [document.readings]);
   const starred = favourites.flatMap(item => {
     if (item.kind === "monitor") return [];
@@ -36,14 +48,16 @@ export function SavedNavigation({ onNavigate }: { onNavigate?: () => void }) {
     if (!node || (item.kind === "reading") !== (node.entityKind === "stream")) return [];
     return [{ item, node, label: item.kind === "reading" ? streams.get(item.id)?.label ?? node.label : node.label }];
   });
+  const now = useNow(1000, starred.some(({ node }) => isReadingLeaf(node)));
   const open = (node: ExplorerNode) => { selectSource(node); onNavigate?.(); };
+  const anomalies = (nodes: ExplorerNode[]) => anomalyCount(nodes.flatMap(node => scopeReadingIds(index, node)), watchers);
   return <>
     {starred.length > 0 && <Category section="favourites" title="Pinned" count={starred.length}>
       {starred.map(({ item, node, label }) => <li key={`${item.kind}:${item.id}`}>
         <button type="button" className="app-sidebar-item" aria-current={selected?.key === node.key ? "true" : undefined}
           title={[label, catalogueLocation(index, node)].filter(Boolean).join(" — ")} onClick={() => open(node)}>
-          <SourceIcon kind={node.entityKind ?? node.kind} appearance={node.appearance} />
-          <span>{label}</span>
+          {isReadingLeaf(node) ? <SourceDot {...readingState(node, activity, liveStatus, now, watchers)} /> : <span className="source-dot-space" />}
+          <span>{label}</span><AnomalyCount count={anomalies([node])} />
         </button>
       </li>)}
     </Category>}
@@ -52,8 +66,10 @@ export function SavedNavigation({ onNavigate }: { onNavigate?: () => void }) {
         <button type="button" className="app-sidebar-item" aria-pressed={collection?.id === group.id}
           aria-label={`Show collection ${group.label}`} title={`${group.label}: show its ${group.member_ids.length} sources in the catalogue`}
           onClick={() => { setQuery(""); showCollection(collection?.id === group.id ? null : group.id); }}>
-          <SourceIcon kind="group" appearance={group.appearance} color={group.color} />
-          <span>{group.label}</span><small aria-hidden="true">{group.member_ids.length}</small>
+          <span>{group.label}</span><AnomalyCount count={anomalies(group.member_ids.flatMap(id => {
+            const node = index.nodes.get(index.objectKeys.get(id)?.[0] ?? "");
+            return node ? [node] : [];
+          }))} />
         </button>
         {system.canEdit && <button type="button" className="app-sidebar-toggle" aria-label={`Edit collection ${group.label}`}
           title="Edit collection" disabled={system.saving || editingLocked} onClick={() => { openEditor("group", group.id); onNavigate?.(); }}>

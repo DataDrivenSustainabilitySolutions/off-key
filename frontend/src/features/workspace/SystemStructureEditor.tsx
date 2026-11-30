@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -602,7 +601,7 @@ export function SystemStructureEditor({
       )}
       {!entityId && (
         <span className="sp-system-editor-note">
-          <Plus size={12} /> New objects receive a stable identity when saved.
+          New objects receive a stable identity when saved.
         </span>
       )}
     </form>

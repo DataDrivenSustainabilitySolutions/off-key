@@ -1,6 +1,5 @@
 import { epochMilliseconds } from "@/lib/timestamps";
 import { useEffect, useMemo, useState } from "react";
-import { BellRing } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetView, LabelSuggestion, LabelSuggestionList, LabelView } from "@/types/dojo.generated";
 import { formatInstant, suggestionNote } from "./model";
@@ -40,7 +39,7 @@ export function LabelSuggestions({ dataset, labels, busy, load, onAdd, onAdjust 
     <div className="dj-section-head dj-section-head--spaced">
       <h2>Recorded alarms <span className="dj-muted">{found ? `${open.length} not labelled` : ""}</span></h2>
       {open.length > 1 && <button type="button" className="dj-action" disabled={busy} onClick={() => onAdd(open)}>
-        <BellRing size={15} />Add all as labels</button>}
+        Add all as labels</button>}
     </div>
     <p className="dj-help">Alarms live monitors raised on these readings during the dataset’s time span, grouped when they
       came less than ten minutes apart. They are suggestions: check them against the values before you rely on them.</p>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ChevronLeft, FlaskConical, Play, TriangleAlert } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import { Link } from "react-router-dom";
 import { Breadcrumb } from "@/components/Breadcrumb";
@@ -37,7 +37,7 @@ function ProposalByline({ proposal, replaced }: { proposal: PipelineProposalSumm
     <li><AuthorChip author={proposal.author} kind={proposal.author_kind} named={false} /><RelativeTime value={proposal.created_at} /></li>
     <li>{proposedAs(proposal, replaced)}</li>
     {proposal.test_run_id
-      ? <li className="pl-proposal-tested"><FlaskConical size={13} aria-hidden="true" />Tested on history</li>
+      ? <li className="pl-proposal-tested">Tested on history</li>
       : <li>Not tested</li>}
   </ul>;
 }
@@ -115,7 +115,7 @@ function StartChoice({ name, disabled, onChoose, children }: { name: string; dis
   const label = useId();
   const detail = useId();
   return <li><button type="button" disabled={disabled} aria-labelledby={label} aria-describedby={detail} onClick={onChoose}>
-    <strong id={label}><Play size={14} aria-hidden="true" />{name}</strong>
+    <strong id={label}>{name}</strong>
     <small id={detail}>{children}</small>
   </button></li>;
 }
@@ -152,7 +152,7 @@ function StartProposal({ proposal, blocked, describedBy, replaced, apply }: {
 
   return <Popover.Root open={open} onOpenChange={(next) => { if (loading) return; setOpen(next); setError(""); }}>
     <Popover.Trigger className="mn-primary" aria-label={label} disabled={!!blocked} aria-describedby={blocked ? describedBy : undefined}>
-      <Play size={14} aria-hidden="true" />{update ? "Update" : "Start"}
+      {update ? "Update" : "Start"}
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="pl-library pl-decision" align="end" sideOffset={8} collisionPadding={12} aria-label={label}>
       <h3>{update ? "Update as proposed" : "Start as proposed"}</h3>
@@ -226,7 +226,7 @@ function ProposalItem({ proposal, selected, stated, onSelect }: {
             <span>{faults ? `${faults.caught} of ${faults.total} caught` : "No faults planted"}</span>
             {proposal.test.alarm_share != null && <span>{`${inAlarm(proposal.test.alarm_share)} in alarm`}</span>}</>
           : <span>{proposal.test_run_id ? "Tested" : "Not tested"}</span>}
-        {!!proposal.missing_readings?.length && <span className="pl-desk-item-warn"><TriangleAlert size={12} aria-hidden="true" />Readings gone</span>}
+        {!!proposal.missing_readings?.length && <span className="pl-desk-item-warn">Readings gone</span>}
       </span>
     </button>
   </li>;
@@ -277,7 +277,7 @@ function ProposalDetail({ proposal, canDecide, full, replaced, onReview, onDecli
     </header>
     {!open && <ProposalDecision proposal={proposal} />}
     {open && !canDecide && <p className="pl-review-quiet">It waits for a member who manages monitors.</p>}
-    {missing && <p className="pl-proposal-missing"><TriangleAlert size={14} aria-hidden="true" />{missing}</p>}
+    {missing && <p className="pl-proposal-missing">{missing}</p>}
     <ProposalSections proposal={proposal} />
     <BusyOverlay state={starting} align="top" />
   </article>;
@@ -412,7 +412,7 @@ export function PipelineProposalBrief({ proposal, canDecide, replaced, onOpenTes
     {/* The setup has a test only for members who may use the Dojo, so the way to its runs is theirs too. */}
     {onOpenTest && <div className="pl-brief-test">
       <button type="button" onClick={onOpenTest}>
-        <FlaskConical size={14} aria-hidden="true" />{proposal.test_run_id ? "Open the test" : "Test on history"}</button>
+        {proposal.test_run_id ? "Open the test" : "Test on history"}</button>
       {proposal.test_run_id && <Link to={testRunHref(proposal.test_run_id)}>See the run in the Dojo</Link>}
     </div>}
     <ProposalSections proposal={proposal} compact />

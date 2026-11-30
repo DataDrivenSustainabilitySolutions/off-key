@@ -1,5 +1,5 @@
 import { useId, type Ref } from "react";
-import { ChevronsDownUp, ListFilter, Search, X } from "lucide-react";
+import { ChevronsDownUp, Search, X } from "lucide-react";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
 import type { ReadingActivitySource } from "@/domain/system/readingActivity";
 import type { ReadingWatchers } from "@/domain/system/sourceState";
@@ -7,7 +7,6 @@ import { ExplorerList, type ListPosition } from "./ExplorerList";
 import type { CatalogueRow } from "./catalogue-tree";
 
 const CATALOGUE_SEARCH_ID = "catalogue-search";
-const shortcutLabel = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
 const SEARCH_LIMIT = 100;
 
 type Props = {
@@ -45,10 +44,8 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
   return <nav id="catalogue-browser" className="ex-sidebar app-sidebar-catalogue" aria-labelledby={heading}>
     <div className="app-sidebar-heading-row">
       <h2 id={heading} className="app-sidebar-heading">Catalogue</h2>
-      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Active only"
-        title="Active only" aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>
-        <ListFilter size={14} aria-hidden="true" />
-      </button>}
+      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool app-sidebar-tool--text"
+        aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>Active only</button>}
       <button type="button" className="app-sidebar-tool" aria-label="Collapse all" title="Collapse all" onClick={props.onCollapseAll}>
         <ChevronsDownUp size={14} aria-hidden="true" />
       </button>
@@ -63,7 +60,6 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
           }
           if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); props.onQuery(""); }
         }} />
-      {!query && <kbd className="ex-search-key" aria-hidden="true">{shortcutLabel}</kbd>}
     </div>
     {props.collection && !searching && <div className="app-sidebar-filter">
       <span title={props.collection.label}>In {props.collection.label}</span>

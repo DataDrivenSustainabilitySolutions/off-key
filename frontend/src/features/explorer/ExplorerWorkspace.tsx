@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -154,7 +154,7 @@ export function ExplorerWorkspace() {
           Proposals <span className="mn-filter-count">{openProposals}</span>
         </button>}
         {manageMonitors && !creating && !pipelineView && <button className="mn-primary" disabled={system.saving || !system.document || !monitoring.ready} onClick={createService}>
-          <Plus size={15} />Create
+          Create
         </button>}
       </div>
     </div>

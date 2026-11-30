@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
-import { BadgeCheck, CircleStop, GitCompareArrows, Play, Trash2, X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { Button } from "@/components/ui/button";
@@ -100,10 +100,10 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
         <p className="dj-meta">{suite.description && <>{suite.description}<br /></>}{meta.join(" · ")}</p></div>
       <div className="dj-detail-actions">
         {editable && !isGuest && !suite.reviewed && <button type="button" className="dj-action"
-          onClick={() => void act(() => dojoApi.reviewSuite(id))}><BadgeCheck size={15} />Mark reviewed</button>}
+          onClick={() => void act(() => dojoApi.reviewSuite(id))}>Mark reviewed</button>}
         {editable && <button type="button" className="dj-action" aria-label="Delete suite" title="Delete suite"
           onClick={() => void remove()}><Trash2 size={15} /></button>}
-        {editable && <button type="button" className="dj-primary" onClick={() => setCreating(true)}><Play size={15} />New study</button>}
+        {editable && <button type="button" className="dj-primary" onClick={() => setCreating(true)}>New study</button>}
       </div>
     </div>
     {(actionError || removal.error) && <p className="dj-error" role="alert">{actionError || removal.error}</p>}
@@ -122,10 +122,10 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
           <span className="dj-selection-hint">{editable && running.length ? "Cancel running studies to delete them."
             : chosen.length === 1 ? "Choose one more ranked study to compare." : !pair ? "Only two ranked studies can be compared." : ""}</span>
           {editable && (running.length
-            ? <Button variant="outline" size="sm" onClick={() => void cancelChosen()}><CircleStop size={14} />Cancel</Button>
-            : <Button variant="outline" size="sm" className="dj-delete-selected" onClick={() => void removeChosen()}><Trash2 size={14} />Delete</Button>)}
+            ? <Button variant="outline" size="sm" onClick={() => void cancelChosen()}>Cancel</Button>
+            : <Button variant="outline" size="sm" className="dj-delete-selected" onClick={() => void removeChosen()}>Delete</Button>)}
           <Button variant="default" size="sm" disabled={!pair} onClick={() => pair && setComparing([pair[1]!.id, pair[0]!.id])}>
-            <GitCompareArrows size={14} />Compare</Button>
+            Compare</Button>
         </div>}
         {studies.length === 0 ? <div className="dj-empty"><h2>No studies yet</h2>
           <p>A study runs one design over every dataset of this suite. Complete studies are ranked here.</p></div>

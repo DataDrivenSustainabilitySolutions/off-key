@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactElement } from "react";
-import { Activity, Database, LogIn, LogOut, SlidersHorizontal, UserCircle } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -19,11 +18,11 @@ type Props = {
 };
 
 const items = [
-  { section: "account", label: "Account", icon: UserCircle },
-  { section: "preferences", label: "Preferences", icon: SlidersHorizontal },
-  { section: "catalogue", label: "Catalogue", icon: Database },
-  { section: "status", label: "System status", icon: Activity },
-] as const satisfies ReadonlyArray<{ section: SettingsSection; label: string; icon: typeof UserCircle }>;
+  { section: "account", label: "Account" },
+  { section: "preferences", label: "Preferences" },
+  { section: "catalogue", label: "Catalogue" },
+  { section: "status", label: "System status" },
+] as const satisfies ReadonlyArray<{ section: SettingsSection; label: string}>;
 
 /** The account menu; each settings entry opens the settings overlay above the current page. */
 export function ApplicationMenu({ trigger, side = "bottom", align = "end", onSettings }: Props) {
@@ -36,7 +35,7 @@ export function ApplicationMenu({ trigger, side = "bottom", align = "end", onSet
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   if (!isAuthenticated && !isGuest) {
-    return <Button asChild size="sm"><Link to="/login"><LogIn className="size-4" />Sign in</Link></Button>;
+    return <Button asChild size="sm"><Link to="/login">Sign in</Link></Button>;
   }
 
   return <><DropdownMenu>
@@ -58,20 +57,20 @@ export function ApplicationMenu({ trigger, side = "bottom", align = "end", onSet
       {isGuest && <DropdownMenuItem className="app-menu-item" aria-haspopup="dialog" onSelect={() => {
         openingSettings.current = true;
         setSourcesOpen(true);
-      }}><Database className="size-4" />Data sources</DropdownMenuItem>}
-      {items.filter(({ section }) => !isGuest || section === "preferences" || section === "catalogue").map(({ section, label, icon: Icon }) => (
+      }}>Data sources</DropdownMenuItem>}
+      {items.filter(({ section }) => !isGuest || section === "preferences" || section === "catalogue").map(({ section, label }) => (
         <DropdownMenuItem key={section} className="app-menu-item" aria-haspopup="dialog" onSelect={() => {
           openingSettings.current = true;
           onSettings?.();
           settings.open(section, menuTrigger.current);
-        }}><Icon className="size-4" />{label}</DropdownMenuItem>
+        }}>{label}</DropdownMenuItem>
       ))}
       <div role="separator" className="app-menu-separator" />
-      {isGuest ? <DropdownMenuItem asChild className="app-menu-item"><Link to={loginHref(location)}><LogIn className="size-4" />Admin sign in</Link></DropdownMenuItem>
+      {isGuest ? <DropdownMenuItem asChild className="app-menu-item"><Link to={loginHref(location)}>Admin sign in</Link></DropdownMenuItem>
         : <DropdownMenuItem className="app-menu-item" onSelect={() => {
         logout();
         navigate("/login", { replace: true });
-      }}><LogOut className="size-4" />Sign out</DropdownMenuItem>}
+      }}>Sign out</DropdownMenuItem>}
     </DropdownMenuContent>
   </DropdownMenu><DemoSources open={sourcesOpen} onOpenChange={setSourcesOpen} returnFocus={() => menuTrigger.current?.focus()} /></>;
 }

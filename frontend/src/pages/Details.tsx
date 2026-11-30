@@ -3,7 +3,7 @@ import AnomalyInvestigation from '@/features/reporting/AnomalyInvestigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePollingLoop } from "@/hooks/use-polling";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Activity, Check, Link2, Unlink2 } from "lucide-react";
+import { Check, Link2, Unlink2 } from "lucide-react";
 
 import {
   MetricCard,
@@ -323,7 +323,6 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
               />
               <Button asChild>
                 <Link to={`/?create=monitoring&target=${encodeURIComponent(monitoringTarget)}`}>
-                  <Activity className="h-4 w-4" />
                   Set up monitoring
                 </Link>
               </Button>

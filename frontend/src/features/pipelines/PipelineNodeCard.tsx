@@ -1,6 +1,5 @@
 import { useContext } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { CheckCircle2, Clock3, TriangleAlert } from "lucide-react";
 import { CardActionsContext } from "./cardActions";
 import { dataKinds, sampledState, type DataKind } from "./semantics";
 import { StepTitleEditor } from "./StepTitleEditor";
@@ -55,12 +54,6 @@ export function PipelineNodeCard({
 }: NodeProps<CanvasNode>) {
   const actions = useContext(CardActionsContext);
   const status = data.state ? sampledState(data.state) : undefined;
-  const StatusIcon =
-    status?.tone === "failed"
-      ? TriangleAlert
-      : status?.tone === "ready"
-        ? CheckCircle2
-        : Clock3;
   return (
     <div
       className={`pl-node${selected ? " is-selected" : ""}${data.off ? " is-off" : ""}`}
@@ -109,7 +102,6 @@ export function PipelineNodeCard({
         )}
         {!data.available && (
           <span className="pl-node-issue">
-            <TriangleAlert size={11} aria-hidden="true" />
             Unavailable component
           </span>
         )}
@@ -118,13 +110,11 @@ export function PipelineNodeCard({
             className="pl-node-issue"
             title="Configuration issues. Select the component for details."
           >
-            <TriangleAlert size={11} aria-hidden="true" />
             {data.issueCount} {data.issueCount === 1 ? "issue" : "issues"}
           </span>
         )}
         {!data.issueCount && !!data.warningCount && (
           <span className="pl-node-issue is-warning" title="Warnings do not stop this design. Select the step for details.">
-            <TriangleAlert size={11} aria-hidden="true" />
             {data.warningCount} {data.warningCount === 1 ? "warning" : "warnings"}
           </span>
         )}
@@ -138,7 +128,6 @@ export function PipelineNodeCard({
             className={`pl-node-sample pl-node-sample--${status.tone}`}
             title={`Reported runtime state: ${status.label}`}
           >
-            <StatusIcon size={11} aria-hidden="true" />
             {status.label}
           </span>
         )}

@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import * as Popover from "@radix-ui/react-popover";
 import { BusyOverlay, type BusyState } from "@/components/BusyOverlay";
 import toast from "react-hot-toast";
-import { CircleCheck, CircleDashed, Plus, TriangleAlert, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { PipelineCatalog, PipelineComponent } from "./contracts";
 import { blockChain, blockChoices, placeBlock, useBlocks } from "./blocks";
 import { detectorMenu, fillDetectorSlot, suggestedDetector } from "./detectorSlot";
@@ -314,7 +314,7 @@ export function PipelineWorkbench({
   const toolbar = <div className="pl-canvas-toolbar">
     <div className="pl-actions">
       {!props.readOnly && <Popover.Root open={adding} onOpenChange={setMenu}>
-        <Popover.Trigger><Plus size={16} aria-hidden="true" />Add step</Popover.Trigger>
+        <Popover.Trigger>Add step</Popover.Trigger>
         <Popover.Portal><div className={`pl-component-portal${dragging ? " is-dragging" : ""}`}>
           <Popover.Content ref={menu} className="pl-library pl-component-menu" align="start" sideOffset={8} collisionPadding={12}
           aria-label="Add a step" onOpenAutoFocus={(event) => {
@@ -361,11 +361,11 @@ export function PipelineWorkbench({
         <Popover.Trigger ref={setStatusButton} className={`pl-issue-status${failed || errors ? " has-issues" : warnings && !open.length ? " has-warnings" : ""}${
           checking ? " is-checking" : ""}`}
           aria-label={`${statusLabel}${checking ? ", checking changes" : ""}`}>
-          {failed ? <><TriangleAlert size={15} aria-hidden="true" />Not checked</>
+          {failed ? <>Not checked</>
             : errors
-              ? <><TriangleAlert size={15} aria-hidden="true" />{issueCount} {errors === 1 ? "issue" : "issues"}</>
-              : openText ? <><CircleDashed size={15} aria-hidden="true" />{openText}</>
-                : <><CircleCheck size={15} aria-hidden="true" />Complete
+              ? <>{issueCount} {errors === 1 ? "issue" : "issues"}</>
+              : openText ? <>{openText}</>
+                : <>Complete
                   {warningCount && <span className="pl-issue-warnings">· {warningCount}</span>}
                   {estimate && <span className="pl-issue-startup">· first alarm after {estimate}</span>}</>}
         </Popover.Trigger>

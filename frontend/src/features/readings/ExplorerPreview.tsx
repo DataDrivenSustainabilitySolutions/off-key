@@ -1,6 +1,6 @@
 import { epochMilliseconds } from "@/lib/timestamps";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, Copy, Pencil, Pin } from "lucide-react";
+import { Check, Copy, Pin } from "lucide-react";
 import { InlineName } from "@/components/InlineName";
 import { RelativeTime } from "@/components/RelativeTime";
 import { useNow } from "@/hooks/use-now";
@@ -179,7 +179,7 @@ export default function ExplorerPreview({
   </div>;
   const charted = !!stream && ["number", "boolean"].includes(stream.value_type);
   const edit = canEdit && node.entityKind && node.objectId && <button type="button" disabled={saving}
-    onClick={() => onEdit(node.entityKind!, node.objectId!)}><Pencil size={14} /> Edit structure</button>;
+    onClick={() => onEdit(node.entityKind!, node.objectId!)}>Edit structure</button>;
   const details = <>
     {stream && <dl><dt>Value type</dt><dd>{stream.value_type}</dd>
       <dt>Category</dt><dd>{stream.category || "Other"}</dd>

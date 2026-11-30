@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
-import { ListChecks, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { InlineName } from "@/components/InlineName";
@@ -103,7 +103,7 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
         <p className="dj-meta">{dataset.description && <>{dataset.description}<br /></>}{meta.join(" · ")}</p></div>
       {editable && <div className="dj-detail-actions">
         <button type="button" className="dj-action" aria-label="Delete dataset" title="Delete dataset" onClick={() => void remove()}><Trash2 size={15} /></button>
-        <button type="button" className="dj-action" onClick={() => setFaulting(true)}><ListChecks size={15} />Test with injected faults</button>
+        <button type="button" className="dj-action" onClick={() => setFaulting(true)}>Test with injected faults</button>
       </div>}
     </div>
     {deleteError && <p className="dj-error" role="alert">{deleteError}</p>}

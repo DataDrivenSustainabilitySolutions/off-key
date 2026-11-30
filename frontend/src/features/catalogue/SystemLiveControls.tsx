@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { Plug, Square } from "lucide-react";
 import type { SystemLiveTelemetry } from "@/domain/system/systemLiveTelemetry";
 
 type Props = {
@@ -48,7 +47,6 @@ export function SystemLiveControls({
       )}
       {status.active || status.phase === "paused" ? (
         <button className="sp-live-toggle" title="Disconnect this view." onClick={() => telemetry.stop()}>
-          <Square size={11} />
           Stop live view
         </button>
       ) : (
@@ -63,7 +61,6 @@ export function SystemLiveControls({
               : "Sign in to view live data."
           }
         >
-          <Plug size={13} />
           {status.phase === "error" || status.phase === "blocked"
             ? "Retry"
             : "View live"}

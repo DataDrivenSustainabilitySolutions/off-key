@@ -1,4 +1,3 @@
-import { Plus } from "lucide-react";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import type { PipelineCatalog } from "./contracts";
 import { PipelineBlockLibrary } from "./PipelineBlockLibrary";
@@ -22,7 +21,7 @@ export function PipelineLibrary({
         <p className="pl-help">Reusable monitoring flows. Open a template to configure a monitor or update it.</p>
       </div>
       {canEdit && catalog.authoring_enabled && <button type="button" className="mn-primary" onClick={onCreate}>
-        <Plus size={15} />Create monitoring service
+        Create monitoring service
       </button>}
     </div>
     {!catalog.authoring_enabled && <p className="pl-warning" role="status">

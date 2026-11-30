@@ -1,4 +1,4 @@
-import { Activity, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useCatalogue } from "./catalogue-context";
 import { catalogueSelectionLabel, withCatalogueSource } from "./catalogue-navigation";
@@ -21,6 +21,6 @@ export function SelectedSourceBar({ disabled = false }: { disabled?: boolean }) 
     <button type="button" className="ex-selected-source-clear" aria-label="Show all sources" title="Show all sources"
       disabled={disabled} onClick={() => selectSource(null)}><X size={14} aria-hidden="true" /></button></span>
     {source && <Link className="ex-selected-source-link" to={withCatalogueSource(detailsHref(source), scoped)}>
-      <Activity size={14} aria-hidden="true" />{source.kind === "device" ? "Device readings" : "Broker readings"}</Link>}
+      {source.kind === "device" ? "Device readings" : "Broker readings"}</Link>}
   </div>;
 }

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Cpu } from "lucide-react";
 import type { PipelineProposalSummary, ProposalTest } from "@/types/pipelines.generated";
 import { duration, faultsCaught } from "./proposals";
 
@@ -34,7 +33,7 @@ function ProposalReadings({ proposal }: { proposal: PipelineProposalSummary }) {
   const devices = [...new Set(readings.map((reading) => reading.device).filter(Boolean))];
   if (!readings.length) return <p className="pl-review-quiet">It binds no readings.</p>;
   return <ul className="pl-review-chips" aria-label="Readings">
-    {devices.map((device) => <li key={`device:${device}`} className="is-device"><Cpu size={13} aria-hidden="true" />{device}</li>)}
+    {devices.map((device) => <li key={`device:${device}`} className="is-device">{device}</li>)}
     {readings.map((reading) => <li key={reading.id} title={reading.id} className={missing.has(reading.id) ? "is-missing" : undefined}>
       {reading.label}{reading.unit && <small>{reading.unit}</small>}
       {missing.has(reading.id) && <span className="sr-only"> (no longer recorded)</span>}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { RefreshCw, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { PageShell } from '@/components/DashboardLayout';
 import { HelpTooltip } from '@/components/HelpTooltip';
@@ -17,6 +17,8 @@ import { ReportingFilter } from '@/features/reporting/ReportingFilter';
 import { useAlarmEvents } from '@/features/reporting/useAlarmEvents';
 import { useAlarmDeletion } from '@/features/reporting/useAlarmDeletion';
 import { compactRecency } from '@/features/reporting/model';
+
+const updatedText = (recency: string) => recency === 'now' ? 'Updated just now' : `Updated ${recency}`;
 import type { Alarm, AlarmQuery } from '@/types/charger';
 import '@/features/reporting/reporting.css';
 import { LOCALE } from "@/lib/locale";
@@ -100,9 +102,9 @@ export default function AnomalyTable() {
         </div>
       </div>
       <div className="rp-heading-actions">
-        <Button variant="ghost" size="icon" aria-label="Refresh" title={result ? `Refresh · Last updated ${formatExactDateTime(result.updatedAt)}` : 'Refresh'}
+        <Button variant="ghost" size="sm" className="rp-refresh" aria-label="Refresh" title={result ? `Last updated ${formatExactDateTime(result.updatedAt)}. Select to refresh.` : 'Refresh'}
           onClick={() => void events.load()} disabled={busy || loadingOlder || locked}>
-          <RefreshCw size={15} className={busy ? 'animate-spin' : ''} /></Button>
+          {busy ? 'Updating…' : result ? updatedText(compactRecency(result.updatedAt, now)) : 'Refresh'}</Button>
       </div>
     </header>
     <SelectedSourceBar disabled={locked} />
@@ -121,7 +123,7 @@ export default function AnomalyTable() {
         {filtering && <Button variant="ghost" size="sm" className="rp-clear-filters" disabled={locked} onClick={clearFilters}><X size={12} />Clear filters</Button>}
         <span className="rp-count" role="status">{page && `${count.toLocaleString(LOCALE)} ${count === 1 ? 'event' : 'events'}`}</span>
         {canDelete && count > 0 && selectionCount === 0 && <Button variant="ghost" size="sm" className="rp-delete-all" aria-label="Delete all matching" title="Delete all events matching this scope and these filters"
-          disabled={busy || locked || !!error} onClick={() => result && void deletion.prepare({ query: result.query }, description)}><Trash2 size={13} />Delete all</Button>}
+          disabled={busy || locked || !!error} onClick={() => result && void deletion.prepare({ query: result.query }, description)}>Delete all</Button>}
       </div>
       {probability.id !== 'any' && <p className="rp-note">This filter includes probability results only; adaptive scores are excluded.</p>}
       {selectionCount > 0 && <div className="rp-selection" role="region" aria-label="Selected anomalies">
@@ -131,7 +133,7 @@ export default function AnomalyTable() {
         <Button variant="ghost" size="sm" className="rp-clear-selection" aria-label="Clear selection" title="Clear selection" disabled={locked} onClick={() => setSelection(EMPTY_SELECTION)}><X size={14} /></Button>
         <Button variant="default" size="sm" className="rp-delete-selected" disabled={busy || locked || !!error} onClick={() => result && void deletion.prepare(
           chosen.all ? { query: result.query, exclude_ids: [...chosen.ids] } : { alarm_ids: [...chosen.ids] }, description)}>
-          <Trash2 size={14} />Delete selected</Button>
+          Delete selected</Button>
       </div>}
       {deletion.busy && !deletion.pending && <p role="status" className="rp-note">Preparing the exact selection…</p>}
       <table className={`rp-table${canDelete ? ' rp-selectable' : ''}`}>

@@ -7,7 +7,7 @@ import type {
   MartingaleAlarmStatistic,
   MartingaleBettingFunction,
 } from "@/types/monitoring";
-import { ChevronDown, Plus, Settings2 } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { useId, useState } from "react";
 
@@ -111,7 +111,6 @@ export function AdvancedSettings({
         aria-controls={expanded ? contentId : undefined}
       >
         <span className="flex items-center gap-2">
-          <Settings2 className="h-4 w-4" />
           {expanded ? "Hide advanced settings" : "Show advanced settings"}
         </span>
         <ChevronDown

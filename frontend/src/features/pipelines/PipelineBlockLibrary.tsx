@@ -1,5 +1,4 @@
 import { useEffect, useId, useState } from "react";
-import { Trash2 } from "lucide-react";
 import { useConfirm } from "@/hooks/use-confirm";
 import { getErrorMessage } from "@/lib/errors";
 import type { PipelineBlock, PipelineComponent } from "./contracts";
@@ -53,7 +52,7 @@ export function PipelineBlockLibrary({ components, canEdit }: { components: Pipe
           </div>
           <small>{block.steps.length === 1 ? "1 step" : `${block.steps.length} steps`}</small>
           {canEdit && <button type="button" aria-label={`Delete ${block.name}`} disabled={deleting === block.id}
-            onClick={() => void remove(block)}><Trash2 size={15} aria-hidden="true" />Delete</button>}
+            onClick={() => void remove(block)}>Delete</button>}
         </li>)}
       </ul>}
     {confirmation}

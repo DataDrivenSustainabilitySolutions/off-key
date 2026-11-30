@@ -34,9 +34,6 @@
 .ex-search:focus-within { border-color: var(--ex-accent); box-shadow: 0 0 0 2px color-mix(in srgb,var(--ex-accent) 12%,transparent); }
 .ex-search input:focus-visible { outline: none; }
 .ex-search input::placeholder { color: var(--ex-muted); }
-.ex-search-key { flex-shrink: 0; padding: 0 5px; border: 1px solid var(--ex-line); border-radius: var(--radius); font-family: inherit; font-size: var(--text-caption); line-height: 16px; color: var(--ex-muted); white-space: nowrap; }
-.ex-search:focus-within .ex-search-key { display: none; }
-@media (pointer: coarse) { .ex-search-key { display: none; } }
 .ex-search-summary { margin: 0; padding: 2px 16px 6px; color: var(--ex-muted); font-size: var(--text-caption); }
 .ex-list-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--ex-line) transparent; overscroll-behavior: contain; padding: 0 8px 8px; }
 .ex-list { position: relative; margin: 0; padding: 0; list-style: none; }

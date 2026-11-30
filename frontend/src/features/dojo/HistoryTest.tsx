@@ -168,7 +168,8 @@ export function HistoryTestPanel({ session: key, definition, readings, name, sco
   const busy: BusyState | undefined = progress && {
     label: progress.label.replace(/…$/, ""),
     progress: progress.share, progressLabel: "Test progress",
-    detail: progress.share === undefined ? undefined : `${progress.share} %`,
+    tone: test.error ? "error" : undefined,
+    detail: test.error || (progress.share === undefined ? undefined : `${progress.share} %`),
     actions: run && isActive(run) && <button type="button" className="busy-overlay-quiet" disabled={run.cancel_requested}
       onClick={() => void session.cancel()}>Cancel</button>,
   };

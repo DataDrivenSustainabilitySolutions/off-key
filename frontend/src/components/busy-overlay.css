@@ -10,7 +10,7 @@
   justify-content: center;
   align-items: center;
   padding: 24px 16px;
-  overflow: hidden;
+  overflow: clip;
   background: hsl(var(--busy-overlay-surface, var(--background)) / 0.86);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);

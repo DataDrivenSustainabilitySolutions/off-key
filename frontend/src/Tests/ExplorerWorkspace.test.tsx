@@ -496,6 +496,15 @@ describe("service-centred monitoring workspace", () => {
     expect(screen.queryByText(/^\d+ readings?$/)).toBeNull();
   });
 
+  it("says the anomalies of pinned readings and collections to assistive technology", async () => {
+    withServices([{ ...service("service-watch", "Climate watch"), reading_ids: ["humidity"], alarms_24h: 2, last_alarm_at: new Date().toISOString() }]);
+    favouritesServer().push({ kind: "reading", id: "humidity" });
+    mount();
+    const pinned = await screen.findByRole("region", { name: "Pinned" });
+    const reading = await within(pinned).findByRole("button", { name: "Relative humidity, 2 anomalies" });
+    expect(reading.getAttribute("aria-describedby")).toBeTruthy();
+  });
+
   it("saves service favourites to the account and quietly saves display names without changing workload identifiers", async () => {
     const saved = [service()]; withServices(saved);
     const starred = favouritesServer();

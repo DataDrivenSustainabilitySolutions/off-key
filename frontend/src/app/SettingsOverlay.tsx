@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, Database, SlidersHorizontal, UserCircle, X, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
-import { useOverlayDocumentTitle } from "@/hooks/use-document-title";
+import { useSettingsDocumentTitle } from "@/hooks/use-document-title";
 import { settingsReturnFocus, useSettingsNavigation, type SettingsSection } from "@/lib/settings-navigation";
 import { useOptionalCatalogue } from "@/features/workspace/catalogue-context";
 import { AppearanceSettings } from "@/features/settings/AppearanceSettings";
@@ -15,7 +15,6 @@ const SystemStatusSettings = lazy(() => import("@/features/settings/SystemStatus
 type SectionDefinition = {
   id: SettingsSection;
   label: string;
-  tabTitle: string;
   heading?: string;
   description: string;
   icon: LucideIcon;
@@ -26,13 +25,13 @@ type SectionDefinition = {
 };
 
 const SECTIONS: SectionDefinition[] = [
-  { id: "account", label: "Account", tabTitle: "Account settings", description: "Your sign-in and who can access this organization.", icon: UserCircle,
+  { id: "account", label: "Account", description: "Your sign-in and who can access this organization.", icon: UserCircle,
     group: "Personal", membersOnly: true, content: () => <AccountSettings /> },
-  { id: "preferences", label: "Preferences", heading: "Appearance", tabTitle: "Appearance", description: "Saved on this device.", icon: SlidersHorizontal,
+  { id: "preferences", label: "Preferences", heading: "Appearance", description: "Saved on this device.", icon: SlidersHorizontal,
     group: "Personal", content: () => <AppearanceSettings /> },
-  { id: "catalogue", label: "Catalogue", tabTitle: "Catalogue settings", description: "Manage your sources and catalogue files.", icon: Database,
+  { id: "catalogue", label: "Catalogue", description: "Manage your sources and catalogue files.", icon: Database,
     group: "Workspace", content: () => <CatalogueSettings /> },
-  { id: "status", label: "System status", tabTitle: "System status", description: "Live collection and storage diagnostics.", icon: Activity,
+  { id: "status", label: "System status", description: "Live collection and storage diagnostics.", icon: Activity,
     group: "Workspace", membersOnly: true, content: () => <SystemStatusSettings /> },
 ];
 
@@ -47,7 +46,7 @@ export function SettingsOverlay() {
   const saving = !!catalogue?.system.saving;
   const sections = SECTIONS.filter(entry => !entry.membersOnly || isAuthenticated);
   const current = sections.find(entry => entry.id === section);
-  useOverlayDocumentTitle(current?.tabTitle);
+  useSettingsDocumentTitle(current && (current.heading ?? current.label));
   const dialog = useRef<HTMLDivElement>(null);
   const inOtherDialog = (target: EventTarget | null) => target instanceof Element
     && !dialog.current?.contains(target) && !!target.closest("[role=dialog], [role=alertdialog]");

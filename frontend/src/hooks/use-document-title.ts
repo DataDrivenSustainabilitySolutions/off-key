@@ -7,7 +7,7 @@ function compose(parts: TitlePart[]) {
   const labels = parts.filter((part): part is string => typeof part === "string")
     .map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (!labels.length) return undefined;
-  return [...new Set(labels.filter(label => label !== APPLICATION_NAME)), APPLICATION_NAME].join(" · ");
+  return [...new Set(labels.filter(label => label !== APPLICATION_NAME)), APPLICATION_NAME].join(" – ");
 }
 
 // Detail views take precedence over their workspace, and settings over both.
@@ -42,7 +42,7 @@ export function useDetailDocumentTitle(...parts: TitlePart[]) {
   useTitle(1, parts);
 }
 
-/** Name the browser tab after an open overlay, or give it back to the page with nothing. */
-export function useOverlayDocumentTitle(label: string | undefined) {
-  useTitle(2, [label]);
+/** Name the browser tab after an open settings section, or give it back to the page with nothing. */
+export function useSettingsDocumentTitle(section: string | undefined) {
+  useTitle(2, [section, section && "Settings"]);
 }

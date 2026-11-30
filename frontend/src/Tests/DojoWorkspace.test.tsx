@@ -137,18 +137,18 @@ describe("Dojo workspace", () => {
       runs: [metrics("r1", "Forest", 1, 0), metrics("r2", "Baseline", 0, 0)] });
     mount("/dojo?dataset=d1&tab=runs");
     await screen.findByRole("heading", { name: "Pump trips", level: 1 });
-    expect(document.title).toBe("Pump trips — Runs · Dojo · Aberration");
+    expect(document.title).toBe("Pump trips – Runs – Dojo – Aberration");
     fireEvent.click(screen.getByRole("tab", { name: /^Labels/ }));
-    expect(document.title).toBe("Pump trips · Dojo · Aberration");
+    expect(document.title).toBe("Pump trips – Dojo – Aberration");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("button", { name: "Datasets" }));
     await screen.findByRole("link", { name: "Pump trips" });
-    expect(document.title).toBe("Datasets · Dojo · Aberration");
+    expect(document.title).toBe("Datasets – Dojo – Aberration");
   });
 
   it("names denied dataset links without leaving an unrelated page title", () => {
     access.allowed = false;
     mount("/dojo?dataset=d1");
-    expect(document.title).toBe("Access denied · Dojo · Aberration");
+    expect(document.title).toBe("Access denied – Dojo – Aberration");
     expect(dojoApi.dataset).not.toHaveBeenCalled();
   });
 

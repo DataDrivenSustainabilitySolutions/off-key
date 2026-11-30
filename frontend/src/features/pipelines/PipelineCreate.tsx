@@ -111,7 +111,7 @@ export function PipelineCreate(props: PipelineSetupProps) {
   const { draft, template, save: saveState, session } = useCreationSession(creationKey, initial,
     !replaceId && !props.revisionId && initialDesign?.is_template !== false ? initialDesign : undefined);
   const viewTitle = replaceId ? "Update monitor" : initialDesign ? "Template" : "New monitor";
-  useDetailDocumentTitle(draft.name.trim() ? `${draft.name} — ${viewTitle}` : viewTitle, "Monitoring");
+  useDetailDocumentTitle(draft.name, viewTitle, "Monitoring");
   const setDraft = session.setDraft;
   const saving = saveState.status === "saving";
   const [loadingTemplate, setLoadingTemplate] = useState(false);

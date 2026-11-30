@@ -44,7 +44,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
   const state = serviceState(service);
   const name = serviceName(service, inputs);
   const tabLabel = tabs.find(item => item.id === tab)!.label;
-  useDetailDocumentTitle(tab === "overview" ? name : `${name} — ${tabLabel}`, "Monitoring");
+  useDetailDocumentTitle(name, tab !== "overview" && tabLabel, "Monitoring");
   const progress = service.operational_status.progress;
   const coverage = service.operational_status.coverage;
   const activity = service.operational_status.activity;

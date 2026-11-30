@@ -15,7 +15,7 @@ function StartupTimeline({ startup }: { startup: Startup }) {
   return (
     <section className="pl-startup" aria-labelledby={heading}>
       <div className="pl-startup-heading">
-        <h4 id={heading}>Before the first alarm</h4>
+        <h4 id={heading}>Before the first anomaly</h4>
         <span>{gated ? "At least " : ""}{observationCount(observations)}{interval ? ` · ${startupSummary(startup)}` : ""}</span>
       </div>
       <div className="pl-startup-bar" aria-hidden="true">
@@ -134,7 +134,7 @@ export function PipelineDesignSettings({
           gated={startup?.gated} shortfall={shortfall} readOnly={readOnly} onChange={onChange} />}
         {onShadow && <label className="pl-check">
           <input type="checkbox" checked={!!shadow} disabled={readOnly} onChange={(event) => onShadow(event.target.checked)} />
-          <span>Shadow run<small>Records the alarms it would raise and raises none. An update without it takes the monitor live.</small></span>
+          <span>Shadow run<small>Records the anomalies it would raise and raises none. An update without it takes the monitor live.</small></span>
         </label>}
       </section>}
       {catalog && <p className="pl-help pl-learning-note">

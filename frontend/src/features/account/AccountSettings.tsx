@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { LogOut } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { SettingsGroup, SettingsRow } from "@/components/SettingsGroup";
 import { FormDialog } from "@/components/FormDialog";
@@ -19,9 +17,8 @@ import { getMembers, getRoles, inviteMember, updateMember, type Member, type Rol
 const selectClass = "app-settings-select";
 
 export default function AccountSettings() {
-  const { member, can, logout, retryAuthentication } = useAuth();
+  const { member, can, retryAuthentication } = useAuth();
   const manageMembers = can("manage_members");
-  const navigate = useNavigate();
   const [members, setMembers] = useState<Member[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [email, setEmail] = useState("");
@@ -106,11 +103,7 @@ export default function AccountSettings() {
     <>
       <SettingsGroup title="Signed in" footer={member && `Your role: view organization data${member.permissions.length ? `, ${permissionSummary(member.permissions).toLowerCase()}` : " only"}.`}>
         <SettingsRow leading={<span className="app-avatar app-settings-avatar" aria-hidden="true">{memberInitials(member?.email)}</span>}
-          label={<span className="break-all">{member?.email ?? "…"}</span>} detail={member ? roleName(member.role) : undefined}>
-          <Button variant="outline" size="sm" onClick={() => { logout(); navigate("/login", { replace: true }); }}>
-            <LogOut aria-hidden="true" />Log out
-          </Button>
-        </SettingsRow>
+          label={<span className="break-all">{member?.email ?? "…"}</span>} detail={member ? roleName(member.role) : undefined} />
       </SettingsGroup>
       {manageMembers && (
         <SettingsGroup title="Members" help="Members can view organization data; their role decides what they can change. Keep at least one active member who can manage members. Disabling access revokes sessions immediately. Disabled members can be permanently removed; shared organization data is kept."

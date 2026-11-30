@@ -14,7 +14,7 @@ import { formatDateTime } from "@/lib/format-time";
 import { InlineName } from "@/components/InlineName";
 import { useDetailDocumentTitle } from "@/hooks/use-document-title";
 import { MonitoringHistory } from "./MonitoringHistory";
-import { chooseTab as withTab } from "@/domain/monitoring/monitoringView";
+import { chooseTab as withTab, takeLive } from "@/domain/monitoring/monitoringView";
 import type { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import type { SystemDocument } from "@/types/system";
 import { modelName, serviceName, strategyName, type MonitoringInput } from "@/domain/monitoring/serviceModel";
@@ -100,7 +100,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
     <div className="mn-detail-panel" role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`}>
       {tab === "pipeline" && <Suspense fallback={<p role="status">Opening pipeline…</p>}><PipelineRun key={service.id} serviceId={service.id} canEdit={canEdit} state={pipelineState} /></Suspense>}
       {tab === "overview" && <>
-        {service.shadow && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => chooseTab("pipeline")} onStopped={onStopped} />}
+        {service.shadow && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => setParams(takeLive(params, service.id))} onStopped={onStopped} />}
         {service.operational_status.error && <p className="ex-preview-error" role="alert">{service.operational_status.error}</p>}
         {service.operational_status.detail && <p className="ex-muted">{service.operational_status.detail}</p>}
         {activity && state.category === "attention" && <section className="mn-section"><h3>Monitoring activity</h3>

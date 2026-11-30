@@ -65,6 +65,8 @@ export type PipelineSetupProps = {
   proposalId?: string;
   revisionId?: string;
   sourceService?: { id: string; replace: boolean };
+  /** Taking a shadow service live: the update starts out of shadow. */
+  goLive?: boolean;
   activationBlocked?: string; onManage: () => void; onBack: () => void; onStarted: (id: string) => void;
   /** Names where onBack leads, for the breadcrumb. */
   backLabel?: string;
@@ -104,11 +106,11 @@ export function PipelineCreate(props: PipelineSetupProps) {
     return { name: replaceService?.display_name ?? initialDesign?.name ?? props.initialName ?? "", description: initialDesign?.description ?? "",
       targetId, startingId: initialDesign || initialDocument ? undefined : startingId, document,
       // An update keeps a shadow service in shadow until the member takes it live.
-      shadow: !!replaceService?.shadow,
+      shadow: !!replaceService?.shadow && !props.goLive,
       bindings: initialDesign || initialDocument ? suggestBindings(document.definition.input_slots, target,
         suggested) : starting.bindings };
-  }, [catalog, initialBindings, initialDesign, initialDocument, initialReading, initialTarget, predecessor, props.initialName, replaceService, startingId, targets]);
-  const creationKey = `pipeline-setup:${userId}:${initialDesign?.id ?? props.origin ?? "new"}:${props.revisionId ?? "draft"}:${sourceId ?? initialTarget ?? ""}:${replaceId ? "replace" : "new"}:${initialReading ?? ""}:${Object.entries(initialBindings ?? {}).join(";")}`;
+  }, [catalog, initialBindings, initialDesign, initialDocument, initialReading, initialTarget, predecessor, props.goLive, props.initialName, replaceService, startingId, targets]);
+  const creationKey = `pipeline-setup:${userId}:${initialDesign?.id ?? props.origin ?? "new"}:${props.revisionId ?? "draft"}:${sourceId ?? initialTarget ?? ""}:${replaceId ? props.goLive ? "live" : "replace" : "new"}:${initialReading ?? ""}:${Object.entries(initialBindings ?? {}).join(";")}`;
   const { draft, template, save: saveState, session } = useCreationSession(creationKey, initial,
     !replaceId && !props.revisionId && initialDesign?.is_template !== false ? initialDesign : undefined);
   const viewTitle = replaceId ? "Update monitor" : initialDesign ? "Template" : "New monitor";

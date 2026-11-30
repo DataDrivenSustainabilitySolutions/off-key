@@ -104,7 +104,7 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
     series.data.some(point => point.observation?.alarmMuted)), [displayModel.secondarySeries]);
   const [gutter, setGutter] = useState<number>(CHART_INSETS.monitoring.left);
   const anyAlarm = model.readings.some(reading => reading.alarmSpans?.length);
-  const scoreKey: KeyEntry[] = [{ kind: "above", label: "Above threshold, no alarm", color: colors.foreground }];
+  const scoreKey: KeyEntry[] = [{ kind: "above", label: "Above threshold, no anomaly", color: colors.foreground }];
   // The monitor keeps the colour it has on its reading's page, among the monitors that share that reading.
   const { services } = useMonitoringServices(true);
   const stripReading = initialReading ?? inputs[0]?.stream.id;
@@ -180,8 +180,8 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
       <AnomalyStrip rows={stripRows} domain={inspection ? [inspection.startMs, inspection.endMs] : domain} inset={{ ...CHART_INSETS.monitoring, left: gutter }} />
       <ChartKey entries={[...(shownForecasts.length ? forecastKeyEntries(shownForecasts, intervalLabel, colors.outsideInterval, colors.primary) : []),
         ...(!forecasts.length || showScores ? scoreKey : []),
-        ...(anyAlarm ? [{ kind: "alarm" as const, label: "Alarm", color: colors.alarmBoundary }] : []),
-        ...(anyMuted ? [{ kind: "muted" as const, label: service.shadow ? "Recorded in shadow, not raised" : "Muted alarm", color: colors.alarmBoundary }] : [])]} />
+        ...(anyAlarm ? [{ kind: "alarm" as const, label: "Anomaly", color: colors.alarmBoundary }] : []),
+        ...(anyMuted ? [{ kind: "muted" as const, label: service.shadow ? "Recorded in shadow, not raised" : "Muted anomaly", color: colors.alarmBoundary }] : [])]} />
       <ForecastCoverage forecasts={shownForecasts} coverage={coverage} />
     </> : <div className={`mn-history-empty${problem && !loading ? " is-error" : ""}`} role="status">
       <strong>{loading ? "Loading recorded inputs…" : problem ? "History could not be loaded" : "Waiting for recorded inputs and detector results"}</strong>

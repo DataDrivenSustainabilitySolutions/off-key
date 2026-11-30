@@ -156,5 +156,4 @@
 .mn-shadow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .mn-shadow-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: var(--radius-control); border: 1px solid var(--ex-line); }
 .mn-shadow-actions button:not(.mn-primary):hover { background: var(--ex-hover); }
-.mn-shadow-hint { margin-top: 8px; font-size: var(--text-caption); }
 @media (max-width: 680px) { .mn-shadow-actions button { min-height: 44px; } }

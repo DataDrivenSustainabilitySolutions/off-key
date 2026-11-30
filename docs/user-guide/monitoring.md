@@ -541,16 +541,16 @@ monitor's chart, and none is listed or sent. The start button then reads
 **Start in shadow**, the monitor list shows **Shadow** where a monitor that
 raises alarms shows **Watching**, and the monitor's page says that it runs in
 shadow. Use it to see how often a new design would alarm on live readings
-before anyone is alerted. To take the monitor live, choose **Edit monitor** on
-its **Pipeline** tab, clear **Shadow run** and choose **Update monitoring**;
-the notice above the canvas then reads **Goes live**. Like every update this
+before anyone is alerted. To take the monitor live, choose **Take live** on its
+**Overview**: its update opens with **Shadow run** already cleared and the
+notice above the canvas reading **Goes live**; choose **Update monitoring**. Like every update this
 replaces the monitor, so it learns anew before its first alarm. A shadow
 monitor holds its readings like any other, and a reading belongs to one
 monitor, so a shadow run cannot stand beside a live monitor on the same
 readings. To judge a change to a running monitor, test the design on recorded
 history instead.
 
-In **Monitor settings**, **Before the first alarm** shows the observations Prepare steps need first, then
+In **Monitor settings**, **Before the first anomaly** shows the observations Prepare steps need first, then
 the learning and calibration phases. Once every chosen reading reports how often it arrives, it also
 shows durations. The most frequent reading paces observations, because each
 observation uses the latest value of every other reading.
@@ -695,7 +695,7 @@ A rolling quantile is named after its quantile as a percentage, so the 0.1 and
 with a window has its first value once the window is full, and steps in a chain
 add up: **Smooth** over 10 followed by **Change** over 1 has its first value at
 the 11th observation, and its settings say **Ready after 11 observations**.
-**Before the first alarm** counts those observations as
+**Before the first anomaly** counts those observations as
 **Preparing**; meanwhile the monitor shows how many observations are prepared,
 and nothing learns. A window holds at most 3,600 values per feature,
 and a design's Prepare windows hold at most 50,000 values in all. A **Rolling

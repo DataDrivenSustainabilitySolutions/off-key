@@ -12,7 +12,7 @@ import { LOCALE } from "@/lib/locale";
 
 /**
  * A shadow run under review: how long it has run, the alarms it held back, how often against what
- * its test said, and the two ways out. Taking it live goes through the Pipeline tab.
+ * its test said, and the two ways out. Taking it live opens its update, set to go live.
  */
 export function ShadowReview({ service, canEdit, onTakeLive, onStopped }: {
   service: ActiveService;
@@ -55,11 +55,11 @@ export function ShadowReview({ service, canEdit, onTakeLive, onStopped }: {
 
   return <section className="mn-section mn-shadow-review" aria-label="Shadow run review">
     <h3>Shadow run</h3>
-    <p className="ex-muted">It records the alarms it would raise and raises none.</p>
+    <p className="ex-muted">It records the anomalies it would raise and raises none.</p>
     <dl className="mn-configuration">
       <div><dt>Running since</dt><dd><RelativeTime value={since} fallback="Not recorded" /></dd></div>
-      <div><dt>Muted alarms</dt><dd>{error ? <span role="alert">{error}</span> : !alarms ? "Counting…"
-        : `${alarms.episodes.toLocaleString(LOCALE)} ${alarms.episodes === 1 ? "alarm" : "alarms"}`
+      <div><dt>Muted anomalies</dt><dd>{error ? <span role="alert">{error}</span> : !alarms ? "Counting…"
+        : `${alarms.episodes.toLocaleString(LOCALE)} ${alarms.episodes === 1 ? "anomaly" : "anomalies"}`
           + (alarms.observations !== alarms.episodes ? ` over ${alarms.observations.toLocaleString(LOCALE)} observations` : "")}</dd></div>
       <div><dt>Per day</dt><dd>{perDay !== undefined ? perDay.toLocaleString(LOCALE, { maximumFractionDigits: 1 })
         : alarms ? "After its first day" : "…"}</dd></div>
@@ -69,8 +69,7 @@ export function ShadowReview({ service, canEdit, onTakeLive, onStopped }: {
       <button type="button" className="mn-primary" onClick={onTakeLive}>Take live</button>
       <button type="button" onClick={() => { setStopError(""); setConfirm(true); }}>Stop</button>
     </div>}
-    {canEdit && <p className="ex-muted mn-shadow-hint">Take live opens the Pipeline tab: choose Edit monitor and update it without Shadow run.</p>}
-    <ConfirmDialog open={confirm} title="Stop the shadow run?" description="It stops recording. Its history and the alarms it held back stay."
+    <ConfirmDialog open={confirm} title="Stop the shadow run?" description="It stops recording. Its history and the anomalies it held back stay."
       confirmLabel="Stop" busyLabel="Stopping…" busy={stopping} error={stopError}
       onConfirm={() => void stop()} onCancel={() => setConfirm(false)} />
   </section>;

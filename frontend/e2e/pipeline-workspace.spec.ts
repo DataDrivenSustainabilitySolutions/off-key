@@ -684,7 +684,7 @@ test.describe("visual pipeline real infrastructure", () => {
       // The list of steps follows the data, so its last entry is the output; the step that selects features is named.
       await selected(page).selectOption(processingId(60));
       await expect(
-        pipelineStep(page).getByRole("button", { name: "Rename step", exact: true }),
+        pipelineStep(page).getByRole("button", { name: "Step actions", exact: true }),
       ).toBeVisible();
       await page
         .locator(`.react-flow__node[data-id="${processingId(60)}"]`)

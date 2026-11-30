@@ -265,7 +265,7 @@ test("read-only, empty and unavailable catalogues keep a coherent sidebar", asyn
   expect(await sidebar.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link").allTextContents())
     .toEqual(["Monitoring", "Sources", "Reporting"]);
   await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add broker", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
 
   const empty = await browser.newPage();
   await installSidebarMockApi(empty, { catalogue: null, favourites: [] });
@@ -275,8 +275,8 @@ test("read-only, empty and unavailable catalogues keep a coherent sidebar", asyn
   await expect(emptySidebar.getByText("No sources yet.")).toBeVisible();
   await expect(emptySidebar.getByRole("region", { name: "Collections", exact: true })).toHaveCount(0);
   await capture(empty, testInfo, "sidebar-empty-catalogue");
-  await emptySidebar.getByRole("button", { name: "Open catalogue settings", exact: true }).click();
-  await expect(empty.getByRole("dialog", { name: "Settings", exact: true }).getByRole("heading", { name: "Catalogue", level: 2 })).toBeVisible();
+  await emptySidebar.getByRole("button", { name: "Add broker", exact: true }).click();
+  await expect(empty.getByRole("dialog", { name: "Edit catalogue", exact: true })).toBeVisible();
   await empty.close();
 
   const failing = await browser.newPage();

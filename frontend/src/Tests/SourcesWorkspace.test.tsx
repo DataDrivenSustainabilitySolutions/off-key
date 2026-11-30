@@ -43,11 +43,6 @@ beforeEach(() => {
   });
 });
 /** Catalogue settings open from the application menu. */
-async function openCatalogueSettings() {
-  fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Catalogue" }));
-}
-
 function mount(path = "/sources") {
   const router = createMemoryRouter([{ element: <ApplicationWorkspace />, children: [
     { path: "/sources", element: <SourcesWorkspace /> }, { path: "/", element: <h1>Monitoring home</h1> },
@@ -132,27 +127,22 @@ describe("dedicated Sources configuration", () => {
     expect(new URLSearchParams(router.state.location.search).get("reading")).toBe("temperature");
   });
 
-  it("opens an existing entity definition in Sources without creating or saving anything", async () => {
+  it("adds every kind of source from one Add menu without saving anything", async () => {
     mount();
     await screen.findByRole("heading", { name: "Sources" });
-    await openCatalogueSettings();
-    const chooser = await screen.findByLabelText("Edit device");
-    fireEvent.change(chooser, { target: { value: "room" } });
-    const name = await screen.findByLabelText("device name");
-    expect((name as HTMLInputElement).value).toBe("Room station");
-    expect(screen.getByRole("button", { name: "Remove device" })).toBeTruthy();
-    expect(saved.document.devices[0]!.id).toBe("room");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add" }), { key: "Enter" });
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Broker", "Device", "Reading", "Collection"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Device" }));
+    expect(((await screen.findByLabelText("device name")) as HTMLInputElement).value).toBe("New device");
     expect(apiUtils.put).not.toHaveBeenCalled();
     expect(apiUtils.post).not.toHaveBeenCalled();
   });
 
-  it("keeps entity editing disabled for members without catalogue edit access", async () => {
+  it("offers no Add menu to members without catalogue edit access", async () => {
     saved.can_edit = false;
     mount();
     await screen.findByRole("heading", { name: "Sources" });
-    await openCatalogueSettings();
-    expect((await screen.findByLabelText("Edit device")).hasAttribute("disabled")).toBe(true);
-    expect(apiUtils.put).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
   it("saves a recording choice at once and undoes it", async () => {

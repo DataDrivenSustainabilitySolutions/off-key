@@ -21,7 +21,6 @@ const common = () => ({
   canEdit: true, saving: false, error: "",
   onImport: vi.fn().mockResolvedValue(true),
   onExport: vi.fn().mockResolvedValue(undefined),
-  onCreate: vi.fn(),
 });
 const file = (contents: string) => {
   const selected = new File([contents], "system.json", { type: "application/json" });
@@ -125,20 +124,12 @@ describe("explorer settings catalogue files", () => {
     expect(screen.getByRole("button", { name: "Import JSON" }).matches(":disabled")).toBe(false);
   });
 
-  it("offers structure edits separately and allows viewers to export", () => {
+  it("lets viewers export but not import", () => {
     const props = common();
-    const { rerender } = render(<ExplorerSettings {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add broker" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add device" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add reading" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add collection" }));
-    expect(props.onCreate.mock.calls).toEqual([["connection"], ["device"], ["stream"], ["group"]]);
-    rerender(<ExplorerSettings {...props} canEdit={false} />);
-    expect(screen.getByRole("button", { name: "Add broker" }).matches(":disabled")).toBe(true);
+    render(<ExplorerSettings {...props} canEdit={false} />);
+    expect(screen.queryByRole("button", { name: "Add broker" })).toBeNull();
     expect(screen.getByLabelText("Catalogue file").matches(":disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Export JSON" }).matches(":disabled")).toBe(false);
-    rerender(<ExplorerSettings {...props} document={createEmptySystem()} />);
-    expect(screen.getByRole("button", { name: "Add reading" }).matches(":disabled")).toBe(true);
   });
 
   it("keeps a reviewed file cancellable when catalogue edit access is lost", async () => {

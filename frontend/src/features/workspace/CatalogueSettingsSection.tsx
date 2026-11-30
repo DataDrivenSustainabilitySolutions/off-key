@@ -4,9 +4,9 @@ import ExplorerSettings from "./ExplorerSettings";
 import { useCatalogue } from "./catalogue-context";
 import "./catalogue-settings.css";
 
-/** Sources, import and export for the shared catalogue, shown in the settings overlay. */
+/** Import and export for the shared catalogue, shown in the settings overlay. */
 export default function CatalogueSettingsSection() {
-  const { system, document, editingLocked, openEditor, collapseAll, showCollection, selectSource, positions } = useCatalogue();
+  const { system, document, editingLocked, collapseAll, showCollection, selectSource, positions } = useCatalogue();
   const [notice, setNotice] = useState("");
   const exportCatalogue = async () => {
     setNotice("");
@@ -20,7 +20,7 @@ export default function CatalogueSettingsSection() {
   };
   return <div className="app-settings-catalogue">
     <ExplorerSettings document={document} revision={system.revision ?? 0} canEdit={system.canEdit && !editingLocked}
-      saving={system.saving} error={system.error} onExport={exportCatalogue} onCreate={openEditor} onEdit={openEditor}
+      saving={system.saving} error={system.error} onExport={exportCatalogue}
       onImport={async (next, revision) => {
         setNotice("");
         if (editingLocked || !await system.save(next, revision)) return false;

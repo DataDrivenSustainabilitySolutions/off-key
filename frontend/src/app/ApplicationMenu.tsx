@@ -4,7 +4,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { memberInitials } from "@/lib/utils";
-import { useSettingsNavigation, type SettingsSection } from "@/lib/settings-navigation";
+import { useSettingsNavigation } from "@/lib/settings-navigation";
 import { loginHref } from "@/auth/login-navigation";
 import { DEMO_VISITOR } from "@/auth/demo";
 import { DemoSources } from "./DemoSources";
@@ -17,14 +17,7 @@ type Props = {
   onSettings?: () => void;
 };
 
-const items = [
-  { section: "account", label: "Account" },
-  { section: "preferences", label: "Preferences" },
-  { section: "catalogue", label: "Catalogue" },
-  { section: "status", label: "System status" },
-] as const satisfies ReadonlyArray<{ section: SettingsSection; label: string}>;
-
-/** The account menu; each settings entry opens the settings overlay above the current page. */
+/** The account menu: Settings opens the settings overlay above the current page, then Sign out. */
 export function ApplicationMenu({ trigger, side = "bottom", align = "end", onSettings }: Props) {
   const { isAuthenticated, isGuest, member, logout } = useAuth();
   const location = useLocation();
@@ -58,13 +51,11 @@ export function ApplicationMenu({ trigger, side = "bottom", align = "end", onSet
         openingSettings.current = true;
         setSourcesOpen(true);
       }}>Data sources</DropdownMenuItem>}
-      {items.filter(({ section }) => !isGuest || section === "preferences" || section === "catalogue").map(({ section, label }) => (
-        <DropdownMenuItem key={section} className="app-menu-item" aria-haspopup="dialog" onSelect={() => {
-          openingSettings.current = true;
-          onSettings?.();
-          settings.open(section, menuTrigger.current);
-        }}>{label}</DropdownMenuItem>
-      ))}
+      <DropdownMenuItem className="app-menu-item" aria-haspopup="dialog" onSelect={() => {
+        openingSettings.current = true;
+        onSettings?.();
+        settings.open("preferences", menuTrigger.current);
+      }}>Settings</DropdownMenuItem>
       <div role="separator" className="app-menu-separator" />
       {isGuest ? <DropdownMenuItem asChild className="app-menu-item"><Link to={loginHref(location)}>Admin sign in</Link></DropdownMenuItem>
         : <DropdownMenuItem className="app-menu-item" onSelect={() => {

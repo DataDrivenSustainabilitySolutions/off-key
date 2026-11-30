@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SystemLiveControls } from "./SystemLiveControls";
 import { scopeForNode, safeServiceReturn, policyLabel, recordingScopeReadingIds } from "@/domain/system/collectionRules";
 import { useRecording } from "./useRecording";
@@ -131,7 +132,13 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>
         {brokerChecks.running ? "Checking…" : "Check connections"}</Button>}
-      {system.canEdit && <Button variant="outline" onClick={() => openEditor("connection")}>Add broker</Button>}
+      {system.canEdit && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline">Add</Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={6} className="app-popover">
+          <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("connection")}>Broker</DropdownMenuItem>
+          <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("device")}>Device</DropdownMenuItem>
+          <DropdownMenuItem className="app-menu-item" disabled={!document.brokers.length} onSelect={() => openEditor("stream")}>Reading</DropdownMenuItem>
+          <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("group")}>Collection</DropdownMenuItem>
+        </DropdownMenuContent></DropdownMenu>}
     </div></div>
     {reconnectError && <p role="alert" className="ex-banner ex-error">{reconnectError}</p>}
     {system.error && <p role="alert" className="ex-banner ex-error">{system.error}<button onClick={() => void system.refreshRuntime()}>Retry</button></p>}

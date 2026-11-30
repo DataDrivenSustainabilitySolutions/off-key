@@ -36,6 +36,15 @@ describe("reading monitoring identity and history", () => {
       { timestamp: "invalid", value: 4 }, { timestamp: "2026-10-10T12:00:02Z", value: NaN },
     ], 1)).toEqual([{ timestamp: "2026-10-10T12:00:01Z", value: 23 }]);
   });
+  it("appends newer values and keeps the same history when nothing new arrived", () => {
+    const history = mergeReadingHistory([], [{ timestamp: time, value: 20 }, { timestamp: "2026-10-10T12:00:01Z", value: 21 }]);
+    expect(mergeReadingHistory(history, [])).toBe(history);
+    expect(mergeReadingHistory(history, [{ timestamp: "invalid", value: 1 }])).toBe(history);
+    expect(mergeReadingHistory(history, [{ timestamp: "2026-10-10T12:00:02Z", value: 22 }], 2)).toEqual([
+      { timestamp: "2026-10-10T12:00:01Z", value: 21 }, { timestamp: "2026-10-10T12:00:02Z", value: 22 },
+    ]);
+    expect(mergeReadingHistory(history, [], 1)).toEqual([{ timestamp: "2026-10-10T12:00:01Z", value: 21 }]);
+  });
 });
 
 describe("selected-reading monitoring subscription", () => {

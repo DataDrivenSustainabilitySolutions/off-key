@@ -5,5 +5,8 @@
  * and `off` (nothing listens). Fill says whether values are arriving.
  */
 type SourceTone = "live" | "anomaly" | "problem" | "off";
-/** `summary` is the state in a word or two, as a page says it beside a name; `label` explains it. */
-export type SourceState = { tone: SourceTone; filled: boolean; summary: string; label: string };
+/**
+ * `summary` is the state in a word or two, as a page says it beside a name; `label` explains it.
+ * `monitors` counts the running monitors that watch a reading; the circle rings when there is one.
+ */
+export type SourceState = { tone: SourceTone; filled: boolean; summary: string; label: string; monitors?: number };

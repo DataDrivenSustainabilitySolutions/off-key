@@ -36,22 +36,25 @@ export function anomalyCount(streamIds: readonly string[], watchers: ReadingWatc
 }
 
 const anomaliesText = (count: number) => count === 1 ? "1 anomaly" : `${count} anomalies`;
+const watchedText = (count: number) => `Watched by ${count === 1 ? "1 monitor" : `${count} monitors`}`;
 
 export function readingState(node: Pick<ExplorerNode, "streamIds" | "connectionId">, source: ReadingActivitySource | undefined,
   status: LiveStatus | undefined, now: number, watchers: ReadingWatchers | undefined): SourceState {
   const activity = readingActivity(node, source, status, now);
-  const watching = node.streamIds.flatMap(id => watchers?.get(id) ?? []);
+  const monitors = new Set(node.streamIds.flatMap(id => watchers?.get(id) ?? []).map(service => service.id)).size;
+  const watched = monitors ? ` ${watchedText(monitors)}.` : "";
   const anomalies = anomalyCount(node.streamIds, watchers ?? new Map());
   if (anomalies > 0) {
-    return { tone: "anomaly", filled: activity.receiving, summary: anomaliesText(anomalies),
-      label: `${anomaliesText(anomalies)} in the last 24 hours. ${activity.label}` };
+    return { tone: "anomaly", filled: activity.receiving, summary: anomaliesText(anomalies), monitors,
+      label: `${anomaliesText(anomalies)} in the last 24 hours. ${activity.label}${watched}` };
   }
-  if (watching.length && !activity.receiving) {
-    return { tone: "problem", filled: false, summary: "No fresh data",
-      label: `A monitor watches this reading, but no fresh data arrives. ${activity.label}` };
+  if (monitors && !activity.receiving) {
+    return { tone: "problem", filled: false, summary: "No fresh data", monitors,
+      label: `No fresh data arrives. ${activity.label}${watched}` };
   }
   if (activity.listening) {
-    return { tone: "live", filled: activity.receiving, summary: activity.receiving ? "Receiving" : "Waiting", label: activity.label };
+    return { tone: "live", filled: activity.receiving, summary: activity.receiving ? "Receiving" : "Waiting", monitors,
+      label: `${activity.label}${watched}` };
   }
   return { tone: "off", filled: false, summary: "Not recorded", label: activity.label };
 }

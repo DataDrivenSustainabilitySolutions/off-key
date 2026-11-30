@@ -43,7 +43,7 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   const navigate = useNavigate();
   const name = dataset?.name ?? "Dataset";
   const tabLabel = TABS.find(item => item.id === tab)!.label;
-  useDetailDocumentTitle(tab === "values" ? name : `${name} — ${tabLabel}`, "Dojo");
+  useDetailDocumentTitle(name, tab !== "values" && tabLabel, "Dojo");
 
   const loadDataset = useCallback(async (signal: AbortSignal) => {
     try {

@@ -67,7 +67,7 @@ function EventView({ detail }: { detail: AlarmDetail }) {
   const zone = getLocalTimeZone();
   const selectedIds = signal ? alarm.reading_ids.filter(id => id === signal) : alarm.reading_ids;
   const device = alarm.device_label ?? 'Removed source';
-  useDocumentTitle(`${device} · ${description.title}`, 'Reporting');
+  useDocumentTitle(device, description.title, 'Reporting');
   return <PageShell className="rp-page rp-investigation">
     <header className="rp-detail-heading">
       <Link to={back} className="rp-back" aria-label="Back to reporting"><ArrowLeft size={13} />Reporting</Link>

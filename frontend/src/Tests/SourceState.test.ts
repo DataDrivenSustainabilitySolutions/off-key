@@ -28,16 +28,21 @@ const monitor = (id: string, reading_ids: string[], alarms_24h = 0, active = tru
 
 describe("source circle", () => {
   it.each([
-    ["receiving", source(), [], { tone: "live", filled: true }],
+    ["receiving", source(), [], { tone: "live", filled: true, monitors: 0 }],
     ["waiting", source({ fresh: false }), [], { tone: "live", filled: false }],
     ["off", source({ recorded: false, fresh: false }), [], { tone: "off", filled: false }],
     ["anomaly while receiving", source(), [monitor("m", ["temperature"], 3)], { tone: "anomaly", filled: true }],
     ["anomaly while silent", source({ fresh: false }), [monitor("m", ["temperature"], 1)], { tone: "anomaly", filled: false }],
-    ["watched but silent", source({ fresh: false }), [monitor("m", ["temperature"])], { tone: "problem", filled: false }],
-    ["watched and receiving", source(), [monitor("m", ["temperature"])], { tone: "live", filled: true }],
+    ["watched but silent", source({ fresh: false }), [monitor("m", ["temperature"])], { tone: "problem", filled: false, monitors: 1 }],
+    ["watched and receiving", source(), [monitor("m", ["temperature"]), monitor("n", ["temperature"])], { tone: "live", filled: true, monitors: 2 }],
     ["stopped monitors are ignored", source({ fresh: false }), [monitor("m", ["temperature"], 5, false)], { tone: "live", filled: false }],
   ] as const)("%s", (_, activity, services, expected) => {
     expect(readingState(node, activity, undefined, now, readingWatchers(services))).toMatchObject(expected);
+  });
+
+  it("rings and names the monitors that watch a reading", () => {
+    const state = readingState(node, source(), undefined, now, readingWatchers([monitor("m", ["temperature"]), monitor("n", ["temperature"])]));
+    expect(state.label).toMatch(/Watched by 2 monitors\.$/);
   });
 
   it("counts each monitor's anomalies once across the readings it watches", () => {

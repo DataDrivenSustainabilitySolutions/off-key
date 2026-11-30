@@ -623,7 +623,6 @@ describe("hierarchical explorer workspace", () => {
   it("narrows the tree to a collection without personal groups", async () => {
     mount(); await loaded();
     expect(screen.queryByText("Favorites")).toBeNull();
-    expect(screen.getByRole("button", { name: "Building broker, open" }).querySelector<HTMLElement>(".ex-row-icon")?.style.color).toBe("");
     expect(screen.queryByText("Personal groups")).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage personal groups" })).toBeNull();
     const location = screen.getByTestId("location").textContent;

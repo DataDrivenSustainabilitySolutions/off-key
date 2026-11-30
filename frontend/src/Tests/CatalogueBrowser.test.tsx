@@ -70,7 +70,7 @@ function system(readings = 3): SystemDocument {
         value_type: "number" as const, category: "Environment", unit: "°C",
       })),
     ],
-    groups: [{ id: "watch", label: "Building A", member_ids: ["meter", "value-0"], color: "#4f7cac" }],
+    groups: [{ id: "watch", label: "Building A", member_ids: ["meter", "value-0"] }],
   };
 }
 
@@ -129,7 +129,7 @@ describe("catalogue tree model", () => {
     const document = system();
     const index = buildNavigationIndex(document);
     const rows = catalogueTreeRows(index, catalogueRoots(index, document.groups[0]), new Set(), streamsOf(document));
-    expect(rows.map(row => [row.label, row.color])).toEqual([["Main meter", "#4f7cac"], ["Value 0", "#4f7cac"]]);
+    expect(rows.map(row => row.label)).toEqual(["Main meter", "Value 0"]);
   });
 
   it("finds readings by name, unit and full MQTT path and says where each sits", () => {
@@ -160,16 +160,16 @@ describe("catalogue list", () => {
     const view = render(<ExplorerList {...options} activity={{ telemetry, liveStreamIds: ["value-0"] }} />);
     try {
       const row = await screen.findByRole("button", { name: "Value 0, preview" });
-      expect(row.querySelector(".source-activity-dot")!.classList.contains("is-receiving")).toBe(false);
-      expect(row.querySelector(".ex-row-icon")?.getAttribute("title")).toBe("Listening, waiting for fresh data");
+      expect(row.querySelector(".source-dot")!.hasAttribute("data-filled")).toBe(false);
+      expect(row.querySelector(".source-dot")?.getAttribute("title")).toBe("Waiting for fresh data");
       batch = { ...batch, sequence: 1, reset: false, readings: [{ ...batch.readings[0]!, value: 21, is_retained: false, fresh_count: 1,
         fresh_received_at: new Date().toISOString(), sequence: 1 }] };
       act(() => telemetry.accept(batch, true));
-      expect(row.querySelector(".source-activity-dot")!.classList.contains("is-receiving")).toBe(true);
+      expect(row.querySelector(".source-dot")!.hasAttribute("data-filled")).toBe(true);
       view.rerender(<ExplorerList {...options} activity={{ telemetry, liveStreamIds: ["value-1"] }} />);
-      expect(row.querySelector(".source-activity-dot")!.classList.contains("is-receiving")).toBe(false);
+      expect(row.querySelector(".source-dot")!.hasAttribute("data-filled")).toBe(false);
       act(() => telemetry.stop());
-      expect(row.querySelector(".ex-row-icon")?.getAttribute("title")).toBe("Not listening");
+      expect(row.querySelector(".source-dot")?.getAttribute("title")).toBe("Not recorded");
     } finally {
       view.unmount();
       telemetry.stop();
@@ -185,10 +185,10 @@ describe("catalogue list", () => {
     const selected = readingRows(options)[0]!.node.key;
     render(<ExplorerList {...options} selectedKey={selected} activity={{ telemetry: new SystemLiveTelemetry(), runtime, liveStreamIds: [] }} />);
     const row = await screen.findByRole("button", { name: "Value 0, preview" });
-    expect(row.querySelector(".source-activity-dot")!.classList.contains("is-receiving")).toBe(true);
+    expect(row.querySelector(".source-dot")!.hasAttribute("data-filled")).toBe(true);
     expect(row.getAttribute("aria-current")).toBe("true");
     act(() => vi.advanceTimersByTime(120_000));
-    expect(row.querySelector(".source-activity-dot")!.classList.contains("is-receiving")).toBe(false);
+    expect(row.querySelector(".source-dot")!.hasAttribute("data-filled")).toBe(false);
     expect(screen.getByRole("button", { name: "Value 1, preview" })).toBeTruthy();
     expect(options.onOpen).not.toHaveBeenCalled();
     vi.useRealTimers();

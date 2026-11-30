@@ -3,7 +3,6 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   createEmptySystem,
-  DEFAULT_GROUP_COLOR,
   newSystemEntity,
   upsertSystemEntity,
   parseSystemDocument,
@@ -61,7 +60,6 @@ const systemFixture = (): SystemDocument => ({
     {
       id: "group:workshop",
       label: "Workshop",
-      color: "#0e8174",
       member_ids: [
         "connection:workshop",
         "device:oven",
@@ -216,7 +214,7 @@ describe("catalogue entity edits", () => {
   const withSecondBroker = (): SystemDocument => {
     const system = systemFixture();
     system.brokers.push({ ...system.brokers[0]!, id: "connection:annex", label: "Annex broker" });
-    system.groups.push({ id: "group:annex", label: "Annex", color: "#123456", member_ids: [] });
+    system.groups.push({ id: "group:annex", label: "Annex", member_ids: [] });
     return system;
   };
 
@@ -225,7 +223,7 @@ describe("catalogue entity edits", () => {
     expect(newSystemEntity(system, "connection")).toMatchObject({ label: "New connection", port: 1883, transport: "tcp", tls: false });
     expect(newSystemEntity(system, "device")).toMatchObject({ kind: "device", broker_id: "connection:workshop" });
     expect(newSystemEntity(system, "stream")).toMatchObject({ broker_id: "connection:workshop", policy: { mode: "off", interval_seconds: 10 } });
-    expect(newSystemEntity(system, "group")).toMatchObject({ label: "New collection", color: DEFAULT_GROUP_COLOR, member_ids: [] });
+    expect(newSystemEntity(system, "group")).toMatchObject({ label: "New collection", member_ids: [] });
     expect(newSystemEntity(system, "stream").id).toMatch(/^stream:/);
   });
 
@@ -267,7 +265,7 @@ describe("catalogue entity edits", () => {
 type ConformanceCase = { name: string; valid: boolean; connection?: object; reading?: object; group?: object };
 const conformance = JSON.parse(fs.readFileSync(
   new URL("../../../backend/tests/fixtures/system_document_conformance.json", import.meta.url), "utf8",
-)) as { base: SystemDocument; default_group_color: string; cases: ConformanceCase[] };
+)) as { base: SystemDocument; cases: ConformanceCase[] };
 
 describe("validator conformance with the backend model", () => {
   it.each(conformance.cases.map((item) => [item.name, item] as const))("%s", (_, item) => {
@@ -277,8 +275,5 @@ describe("validator conformance with the backend model", () => {
     if (item.group) document.groups.push(item.group as SystemDocument["groups"][number]);
     if (item.valid) expect(() => validateSystemDocument(document)).not.toThrow();
     else expect(() => validateSystemDocument(document)).toThrow();
-  });
-  it("shows the colour the backend saves for a group without one", () => {
-    expect(DEFAULT_GROUP_COLOR).toBe(conformance.default_group_color);
   });
 });

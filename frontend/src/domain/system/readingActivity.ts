@@ -54,7 +54,7 @@ export function readingActivity(node: Pick<ExplorerNode, "streamIds" | "connecti
     const receipt = runtime?.ingress?.readings?.[id];
     const window = activityWindow(receipt?.typical_interval_seconds);
     if (recording && recent(receipt?.fresh_received_at, now, window)) {
-      return { receiving: true, label: receivingLabel(window, false, sourceState !== "connected") };
+      return { receiving: true, listening: true, label: receivingLabel(window, false, sourceState !== "connected") };
     }
     const connection = status?.connections.find(item => item.broker_id === connectionId && LISTENING_STATES.has(item.state));
     const preview = source?.liveStreamIds.includes(id) && status?.active
@@ -63,10 +63,10 @@ export function readingActivity(node: Pick<ExplorerNode, "streamIds" | "connecti
       const snapshot = source?.telemetry.getSnapshot(id);
       const window = activityWindow(snapshot?.typicalInterval);
       if (snapshot && snapshot.received > 0 && recent(snapshot.lastSeen, now, window)) {
-        return { receiving: true, label: receivingLabel(window, status?.dataSource === "simulated", connection.state !== "connected") };
+        return { receiving: true, listening: true, label: receivingLabel(window, status?.dataSource === "simulated", connection.state !== "connected") };
       }
     }
     listening ||= !!(recording && sourceState === "connected" || preview && status?.phase === "live" && connection.state === "connected");
   }
-  return { receiving: false, label: listening ? "Listening, waiting for fresh data" : "Not listening" };
+  return { receiving: false, listening, label: listening ? "Waiting for fresh data" : "Not recorded" };
 }

@@ -1,0 +1,66 @@
+import type { ActiveService } from "@/types/monitoring";
+import type { LiveStatus } from "@/types/system-live";
+import type { SystemRuntime } from "@/types/system";
+import type { SourceState } from "@/types/source-state";
+import type { ExplorerNode } from "./navigationIndex";
+import { readingActivity, type ReadingActivitySource } from "./readingActivity";
+
+/** The running monitors of each catalogue reading. */
+export type ReadingWatchers = ReadonlyMap<string, readonly ActiveService[]>;
+
+export function readingWatchers(services: readonly ActiveService[]): ReadingWatchers {
+  const watchers = new Map<string, ActiveService[]>();
+  for (const service of services) {
+    if (!service.active) continue;
+    for (const id of service.reading_ids) {
+      const list = watchers.get(id);
+      if (list) list.push(service);
+      else watchers.set(id, [service]);
+    }
+  }
+  return watchers;
+}
+
+/** Anomalies of the last 24 hours from the monitors that watch any of these readings, each monitor once. */
+export function anomalyCount(streamIds: readonly string[], watchers: ReadingWatchers): number {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const id of streamIds) {
+    for (const service of watchers.get(id) ?? []) {
+      if (seen.has(service.id)) continue;
+      seen.add(service.id);
+      count += service.alarms_24h ?? 0;
+    }
+  }
+  return count;
+}
+
+const anomaliesText = (count: number) => count === 1 ? "1 anomaly" : `${count} anomalies`;
+
+export function readingState(node: Pick<ExplorerNode, "streamIds" | "connectionId">, source: ReadingActivitySource | undefined,
+  status: LiveStatus | undefined, now: number, watchers: ReadingWatchers | undefined): SourceState {
+  const activity = readingActivity(node, source, status, now);
+  const watching = node.streamIds.flatMap(id => watchers?.get(id) ?? []);
+  const anomalies = anomalyCount(node.streamIds, watchers ?? new Map());
+  if (anomalies > 0) {
+    return { tone: "anomaly", filled: activity.receiving, label: `${anomaliesText(anomalies)} in the last 24 hours. ${activity.label}` };
+  }
+  if (watching.length && !activity.receiving) {
+    return { tone: "problem", filled: false, label: `A monitor watches this reading, but no fresh data arrives. ${activity.label}` };
+  }
+  if (activity.listening) return { tone: "live", filled: activity.receiving, label: activity.label };
+  return { tone: "off", filled: false, label: activity.label };
+}
+
+const BROKER_PROBLEMS: Record<string, string> = {
+  reconnecting: "The broker connection is reconnecting.",
+  error: "The broker cannot be reached.",
+  blocked: "The broker cannot be reached.",
+};
+
+/** A broker shows a circle only while its recording connection fails. */
+export function brokerProblem(runtime: SystemRuntime | undefined, connectionId: string | undefined): SourceState | undefined {
+  const source = runtime?.ingress?.sources?.[connectionId ?? ""];
+  const label = source && BROKER_PROBLEMS[source.state];
+  return label ? { tone: "problem", filled: false, label: source.message ? `${label} ${source.message}` : label } : undefined;
+}

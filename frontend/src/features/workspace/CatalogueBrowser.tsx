@@ -2,6 +2,7 @@ import { useId, type Ref } from "react";
 import { ChevronsDownUp, ListFilter, Search, X } from "lucide-react";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
 import type { ReadingActivitySource } from "@/domain/system/readingActivity";
+import type { ReadingWatchers } from "@/domain/system/sourceState";
 import { ExplorerList, type ListPosition } from "./ExplorerList";
 import type { CatalogueRow } from "./catalogue-tree";
 
@@ -27,6 +28,7 @@ type Props = {
   onToggle: (row: CatalogueRow) => void;
   onCollapseAll: () => void;
   activity?: ReadingActivitySource;
+  watchers?: ReadingWatchers;
   onlineOnly?: boolean;
   onOnlineOnlyChange?: (value: boolean) => void;
   emptyMessage?: string;
@@ -75,7 +77,7 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
     {props.loading ? <div className="ex-list-empty" role="status">Loading catalogue…</div>
       : props.error ? <div className="ex-list-empty" role="alert">{props.error}</div>
         : <ExplorerList rows={rows} viewKey={props.viewKey} positions={positions} selectedKey={selectedKey}
-          onOpen={props.onOpen} onToggle={searching ? undefined : props.onToggle} activity={props.activity}
+          onOpen={props.onOpen} onToggle={searching ? undefined : props.onToggle} activity={props.activity} watchers={props.watchers}
           emptyMessage={props.emptyMessage} emptyAction={props.emptyAction} />}
     {searching && rows.length === SEARCH_LIMIT && <p className="ex-search-hint">Refine your search to see more matches.</p>}
   </nav>;

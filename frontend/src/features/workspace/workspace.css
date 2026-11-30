@@ -54,6 +54,8 @@
 .app-sidebar-item > svg { flex-shrink: 0; color: var(--ex-muted); }
 .app-sidebar-item > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-sidebar-item > small { flex-shrink: 0; color: var(--ex-muted); font-size: var(--text-caption); }
+.app-sidebar-item > .source-dot, .app-sidebar-item > .source-anomaly-count, .app-sidebar-item > .source-dot-space { flex: 0 0 auto; }
+.source-dot-space { width: 9px; }
 .app-sidebar-collection { display: flex; align-items: center; }
 .app-sidebar-item:hover { background: var(--ex-hover); }
 .app-sidebar-item:focus-visible { outline: 2px solid var(--ex-accent); outline-offset: -2px; }
@@ -130,3 +132,4 @@
   .ex-shell .ex-selected-source-link { min-height: 44px; }
   .ex-shell .ex-selected-source-clear { width: 44px; height: 44px; }
 }
+.source-identity { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }

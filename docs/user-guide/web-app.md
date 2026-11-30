@@ -238,11 +238,25 @@ and every reading is shown.
 
 ## Data-source activity
 
-Topic and reading circles in the catalogue show activity from a live preview or
-background recording. A filled circle means a fresh message arrived in the last
-30 seconds. A hollow circle means the source is waiting for fresh data or is not
-listening; hover or focus the row to see its description. Retained snapshots and
-stored history do not count as fresh traffic. Browsing alone starts no collection.
+Every reading in the catalogue, under **Pinned** and in the tree, shows one
+circle. Brokers, devices, topics and collections show their name only. The fill
+says whether values are arriving; the colour says whether the reading needs you.
+
+| Circle | State | Meaning |
+| ------ | ----- | ------- |
+| Filled, teal | Receiving | A value arrived within three of its usual intervals (at least 2, at most 30 minutes). |
+| Outline, teal | Waiting | Recording or a live view is on and the broker is connected, but no fresh value arrived. |
+| Outline, grey | Off | The reading is in the catalogue, but nothing records it and no live view is open. |
+| Red | Anomaly | A monitor raised an anomaly on it in the last 24 hours; filled while values still arrive. |
+| Outline, amber | Problem | A running monitor watches it but no fresh value arrives. |
+
+A broker shows an amber circle only while its recording connection is
+reconnecting or cannot be reached. Beside a name, a faint number counts the
+anomalies of the last 24 hours, up to **99+**. Devices, topics, brokers and
+collections show the sum over their readings, each monitor counted once, so an
+anomaly never hides in a closed branch. Hover or focus a row to read its state.
+Retained snapshots and stored history do not count as fresh values. Browsing
+alone starts no collection.
 
 The **Recently active** filter icon beside the **Catalogue** heading keeps
 filled-circle readings and the paths leading to them. It also filters search and

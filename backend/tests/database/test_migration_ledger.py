@@ -39,6 +39,9 @@ APPLIED_CHECKSUMS = {
     "010_derived_monitor_status.sql": (
         "fabfa6a6b4cd86f80d23eb88d4db1e1d48eb3fb4aa1ae6431f623f7f19f005e8"
     ),
+    "011_catalogue_without_appearance.sql": (
+        "191bff6c9f276a7f7670a8711a732c5bab4e560b941c357e044936145e55a331"
+    ),
 }
 
 

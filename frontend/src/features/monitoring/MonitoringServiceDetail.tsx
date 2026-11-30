@@ -103,7 +103,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
         {service.shadow && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => chooseTab("pipeline")} onStopped={onStopped} />}
         {service.operational_status.error && <p className="ex-preview-error" role="alert">{service.operational_status.error}</p>}
         {service.operational_status.detail && <p className="ex-muted">{service.operational_status.detail}</p>}
-        {activity && <section className="mn-section"><h3>Monitoring activity</h3>
+        {activity && state.category === "attention" && <section className="mn-section"><h3>Monitoring activity</h3>
           <dl className="mn-configuration"><div><dt>Last valid input</dt><dd><RelativeTime value={activity.last_input_at} fallback="Awaiting update" /></dd></div>
             <div><dt>Last inference</dt><dd><RelativeTime value={activity.last_inference_at} fallback="Awaiting update" /></dd></div>
             <div><dt>Last evidence saved</dt><dd><RelativeTime value={activity.last_persisted_at} fallback="Awaiting update" /></dd></div></dl>
@@ -112,9 +112,9 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
           {Object.keys(activity.stale_after_seconds).length > 0 && <p className="ex-muted">Inputs count as stale after: {Object.entries(activity.stale_after_seconds)
             .map(([id, seconds]) => `${inputNames.get(id) ?? id} ${Math.round(seconds)} s`).join(", ")}.</p>}
         </section>}
-        <section className="mn-section"><h3>Coverage</h3>
+        {coverage && (coverage.has_gaps || coverage.dropped_message_count > 0) && <section className="mn-section"><h3>Coverage</h3>
           <p className="ex-muted">Delivery is best effort. Missing observations cannot be replayed.</p>
-          {coverage ? <>
+          <>
             <dl className="mn-configuration"><div><dt>Received observations</dt><dd>{coverage.received_message_count.toLocaleString(LOCALE)}</dd></div>
               <div><dt>Dropped observations</dt><dd>{coverage.dropped_message_count.toLocaleString(LOCALE)}</dd></div>
               <div><dt>Possible interruptions</dt><dd>{coverage.possible_gap_count.toLocaleString(LOCALE)}</dd></div></dl>
@@ -122,8 +122,8 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
               {coverage.last_gap_at && <> Last gap: <RelativeTime value={coverage.last_gap_at} />.</>}</p>}
             {Object.keys(coverage.dropped_by_reason).length > 0 && <ul>{Object.entries(coverage.dropped_by_reason).map(([reason, count]) =>
               <li key={reason}>{reason.replace(/_/g, " ")}: {count.toLocaleString(LOCALE)}</li>)}</ul>}
-          </> : <p className="ex-muted">Coverage has not been reported by this workload.</p>}
-        </section>
+          </>
+        </section>}
         <section className="mn-section"><h3>Monitored readings</h3><ul className="mn-input-list">
           {inputs.map(input => <li key={input.stream.id}><span>{input.stream.label}<small>{input.path}{input.stream.unit ? ` · ${input.stream.unit}` : ""}</small></span>
             <button onClick={() => chooseTab("evidence", input.stream.id)}>Inspect</button></li>)}

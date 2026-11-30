@@ -21,6 +21,7 @@ import type { SystemConnection, SystemStream, SystemReadingBinding } from "@/typ
 import { useReadingMonitoring } from "./useReadingMonitoring";
 import { RANGE_PRESETS, rangePreset, useStoredRange, type RangePresetId } from "./useStoredRange";
 import { useNavigationDraft } from "@/lib/navigation-draft";
+import { serviceState } from "@/lib/monitor-state";
 import { readingHistoryKey } from "@/domain/readings/readingHistoryCache";
 import type { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import { HistoryViewControls } from "@/features/charts/HistoryViewControls";
@@ -234,8 +235,8 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
         </div>
       </div>
     </div>
-    {service && <p className="ex-history-monitoring" role="status">{panes.awaitingFirstScore
-      ? "Awaiting first score" : `Monitoring: ${service.operational_status.stage.replace(/_/g, " ")}`}
+    {service && (panes.awaitingFirstScore || pending.length > 0 || serviceState(service).category !== "monitoring")
+      && <p className="ex-history-monitoring" role="status">{panes.awaitingFirstScore ? "Awaiting first score" : serviceState(service).label}
       {pending.length > 0 && ` · ${pending.length} awaiting score`}</p>}
     {evidence.some(row => row.reading_ids.length > 1) && <p className="ex-history-monitoring">Detector results describe the joint inputs; they do not attribute an alarm to this reading.</p>}
     {panes.showDetectorControls

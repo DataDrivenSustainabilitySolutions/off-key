@@ -19,6 +19,7 @@ import {
   pipelineStepTitle,
   expectReadablePipeline,
   expectValidPipeline,
+  withCanvasTools,
 } from "./helpers/pipelineNavigation";
 import { accessToken } from "./helpers/auth";
 import { setAppearance } from "./helpers/appearance";
@@ -271,7 +272,7 @@ for (const strategy of ["static_baseline", "adaptive_stream"] as const) {
       await expectClearPipelineRouting(page);
       await page.setViewportSize({ width: 390, height: 844 });
       await editor.getByRole("button", { name: "Close settings", exact: true }).click();
-      await graph.getByRole("button", { name: "Readable size", exact: true }).click();
+      await withCanvasTools(page, (tools) => tools.getByRole("button", { name: "Readable size", exact: true }).click());
       await expectReadablePipeline(page);
       await page.screenshot({ path: testInfo.outputPath(`readable-${strategy}-mobile-canvas.png`), fullPage: true });
       await openPipelineSettings(editor, "Component");
@@ -525,7 +526,7 @@ test.describe("touch connection dots", () => {
     await openStepPart(page, "Data");
     await page.getByRole("button", { name: "Disconnect input from detector", exact: true }).click();
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
-    await expect(graph.getByRole("button", { name: "Readable size", exact: true })).toHaveText("100%");
+    await withCanvasTools(page, (tools) => expect(tools.getByRole("button", { name: "Readable size", exact: true })).toHaveText("100%"));
     const tapDot = async (id: string, direction: string) => {
       const dot = graph.locator(`.react-flow__node[data-id="${id}"] [data-handleid="${direction}"]`);
       await expect(dot).toBeInViewport();

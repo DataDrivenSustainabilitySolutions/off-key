@@ -67,7 +67,7 @@ describe("a shadow run under review", () => {
     const onStopped = vi.fn();
     render(<ShadowReview service={service} canEdit onTakeLive={onTakeLive} onStopped={onStopped} />);
     expect(vi.mocked(apiUtils.get).mock.calls[0]![0]).toBe("/v1/evidence/chart?reading_id=vibration&monitor_id=s1&alarm=true&limit=2000");
-    expect((await screen.findByText(/^1 alarm over 2 observations$/))).toBeTruthy();
+    expect((await screen.findByText(/^1 anomaly over 2 observations$/))).toBeTruthy();
     expect(screen.getByText("The test said").nextElementSibling?.textContent).toBe(rationale.evidence);
     fireEvent.click(screen.getByRole("button", { name: "Take live" }));
     expect(onTakeLive).toHaveBeenCalledOnce();

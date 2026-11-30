@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chooseTab, createPipeline, dropReplacement, editFromRun, monitoringNavigationKey, openPipeline, resetView,
-  reviewProposal, setRevision, showLibrary, showProposals, suggestedBindings, templateHref,
+  reviewProposal, setRevision, showLibrary, showProposals, suggestedBindings, takeLive, templateHref,
 } from "@/domain/monitoring/monitoringView";
 
 const search = (query: string) => new URLSearchParams(query);
@@ -60,6 +60,10 @@ describe("monitoring URL contract", () => {
     ["editFromRun replaces a replaceable service",
       () => editFromRun(search("service=s1&tab=pipeline&pipeline=p&revision=r&activation=a&view=pipelines"), "s1", true),
       "view=pipelines&create=monitoring&replace=s1"],
+    ["takeLive updates a shadow service, set to go live",
+      () => takeLive(search("service=s1&tab=overview"), "s1"), "create=monitoring&replace=s1&live=1"],
+    ["dropReplacement also forgets taking it live",
+      () => dropReplacement(search("create=monitoring&replace=s1&live=1")), "create=monitoring"],
     ["editFromRun copies a retained run",
       () => editFromRun(search("service=s1&tab=pipeline"), "s1", false), "create=monitoring&from=s1"],
     ["chooseTab keeps the evidence stream",

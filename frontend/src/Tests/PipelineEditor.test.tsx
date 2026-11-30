@@ -234,7 +234,7 @@ describe("simple monitoring setup", () => {
     expect(screen.getByText(/The detectors take in every observation and keep adapting/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Static baseline" })).toBeNull();
     expect(screen.getByRole("spinbutton", { name: "Detector learning updates before calibration" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Before the first alarm" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Before the first anomaly" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Input: Room, 3 readings" }));
     expect((screen.getByRole("checkbox", { name: "Monitor AC1" }) as HTMLInputElement).checked).toBe(true);
   });
@@ -399,6 +399,18 @@ describe("simple monitoring setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update monitoring" }));
     await waitFor(() => expect(pipelinesApi.apply).toHaveBeenCalledTimes(2));
     expect(vi.mocked(pipelinesApi.apply).mock.calls[1]![0]).toMatchObject({ shadow: false, replace_monitor_id: "old" });
+  });
+  it("takes a shadow service live from its own update, already out of shadow", async () => {
+    const old: ActiveService = { id: "old", display_name: "Existing health", reading_ids: [], active: true, shadow: true,
+      operational_status: { stage: "operational", is_stale: false, message_count: 10, processed_message_count: 10 } };
+    render(<MemoryRouter><PipelineCreate {...props()} initialDesign={pipeline()} replaceService={old} goLive
+      predecessor={{ run: runOf(definition), history: [], definition, layout: normalizeLayout() }} /></MemoryRouter>);
+    await settings();
+    expect((screen.getByRole("checkbox", { name: /^Shadow run/ }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText("Compared with what runs now: Goes live.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Update monitoring" }));
+    await waitFor(() => expect(pipelinesApi.apply).toHaveBeenCalledOnce());
+    expect(vi.mocked(pipelinesApi.apply).mock.calls[0]![0]).toMatchObject({ shadow: false, replace_monitor_id: "old" });
   });
   it("keeps a failed service load visible when the catalog arrives afterwards", async () => {
     let finishCatalog!: (value: typeof catalog) => void;

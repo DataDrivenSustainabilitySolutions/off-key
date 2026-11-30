@@ -63,7 +63,7 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
         onChange={event => { setQuery(event.target.value); scroll.current?.scrollTo?.(0, 0); }} /></label></div>
       <div role="table" aria-label="Monitor list" aria-rowcount={shown.length + 1} aria-colcount={5}>
         <div className="mn-row mn-table-head" role="row"><span role="columnheader">Monitor</span><span role="columnheader">Readings</span><span role="columnheader">Phase</span>
-          <span role="columnheader" className="mn-service-alarms">Alarms 24 h</span><span role="columnheader" className="ex-sr-only">Favourite</span></div>
+          <span role="columnheader" className="mn-service-alarms">Anomalies 24 h</span><span role="columnheader" className="ex-sr-only">Favourite</span></div>
         <div className="mn-table-scroll" ref={scroll} onScroll={event => setOffset(event.currentTarget.scrollTop)} role="rowgroup" style={{ height: `min(${Math.max(76, virtual.getTotalSize())}px, max(320px, calc(100dvh - 260px)))` }}>
           <div className="mn-virtual-rows" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(item => {
@@ -110,8 +110,8 @@ function Problem({ text, since }: { text: string; since?: string }) {
 
 /** The alarms of the last day and when the last one came; shadow monitors raise none. */
 function AlarmCell({ service }: { service: ActiveService }) {
-  if (service.shadow) return <span className="mn-alarm-none" title="Shadow monitors raise no alarms">—</span>;
-  if (!service.last_alarm_at) return <span className="mn-alarm-none" title="No alarm in the last 30 days">—</span>;
+  if (service.shadow) return <span className="mn-alarm-none" title="Shadow monitors raise no anomalies">—</span>;
+  if (!service.last_alarm_at) return <span className="mn-alarm-none" title="No anomaly in the last 30 days">—</span>;
   const count = service.alarms_24h ?? 0;
   return <>
     <span className={count ? "mn-alarm-count" : "mn-alarm-none"}>{count.toLocaleString(LOCALE)}</span>
@@ -122,5 +122,5 @@ function AlarmCell({ service }: { service: ActiveService }) {
 function MobileAlarms({ service }: { service: ActiveService }) {
   const count = service.alarms_24h ?? 0;
   if (service.shadow || !count) return null;
-  return <small className="mn-mobile-alarms">{count.toLocaleString(LOCALE)} {count === 1 ? "alarm" : "alarms"} · <RelativeTime value={service.last_alarm_at} mode="age" /></small>;
+  return <small className="mn-mobile-alarms">{count.toLocaleString(LOCALE)} {count === 1 ? "anomaly" : "anomalies"} · <RelativeTime value={service.last_alarm_at} mode="age" /></small>;
 }

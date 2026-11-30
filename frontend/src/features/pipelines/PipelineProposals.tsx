@@ -162,7 +162,7 @@ function StartProposal({ proposal, blocked, describedBy, replaced, apply }: {
             Replaces the design that runs{replaced?.shadow ? " and stays in shadow" : ""}. Monitoring pauses briefly and learning
             restarts. History is kept.</StartChoice>
           : <>
-            <StartChoice name="Start monitoring" disabled={loading} onChoose={() => void start(false)}>Raises its alarms.</StartChoice>
+            <StartChoice name="Start monitoring" disabled={loading} onChoose={() => void start(false)}>Raises its anomalies.</StartChoice>
             <StartChoice name="Start in shadow" disabled={loading} onChoose={() => void start(true)}>
               Records the alarms it would raise and raises none.</StartChoice>
           </>}

@@ -167,30 +167,30 @@ holds all of them. Controls a role does not cover stay hidden.
 
 ## Settings and system status
 
-Open **Preferences** from the account menu at the bottom of the sidebar
+Open **Settings** from the account menu at the bottom of the sidebar
 to choose **Light**, **Dark**, or **Follow system** under **Appearance**. Changes apply immediately and are saved in this browser on
 this device. Follow system also responds to changes in the device's appearance.
 Settings opens over the current page, preserving your workspace and unsaved input.
 Close it with the close button or Escape to return to the page.
 
-Account, Preferences, Catalogue and System status share one settings overlay. It
+Account, Appearance, Catalogue and System status share one settings overlay. It
 opens above the page you are on, which keeps running underneath, and closing it
 (the close button, Escape, a click outside or the browser's Back button) returns
 you to that page as you left it. The open section is part of the address, for
 example `/sources?settings=status`, so it can be linked to and survives a reload.
 Switching sections does not add browser history.
 
-Open **System status** from the account menu for live collection diagnostics, database size and
+Open **System status** in Settings for live collection diagnostics, database size and
 retention information. Collection status refreshes automatically every three
 seconds; **Refresh storage** requests updated database measurements. The former
 `/system/status` and `/account/settings` links open this section above Monitoring.
 
 Select your email at the bottom of the sidebar to open the account menu with
-**Account**, **Preferences**, **Catalogue**, **System status** and **Sign out**.
-**Account** shows who is signed in and, for members who manage members, member
-access and roles. **Catalogue** opens catalogue configuration; adding or editing
-an entry opens the editor on top of it. An empty catalogue also offers **Open
-catalogue settings** in the sidebar.
+**Settings** and **Sign out**. In Settings, **Account** shows who is signed in
+and, for members who manage members, member access and roles. **Catalogue**
+imports and exports the catalogue. Brokers, devices, readings and collections
+are added from **Add** on the Sources page; an empty catalogue also offers
+**Add broker** in the sidebar.
 
 ## Readings and telemetry workflow
 

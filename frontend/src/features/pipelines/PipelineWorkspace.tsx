@@ -48,6 +48,7 @@ export default function PipelineWorkspace({
   const contextReading = !initialTarget || index.targets.find((target) => target.id === initialTarget)
     ?.inputs.some((input) => input.stream.id === initialReading) ? initialReading : undefined;
   const replacementId = params.get("replace");
+  const goLive = !!replacementId && params.get("live") === "1";
   const sourceId = replacementId ?? params.get("from");
   const predecessor = source?.id === sourceId ? source.view : undefined;
   const sourceError = source?.id === sourceId ? source.error : undefined;
@@ -134,7 +135,7 @@ export default function PipelineWorkspace({
   if (!id && proposalId && !proposal && !proposalError) return <p role="status">Opening proposal…</p>;
   if (!id) return <>
     {(error || sourceError || proposalError) && <p role="alert" className="pl-error">{error || sourceError || proposalError}<button onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
-    <PipelineCreate key={`${initialTarget ?? ""}:${contextReading ?? ""}:${sourceId ?? ""}:${replacementId ? "replace" : "new"}:${proposal?.id ?? ""}`} catalog={catalog} canEdit={canEdit} targets={index.targets}
+    <PipelineCreate key={`${initialTarget ?? ""}:${contextReading ?? ""}:${sourceId ?? ""}:${replacementId ? goLive ? "live" : "replace" : "new"}:${proposal?.id ?? ""}`} catalog={catalog} canEdit={canEdit} targets={index.targets}
     services={services} byStream={index.byStream} collectionReady={collectionReady}
     initialDocument={proposal ? { definition: proposal.definition, layout: proposal.layout }
       : sourceId ? predecessor && { definition: predecessor.definition, layout: predecessor.layout } : undefined}
@@ -147,7 +148,7 @@ export default function PipelineWorkspace({
     tested={tested}
     onRequested={proposal?.status === "open" ? () => accept(proposal.id) : undefined}
     proposalId={proposal?.status === "open" ? proposal.id : undefined}
-    replaceService={replacement} predecessor={sourceId ? predecessor : undefined}
+    replaceService={replacement} goLive={goLive} predecessor={sourceId ? predecessor : undefined}
     sourceService={sourceId ? { id: sourceId, replace: !!replacementId } : undefined}
     activationBlocked={sourceId && (!predecessor || replacementId && !replacement) ? "This monitor configuration is unavailable. Return to Monitoring and choose an available monitor." : undefined}
     initialTarget={initialTarget} initialReading={contextReading} onStarted={onStarted} onManage={library}

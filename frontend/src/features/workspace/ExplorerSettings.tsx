@@ -1,9 +1,9 @@
-import { useId, useRef, useState } from "react";
-import { Box, ChevronDown, Database, Download, Layers, Plus, Radio, Server, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { Database, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { MAX_SYSTEM_BYTES, parseSystemDocument } from "@/domain/system/systemDocument";
-import type { SystemDocument, SystemEntityKind } from "@/types/system";
+import type { SystemDocument } from "@/types/system";
 import { CatalogueImportReview } from "./CatalogueImportReview";
 import { LOCALE } from "@/lib/locale";
 import { BusyOverlay } from "@/components/BusyOverlay";
@@ -17,8 +17,6 @@ type Props = {
   error: string;
   onImport: (document: SystemDocument, revision: number) => Promise<boolean>;
   onExport: () => Promise<void>;
-  onCreate: (kind: SystemEntityKind) => void;
-  onEdit?: (kind: SystemEntityKind, id: string) => void;
 };
 type Candidate = { document: SystemDocument; revision: number; fileName: string };
 const itemCount = (count: number, singular: string) =>
@@ -29,17 +27,10 @@ const catalogueSummary = (document: SystemDocument, includeGroups = false) => [
   itemCount(document.readings.length, "reading"),
   ...(includeGroups ? [itemCount(document.groups.length, "collection")] : []),
 ].join(" · ");
-const creationActions = [
-  { kind: "connection", label: "Add broker", description: "Connect an MQTT broker or HTTP API", icon: Server },
-  { kind: "device", label: "Add device", description: "Describe a device or asset", icon: Box },
-  { kind: "stream", label: "Add reading", description: "Register a value from a topic or path", icon: Radio },
-  { kind: "group", label: "Add collection", description: "Organise related sources", icon: Layers },
-] as const;
 
 function ExplorerSettings({
-  document, revision, canEdit, saving, error, onImport, onExport, onCreate, onEdit,
+  document, revision, canEdit, saving, error, onImport, onExport,
 }: Props) {
-  const entitySelectId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const fileSequence = useRef(0);
@@ -117,35 +108,6 @@ function ExplorerSettings({
           </div>
         </div>
         {!canEdit && <p className="catalogue-settings-access">Editing is currently unavailable. You can still export the catalogue.</p>}
-
-        <section className="catalogue-settings-section" aria-label="Manage sources">
-          <div className="catalogue-settings-section-heading">
-            <h3>Manage sources</h3>
-            <p>{onEdit ? "Add to your catalogue or update an existing device." : "Add brokers, devices and readings to your catalogue."}</p>
-          </div>
-          <div className="catalogue-settings-create-grid">
-            {creationActions.map(({ kind, label, description, icon: Icon }) => (
-              <button key={kind} type="button" className="catalogue-settings-create" aria-label={label}
-                disabled={!canEdit || disabled || (kind === "stream" && !document.brokers.length)} onClick={() => onCreate(kind)}>
-                <span className="catalogue-settings-action-icon"><Icon size={18} aria-hidden="true" /></span>
-                <span className="catalogue-settings-action-copy"><strong>{label}</strong><span>{description}</span></span>
-                <Plus size={14} className="catalogue-settings-action-plus" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          {!document.brokers.length && <p className="catalogue-settings-hint">Add a broker before registering readings.</p>}
-          {onEdit && document.devices.length > 0 && <div className="catalogue-settings-entity">
-            <label htmlFor={entitySelectId}>Edit an existing device</label>
-            <div className="catalogue-settings-select">
-              <select id={entitySelectId} aria-label="Edit device" value="" disabled={!canEdit || disabled}
-                onChange={event => { if (event.target.value) onEdit("device", event.target.value); }}>
-                <option value="">Choose a device to edit…</option>
-                {document.devices.map(entity => <option key={entity.id} value={entity.id}>{entity.label}</option>)}
-              </select>
-              <ChevronDown size={16} aria-hidden="true" />
-            </div>
-          </div>}
-        </section>
 
         <section ref={files} className="catalogue-settings-section catalogue-settings-files busy-area" aria-label="Import and export" aria-busy={filesPending}>
           <div className="catalogue-settings-section-heading">

@@ -127,7 +127,7 @@ describe("application home", () => {
     const page = await screen.findByRole("heading", { name: "Reporting" });
     const account = within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: "Account menu" });
     fireEvent.keyDown(account, { key: "Enter" });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Preferences" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(await within(dialog).findByRole("heading", { name: "Appearance", level: 2 })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/anomalies");

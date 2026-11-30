@@ -186,7 +186,8 @@ describe("a step that is switched off, in its settings", () => {
     expect(said()).not.toBeNull();
     expect(screen.queryByLabelText("Factor")).toBeNull();
     // Its title is its own, and the name of what it was stands where a title would.
-    fireEvent.click(settings.getByRole("button", { name: "Rename step" }));
+    fireEvent.click(settings.getByRole("button", { name: "Step actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Rename/ }));
     expect(screen.getByLabelText<HTMLInputElement>("Step title").placeholder).toBe("Scale");
     fireEvent.keyDown(screen.getByLabelText("Step title"), { key: "Escape" });
 

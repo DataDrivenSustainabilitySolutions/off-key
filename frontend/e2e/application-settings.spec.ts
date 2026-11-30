@@ -94,9 +94,10 @@ test("shows real system diagnostics above the current page and keeps old links w
   await page.getByRole("button", { name: "Account menu", exact: true }).click();
   const storageReady = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/storage");
   const healthReady = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/recording/health");
-  await page.getByRole("menuitem", { name: "System status", exact: true }).click();
-  await expect(page).toHaveURL(/\/anomalies\?settings=status$/);
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await dialog.getByRole("button", { name: "System status", exact: true }).click();
+  await expect(page).toHaveURL(/\/anomalies\?settings=status$/);
   await expect(dialog.getByRole("heading", { name: "System status", exact: true, level: 2 })).toBeVisible();
   const storageResponse = await storageReady;
   const healthResponse = await healthReady;

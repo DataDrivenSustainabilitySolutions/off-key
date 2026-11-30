@@ -13,7 +13,6 @@ test("reviews a real catalogue export before replacement", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await expect(page).toHaveURL(/\/sources\?settings=catalogue$/);
   await expect(dialog.getByRole("heading", { name: "Catalogue", exact: true, level: 2 })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Manage sources", exact: true })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "Import & export", exact: true })).toBeVisible();
   const token = await accessToken(page);
   const headers = { Authorization: `Bearer ${token}` };
@@ -50,17 +49,17 @@ test("reviews a real catalogue export before replacement", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Account menu", exact: true })).toBeFocused();
 });
 
-test("saves a source from settings and supports both themes and mobile entry points", async ({ page }, testInfo) => {
+test("adds sources from the Sources page and keeps catalogue settings usable in both themes and on phones", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto("/sources");
-  await openCatalogueSettings(page);
   const token = await accessToken(page);
   const headers = { Authorization: `Bearer ${token}` };
   const name = `Settings check ${randomUUID().slice(0, 8)}`;
   let createdId: string | undefined;
   let createdEntityId: string | undefined;
   try {
-    await page.getByRole("button", { name: "Add broker", exact: true }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Broker", exact: true }).click();
     await page.getByRole("textbox", { name: "connection name", exact: true }).fill(name);
     await page.getByRole("textbox", { name: "Broker host", exact: true }).fill("source-broker");
     const savedResponse = page.waitForResponse(response => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/v1/catalogue");
@@ -70,17 +69,13 @@ test("saves a source from settings and supports both themes and mobile entry poi
     const snapshot = await saved.json() as SystemSnapshot;
     createdId = snapshot.document.brokers.find(item => item.label === name)?.id;
     expect(createdId).toBeTruthy();
-    // The editor closes back onto the settings overlay, which then closes to the page.
     const editor = page.getByRole("dialog", { name: "Edit catalogue", exact: true });
-    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-    await expect(editor).toHaveCount(0);
-    await settings.getByRole("button", { name: "Close settings", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole("button", { name: `${name}, preview`, exact: true })).toBeVisible();
 
-    await openCatalogueSettings(page);
-    await page.getByRole("button", { name: "Add device", exact: true }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Device", exact: true }).click();
     await page.getByRole("textbox", { name: "device name", exact: true }).fill(`${name} asset`);
     const entityResponse = page.waitForResponse(response => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/v1/catalogue");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -89,18 +84,12 @@ test("saves a source from settings and supports both themes and mobile entry poi
     createdEntityId = ((await entitySaved.json()) as SystemSnapshot).document.devices.find(item => item.label === `${name} asset`)?.id;
     expect(createdEntityId).toBeTruthy();
     await expect(editor).toHaveCount(0);
-    await settings.getByRole("combobox", { name: "Edit device", exact: true }).selectOption(createdEntityId!);
-    await expect(page.getByRole("textbox", { name: "device name", exact: true })).toHaveValue(`${name} asset`);
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(editor).toHaveCount(0);
-    await settings.getByRole("button", { name: "Close settings", exact: true }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     for (const theme of ["Dark", "Light"] as const) {
       await setAppearance(page, theme);
       await openCatalogueSettings(page);
       const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-      await expect(dialog.getByRole("heading", { name: "Manage sources", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("heading", { name: "Import & export", exact: true })).toBeVisible();
       await expectDialogFits(dialog);
       await dialog.screenshot({ path: testInfo.outputPath(`settings-${theme.toLowerCase()}.png`) });
       await dialog.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -111,7 +100,7 @@ test("saves a source from settings and supports both themes and mobile entry poi
       await page.goto(path);
       await openCatalogueSettings(page);
       const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-      await expect(dialog.getByRole("heading", { name: "Manage sources", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("heading", { name: "Import & export", exact: true })).toBeVisible();
       await expectDialogFits(dialog);
       await dialog.getByRole("button", { name: "Import JSON", exact: true }).scrollIntoViewIfNeeded();
       await expect(dialog.getByRole("button", { name: "Close settings", exact: true })).toBeInViewport();

@@ -161,7 +161,6 @@ export function PipelineContextMenu({ x, y, menu, onClose }: {
             className="pl-context-list">
             {items.map((item, position) => {
               const active = position === level.active;
-              const Icon = item.icon;
               const opened = levels[index + 1] && active && !!item.submenu;
               return <div key={item.key} role="presentation">
                 {item.separated && <div role="separator" className="pl-context-separator" />}
@@ -180,7 +179,6 @@ export function PipelineContextMenu({ x, y, menu, onClose }: {
                     else go();
                   }}
                   onClick={() => choose(index, item)}>
-                  {Icon && <Icon size={15} aria-hidden="true" />}
                   <span className="pl-context-label">{item.label}
                     {item.blocked ? <small className="is-reason">{item.blocked}</small> : item.detail && !item.submenu && <small>{item.detail}</small>}</span>
                   {item.submenu && <><span className="pl-context-count">{item.detail}</span><ChevronRight size={14} aria-hidden="true" /></>}

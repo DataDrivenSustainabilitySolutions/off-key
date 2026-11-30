@@ -26,7 +26,8 @@ export async function openStepPart(scope: Page | Locator, part: "Settings" | "Da
 /** Title the step whose settings show, where its name stands. */
 export async function titlePipelineStep(scope: Page | Locator, title: string) {
   const step = pipelineStep(scope);
-  await step.getByRole("button", { name: "Rename step", exact: true }).click();
+  await step.getByRole("button", { name: "Step actions", exact: true }).click();
+  await step.page().getByRole("menuitem", { name: /^Rename/ }).click();
   const field = step.getByRole("textbox", { name: "Step title", exact: true });
   await field.fill(title);
   await field.press("Enter");

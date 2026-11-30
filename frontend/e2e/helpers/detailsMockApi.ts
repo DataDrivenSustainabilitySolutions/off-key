@@ -76,6 +76,8 @@ export async function installDetailsMockApi(page: Page, {
         return fulfillJson(route, anomalies);
       case "/v1/monitors":
         return fulfillJson(route, monitors);
+      case "/v1/monitors/overview":
+        return fulfillJson(route, { monitors: [], authoring_enabled: false });
       case "/v1/evidence/chart":
         return fulfillJson(route, !incremental ? evidence : released.evidence ? laterEvidence : []);
       default:

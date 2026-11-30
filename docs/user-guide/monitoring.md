@@ -904,9 +904,12 @@ require an exact match, and unknown units remain unknown.
 
 **Start monitoring** validates the graph and starts the monitor through the same
 preflight, reading claims, capacity checks and worker heartbeat as every other
-start. Progress stays visible across navigation and reload: **Recover start
-request** resumes an uncertain request, **Cancel start** stops it, and a failed
-start offers **Return to setup**. A rejected request keeps the setup editable.
+start. While it starts, an overlay covers the graph and settings with the current
+step (Check, Start, Connect, and Stop previous for an update). It stays across
+navigation and reload: **Recover start request** resumes an uncertain request,
+**Cancel** stops it, and a failed start names the problem and offers **Back to
+setup**; an issue in the list opens the step it concerns. A rejected request keeps
+the setup editable.
 
 A running monitor always displays its bound, immutable execution. Its
 arrangement can be saved independently. The live inspector shows one coherent

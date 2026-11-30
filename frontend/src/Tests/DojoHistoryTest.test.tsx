@@ -466,6 +466,19 @@ describe("the test panel", () => {
     expect(onChooseReadings).toHaveBeenCalledTimes(1);
   });
 
+  it("says on its overlay when a running test cannot be cancelled", async () => {
+    vi.mocked(dojoApi.importHistory).mockResolvedValue(copy);
+    vi.mocked(dojoApi.createRun).mockResolvedValue(run("run-1", "running", { points_read: 50 }));
+    vi.mocked(dojoApi.run).mockImplementation(() => new Promise<RunView>(() => {}));
+    vi.mocked(dojoApi.cancelRun).mockRejectedValue(new Error("The worker is unreachable."));
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Run test" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    // The page's own error is covered; the overlay states it where it can be read.
+    await waitFor(() => expect(screen.getAllByRole("alert").filter(alert => !alert.closest("[inert]"))
+      .map(alert => alert.textContent)).toEqual([expect.stringContaining("The worker is unreachable.")]));
+  });
+
   it("runs the test, shows how far it is and then what it found", async () => {
     vi.mocked(dojoApi.importHistory).mockResolvedValue(copy);
     vi.mocked(dojoApi.createRun).mockResolvedValue(run("run-1", "running", { points_read: 50 }));
@@ -479,7 +492,8 @@ describe("the test panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run test" }));
     const bar = await screen.findByRole("progressbar", { name: "Test progress" });
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
-    expect(screen.getByRole("status").textContent).toBe("Testing");
+    expect(screen.getByRole("status").textContent).toBe("Testing25 %");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     // The button that opens the panel keeps its word and fills a line instead.
     const opener = screen.getByRole("button", { name: "Test on history, testing 25 %" });
     expect(opener.textContent).toBe("Test on history, testing 25 %");

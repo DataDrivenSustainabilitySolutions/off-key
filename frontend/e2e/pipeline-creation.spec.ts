@@ -600,7 +600,7 @@ test("loads the saved template, saves an independent copy, and fits desktop and 
     const copy = await savePipelineTemplate(page, `Independent ${unique}`); ids.push(copy.id);
     expect(copy.draft).toEqual(latest.draft); expect(copy.id).not.toBe(source.id);
     expect(await (await page.request.get(`${endpoint}/${source.id}`, { headers })).json()).toEqual(latest);
-    await expect(page.getByRole("region", { name: "Monitoring setup progress", exact: true })).toHaveCount(0);
+    await expect(page.locator(".busy-overlay")).toHaveCount(0);
   } finally {
     await archivePipelines(page.request, headers, ids.map(id => `${endpoint}/${id}`));
   }

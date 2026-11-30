@@ -45,13 +45,6 @@
 .pl-reading-option > span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-body); }
 .pl-reading-option small { display: block; margin-top: 3px; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
 .pl-setup .pl-canvas-toolbar { padding: 4px 0; margin-top: 18px; }
-.pl-apply-status { padding: 18px 20px; margin-bottom: 16px; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--muted)); }
-.pl-apply-status-heading { display: flex; align-items: flex-start; gap: 12px; }
-.pl-apply-status-heading svg { flex-shrink: 0; margin-top: 2px; }
-.pl-apply-status h3 { font-size: var(--text-body); margin: 0; }
-.pl-apply-status p { font-size: var(--text-caption); line-height: 1.6; margin: 6px 0; }
-.pl-apply-status--error { border-color: color-mix(in srgb, #ef4444 35%, hsl(var(--border))); }
-.pl-apply-status .pl-actions { margin-top: 12px; }
 .pl-spin { animation: pl-spin 1s linear infinite; }
 @keyframes pl-spin { to { transform: rotate(360deg); } }
 .pl-dialog-overlay { position: fixed; inset: 0; z-index: 80; background: #0007; }

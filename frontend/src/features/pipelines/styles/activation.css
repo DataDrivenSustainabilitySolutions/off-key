@@ -34,3 +34,13 @@
 .pl-activation .pl-actions {
   margin-top: 16px;
 }
+
+/* The setup's progress has the card to itself: the overlay fills it. */
+.pl-activation-progress {
+  min-height: 240px;
+}
+.pl-activation-progress .busy-overlay {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties,
   type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
+import { BusyOverlay, type BusyState } from "@/components/BusyOverlay";
 import toast from "react-hot-toast";
 import { CircleCheck, CircleDashed, Plus, TriangleAlert, X } from "lucide-react";
 import type { PipelineCatalog, PipelineComponent } from "./contracts";
@@ -59,6 +60,8 @@ type Props = Omit<ComponentProps<typeof PipelineCanvas>,
   stage?: boolean;
   /** Sits above the toolbar on a stage, such as the service name and its actions. */
   header?: ReactNode;
+  /** Covers the canvas and settings of a stage while the service starts, and locks them. */
+  busy?: BusyState;
 };
 
 /** A phone holds a step's settings in a sheet, one part at a time; anything wider, in a drawer under the canvas. */
@@ -134,8 +137,9 @@ function useCoveredEdges(stage: boolean, canvas: RefObject<HTMLElement | null>, 
 /** One canvas-first workspace for creation, saved designs and running graphs. */
 export function PipelineWorkbench({
   catalog: offered, validation, settings, brief, test, testLabel, stepValues, actions, inspectorPanel, onInspectorPanelChange,
-  onUndo, onRedo, issuesRequest = 0, input, startup, validationError, onRetryValidation, stage = false, header, onPlace, ...props
+  onUndo, onRedo, issuesRequest = 0, input, startup, validationError, onRetryValidation, stage = false, header, busy, onPlace, ...props
 }: Props) {
+  const covered = stage && !!busy;
   // A step whose model lives in the forecast service is offered only where the deployment
   // has one; a design that is only shown asks when it holds such a step.
   const forecast = useForecastModels(props.readOnly
@@ -464,8 +468,9 @@ export function PipelineWorkbench({
     drawer ? " pl-stage--drawer" : ""}`}
     style={{ "--pl-covered-right": `${insets?.right ?? 0}px`, "--pl-covered-bottom": `${insets?.bottom ?? 0}px` } as CSSProperties}>
     <div className="pl-stage-top" ref={top}>{header}{tabs}{toolbar}</div>
-    <div className="pl-stage-canvas" ref={stageCanvas}>{canvas}</div>
-    <div className="pl-stage-body">{settingsContent}</div>
+    <div className="pl-stage-canvas" ref={stageCanvas} inert={covered}>{canvas}</div>
+    <div className="pl-stage-body" inert={covered}>{settingsContent}</div>
+    {covered && <div className="pl-stage-busy" aria-busy={(busy.tone ?? "busy") === "busy" || undefined}><BusyOverlay state={busy} /></div>}
     {detectorChoice}
     {blockDialog}
   </div>;

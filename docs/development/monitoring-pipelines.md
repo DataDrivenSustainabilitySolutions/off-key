@@ -301,7 +301,9 @@ The normal preflight, source claims, capacity checks, worker heartbeat and
 replacement controller are reused. Retrying the same request returns the same
 operation. The browser retains uncertain requests across navigation and reload;
 fields stay fixed until the start finishes or cancellation is acknowledged.
-An explicit rejection permits corrections; a failed operation offers Return to setup.
+An explicit rejection permits corrections; a failed operation offers Back to setup.
+Progress shows in the shared busy overlay (`components/BusyOverlay.tsx`), which covers
+the area being started and makes it inert instead of adding a box to the layout.
 
 Edit service opens its actual running definition, layout and bindings directly.
 Apply changes clearly explains interruption and fresh learning, then uses the same

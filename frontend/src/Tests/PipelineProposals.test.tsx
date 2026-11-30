@@ -225,7 +225,9 @@ describe("proposals", () => {
     await waitFor(() => expect(pipelinesApi.decideProposal).toHaveBeenCalledWith("p1", { status: "accepted" }));
     expect(pipelinesApi.apply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       display_name: "Pump vibration", bindings: { value: "current" }, replace_monitor_id: null, shadow: true }));
-    expect(screen.queryByRole("button", { name: "Decline Pump vibration" })).toBeNull();
+    // The start covers the proposal: its decisions stay in place, out of reach.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Decline Pump vibration" }).closest("[inert]")).toBeTruthy());
+    expect(screen.getByRole("listitem", { current: "step" }).textContent).toBe("Check");
     vi.mocked(pipelinesApi.activation).mockResolvedValue({ ...activation, phase: "succeeded" });
     await vi.advanceTimersByTimeAsync(5000);
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith("service"));

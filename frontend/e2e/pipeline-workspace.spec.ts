@@ -238,7 +238,7 @@ test.describe("visual pipeline real infrastructure", () => {
           name: "Monitor details",
           exact: true,
         });
-        const activationError = page.locator('.pl-apply-status--error');
+        const activationError = page.locator('.busy-overlay--error');
         await Promise.race([
           serviceDetails.waitFor({ state: "visible", timeout: 240_000 }),
           activationError

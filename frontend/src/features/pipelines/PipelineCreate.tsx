@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { useAuth } from "@/auth/AuthContext";
 import { getErrorMessage } from "@/lib/errors";
 import type { ActiveService } from "@/types/monitoring";
+import type { PipelineIssue } from "@/types/pipelines.generated";
 import { MonitoringTargetPicker } from "../workspace/MonitoringTargetPicker";
 import type { MonitoringTarget } from "@/domain/monitoring/serviceModel";
 import { sourceHref } from "@/domain/system/collectionRules";
@@ -26,7 +27,7 @@ import { PipelineSaveTemplate } from "./PipelineSaveTemplate";
 import { PipelineWorkbench, type InspectorPanel } from "./PipelineWorkbench";
 import { PipelineInputBindings } from "./PipelineInputBindings";
 import { PipelineReadingPicker } from "./PipelineReadingPicker";
-import { PipelineApplyStatus } from "./PipelineApplyStatus";
+import { applyBusyState } from "./applyOverlay";
 import { usePipelineApply } from "./applySession";
 import { bindingsReady, predecessorTarget, previousBindings, readingOwnedElsewhere, suggestBindings, suggestedTarget } from "./bindings";
 import { compareDesigns, comparisonSummary } from "./comparison";
@@ -128,18 +129,21 @@ export function PipelineCreate(props: PipelineSetupProps) {
     opensAtInput ? "component" : props.brief ? "brief" : props.tested && designTest ? "test" : null);
   const completed = useCallback((id: string) => { session.discard(initial()); onStarted(id); }, [initial, onStarted, session]);
   const apply = usePipelineApply(`${creationKey}:apply`, completed);
+  // What a failed start found stays marked after returning to the setup, until the design changes.
+  const [heldIssues, setHeldIssues] = useState<PipelineIssue[]>([]);
+  const returnToSetup = () => { setHeldIssues(apply.operation?.issues ?? []); apply.session.reset(); };
   const locked = !!apply.request || !!apply.operation;
   const canAuthor = props.canEdit && catalog.authoring_enabled && !initialDesign?.archived;
   const busy = saving || loadingTemplate || checking || locked;
   const graph = useGraphEditor({
     document: draft.document, components: catalog.components, readOnly: !canAuthor || locked || checking,
-    historyKey: `${creationKey}:history`, onChange: (document) => setDraft((previous) => ({ ...previous, document })),
+    historyKey: `${creationKey}:history`, onChange: (document) => { setHeldIssues([]); setDraft((previous) => ({ ...previous, document })); },
     onSelect: () => setInspectorPanel("component"), initialSelected: opensAtInput ? inputNode(draft.document) : undefined,
   });
   const { selected, select, fitRequest, validation, commit, add } = graph;
   const metadata = useGraphMetadata(draft.document.definition, canAuthor, selected);
   const compiledValidation = metadata.validation ?? validation;
-  const runtimeIssues = apply.operation?.issues ?? [];
+  const runtimeIssues = apply.operation?.issues ?? heldIssues;
   const displayedValidation = compiledValidation && runtimeIssues.length
     ? { ...compiledValidation, valid: false, issues: [...compiledValidation.issues, ...runtimeIssues] }
     : compiledValidation;
@@ -318,7 +322,7 @@ export function PipelineCreate(props: PipelineSetupProps) {
       {props.notice}
       {session.restored && dirty && <p className="pl-notice" role="status">Restored your unsaved setup from this browser tab.</p>}
       {error && <p className="pl-error" role="alert">{error}</p>}
-      <PipelineApplyStatus apply={apply} onInspect={id => { select(id); setInspectorPanel("component"); }} />
+      {apply.error && !apply.request && !apply.operationId && <p className="pl-error" role="alert">{apply.error}</p>}
       {waitingForRecording ? <p className="pl-warning" role="status">Waiting for recording settings to apply.
         {target && <> <Link to={recordingHref}>Review recording in Sources</Link></>}
       </p>
@@ -333,7 +337,8 @@ export function PipelineCreate(props: PipelineSetupProps) {
   </>;
   return <section className="pl-editor pl-setup" aria-label={initialDesign ? "Pipeline editor" : "Monitoring workbench"}>
     <LagReadingsContext.Provider value={lagReadings}>
-    <PipelineWorkbench stage header={header} catalog={catalog} document={draft.document} validation={displayedValidation} readOnly={!canAuthor || locked || checking}
+    <PipelineWorkbench stage header={header} busy={applyBusyState(apply,
+      { onReset: returnToSetup, onInspect: id => { select(id); setInspectorPanel("component"); } })} catalog={catalog} document={draft.document} validation={displayedValidation} readOnly={!canAuthor || locked || checking}
       inspectorPanel={inspectorPanel} onInspectorPanelChange={setInspectorPanel} input={inputStep} startup={startup}
       brief={props.brief && { label: props.brief.label,
         content: props.brief.content({ test: designTest ? () => setInspectorPanel("test") : undefined }) }}

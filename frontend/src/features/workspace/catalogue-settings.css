@@ -47,9 +47,8 @@
 .catalogue-settings-import p { margin: 0; color: var(--ex-muted); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .catalogue-settings-import .catalogue-settings-import-counts { color: var(--ex-ink); }
 .catalogue-settings-import-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
-.catalogue-settings-access,.catalogue-settings-status { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ex-muted); font-size: var(--text-caption); }
-.catalogue-settings-access > svg,.catalogue-settings-status > svg { flex-shrink: 0; margin-top: 2px; }
-.catalogue-settings-status { margin-top: 16px; }
+.catalogue-settings-access { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ex-muted); font-size: var(--text-caption); }
+.catalogue-settings-access > svg { flex-shrink: 0; margin-top: 2px; }
 .catalogue-settings-error { margin: 16px 0 0; padding: 10px 12px; border-radius: var(--radius-control); background: hsl(var(--destructive) / .08); color: hsl(var(--destructive)); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .catalogue-settings-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 14px 24px; border-top: 1px solid var(--ex-line); color: var(--ex-muted); font-size: var(--text-caption); }
 @media (max-width: 520px) {
@@ -62,3 +61,4 @@
   .catalogue-settings-footer { padding: 14px 18px; }
 }
 .catalogue-settings-feedback { margin: 0; padding: 12px 24px; border-top: 1px solid hsl(var(--border)); color: hsl(var(--primary)); font-size: var(--text-caption); }
+.catalogue-settings-files { --busy-overlay-surface: var(--card); }

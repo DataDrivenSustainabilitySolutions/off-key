@@ -299,13 +299,22 @@ async def get_storage(
 @live_router.get("/measurements", response_model=LiveMeasurements)
 async def list_live_measurements(
     after_sequence: int = Query(default=0, ge=0),
+    view_id: str | None = Query(
+        default=None,
+        pattern=r"^[0-9a-f]{32}$",
+        description="Only the readings of your own open view; omit to observe "
+        "every open view.",
+    ),
     user: User = Depends(current_member),
-    system: SystemService = Depends(get_system_service),
     live: SystemLiveService = Depends(get_live_service),
 ):
     """Latest values from open live views, after the given sequence number."""
-    await live.reconcile(await system.read())
-    return live.snapshot(after_sequence)
+    if view_id is None:
+        return live.snapshot(after_sequence)
+    try:
+        return live.read(user.id, view_id, after_sequence)
+    except LiveSessionError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
 
 
 @live_router.post("/views", response_model=LiveView)

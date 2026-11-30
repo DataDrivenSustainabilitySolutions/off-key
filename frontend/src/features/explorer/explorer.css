@@ -172,7 +172,7 @@ button.ex-disclosure:hover { color: var(--ex-ink); background: color-mix(in srgb
 .ex-history-ranges { display: inline-flex; gap: 2px; }
 .ex-preview-section-heading .ex-history-ranges button { min-height: 26px; min-width: 34px; padding: 0 8px; border-radius: var(--radius-control); justify-content: center; font-variant-numeric: tabular-nums; }
 .ex-preview-section-heading .ex-history-ranges button[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-active); font-weight: 550; }
-.ex-preview-section-heading .ex-history-view[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-active); font-weight: 550; }
+.ex-preview-section-heading .ex-history-view[aria-pressed="true"] { color: var(--ex-ink); background: var(--ex-active); }
 .ex-history-values { margin-top: 10px; color: var(--ex-muted); font-size: var(--text-caption); }
 .ex-history-values table { width: 100%; margin: 8px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ex-history-values th, .ex-history-values td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--ex-line); overflow-wrap: anywhere; }

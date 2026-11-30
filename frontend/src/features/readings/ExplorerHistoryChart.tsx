@@ -222,12 +222,12 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
       <div className="ex-history-heading">{latest}</div>
       <div className="ex-history-tools" role="group" aria-label="Chart controls">
         <MonitorViews monitors={monitors} value={service?.id ?? RAW_VIEW} onChange={setView} aimed={aimed} />
-        {numeric && <HistoryViewControls value={preference} onChange={setPreference} intervalMs={visibleHistory?.interval_ms} />}
         <button type="button" aria-label="Zoom in" title="Zoom in" disabled={!domain} onClick={() => zoom(0.5)}><Plus size={15} /></button>
         <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!inspection} onClick={() => zoom(2)}><Minus size={15} /></button>
         <button type="button" aria-label="Reset zoom" title="Reset zoom" disabled={!inspection} onClick={() => setInspection(undefined)}><RotateCcw size={14} /></button>
         <button type="button" aria-label="Show values" title="Show values" aria-pressed={valuesOpen} disabled={!visibleHistory?.points.length}
           onClick={() => setValuesOpen(open => !open)}><Table2 size={15} /></button>
+        {numeric && <HistoryViewControls value={preference} onChange={setPreference} intervalMs={visibleHistory?.interval_ms} />}
         <div className="ex-history-ranges" role="group" aria-label="Chart time range">
           {RANGE_PRESETS.map((preset) => <button key={preset.id} type="button" title={preset.title}
             aria-pressed={preset.id === range.id} onClick={() => { setRangeId(preset.id); setInspection(undefined); }}>

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Copy, Pin, Trash2 } from "lucide-react";
+import { Pin } from "lucide-react";
 import toast from "react-hot-toast";
 import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
@@ -78,8 +78,8 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
     <div className="mn-detail-header"><div><h1 aria-label={name}><InlineName value={name} editable={canEdit} onSave={onRename} ariaLabel="Rename monitor" /></h1>
       <small>{strategyName(service)}{service.model_type ? ` · ${modelName(service.model_type)}` : ""}{service.shadow ? " · Shadow run" : ""}</small></div>
       <div className="mn-detail-actions"><button className="mn-favourite ex-icon-button" aria-pressed={favourite} aria-label={favourite ? "Unpin monitor" : "Pin monitor"} onClick={onFavourite}><Pin size={17} /></button>
-        <ActionMenu label="Monitor actions" actions={[{ label: "Copy monitor ID", icon: Copy, onSelect: () => void copyId() },
-          ...(canEdit ? [{ label: removeLabel, icon: Trash2, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setConfirm(true); } }] : [])]} />
+        <ActionMenu label="Monitor actions" actions={[{ label: "Copy monitor ID", onSelect: () => void copyId() },
+          ...(canEdit ? [{ label: removeLabel, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setConfirm(true); } }] : [])]} />
       </div></div>
     {service.origin && <RationaleCard author={service.origin.author} authorKind={service.origin.author_kind}
       rationale={service.origin.rationale} history={service.origin.history} />}

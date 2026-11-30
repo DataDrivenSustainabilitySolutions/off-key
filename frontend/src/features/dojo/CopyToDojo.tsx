@@ -25,7 +25,7 @@ export function CopyToDojo({ scope, readings, compact = false }: {
   const trigger = compact
     ? <button type="button" className="ex-icon-button" aria-label="Copy to Dojo" title="Copy to Dojo"
       onClick={() => setOpen(true)}><FlaskConical size={17} /></button>
-    : <Button type="button" variant="outline" onClick={() => setOpen(true)}><FlaskConical className="h-4 w-4" />Copy to Dojo</Button>;
+    : <Button type="button" variant="outline" onClick={() => setOpen(true)}>Copy to Dojo</Button>;
   return <>
     {trigger}
     {open && <HistoryImportDialog open onOpenChange={setOpen} scope={scope} readings={readings}

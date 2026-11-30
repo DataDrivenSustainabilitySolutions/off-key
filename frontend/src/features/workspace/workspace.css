@@ -74,6 +74,7 @@
 .app-sidebar-category-toggle[aria-expanded="true"] .app-sidebar-chevron { transform: rotate(90deg); }
 .app-sidebar-catalogue { flex: 1 0 160px; }
 .app-sidebar-tool { flex-shrink: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); color: var(--ex-muted); }
+.app-sidebar-heading-row .app-sidebar-tool--text { width: auto; padding: 0 8px; font-size: var(--text-caption); color: var(--ex-muted); }
 .app-sidebar-tool:hover { color: var(--ex-ink); background: var(--ex-hover); }
 .app-sidebar-tool[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
 .app-sidebar-filter { display: flex; align-items: center; gap: 4px; margin: 0 8px 4px; padding: 0 0 0 8px; min-height: 28px; border-radius: var(--radius-control); background: var(--ex-active); font-size: var(--text-caption); }
@@ -103,6 +104,7 @@
   .app-sidebar-toggle { width: 44px; height: 44px; }
   .app-sidebar-item, .app-sidebar-category-toggle { min-height: 44px; }
   .app-sidebar-tool { width: 44px; height: 44px; }
+  .app-sidebar-heading-row .app-sidebar-tool--text { width: auto; }
   /* In the drawer the whole middle scrolls, so the catalogue keeps a usable height below saved items. */
   .app-sidebar-category { max-height: none; flex-shrink: 0; }
   .app-sidebar-catalogue { flex: 1 0 max(320px, 60dvh); }

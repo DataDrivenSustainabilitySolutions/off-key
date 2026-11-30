@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Play } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { useConfirm } from "@/hooks/use-confirm";
 import { getErrorMessage } from "@/lib/errors";
@@ -52,7 +51,7 @@ export function RunsPanel({ dataset, runs, labels, current, more, onRunsChange }
   return <div className="dj-section">
     <div className="dj-section-head">
       <h2>Runs</h2>
-      {can("use_dojo") && <button type="button" className="dj-primary" onClick={() => setCreating(true)}><Play size={15} />New run</button>}
+      {can("use_dojo") && <button type="button" className="dj-primary" onClick={() => setCreating(true)}>New run</button>}
     </div>
     {error && <p className="dj-error" role="alert">{error}</p>}
     {runs.length === 0 ? <p className="dj-help">No runs yet. Start one to see how a design does on this data.</p>

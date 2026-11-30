@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Play, Square } from "lucide-react";
 import toast from "react-hot-toast";
 import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
@@ -67,8 +66,8 @@ export function ShadowReview({ service, canEdit, onTakeLive, onStopped }: {
       {expected && <div><dt>The test said</dt><dd>{expected}</dd></div>}
     </dl>
     {canEdit && <div className="mn-shadow-actions">
-      <button type="button" className="mn-primary" onClick={onTakeLive}><Play size={14} aria-hidden="true" />Take live</button>
-      <button type="button" onClick={() => { setStopError(""); setConfirm(true); }}><Square size={13} aria-hidden="true" />Stop</button>
+      <button type="button" className="mn-primary" onClick={onTakeLive}>Take live</button>
+      <button type="button" onClick={() => { setStopError(""); setConfirm(true); }}>Stop</button>
     </div>}
     {canEdit && <p className="ex-muted mn-shadow-hint">Take live opens the Pipeline tab: choose Edit monitor and update it without Shadow run.</p>}
     <ConfirmDialog open={confirm} title="Stop the shadow run?" description="It stops recording. Its history and the alarms it held back stay."

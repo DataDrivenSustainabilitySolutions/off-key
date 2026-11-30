@@ -19,7 +19,6 @@
 .rp-heading-actions { gap: 6px; flex-shrink: 0; }
 .rp-heading-actions > button { color: var(--rp-muted); }
 .rp-heading-actions > button:hover { color: var(--rp-ink); }
-.rp-heading-actions [data-slot="button"][aria-label="Refresh"],
 .rp-heading-actions [data-slot="button"][aria-label="Delete anomaly"] { width: 32px; height: 32px; }
 .rp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; color: var(--rp-muted); font-size: var(--text-caption); line-height: 18px; }
 .rp-summary > span + span { border-left: 1px solid var(--rp-line); padding-left: 16px; }
@@ -103,10 +102,10 @@
 .rp-detail-heading .rp-back { grid-column: 1; grid-row: 1; }
 .rp-event-time { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; color: var(--rp-muted); font-size: var(--text-caption); }
 .rp-event-time span { color: hsl(var(--foreground) / .55); }
+.rp-event-time .rp-event-device { color: var(--rp-ink); font-weight: 500; }
 .rp-event-summary { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(230px, 1fr); gap: 16px 36px; padding: 20px 0; border-block: 1px solid var(--rp-line); }
 .rp-event-overview { min-width: 0; }
 .rp-event-strategy { color: var(--rp-muted); font-size: var(--text-caption); }
-.rp-event-summary h2 { margin-top: 3px; font-size: 17px; line-height: 24px; font-weight: 550; letter-spacing: -.015em; }
 .rp-explanation { max-width: 68ch; margin-top: 7px; font-size: 13px; line-height: 21px; color: var(--rp-muted); }
 .rp-event-signals { margin-top: 14px; gap: 6px 16px; }
 .rp-event-signals a { color: var(--rp-ink); }
@@ -194,7 +193,6 @@
   .rp-heading { align-items: flex-start; }
   .rp-summary { gap: 6px 12px; }
   .rp-summary > span + span { padding-left: 12px; }
-  .rp-heading-actions [data-slot="button"][aria-label="Refresh"],
   .rp-heading-actions [data-slot="button"][aria-label="Delete anomaly"] { width: 40px; height: 40px; }
   .rp-heading-actions > [data-slot="button"] { height: 40px; }
   .rp-heading-actions > [data-slot="button"]:not([aria-label]) { max-width: 140px; white-space: normal; font-size: var(--text-caption); }

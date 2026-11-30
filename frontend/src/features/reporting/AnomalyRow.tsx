@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, ArrowUpRight, Filter, Link2, Trash2 } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ActionMenu } from '@/components/ActionMenu';
 import { formatAnomalyValue, getAnomalyValueLabel, isProbabilityAnomalyValue, isSilenceAnomalyValue } from '@/lib/anomaly-semantics';
@@ -42,11 +42,11 @@ export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onD
       <span className="rp-result-label">{isProbabilityAnomalyValue(alarm.value_type) ? 'p' : isSilenceAnomalyValue(alarm.value_type) ? 'Quiet' : 'Score'}</span>{' '}
       <span className="rp-result-value">{formatAnomalyValue(alarm.value, alarm.value_type)}</span></span></td>
     <td className="rp-actions"><ActionMenu label={`Actions for ${device} at ${formatExactDateTime(alarm.timestamp)}`} actions={[
-      { label: 'Investigate anomaly', icon: Activity, onSelect: () => onNavigate(anomalyHref(alarm.alarm_id)) },
-      { label: 'Copy anomaly link', icon: Link2, onSelect: () => void copyAnomalyLink(alarm.alarm_id)
+      { label: 'Investigate anomaly', onSelect: () => onNavigate(anomalyHref(alarm.alarm_id)) },
+      { label: 'Copy anomaly link', onSelect: () => void copyAnomalyLink(alarm.alarm_id)
         .then(() => toast.success('Anomaly link copied')).catch(() => toast.error('The link could not be copied.')) },
-      ...(node ? [{ label: `Filter to ${device}`, icon: Filter, onSelect: () => onNavigate(selectedSourceHref('/anomalies', node)) }] : []),
-      ...(canDelete && !disabled ? [{ label: 'Delete anomaly', icon: Trash2, destructive: true, separated: true, onSelect: onDelete }] : []),
+      ...(node ? [{ label: `Filter to ${device}`, onSelect: () => onNavigate(selectedSourceHref('/anomalies', node)) }] : []),
+      ...(canDelete && !disabled ? [{ label: 'Delete anomaly', destructive: true, separated: true, onSelect: onDelete }] : []),
     ]} /></td>
   </tr>;
 }

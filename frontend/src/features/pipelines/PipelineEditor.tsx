@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { Archive, ArchiveRestore } from "lucide-react";
 import { ActionMenu } from "@/components/ActionMenu";
 import { getErrorMessage } from "@/lib/errors";
 import { pipelinesApi } from "./api";
@@ -49,7 +48,7 @@ export default function PipelineEditor(props: Props) {
   };
   const options = props.canEdit && props.catalog.authoring_enabled
     ? <ActionMenu label="Template options" actions={[{ label: pipeline.archived ? "Restore template" : "Archive template",
-      icon: pipeline.archived ? ArchiveRestore : Archive, destructive: !pipeline.archived, onSelect: () => void archive() }]} />
+      destructive: !pipeline.archived, onSelect: () => void archive() }]} />
     : undefined;
   return <PipelineCreate key={`${pipeline.id}:${props.revisionId ?? "draft"}:${props.sourceService?.id ?? ""}:${props.sourceService?.replace ? "replace" : "copy"}`}
     catalog={props.catalog} canEdit={props.canEdit} targets={props.targets} services={props.services} byStream={props.byStream}

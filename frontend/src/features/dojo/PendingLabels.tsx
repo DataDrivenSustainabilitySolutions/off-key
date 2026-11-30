@@ -1,6 +1,6 @@
 import { epochMilliseconds } from "@/lib/timestamps";
 import { useState } from "react";
-import { Check, Filter, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { DatasetView, LabelView, PendingLabelView } from "@/types/dojo.generated";
 import { formatInstant } from "./model";
 
@@ -51,7 +51,7 @@ export function PendingLabels({ dataset, labels, pending, userId, editable, busy
       {editable && pending.length > 1 && <span className="dj-suggestion-actions">
         <button type="button" className="dj-action" disabled={busy} onClick={() => onDismiss(pending)}><X size={15} />Dismiss all</button>
         {open.length > 1 && <button type="button" className="dj-action" disabled={busy} onClick={() => onAdd(open)}>
-          <Check size={15} />Add all as labels</button>}
+          Add all as labels</button>}
       </span>}
     </div>
     <p className="dj-help">Label everything where a condition holds, then check what it found before you add it. Agents
@@ -72,7 +72,7 @@ export function PendingLabels({ dataset, labels, pending, userId, editable, busy
         onChange={event => setJoinMinutes(event.target.value)} /></label>
       <label className="dj-field"><span>What it marks <small>(optional)</small></span><input maxLength={500} value={note}
         disabled={busy} placeholder="Overheating" onChange={event => setNote(event.target.value)} /></label>
-      <button type="submit" className="dj-primary" disabled={busy || !condition.trim()}><Filter size={15} />Find intervals</button>
+      <button type="submit" className="dj-primary" disabled={busy || !condition.trim()}>Find intervals</button>
     </form>}
     {editable && <p className="dj-help">Series: {names.join(", ")}. Combine comparisons with and, or and not, as in a Gate
       step. Each series keeps its last value until its next one.</p>}

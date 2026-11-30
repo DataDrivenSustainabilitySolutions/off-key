@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useAuth } from "@/auth/AuthContext";
-import { FileUp, FlaskConical, History, ListChecks, Trash2, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
@@ -103,11 +103,11 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
         <p>Try detection designs on data you already have, before they monitor anything.</p>
         {view === "datasets" && catalogueSelection}</div>
       {editable && (view === "datasets" ? <div className="dj-actions">
-        <button type="button" className="dj-action" onClick={() => setImporting("csv")}><FileUp size={15} />Upload CSV</button>
-        <button type="button" className="dj-action" onClick={() => setImporting("history")}><History size={15} />Copy recorded readings</button>
+        <button type="button" className="dj-action" onClick={() => setImporting("csv")}>Upload CSV</button>
+        <button type="button" className="dj-action" onClick={() => setImporting("history")}>Copy recorded readings</button>
       </div> : <div className="dj-actions">
-        <button type="button" className="dj-action" onClick={() => setImporting("benchmark")}><FlaskConical size={15} />Add public series</button>
-        <button type="button" className="dj-primary" disabled={!datasets?.length} onClick={() => setImporting("suite")}><ListChecks size={15} />New suite</button>
+        <button type="button" className="dj-action" onClick={() => setImporting("benchmark")}>Add public series</button>
+        <button type="button" className="dj-primary" disabled={!datasets?.length} onClick={() => setImporting("suite")}>New suite</button>
       </div>)}
     </header>
     <nav className="dj-mode" aria-label="Dojo view">
@@ -120,7 +120,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
       <strong>{chosen} selected</strong>
       <Button variant="ghost" size="sm" className="dj-clear-selection" aria-label="Clear selection" onClick={selection.clear}><X size={14} /></Button>
       <Button variant="default" size="sm" className="dj-delete-selected" onClick={() => void removeChosen()}>
-        <Trash2 size={14} />Delete selected</Button>
+        Delete selected</Button>
     </div>}
     {datasets === null && !error ? <p className="dj-loading" role="status">Loading…</p>
       : view === "datasets" ? own?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>

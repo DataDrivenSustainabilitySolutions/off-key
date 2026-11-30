@@ -1,5 +1,4 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { Circle, Plug, Plus, RotateCw, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { SystemLiveControls } from "./SystemLiveControls";
@@ -75,12 +74,12 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     const recorded = !!state || enabledReadings(document, runtime, id) > 0;
     const stop = <Button variant={canRetry(state) ? "ghost" : "outline"} size="sm" disabled={busy}
       title="Stop recording this broker. Stored history is kept." aria-label={`Stop recording ${label}`}
-      onClick={() => void recording.save(stopRecording(id, runtime))}><Square size={12} />{busy ? "Stopping…" : "Stop"}</Button>;
+      onClick={() => void recording.save(stopRecording(id, runtime))}>{busy ? "Stopping…" : "Stop"}</Button>;
     if (canRetry(state)) {
       const pending = !!reconnects[id]?.pending;
       return <><Button variant="outline" size="sm" disabled={pending} title="Retry the recording connection to this broker now"
         aria-label={`Reconnect recording for ${label}`} onClick={() => void retryBroker(id)}>
-        <RotateCw size={14} /><span className="source-broker-action-text">{pending ? "Reconnecting…" : "Reconnect recording"}</span></Button>{stop}</>;
+        {pending ? "Reconnecting…" : "Reconnect"}</Button>{stop}</>;
     }
     if (recorded) return stop;
     const polled = isPolled(id);
@@ -88,7 +87,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       ? `Ask this API every ${POLL_SECONDS} seconds and record its readings, also while you are signed out`
       : "Record every message from this broker, also while you are signed out"}
       aria-label={`Record ${label}`} onClick={() => void recording.save(startRecording(id, polled))}>
-      <Circle size={12} />{busy ? "Starting…" : "Record"}</Button>;
+      {busy ? "Starting…" : "Record"}</Button>;
   };
   const safeReturn = safeServiceReturn(params.get("returnTo"));
   const favouriteReading = !!selected && favourites.some(item => item.kind === "reading" && item.id === selected.objectId);
@@ -126,13 +125,13 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       {safeReturn !== "/" && <Link to={safeReturn}>Return to monitor setup</Link>}
       {selectedBroker && system.canEdit && canRetry(selectedState) && <Button variant="outline" size="sm"
         disabled={!!reconnects[selectedBroker]?.pending} title="Retry the recording connection to this broker now"
-        onClick={() => void retryBroker(selectedBroker)}><RotateCw size={14} />{reconnects[selectedBroker]?.pending ? "Reconnecting…" : "Reconnect recording"}</Button>}
+        onClick={() => void retryBroker(selectedBroker)}>{reconnects[selectedBroker]?.pending ? "Reconnecting…" : "Reconnect recording"}</Button>}
       {selected && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry} canStart={system.canEdit} canView={!!system.snapshot}
         disabled={system.saving} preview />}
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>
-        <Plug size={16} />{brokerChecks.running ? "Checking…" : "Check connections"}</Button>}
-      {system.canEdit && <Button variant="outline" onClick={() => openEditor("connection")}><Plus size={16} />Add broker</Button>}
+        {brokerChecks.running ? "Checking…" : "Check connections"}</Button>}
+      {system.canEdit && <Button variant="outline" onClick={() => openEditor("connection")}>Add broker</Button>}
     </div></div>
     {reconnectError && <p role="alert" className="ex-banner ex-error">{reconnectError}</p>}
     {system.error && <p role="alert" className="ex-banner ex-error">{system.error}<button onClick={() => void system.refreshRuntime()}>Retry</button></p>}

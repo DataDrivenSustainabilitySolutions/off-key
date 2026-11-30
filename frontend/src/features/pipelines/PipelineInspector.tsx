@@ -33,7 +33,6 @@ import { PipelineTime } from "./PipelineTime";
 import { apartField, combinedName, hasScope, isWarning, plural } from "./scope";
 import { componentFor, dataKinds, inputKind, outputKind, shownComponent, switchedOff } from "./semantics";
 import { switchOn } from "./stepSwitch";
-import { Power } from "lucide-react";
 import { CONDITION_STEPS, FORMULA_STEPS, FUSION_CHOICES, fusionChoice, stepFields } from "./steps";
 import type { HistoryMode } from "./types";
 import { LOCALE } from "@/lib/locale";
@@ -334,7 +333,7 @@ export function PipelineInspector({
         {!standsFor && " This deployment no longer offers the step, so it cannot run when it is switched on."}
       </p>
       {!readOnly && <button type="button" onClick={() => onChange(switchOn(document, [node.id]))}>
-        <Power size={15} aria-hidden="true" />Switch on</button>}
+        Switch on</button>}
       {nodeIssues}
     </>
   ) : (

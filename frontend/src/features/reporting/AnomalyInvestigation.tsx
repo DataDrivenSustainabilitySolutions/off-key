@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Copy, Link2, Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PageShell } from '@/components/DashboardLayout';
@@ -76,7 +76,7 @@ function EventView({ detail }: { detail: AlarmDetail }) {
         <p className="rp-event-time"><time dateTime={alarm.timestamp}>{formatExactDateTime(alarm.timestamp)}</time><span>{zone}</span></p>
       </div>
       <div className="rp-heading-actions">
-        <Button variant="outline" size="sm" aria-label="Copy anomaly link" onClick={copyLink}><Link2 size={14} />Copy link</Button>
+        <Button variant="outline" size="sm" aria-label="Copy anomaly link" onClick={copyLink}>Copy link</Button>
         {can('manage_alarms') && <Button variant="ghost" size="icon" aria-label="Delete anomaly" title="Delete anomaly" disabled={deletion.busy || deletion.pending}
           onClick={() => void deletion.prepare({ alarm_ids: [alarm.alarm_id] }, `${device} at ${formatExactDateTime(alarm.timestamp)}.`)}><Trash2 size={14} /></Button>}
       </div>
@@ -112,7 +112,7 @@ function EventView({ detail }: { detail: AlarmDetail }) {
       : <p role="status" className="rp-note">{signal ? 'This reading was not recorded as part of this anomaly.' : 'The involved readings are no longer available in the catalogue.'}</p>}
     <details className="rp-technical"><summary>Technical details</summary>
       <p className="rp-note">The anomaly ID identifies this stored anomaly in API requests and logs.</p>
-      <dl><div><dt>Anomaly ID</dt><dd><code>{alarm.alarm_id}</code><Button variant="ghost" size="sm" onClick={copyId}><Copy size={14} />Copy anomaly ID</Button></dd></div>
+      <dl><div><dt>Anomaly ID</dt><dd><code>{alarm.alarm_id}</code><Button variant="ghost" size="sm" onClick={copyId}>Copy anomaly ID</Button></dd></div>
         <div><dt>Recorded type</dt><dd><code>{alarm.alarm_type}</code></dd></div>
         <div><dt>Exact event time</dt><dd><code>{alarm.timestamp}</code></dd></div>
         <div><dt>Value type</dt><dd>{alarm.value_type ?? 'Not recorded'}</dd></div>

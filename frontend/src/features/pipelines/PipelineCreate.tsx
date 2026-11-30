@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LayoutGrid, Play, Redo2, RotateCcw, Undo2 } from "lucide-react";
+import { LayoutGrid, Redo2, RotateCcw, Undo2 } from "lucide-react";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { useConfirm } from "@/hooks/use-confirm";
 import { useDetailDocumentTitle } from "@/hooks/use-document-title";
@@ -312,7 +312,7 @@ export function PipelineCreate(props: PipelineSetupProps) {
         <div className="pl-setup-decide">
           {props.menu}
           {canAuthor && <button type="button" className="mn-primary" disabled={busy} onClick={() => void start()}>
-            <Play size={15} />{checking ? "Checking…" : `${replaceId ? "Update" : "Start"} ${draft.shadow ? "in shadow" : "monitoring"}`}</button>}
+            {checking ? "Checking…" : `${replaceId ? "Update" : "Start"} ${draft.shadow ? "in shadow" : "monitoring"}`}</button>}
         </div>
       </div>}
     </header>

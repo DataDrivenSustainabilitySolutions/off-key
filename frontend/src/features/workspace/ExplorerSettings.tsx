@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { Box, ChevronDown, Database, Download, Layers, LockKeyhole, Plus, Radio, Server, Upload } from "lucide-react";
+import { Box, ChevronDown, Database, Download, Layers, Plus, Radio, Server, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { MAX_SYSTEM_BYTES, parseSystemDocument } from "@/domain/system/systemDocument";
@@ -116,7 +116,7 @@ function ExplorerSettings({
             <p>{catalogueSummary(document)}</p>
           </div>
         </div>
-        {!canEdit && <p className="catalogue-settings-access"><LockKeyhole size={15} aria-hidden="true" />Editing is currently unavailable. You can still export the catalogue.</p>}
+        {!canEdit && <p className="catalogue-settings-access">Editing is currently unavailable. You can still export the catalogue.</p>}
 
         <section className="catalogue-settings-section" aria-label="Manage sources">
           <div className="catalogue-settings-section-heading">

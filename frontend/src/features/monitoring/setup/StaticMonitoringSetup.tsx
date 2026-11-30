@@ -5,13 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { ActiveService, ModelDefinition } from "@/types/monitoring";
-import {
-  Database,
-  LockKeyhole,
-  RadioTower,
-  Send,
-  ShieldCheck,
-} from "lucide-react";
+import { Database, LockKeyhole, RadioTower, ShieldCheck } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -128,7 +122,6 @@ export function StaticMonitoringSetup({
             onClick={() => void submit()}
             disabled={starting || loadingModels}
           >
-            <Send className="h-4 w-4" />
             {starting ? "Starting..." : "Start monitoring"}
           </Button>
         }

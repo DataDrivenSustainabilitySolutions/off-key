@@ -1,7 +1,7 @@
 import { epochMilliseconds } from "@/lib/timestamps";
 import { useAuth } from "@/auth/AuthContext";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Tag, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useConfirm } from "@/hooks/use-confirm";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetView, LabelSuggestion, LabelView, PendingLabelView } from "@/types/dojo.generated";
@@ -114,7 +114,7 @@ export function LabelsPanel({ dataset, labels, onLabelsChange }: {
           {item.name}{item.unit ? ` (${item.unit})` : ""}</label>)}
       </div>}
       {editable && <button type="button" className="dj-action" aria-pressed={marking} disabled={busy}
-        onClick={() => setMarking(on => !on)}><Tag size={15} />{marking ? "Drag across the chart…" : "Mark in the chart"}</button>}
+        onClick={() => setMarking(on => !on)}>{marking ? "Drag across the chart…" : "Mark in the chart"}</button>}
     </div>
     {loadError && <p className="ex-banner ex-error" role="alert">{loadError}</p>}
     {loading && <p className="dj-loading" role="status">Loading values…</p>}

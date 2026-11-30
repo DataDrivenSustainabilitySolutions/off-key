@@ -554,7 +554,6 @@ describe("hierarchical explorer workspace", () => {
   it("opens a generic entity from its stable-ID directory link and clears the link when selecting a reading", async () => {
     mount("/?entity=station");
     expect(await screen.findByRole("region", { name: "Device preview" })).toBeTruthy();
-    expect(screen.getByText("Device ID").nextElementSibling?.textContent).toBe("station");
     expect(screen.getByTestId("location").textContent).toBe("?entity=station");
     fireEvent.click(await screen.findByRole("button", { name: "Expand weather" }));
     fireEvent.click(await screen.findByRole("button", { name: "Air temperature, preview" }));

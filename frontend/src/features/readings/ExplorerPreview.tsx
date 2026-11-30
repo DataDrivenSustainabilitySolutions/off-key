@@ -187,12 +187,11 @@ export default function ExplorerPreview({
     {broker && <><dl><dt>Protocol</dt><dd>{broker.protocol === "http" ? "HTTP" : `MQTT · ${broker.transport === "websocket" ? "WebSocket" : "TCP"}`}</dd>
       <dt>TLS</dt><dd>{broker.tls ? "Enabled" : "Disabled"}</dd>
     </dl><Binding label="Endpoint" value={`${broker.host}:${broker.port}`} />
-      {broker.websocket_path && <Binding label="WebSocket path" value={broker.websocket_path} />}
-      <Binding label="Broker ID" value={broker.id} /></>}
+      {broker.websocket_path && <Binding label="WebSocket path" value={broker.websocket_path} />}</>}
     {entity && <><dl><dt>Kind</dt><dd>{entity.kind}</dd>
       <dt>Brokers</dt><dd>{entityBrokers.join(", ") || "Unassigned"}</dd>
       {entity.parent_id && <><dt>Parent device</dt><dd>{entitiesById.get(entity.parent_id)?.label ?? entity.parent_id}</dd></>}
-    </dl><Binding label="Device ID" value={entity.id} /></>}
+    </dl></>}
     {(stream?.topic ?? node.topic) !== undefined && <Binding key={stream?.topic ?? node.topic}
       label={polled ? "Request path" : stream || related.length > 0 ? "MQTT topic" : "Topic path"} value={(stream?.topic ?? node.topic)!} />}
     {stream?.payload_pointer && <Binding key={stream.payload_pointer} label="Payload field" value={stream.payload_pointer} />}

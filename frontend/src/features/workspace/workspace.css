@@ -64,7 +64,6 @@
 .app-sidebar-category-toggle { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 8px; padding: 0 8px; border-radius: var(--radius-control); text-align: left; }
 .app-sidebar-category-toggle:hover { background: var(--ex-hover); }
 .app-sidebar-category-toggle > .app-sidebar-heading { flex: 1; }
-.app-sidebar-count { color: var(--ex-muted); font-size: var(--text-caption); }
 .app-sidebar-chevron { color: var(--ex-muted); transition: transform 120ms ease; }
 .app-sidebar-category-toggle[aria-expanded="true"] .app-sidebar-chevron { transform: rotate(90deg); }
 .app-sidebar-catalogue { flex: 1 0 160px; }

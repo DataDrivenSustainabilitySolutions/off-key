@@ -15,7 +15,7 @@ test("changes appearance without replacing the workspace and follows the device 
   const originalSearch = await search.elementHandle();
   const location = page.url();
   const dialog = await openSettings(page);
-  await expect(dialog.getByRole("button", { name: "Preferences", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(dialog.getByRole("button", { name: "Appearance", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(dialog.getByText("Collection diagnostics", { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("radio")).toHaveCount(3);
   // The overlay is addressable but leaves the page's own address alone.
@@ -123,7 +123,7 @@ test("shows real system diagnostics above the current page and keeps old links w
   expect((await nextStorage).ok()).toBe(true);
 
   // Switching sections replaces the address, so one Back returns to Reporting.
-  await dialog.getByRole("button", { name: "Preferences", exact: true }).click();
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Appearance", exact: true, level: 2 })).toBeVisible();
   await expect(page).toHaveURL(/\/anomalies\?settings=preferences$/);
   await page.goBack();

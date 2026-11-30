@@ -72,8 +72,8 @@ function EventView({ detail }: { detail: AlarmDetail }) {
     <header className="rp-detail-heading">
       <Link to={back} className="rp-back" aria-label="Back to reporting"><ArrowLeft size={13} />Reporting</Link>
       <div className="rp-detail-title">
-        <h1 className="app-page-title">{device}</h1>
-        <p className="rp-event-time"><time dateTime={alarm.timestamp}>{formatExactDateTime(alarm.timestamp)}</time><span>{zone}</span></p>
+        <h1 className="app-page-title">{description.title}</h1>
+        <p className="rp-event-time"><span className="rp-event-device">{device}</span><time dateTime={alarm.timestamp}>{formatExactDateTime(alarm.timestamp)}</time><span>{zone}</span></p>
       </div>
       <div className="rp-heading-actions">
         <Button variant="outline" size="sm" aria-label="Copy anomaly link" onClick={copyLink}>Copy link</Button>
@@ -84,7 +84,6 @@ function EventView({ detail }: { detail: AlarmDetail }) {
     <section className="rp-event-summary" aria-label="Anomaly summary">
       <div className="rp-event-overview">
         <span className="rp-event-strategy">{description.strategy}</span>
-        <h2>{description.title}</h2>
         <p className="rp-explanation">{description.explanation}</p>
         <div className="rp-reading-links rp-event-signals" aria-label="Involved readings">{alarm.reading_ids.map(id => <Link key={id}
           aria-current={signal === id ? 'page' : undefined} state={{ reportingReturn: back }} to={anomalyHref(alarm.alarm_id, id)}>{alarm.reading_labels[id] ?? id}</Link>)}</div>
@@ -103,7 +102,6 @@ function EventView({ detail }: { detail: AlarmDetail }) {
       {!evidence && <p className="rp-note">Detailed detector evidence is unavailable for this event. It may have expired, or this event was recorded without it.</p>}
       {evidence && !triggers.length && <p className="rp-note">The exact triggering statistic was not recorded with this evidence.</p>}
       {!!evidence?.detector_results?.length && <details className="rp-technical"><summary>Detector contributions</summary>
-        <p className="rp-note">Scores describe each detector's result, not individual sensor causation.</p>
         <dl>{evidence.detector_results.map(detector => <div key={detector.detector_id}><dt>{detector.detector_id}</dt>
           <dd>Score {evidenceNumber(detector.score)} · surprise {evidenceNumber(detector.surprise)}</dd></div>)}</dl>
       </details>}
@@ -111,7 +109,6 @@ function EventView({ detail }: { detail: AlarmDetail }) {
     {selectedIds.length ? <EventCharts key={`${alarm.alarm_id}:${signal ?? ''}`} detail={detail} ids={selectedIds} />
       : <p role="status" className="rp-note">{signal ? 'This reading was not recorded as part of this anomaly.' : 'The involved readings are no longer available in the catalogue.'}</p>}
     <details className="rp-technical"><summary>Technical details</summary>
-      <p className="rp-note">The anomaly ID identifies this stored anomaly in API requests and logs.</p>
       <dl><div><dt>Anomaly ID</dt><dd><code>{alarm.alarm_id}</code><Button variant="ghost" size="sm" onClick={copyId}>Copy anomaly ID</Button></dd></div>
         <div><dt>Recorded type</dt><dd><code>{alarm.alarm_type}</code></dd></div>
         <div><dt>Exact event time</dt><dd><code>{alarm.timestamp}</code></dd></div>

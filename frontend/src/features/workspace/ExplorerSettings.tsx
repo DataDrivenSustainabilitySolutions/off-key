@@ -117,7 +117,6 @@ function ExplorerSettings({
             <Button type="button" variant="outline" disabled={disabled} onClick={() => void exportFile()}><Download aria-hidden="true" />Export JSON</Button>
             <Button type="button" variant="outline" disabled={!canEdit || disabled} onClick={() => fileInput.current?.click()}><Upload aria-hidden="true" />Import JSON</Button>
           </div>
-          <p className="catalogue-settings-hint">Import limit is 1 MiB.</p>
           <input ref={fileInput} type="file" hidden disabled={!canEdit || disabled} accept=".json,application/json" aria-label="Catalogue file"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -136,7 +135,7 @@ function ExplorerSettings({
           <BusyOverlay state={filesBusy} />
         </section>
       </div>
-      <footer className="catalogue-settings-footer"><span>Shared across your workspace</span><span>Revision {revision}</span></footer>
+      <footer className="catalogue-settings-footer"><span>Shared across your workspace</span></footer>
     </div>
   );
 }

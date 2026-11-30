@@ -17,7 +17,9 @@ export async function dropPipelineComponent(page: Page, component: string, nodeI
   });
   // The page's header and toolbar float over the top of the canvas; drop below them.
   const covered = await page.locator(".pl-stage-top").evaluate((element) => element.getBoundingClientRect().bottom);
-  const target = { x: 163, y: Math.max(127, Math.ceil(covered - bounds.y) + 127) };
+  // The tool strip covers the canvas's left edge; drop to its right.
+  const strip = await canvas.locator(".pl-tool-strip").first().evaluate((element) => element.getBoundingClientRect().right);
+  const target = { x: Math.max(163, Math.ceil(strip - bounds.x) + 163), y: Math.max(127, Math.ceil(covered - bounds.y) + 127) };
   // Drag events can round fractional screen coordinates. Measure the actual
   // pointer delivered to the canvas rather than assuming the requested target.
   await canvas.evaluate((element) => {

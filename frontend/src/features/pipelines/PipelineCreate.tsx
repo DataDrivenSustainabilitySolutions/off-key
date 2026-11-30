@@ -281,9 +281,8 @@ export function PipelineCreate(props: PipelineSetupProps) {
     </div>
   </div>;
   // One line names the service: where it sits, its name and what it monitors.
-  const header = <>
-    <header className="pl-header pl-setup-header">
-      <div className="pl-setup-identity">
+  const header = {
+    title: <div className="pl-setup-identity">
         <Breadcrumb disabled={busy} steps={[{ label: props.backLabel ?? "Monitoring", onClick: props.onBack }]}
           current={replaceId ? "Update monitor" : initialDesign ? initialDesign.name : "New monitor"} />
         <h1 className="ex-sr-only">{title}</h1>
@@ -292,11 +291,11 @@ export function PipelineCreate(props: PipelineSetupProps) {
           value={draft.name} onChange={(event) => setDraft((previous) => ({ ...previous, name: event.target.value }))} />
         <button type="button" className="pl-setup-input" aria-label={target ? `Input: ${target.label}, ${readingCount}` : "Input: choose readings"}
           title="Choose readings" onClick={openInput}>
-          {target ? `${target.label} · ${readingCount}` : "Choose readings"}
+          {target ? <><span className="pl-setup-input-source">{target.label}</span><span>{`\u00a0· ${readingCount}`}</span></> : "Choose readings"}
         </button>
         {attempted && !draft.name.trim() && <small className="pl-field-error" id="pl-name-error">Enter a monitor name.</small>}
-      </div>
-      {(canAuthor || props.menu) && <div className="pl-actions pl-setup-actions">
+      </div>,
+    actions: (canAuthor || props.menu) && <div className="pl-actions pl-setup-actions">
         {canAuthor && <>
           <PipelineTemplateMenu catalog={catalog} disabled={busy} onLoading={setLoadingTemplate} onManage={props.onManage} onLoad={load}
             onOpenFile={(file) => void openFile(file)}
@@ -316,9 +315,8 @@ export function PipelineCreate(props: PipelineSetupProps) {
           {canAuthor && <button type="button" className="mn-primary" disabled={busy} onClick={() => void start()}>
             {checking ? "Checking…" : `${replaceId ? "Update" : "Start"} ${draft.shadow ? "in shadow" : "monitoring"}`}</button>}
         </div>
-      </div>}
-    </header>
-    <div className="pl-setup-notices">
+      </div>,
+    notices: <div className="pl-setup-notices">
       {!canAuthor && <p className="pl-warning" role="status">{initialDesign?.archived ? "This template is archived. Restore it from the template library to edit it."
         : props.canEdit ? "Monitoring configuration is disabled for this deployment." : "Configuring monitors needs the Manage monitors permission."}</p>}
       {props.notice}
@@ -335,8 +333,8 @@ export function PipelineCreate(props: PipelineSetupProps) {
       {props.activationBlocked && !locked && <p className="pl-warning" role="status">{props.activationBlocked}</p>}
       {replaceId && !locked && <p className="pl-warning">Updating replaces “{replaceService?.display_name ?? "the selected monitor"}”. Monitoring pauses briefly and learning restarts. History is kept.
         {differs && <span className="pl-compared">Compared with what runs now: {differs}</span>}</p>}
-    </div>
-  </>;
+    </div>,
+  };
   return <section className="pl-editor pl-setup" aria-label={initialDesign ? "Pipeline editor" : "Monitoring workbench"}>
     <LagReadingsContext.Provider value={lagReadings}>
     <PipelineWorkbench stage header={header} busy={applyBusyState(apply,
@@ -350,11 +348,13 @@ export function PipelineCreate(props: PipelineSetupProps) {
       onBeginMove={graph.beginMove} onUndo={graph.undo} onRedo={graph.redo} issuesRequest={issuesRequest}
       onOpenFile={(file) => void openFile(file)}
       actions={canAuthor && !locked && <>
-        <button type="button" disabled={!graph.canUndo} aria-label="Undo graph change" title={`Undo (${SHORTCUTS.undo.label})`} onClick={graph.undo}><Undo2 size={15} /></button>
-        <button type="button" disabled={!graph.canRedo} aria-label="Redo graph change" title={`Redo (${SHORTCUTS.redo.label})`} onClick={graph.redo}><Redo2 size={15} /></button>
-        <button type="button" disabled={arranging} aria-label="Arrange" onClick={() => void arrange()}>
+        <button type="button" className="react-flow__controls-button pl-tool-edit" disabled={!graph.canUndo} aria-label="Undo graph change" title={`Undo (${SHORTCUTS.undo.label})`} onClick={graph.undo}><Undo2 size={15} /></button>
+        <button type="button" className="react-flow__controls-button pl-tool-edit" disabled={!graph.canRedo} aria-label="Redo graph change" title={`Redo (${SHORTCUTS.redo.label})`} onClick={graph.redo}><Redo2 size={15} /></button>
+        <button type="button" className="react-flow__controls-button pl-tool-edit" disabled={arranging} aria-label="Arrange" title="Arrange"
+          onClick={() => void arrange()}>
           <LayoutGrid size={15} aria-hidden="true" /><span className="pl-label-wide">Arrange</span></button>
-        {dirty && <button type="button" aria-label="Reset" title="Reset to the initial configuration" onClick={async () => {
+        {dirty && <button type="button" className="react-flow__controls-button pl-tool-edit" aria-label="Reset"
+          title="Reset to the initial configuration" onClick={async () => {
           if (!await confirm({ title: "Discard this setup?", description: "Your changes to this flow are cleared and the setup starts again.",
             confirmLabel: "Discard and start again", destructive: true })) return;
           const fresh = initial();

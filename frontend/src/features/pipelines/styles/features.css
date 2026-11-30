@@ -1,18 +1,18 @@
 /* The Graph and Features switch sits with the editing actions. */
-.pl-canvas-toolbar .pl-view-switch {
+.pl-view-switch {
   display: inline-grid;
   grid-template-columns: repeat(2, auto);
   padding: 2px;
   gap: 2px;
 }
-.pl-canvas-toolbar .pl-view-switch button {
+.pl-view-switch button {
   border: 0;
   border-radius: var(--radius);
   padding: 5px 10px;
   background: transparent;
   color: hsl(var(--muted-foreground));
 }
-.pl-canvas-toolbar .pl-view-switch button[aria-pressed="true"] {
+.pl-view-switch button[aria-pressed="true"] {
   background: hsl(var(--card));
   color: hsl(var(--foreground));
   font-weight: 500;

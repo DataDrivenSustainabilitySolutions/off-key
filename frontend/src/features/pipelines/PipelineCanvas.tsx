@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   Controls,
   ControlButton,
@@ -11,7 +11,7 @@ import {
   type OnConnectEnd,
   type ReactFlowInstance,
 } from "@xyflow/react";
-import { LocateFixed, Magnet } from "lucide-react";
+import { LocateFixed, Magnet, Wrench } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import type { StepChange } from "./comparison";
 import type { PipelineBlock, PipelineComponent, PipelineValidation } from "./contracts";
@@ -62,9 +62,9 @@ const edgeTypes = { pipeline: PipelineEdge };
 
 /** Fit padding that keeps the graph clear of floating controls, plus a margin of room. */
 function fitPadding(covered: CoveredEdges | undefined, room: number, fallback: number) {
-  if (!covered?.top && !covered?.right && !covered?.bottom) return fallback;
+  if (!covered?.top && !covered?.right && !covered?.bottom && !covered?.left) return fallback;
   const side = (edge = 0) => `${edge + room}px` as const;
-  return { top: side(covered.top), right: side(covered.right), bottom: side(covered.bottom), left: side() };
+  return { top: side(covered.top), right: side(covered.right), bottom: side(covered.bottom), left: side(covered.left) };
 }
 
 /** Shift, Cmd or Ctrl held: a click adds a step to the others instead of choosing it alone. */
@@ -100,6 +100,8 @@ type Props = {
   onBeginMove?: () => void;
   /** Edges that the settings cover; fitting and revealing keep cards out from under them. */
   insets?: CoveredEdges;
+  /** Editing tools, such as adding a step and undo, set at the head of the canvas's tool strip. */
+  tools?: ReactNode;
   /** A card's menu asks for that step's settings. */
   onConfigure?: (id: string) => void;
   /** Offers the place a design without a detector keeps for one; called with the element to open a choice at. */
@@ -142,6 +144,7 @@ export default function PipelineCanvas({
   onAdd,
   onBeginMove,
   insets,
+  tools,
   onConfigure,
   onChooseDetector,
   onOpenFile,
@@ -154,6 +157,7 @@ export default function PipelineCanvas({
   const [renaming, setRenaming] = useState<string>();
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [flow, setFlow] = useState<ReactFlowInstance<CanvasNode>>();
   const [zoom, setZoom] = useState(1);
   const [connecting, setConnecting] = useState<OnConnectStartParams>();
@@ -418,7 +422,7 @@ export default function PipelineCanvas({
   const aimOnScreen = () => {
     const box = surface.current?.getBoundingClientRect();
     return pointer.current ?? (box ? {
-      x: (box.left + box.right - (insets?.right ?? 0)) / 2,
+      x: (box.left + (insets?.left ?? 0) + box.right - (insets?.right ?? 0)) / 2,
       y: (box.top + (insets?.top ?? 0) + box.bottom - (insets?.bottom ?? 0)) / 2,
     } : { x: 0, y: 0 });
   };
@@ -900,7 +904,23 @@ export default function PipelineCanvas({
             onMenu={(event, id) => contextMenuAt(event, { kind: "note", id })} />}
           {slot && onChooseDetector && <PipelineDetectorSlot slot={slot} after={corner(slot.after)} before={corner(slot.before)}
             onChoose={onChooseDetector} />}
-          <Controls showInteractive={false} orientation="horizontal" fitViewOptions={{ padding: fitAllPadding }}>
+          <Controls className={`pl-tool-strip${toolsOpen ? " is-open" : ""}`} position="top-left" showInteractive={false} orientation="vertical"
+            fitViewOptions={{ padding: fitAllPadding }} aria-label="Canvas tools">
+            {/* A phone keeps the strip folded behind one button, so the small canvas stays clear. */}
+            <ControlButton className="pl-tool-toggle" aria-expanded={toolsOpen} onClick={() => setToolsOpen((open) => !open)}>
+              <Wrench size={16} aria-hidden="true" />Tools
+            </ControlButton>
+            {tools}
+            {(layoutEditable || !readOnly) && <ControlButton
+              className="pl-tool-edit"
+              aria-label="Snap to grid"
+              aria-pressed={snapToGrid}
+              title={`Snap to grid: ${snapToGrid ? "on" : "off"}`}
+              onClick={() => setSnapToGrid((value) => !value)}
+            >
+              <Magnet size={16} />
+            </ControlButton>}
+            {(tools || layoutEditable || !readOnly) && <span className="pl-tool-divider" aria-hidden="true" />}
             <ControlButton
               className="pl-canvas-scale"
               aria-label="Readable size"
@@ -909,15 +929,8 @@ export default function PipelineCanvas({
             >
               {Math.round(zoom * 100)}%
             </ControlButton>
-            {(layoutEditable || !readOnly) && <ControlButton
-              aria-label="Snap to grid"
-              aria-pressed={snapToGrid}
-              title={`Snap to grid: ${snapToGrid ? "on" : "off"}`}
-              onClick={() => setSnapToGrid((value) => !value)}
-            >
-              <Magnet size={16} />
-            </ControlButton>}
             <ControlButton
+              className="pl-tool-locate"
               aria-label="Locate selected component"
               title="Locate selected component"
               disabled={!selection.length || !flow}

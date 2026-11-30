@@ -58,8 +58,8 @@ type Props = Omit<ComponentProps<typeof PipelineCanvas>,
   onRetryValidation?: () => void;
   /** Fills its container: a header bar, the canvas below it and settings docked at its right edge. */
   stage?: boolean;
-  /** Sits above the toolbar on a stage, such as the service name and its actions. */
-  header?: ReactNode;
+  /** A stage's one bar: the service's name on the left, its actions on the right and notices under the bar. */
+  header?: { title: ReactNode; actions?: ReactNode; notices?: ReactNode };
   /** Covers the canvas and settings of a stage while the service starts, and locks them. */
   busy?: BusyState;
 };
@@ -73,13 +73,29 @@ const watchPhone = (listener: () => void) => {
   return () => media.removeEventListener("change", listener);
 };
 /** How tall the drawer opens, and how far it can be pulled, in pixels. */
-const DRAWER = { initial: 340, min: 200, max: 720, step: 24 } as const;
+const DRAWER = { initial: 300, min: 200, max: 720, step: 24 } as const;
+/** Where the browser keeps the height the drawer was last pulled to. */
+const DRAWER_KEY = "pipeline-drawer-height";
+const keptHeight = () => {
+  try {
+    const kept = Number(localStorage.getItem(DRAWER_KEY));
+    return kept >= DRAWER.min && kept <= DRAWER.max ? kept : DRAWER.initial;
+  } catch {
+    return DRAWER.initial;
+  }
+};
+/** How wide the canvas's tool strip stands at its left edge; fitting keeps cards clear of it. */
+const TOOL_STRIP = 80;
 
-/** The step settings' height under the canvas, which the grip at their top changes by pointer or keyboard. */
+/** The settings' height under the canvas, which the grip at their top changes by pointer or keyboard. */
 function useDrawerHeight() {
-  const [height, setHeight] = useState<number>(DRAWER.initial);
+  const [height, setHeight] = useState<number>(keptHeight);
   const pull = useRef<{ y: number; height: number }>(undefined);
-  const set = (next: number) => setHeight(Math.round(Math.min(DRAWER.max, Math.max(DRAWER.min, next))));
+  const set = (next: number) => {
+    const kept = Math.round(Math.min(DRAWER.max, Math.max(DRAWER.min, next)));
+    setHeight(kept);
+    try { localStorage.setItem(DRAWER_KEY, String(kept)); } catch { /* The height is only a convenience. */ }
+  };
   const grip = {
     role: "separator", "aria-orientation": "horizontal", "aria-label": "Resize step settings", tabIndex: 0,
     "aria-valuemin": DRAWER.min, "aria-valuemax": DRAWER.max, "aria-valuenow": height,
@@ -102,9 +118,25 @@ function useDrawerHeight() {
   return { height, grip };
 }
 
-/** How far a stage's header and settings reach over its canvas, in pixels. */
+/** An element's width, kept as it changes. */
+function useWidth(element: RefObject<HTMLElement | null>, watch: boolean) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const target = element.current;
+    if (!watch || !target) return;
+    const measure = () => setWidth(Math.round(target.getBoundingClientRect().width));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [element, watch]);
+  return width;
+}
+
+/** How far a stage's header, side panel and bottom dock reach over its canvas, in pixels. */
 function useCoveredEdges(stage: boolean, canvas: RefObject<HTMLElement | null>, top: RefObject<HTMLElement | null>,
-  panel: RefObject<HTMLElement | null>, open: boolean) {
+  side: RefObject<HTMLElement | null>, dock: RefObject<HTMLElement | null>, open: unknown) {
   const [covered, setCovered] = useState<CoveredEdges>();
   useLayoutEffect(() => {
     if (!stage) return;
@@ -113,14 +145,14 @@ function useCoveredEdges(stage: boolean, canvas: RefObject<HTMLElement | null>, 
       const header = top.current?.getBoundingClientRect();
       // On a phone a brief is read in place of the canvas: a canvas that is not shown keeps clear of nothing.
       const shown = !!canvas.current && getComputedStyle(canvas.current).visibility !== "hidden";
-      const settings = open && shown ? panel.current?.getBoundingClientRect() : undefined;
+      const beside = shown ? side.current?.getBoundingClientRect() : undefined;
+      const below = shown ? dock.current?.getBoundingClientRect() : undefined;
       if (!area || !header) return;
-      // Beside the canvas the settings cover its right edge; as a bottom sheet, its bottom.
-      const side = !!settings?.width && settings.left > area.left + 1;
+      // A panel beside the canvas covers its right edge; the dock under it, its bottom.
       const next = {
         top: Math.max(0, Math.round(header.bottom - area.top)),
-        right: side ? Math.max(0, Math.round(area.right - settings.left)) : 0,
-        bottom: settings?.height && !side ? Math.max(0, Math.round(area.bottom - settings.top)) : 0,
+        right: beside?.width && beside.left > area.left + 1 ? Math.max(0, Math.round(area.right - beside.left)) : 0,
+        bottom: below?.height ? Math.max(0, Math.round(area.bottom - below.top)) : 0,
       };
       setCovered((previous) => previous?.top === next.top && previous.right === next.right
         && previous.bottom === next.bottom ? previous : next);
@@ -128,9 +160,9 @@ function useCoveredEdges(stage: boolean, canvas: RefObject<HTMLElement | null>, 
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
-    for (const element of [canvas.current, top.current, panel.current]) if (element) observer.observe(element);
+    for (const element of [canvas.current, top.current, side.current, dock.current]) if (element) observer.observe(element);
     return () => observer.disconnect();
-  }, [stage, canvas, top, panel, open]);
+  }, [stage, canvas, top, side, dock, open]);
   return covered;
 }
 
@@ -203,10 +235,17 @@ export function PipelineWorkbench({
   const menu = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const settingsPanel = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const stageCanvas = useRef<HTMLDivElement>(null);
-  const insets = useCoveredEdges(stage, stageCanvas, top, settingsPanel, !!panel);
   const phone = useSyncExternalStore(watchPhone, onPhone, () => false);
-  const drawer = panel === "component" && !phone;
+  // On a stage every panel but a brief opens under the canvas, where the tabs that switch them stay.
+  const drawer = !phone && (stage ? !!panel && panel !== "brief" : panel === "component");
+  // Every panel but a brief opens in the dock under a stage's canvas, beside the tabs that switch them.
+  const docked = stage && !!panel && panel !== "brief";
+  const tabsBox = useRef<HTMLDivElement>(null);
+  const tabsWidth = useWidth(tabsBox, stage);
+  const edges = useCoveredEdges(stage, stageCanvas, top, settingsPanel, dock, panel);
+  const insets = useMemo(() => ({ ...edges, left: phone ? 0 : TOOL_STRIP }), [edges, phone]);
   const { height: drawerHeight, grip } = useDrawerHeight();
   // The stage's own actions sit at the top right, where toasts would cover them.
   usePlaceToasts(stage ? "bottom-center" : undefined);
@@ -311,10 +350,8 @@ export function PipelineWorkbench({
     props.onChange(placed.document);
     props.onSelect(placed.id);
   };
-  const toolbar = <div className="pl-canvas-toolbar">
-    <div className="pl-actions">
-      {!props.readOnly && <Popover.Root open={adding} onOpenChange={setMenu}>
-        <Popover.Trigger>Add step</Popover.Trigger>
+  const addStep = !props.readOnly && <Popover.Root open={adding} onOpenChange={setMenu}>
+        <Popover.Trigger className="react-flow__controls-button pl-tool-edit pl-tool-add">Add step</Popover.Trigger>
         <Popover.Portal><div className={`pl-component-portal${dragging ? " is-dragging" : ""}`}>
           <Popover.Content ref={menu} className="pl-library pl-component-menu" align="start" sideOffset={8} collisionPadding={12}
           aria-label="Add a step" onOpenAutoFocus={(event) => {
@@ -347,17 +384,16 @@ export function PipelineWorkbench({
             }}
             onDragEnd={() => setMenu(false)} />
         </Popover.Content></div></Popover.Portal>
-      </Popover.Root>}
-      {actions}
-      <div className="pl-segmented pl-view-switch" role="group" aria-label="View">
+      </Popover.Root>;
+  // Editing tools head the canvas's tool strip, above the ones that move the view.
+  const editTools = (addStep || actions) ? <>{addStep}{actions}</> : undefined;
+  const viewSwitch = <div className="pl-segmented pl-view-switch" role="group" aria-label="View">
         {(["graph", "features"] as const).map((item) => <button type="button" key={item}
           aria-pressed={view === item} onClick={() => setView(item)}>
           {item === "graph" ? "Graph" : "Features"}
         </button>)}
-      </div>
-    </div>
-    <div className="pl-actions" aria-label="Settings panels">
-      {(status || failed) && <Popover.Root open={issuesOpen} onOpenChange={setIssuesOpen}>
+      </div>;
+  const statusChip = (status || failed) && <Popover.Root open={issuesOpen} onOpenChange={setIssuesOpen}>
         <Popover.Trigger ref={setStatusButton} className={`pl-issue-status${failed || errors ? " has-issues" : warnings && !open.length ? " has-warnings" : ""}${
           checking ? " is-checking" : ""}`}
           aria-label={`${statusLabel}${checking ? ", checking changes" : ""}`}>
@@ -399,20 +435,26 @@ export function PipelineWorkbench({
             </>}
           </>}
         </Popover.Content></Popover.Portal>
-      </Popover.Root>}
+      </Popover.Root>;
+  // The buttons that switch the panels; on a stage they head the panel they open.
+  const panelButtons = <>
       {brief && <button type="button" ref={briefButton} className="pl-brief-button"
         aria-expanded={panel === "brief"} aria-controls={panelId}
         onClick={() => toggle("brief")}>{brief.label}</button>}
-      {settings && <button type="button" ref={serviceButton} aria-label="Monitor settings"
-        aria-expanded={panel === "service"} aria-controls={panelId}
-        onClick={() => toggle("service")}>Monitor</button>}
       <button type="button" ref={componentButton} aria-label="Step settings"
         aria-expanded={panel === "component"} aria-controls={panelId}
         onClick={() => toggle("component")}>Step</button>
+      {settings && <button type="button" ref={serviceButton} aria-label="Monitor settings"
+        aria-expanded={panel === "service"} aria-controls={panelId}
+        onClick={() => toggle("service")}>Monitor</button>}
       {test && <button type="button" ref={testButton} className="pl-test-button"
         aria-expanded={panel === "test"} aria-controls={panelId}
         onClick={() => toggle("test")}>{testLabel ?? "Test"}</button>}
-    </div>
+  </>;
+  const panelTabs = <div className="pl-panel-tabs" ref={tabsBox} role="group" aria-label="Settings panels">{panelButtons}</div>;
+  const toolbar = <div className="pl-canvas-toolbar">
+    <div className="pl-actions">{viewSwitch}</div>
+    <div className="pl-actions" aria-label="Settings panels">{statusChip}{panelButtons}</div>
   </div>;
   // On a phone the brief and the design take turns on the screen, so two tabs say which one shows.
   // A wide screen shows both side by side and has no use for them.
@@ -428,7 +470,7 @@ export function PipelineWorkbench({
       onChange={(document) => props.onChange(document)} />
     : <PipelineCanvas {...props} components={catalog.components} issues={validation?.issues}
       features={latest?.features} featuresStale={checking || failed}
-      selection={selection} onSelect={selectOnCanvas} onSelectionChange={choose} onAdd={add} insets={insets}
+      selection={selection} onSelect={selectOnCanvas} onSelectionChange={choose} onAdd={add} insets={insets} tools={editTools}
       onConfigure={select} onChooseDetector={chooseDetector}
       blocks={library.blocks} onSaveBlock={saveBlock} />;
   // What a panel is called, in its heading and on the button that closes it. A step's settings are headed by the step.
@@ -464,12 +506,34 @@ export function PipelineWorkbench({
       if (restore && choice.from instanceof HTMLElement) choice.from.focus({ preventScroll: true });
     }} />;
   // The header comes first in the page, as it does on screen, so Tab reaches it before the canvas.
+  // One bar holds the service, the view, the design's status and the service's actions. Under the canvas
+  // a dock holds the panel tabs, and the panel they open; a brief is read beside the design instead.
   if (stage) return <div className={`pl-workbench pl-stage pl-stage--${view}${panel === "brief" ? " pl-stage--reading" : ""}${
     drawer ? " pl-stage--drawer" : ""}`}
-    style={{ "--pl-covered-right": `${insets?.right ?? 0}px`, "--pl-covered-bottom": `${insets?.bottom ?? 0}px` } as CSSProperties}>
-    <div className="pl-stage-top" ref={top}>{header}{tabs}{toolbar}</div>
-    <div className="pl-stage-canvas" ref={stageCanvas} inert={covered}>{canvas}</div>
-    <div className="pl-stage-body" inert={covered}>{settingsContent}</div>
+    style={{ "--pl-covered-right": `${insets.right ?? 0}px`, "--pl-covered-bottom": `${insets.bottom ?? 0}px` } as CSSProperties}>
+    <div className="pl-stage-top" ref={top}>
+      <div className="pl-stage-bar">
+        {header?.title}
+        {viewSwitch}
+        <div className="pl-stage-status">{statusChip}</div>
+        {header?.actions}
+      </div>
+      {header?.notices}
+      {tabs}
+    </div>
+    <div className="pl-stage-canvas" ref={stageCanvas} inert={covered}>
+      {canvas}
+      {view === "features" && editTools && <div className="pl-tool-strip pl-tool-strip--features" aria-label="Canvas tools">{editTools}</div>}
+    </div>
+    <div className="pl-stage-body" inert={covered}>
+      {panel === "brief" && settingsContent}
+      {/* The tabs stay one set of buttons whether a panel is open or not, so focus returns to the one that opened it. */}
+      <div className={`pl-stage-dock${docked ? " is-open" : ""}`} ref={dock}
+        style={{ "--pl-tabs-width": `${tabsWidth}px` } as CSSProperties}>
+        {panelTabs}
+        {docked && settingsContent}
+      </div>
+    </div>
     {covered && <div className="pl-stage-busy" aria-busy={(busy.tone ?? "busy") === "busy" || undefined}><BusyOverlay state={busy} /></div>}
     {detectorChoice}
     {blockDialog}

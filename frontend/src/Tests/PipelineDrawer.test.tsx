@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeCatalog, normalizeDefinition, normalizeLayout } from "@/features/pipelines/contracts";
@@ -88,14 +88,23 @@ describe("where the workbench opens a step's settings", () => {
     open();
     const grip = screen.getByRole("separator", { name: "Resize step settings" });
     const drawer = grip.parentElement!;
-    expect(drawer.style.height).toBe("340px");
+    expect(drawer.style.height).toBe("300px");
     fireEvent.keyDown(grip, { key: "ArrowUp" });
-    expect(grip.getAttribute("aria-valuenow")).toBe("364");
-    expect(drawer.style.height).toBe("364px");
+    expect(grip.getAttribute("aria-valuenow")).toBe("324");
+    expect(drawer.style.height).toBe("324px");
     fireEvent.keyDown(grip, { key: "Home" });
     expect(drawer.style.height).toBe("200px");
     fireEvent.keyDown(grip, { key: "ArrowDown" });
     expect(drawer.style.height).toBe("200px");
+  });
+
+  it("opens again at the height it was last pulled to", () => {
+    onPhone(false);
+    open();
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize step settings" }), { key: "End" });
+    cleanup();
+    open();
+    expect(screen.getByRole("separator", { name: "Resize step settings" }).parentElement!.style.height).toBe("720px");
   });
 
   it("is a sheet with one part at a time on a phone", () => {

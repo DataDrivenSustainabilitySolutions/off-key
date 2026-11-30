@@ -112,19 +112,26 @@ async function expectPipelineOverview(page: Page) {
     .toBe(true);
 }
 
+/** Work with the canvas tools. A phone folds them behind one Tools button, which is opened for the
+ * duration and folded again so the small canvas stays clear. */
+export async function withCanvasTools<T>(page: Page, act: (graph: Locator) => Promise<T>): Promise<T> {
+  const graph = page.getByLabel("Pipeline graph", { exact: true });
+  const toggle = graph.getByRole("button", { name: "Tools", exact: true });
+  const folded = await toggle.isVisible() && await toggle.getAttribute("aria-expanded") !== "true";
+  if (folded) await toggle.click();
+  const result = await act(graph);
+  if (folded) await toggle.click();
+  return result;
+}
+
 export async function fitPipelineOverview(page: Page) {
-  await page
-    .getByLabel("Pipeline graph", { exact: true })
-    .getByRole("button", { name: "Fit entire graph", exact: true })
-    .click();
+  await withCanvasTools(page, (graph) => graph.getByRole("button", { name: "Fit entire graph", exact: true }).click());
   await expectPipelineOverview(page);
 }
 
 export async function locatePipelineSelection(page: Page) {
   const graph = page.getByLabel("Pipeline graph", { exact: true });
-  await graph
-    .getByRole("button", { name: "Locate selected component", exact: true })
-    .click();
+  await withCanvasTools(page, (tools) => tools.getByRole("button", { name: "Locate selected component", exact: true }).click());
   await expect
     .poll(() =>
       graph

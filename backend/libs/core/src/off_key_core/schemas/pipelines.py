@@ -1324,6 +1324,14 @@ class MonitorSummary(BaseModel):
             "was recorded have none."
         ),
     )
+    alarms_24h: int = Field(
+        default=0, ge=0, description="Alarms the monitor raised in the last 24 hours."
+    )
+    last_alarm_at: datetime | None = Field(
+        default=None,
+        description="When the monitor last raised an alarm; null when it raised "
+        "none in the last 30 days.",
+    )
 
     @field_validator("stream_ids", mode="before")
     @classmethod

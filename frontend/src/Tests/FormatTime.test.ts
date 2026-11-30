@@ -40,6 +40,13 @@ describe("shared time format", () => {
     expect(formatRelativeTime(now - 2 * 86_400_000, now, "elapsed")).toBe(elapsedDays.format(-2, "day"));
   });
 
+  it("counts days for an age and keeps the last minute as just now", () => {
+    expect(formatRelativeTime(now - 30_000, now, "age")).toBe("just now");
+    expect(formatRelativeTime(now - 3 * 3_600_000, now, "age")).toBe(relative.format(-3, "hour"));
+    const days = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+    expect(formatRelativeTime(now - 2 * 86_400_000, now, "age")).toBe(days.format(-2, "day"));
+  });
+
   it("names calendar days for grouping", () => {
     expect(formatDay(new Date(2026, 9, 21, 0, 5), now).toLocaleLowerCase()).toBe(relative.format(0, "day"));
     expect(formatDay(new Date(2026, 9, 20, 23, 55), now).toLocaleLowerCase()).toBe(relative.format(-1, "day"));

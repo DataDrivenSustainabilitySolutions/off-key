@@ -266,6 +266,8 @@ export type MonitorDetail = {
   shadow?: boolean;
   created_at?: string | null;
   origin?: MonitorOrigin | null;
+  alarms_24h?: number;
+  last_alarm_at?: string | null;
   configuration?: Record<string, unknown>;
 };
 
@@ -307,6 +309,8 @@ export type MonitorSummary = {
   shadow?: boolean;
   created_at?: string | null;
   origin?: MonitorOrigin | null;
+  alarms_24h?: number;
+  last_alarm_at?: string | null;
 };
 
 export type MuteParameters = {

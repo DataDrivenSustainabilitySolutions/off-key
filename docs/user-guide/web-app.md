@@ -283,7 +283,15 @@ scripts read and change the same list through `/v1/favorites`.
 The [visual monitoring guide](monitoring.md#visual-monitoring-pipelines) explains
 templates, the typed graph, reading selection and live inspection.
 
-Open **Monitoring** at `/` to inspect monitors. The view refreshes monitor state and shows the strategy and processing stage reported by the backend. Removing a monitor also releases its claimed readings.
+Open **Monitoring** at `/` to inspect monitors. Each row names the monitor and
+the device and broker it listens to, the readings it watches, its phase and its
+alarms of the last 24 hours with when the last one came. The phase is
+**Watching** once the monitor raises alarms, **Shadow** when it only records
+them, and **Starting**, **Waiting for data**, **Learning**, **Calibrating** or
+**Training** with a progress bar while it prepares; a hollow dot marks those.
+An amber or red phase needs attention, and the line under it says what is
+wrong, such as which reading sends no value. Removing a monitor also releases
+its claimed readings.
 
 ## Reporting workflow
 

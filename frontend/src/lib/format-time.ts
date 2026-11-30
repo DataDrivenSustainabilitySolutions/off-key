@@ -12,7 +12,8 @@ const timeOfDay = dateTimeFormat({ timeStyle: "short" });
 const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 const elapsedDays = new Intl.RelativeTimeFormat(LOCALE, { numeric: "always" });
 
-export type RelativeTimeMode = "recent" | "elapsed";
+/** `recent` gives a date after a day, `age` counts the days, `elapsed` counts the seconds too. */
+export type RelativeTimeMode = "recent" | "age" | "elapsed";
 
 export function parseTime(value: string | number | Date | null | undefined): Date | undefined {
   if (value === null || value === undefined || value === "") return undefined;
@@ -45,7 +46,7 @@ export function formatRelativeTime(value: string | number | Date, now = Date.now
   const elapsed = now - date.getTime();
   const showElapsed = mode === "elapsed";
   if (elapsed < -60_000) return dateTime.format(date);
-  if (elapsed >= DAY_MS) return showElapsed
+  if (elapsed >= DAY_MS) return mode !== "recent"
     ? elapsedDays.format(-Math.floor(elapsed / DAY_MS), "day") : dateTime.format(date);
   const seconds = showElapsed ? Math.floor(elapsed / 1000) : Math.round(elapsed / 1000);
   if (seconds < 60) return showElapsed && seconds > 0 ? relative.format(-seconds, "second") : "just now";

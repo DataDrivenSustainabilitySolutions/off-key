@@ -49,6 +49,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     )
     session.scalars.return_value = SimpleNamespace(all=lambda: [record])
     session.scalar.return_value = None  # nothing saved yet: no catalogue readings
+    session.execute.return_value = SimpleNamespace(all=list)  # no alarms
     with client(session) as http:
         overview = "/v1/monitors/overview"
         selected = http.get(overview, params={"selected_monitor_id": "m1"})
@@ -62,6 +63,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     assert monitor["reading_ids"] == []
     assert monitor["active"] is True
     assert "container_name" not in monitor
+    assert (monitor["alarms_24h"], monitor["last_alarm_at"]) == (0, None)
     assert unknown.json()["pipeline_state"] is None
     assert none.json()["pipeline_state"] is None
     assert session.scalars.await_count == 3

@@ -159,7 +159,7 @@ const props = () => ({
 
 
 const target: MonitoringTarget = { id: "room", label: "Room", inputs: [
-  { path: "Room", stream: { id: "current", label: "Current", unit: "A", category: "Electrical", value_type: "number", topic: "fixture/current", broker_id: "broker" },
+  { path: "Room", place: "Room", stream: { id: "current", label: "Current", unit: "A", category: "Electrical", value_type: "number", topic: "fixture/current", broker_id: "broker" },
     binding: { policy: { mode: "original", interval_seconds: 10 } } },
 ] };
 const telemetry = new SystemLiveTelemetry();

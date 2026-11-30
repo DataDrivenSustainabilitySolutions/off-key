@@ -5,7 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pin, Search } from "lucide-react";
 import type { ActiveService } from "@/types/monitoring";
 import { RelativeTime } from "@/components/RelativeTime";
-import { serviceName, serviceState, type MonitoringIndex } from "@/domain/monitoring/serviceModel";
+import { serviceName, serviceProblem, serviceState, type MonitoringIndex } from "@/domain/monitoring/serviceModel";
 import { LOCALE } from "@/lib/locale";
 
 type Props = {
@@ -24,12 +24,14 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
   const rows = useMemo(() => services.map(service => {
     const inputs = index.inputs.get(service.id) ?? [];
     const name = serviceName(service, inputs);
-    const paths = [...new Set(inputs.map(input => input.path))];
-    const scope = paths.join(" · ") || `${service.reading_ids.length} ${service.reading_ids.length === 1 ? "input" : "inputs"}`;
+    const place = [...new Set(inputs.map(input => input.place))].join(" · ");
+    const readings = inputs.map(input => input.stream.label);
     const state = serviceState(service);
+    const problem = state.category === "attention" ? serviceProblem(service, inputs) : undefined;
     // Problems first, then favourites, then everything else by name.
     const rank = state.category === "attention" ? 0 : favourites.has(service.id) ? 1 : 2;
-    return { service, name, scope, state, rank, search: `${name} ${scope} ${service.model_type ?? ""} ${inputs.map(input => input.stream.label).join(" ")} ${service.reading_ids.join(" ")}`.toLocaleLowerCase() };
+    return { service, name, place, readings, state, problem, rank,
+      search: `${name} ${place} ${service.model_type ?? ""} ${readings.join(" ")} ${service.reading_ids.join(" ")}`.toLocaleLowerCase() };
   }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, LOCALE) || a.service.id.localeCompare(b.service.id, LOCALE)), [services, index, favourites]);
   const matching = useMemo(() => rows.filter(row => !deferred || row.search.includes(deferred.toLocaleLowerCase())), [rows, deferred]);
   const shown = useMemo(() => matching.filter(row => filter === "all" || (filter === "favourites" ? favourites.has(row.service.id) : row.state.category === filter)),
@@ -43,7 +45,7 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
   useEffect(() => {
     if (ready && scroll.current && !restored.current) { scroll.current.scrollTop = offset; restored.current = true; }
   }, [ready, offset]);
-  const filters = [{ id: "all", label: "All" }, { id: "monitoring", label: "Active" }, { id: "preparing", label: "Preparing" }, { id: "stopped", label: "Stopped" },
+  const filters = [{ id: "all", label: "All" }, { id: "monitoring", label: "Watching" }, { id: "preparing", label: "Preparing" }, { id: "stopped", label: "Stopped" },
     ...(filter === "attention" || rows.some(row => row.state.category === "attention") ? [{ id: "attention", label: "Attention" }] : []),
     ...(filter === "favourites" || favourites.size ? [{ id: "favourites", label: "Pinned" }] : [])];
   return <section className="mn-services" aria-label="Monitors">
@@ -58,8 +60,9 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
         })}
       </div><label className="mn-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search monitors" placeholder="Find a monitor…" value={query}
         onChange={event => { setQuery(event.target.value); scroll.current?.scrollTo?.(0, 0); }} /></label></div>
-      <div role="table" aria-label="Monitor list" aria-rowcount={shown.length + 1} aria-colcount={4}>
-        <div className="mn-row mn-table-head" role="row"><span role="columnheader">Monitor</span><span role="columnheader">Readings</span><span role="columnheader">Status</span><span role="columnheader" className="ex-sr-only">Favourite</span></div>
+      <div role="table" aria-label="Monitor list" aria-rowcount={shown.length + 1} aria-colcount={5}>
+        <div className="mn-row mn-table-head" role="row"><span role="columnheader">Monitor</span><span role="columnheader">Readings</span><span role="columnheader">Phase</span>
+          <span role="columnheader" className="mn-service-alarms">Alarms 24 h</span><span role="columnheader" className="ex-sr-only">Favourite</span></div>
         <div className="mn-table-scroll" ref={scroll} onScroll={event => setOffset(event.currentTarget.scrollTop)} role="rowgroup" style={{ height: `min(${Math.max(76, virtual.getTotalSize())}px, max(320px, calc(100dvh - 260px)))` }}>
           <div className="mn-virtual-rows" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(item => {
@@ -75,11 +78,19 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
                   if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault(); onOpen(service.id);
                 }}>{row.name}</Link>
-                  <small className="mn-mobile-scope" title={row.scope}>{row.scope}</small></div>
-                <div role="cell" className="mn-service-inputs" title={row.scope}><span>{row.scope}</span><small>{service.reading_ids.length} {service.reading_ids.length === 1 ? "reading" : "readings"}</small></div>
-                <div role="cell" className="mn-service-state"><span className={`mn-state mn-state--${row.state.tone}`}>{row.state.label}</span>
-                  {progress && <small>{progress.current.toLocaleString(LOCALE)} of {progress.target.toLocaleString(LOCALE)} samples</small>}
-                  {service.operational_status.updated_at && <small className="mn-service-time">Reported <RelativeTime value={service.operational_status.updated_at} /></small>}</div>
+                  <small className="mn-service-place" title={row.place}>{row.place}</small>
+                  <small className={`mn-mobile-scope${row.problem ? " is-problem" : ""}`}>{row.problem ? <Problem {...row.problem} />
+                    : [row.place.split(" · ")[0], row.readings.join(", ")].filter(Boolean).join(" · ")}</small></div>
+                <div role="cell" className="mn-service-inputs" title={row.readings.join(", ")}>
+                  {row.readings.slice(0, 2).map((label, position) => <span key={position} className="mn-reading">{label}</span>)}
+                  {row.readings.length > 2 && <span className="mn-reading-more">+{row.readings.length - 2}</span>}</div>
+                <div role="cell" className="mn-service-state">
+                  <span className={`mn-state mn-state--${row.state.tone}${row.state.category === "preparing" ? " is-preparing" : service.shadow && row.state.category === "monitoring" ? " is-shadow" : ""}`}>{row.state.label}</span>
+                  {progress && progress.target > 0 && <span className="mn-row-progress"><span><span style={{ width: `${Math.min(100, progress.current / progress.target * 100)}%` }} /></span>
+                    <small>{progress.current.toLocaleString(LOCALE)} / {progress.target.toLocaleString(LOCALE)}</small></span>}
+                  {row.problem && <small className="mn-problem" title={row.problem.text}><Problem {...row.problem} /></small>}
+                  <MobileAlarms service={service} /></div>
+                <div role="cell" className="mn-service-alarms"><AlarmCell service={service} /></div>
                 <div role="cell"><button className="mn-favourite ex-icon-button" aria-pressed={favourites.has(service.id)} aria-label={`${favourites.has(service.id) ? "Unpin" : "Pin"} ${row.name}`}
                   onClick={() => onFavourite(service.id)}><Pin size={15} aria-hidden="true" /></button></div>
               </div>;
@@ -90,4 +101,25 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
       </div>
     </>}
   </section>;
+}
+
+function Problem({ text, since }: { text: string; since?: string }) {
+  return <>{text}{since && <RelativeTime value={since} />}</>;
+}
+
+/** The alarms of the last day and when the last one came; shadow monitors raise none. */
+function AlarmCell({ service }: { service: ActiveService }) {
+  if (service.shadow) return <span className="mn-alarm-none" title="Shadow monitors raise no alarms">—</span>;
+  if (!service.last_alarm_at) return <span className="mn-alarm-none" title="No alarm in the last 30 days">—</span>;
+  const count = service.alarms_24h ?? 0;
+  return <>
+    <span className={count ? "mn-alarm-count" : "mn-alarm-none"}>{count.toLocaleString(LOCALE)}</span>
+    <small>Last: <RelativeTime value={service.last_alarm_at} mode="age" /></small>
+  </>;
+}
+
+function MobileAlarms({ service }: { service: ActiveService }) {
+  const count = service.alarms_24h ?? 0;
+  if (service.shadow || !count) return null;
+  return <small className="mn-mobile-alarms">{count.toLocaleString(LOCALE)} {count === 1 ? "alarm" : "alarms"} · <RelativeTime value={service.last_alarm_at} mode="age" /></small>;
 }

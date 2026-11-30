@@ -46,7 +46,7 @@ from sqlalchemy import select
 
 from ...config.config import get_tactic_settings
 from ...domain import ConflictError, NotFoundError, ValidationError
-from ..orchestration.radar_queries import service_summary
+from ..orchestration.radar_queries import alarm_activity, service_summary
 from ..orchestration.radar_status import name_inputs_by_reading
 from .queries import list_designs, list_revisions, run_history
 
@@ -239,8 +239,12 @@ class PipelineLibrary:
         selected = next(
             (item for item in services if item.id == selected_service_id), None
         )
+        alarms = await alarm_activity(self.session, [item.id for item in services])
         return PipelineWorkspace(
-            services=[service_summary(item, catalogue) for item in services],
+            services=[
+                service_summary(item, catalogue, alarms=alarms.get(item.id))
+                for item in services
+            ],
             authoring_enabled=get_tactic_settings().config.pipeline_authoring_enabled,
             selected_service_id=selected_service_id,
             pipeline_state=(selected.operational_status or {}).get("pipeline_state")

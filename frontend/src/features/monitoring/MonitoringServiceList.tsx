@@ -5,7 +5,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pin, Search } from "lucide-react";
 import type { ActiveService } from "@/types/monitoring";
 import { RelativeTime } from "@/components/RelativeTime";
-import { serviceName, serviceProblem, serviceState, type MonitoringIndex } from "@/domain/monitoring/serviceModel";
+import { serviceName, serviceProblem, type MonitoringIndex } from "@/domain/monitoring/serviceModel";
+import { serviceState } from "@/lib/monitor-state";
 import { LOCALE } from "@/lib/locale";
 
 type Props = {

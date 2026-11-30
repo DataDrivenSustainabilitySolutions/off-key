@@ -398,7 +398,6 @@ describe("explorer selected-object preview", () => {
   it("shows the configured hierarchy and exact binding without fabricated values or history", () => {
     const { props } = fixture();
     render(<ExplorerPreview {...props} />);
-    expect(screen.getByRole("status").textContent).toContain("Disconnected");
     expect(screen.getByText(/No value received yet/)).toBeTruthy();
     expect(screen.getByText("Waiting for live values")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
@@ -428,7 +427,7 @@ describe("explorer selected-object preview", () => {
     expect(lastChartProps().option.series).toMatchObject([{ data: [[NOW, 26]] }]);
   });
 
-  it("opens old recorded history with honest background status without a temporary live connection", () => {
+  it("opens old recorded history without a temporary live connection, and says when its broker fails", () => {
     const { props } = fixture();
     const binding = { broker_id: "broker", policy: { mode: "sample" as const, interval_seconds: 10 } };
     const runtime: SystemRuntime = { mode: "collection", message: "", bindings: { temperature: binding },
@@ -437,59 +436,31 @@ describe("explorer selected-object preview", () => {
       { timestamp: new Date(NOW - 3_590_000).toISOString(), value: 22 }];
     vi.mocked(useReadingMonitoring).mockReturnValue({ telemetry: historical, evidence: [], anomalies: [], services: [], error: "" });
     const view = render(<ExplorerPreview {...props} runtime={runtime} />);
-    expect(screen.getByRole("status").textContent).toContain("Recording");
     expect(screen.queryByText("No live connection")).toBeNull();
     expect(lastChartProps().option.series).toMatchObject([{ data: [[NOW - 3_600_000, 20], [NOW - 3_590_000, 22]] }]);
     view.rerender(<ExplorerPreview {...props} runtime={{ ...runtime, ingress: { sources: { broker: { state: "error", message: "Broker unavailable." } } } }} />);
-    expect(screen.getByRole("status").textContent).toContain("Unavailable");
     expect(screen.getByRole("alert").textContent).toBe("Broker unavailable.");
     expect(lastChartProps().option.series).toMatchObject([{ data: [[NOW - 3_600_000, 20], [NOW - 3_590_000, 22]] }]);
-    view.rerender(<ExplorerPreview {...props} runtime={{ ...runtime, bindings: {
-      temperature: { ...binding, policy: { mode: "off", interval_seconds: 10 } },
-    } }} />);
-    expect(screen.getByRole("status").textContent).toBe("Recording off");
   });
 
-  it("marks a recorded reading stale once it misses several of its usual arrivals, without recolouring it", () => {
+  it("shows the reading's circle and names it, and dates the last value once values stop arriving", () => {
     const { props } = fixture();
-    const binding = { broker_id: "broker", policy: { mode: "original" as const, interval_seconds: 1 } };
-    const recordedAt = (age: number) => ({ mode: "collection" as const, message: "", bindings: { temperature: binding },
-      collection: { status: "applied" }, ingress: { sources: { broker: { state: "connected" } },
-        readings: { temperature: { fresh_received_at: new Date(NOW - age).toISOString(), typical_interval_seconds: 6 } } },
-      latest_readings: { temperature: { value: 1234.5, received_at: new Date(NOW - age).toISOString(), is_snapshot: false } } });
-    const view = render(<ExplorerPreview {...props} runtime={recordedAt(1000)} />);
+    const recorded = { mode: "collection" as const, message: "", collection: { status: "applied" },
+      latest_readings: { temperature: { value: 1234.5, received_at: new Date(NOW - 12 * 60_000).toISOString(), is_snapshot: false } } };
+    const receiving = { tone: "live" as const, filled: true, summary: "Receiving", label: "Receiving data (last 2 minutes)" };
+    const view = render(<ExplorerPreview {...props} runtime={recorded} readingState={receiving} />);
     const latest = () => view.container.querySelector(".ex-history-latest")!;
-    expect(screen.getByRole("status").textContent).toBe("Recording");
-    expect(latest().querySelector("strong")?.textContent).toBe("1,234.5 °C");
+    expect(view.container.querySelector(".ex-preview-title-row .source-dot")?.hasAttribute("data-filled")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Receiving");
+    expect(screen.queryByText("Receiving", { selector: ".ex-preview-state" })).toBeNull();
     expect(latest().classList.contains("is-stale")).toBe(false);
-    expect(view.container.querySelector(".ex-preview-feed.is-stale")).toBeNull();
-    expect(screen.queryByText("Recording", { selector: ".ex-preview-state" })).toBeNull();
-    // Five missed arrivals of a six-second reading is still under the one-minute floor.
-    view.rerender(<ExplorerPreview {...props} runtime={recordedAt(45_000)} />);
-    expect(screen.getByRole("status").textContent).toBe("Recording");
-    view.rerender(<ExplorerPreview {...props} runtime={recordedAt(12 * 60_000)} />);
-    expect(screen.getByRole("status").textContent).toBe("No new values");
+    view.rerender(<ExplorerPreview {...props} runtime={recorded}
+      readingState={{ tone: "live", filled: false, summary: "Waiting", label: "Waiting for fresh data" }} />);
+    expect(view.container.querySelector(".ex-preview-title-row .source-dot")?.hasAttribute("data-filled")).toBe(false);
+    expect(screen.getByText("Waiting", { selector: ".ex-preview-state" })).toBeTruthy();
     expect(latest().classList.contains("is-stale")).toBe(true);
     expect(latest().textContent).toContain("Last value 12 minutes ago");
     expect(view.container.querySelector(".ex-preview-feed.is-stale")).not.toBeNull();
-  });
-
-  it("judges a live preview by its own cadence before calling it stale", () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const { telemetry, props } = fixture();
-    const slow = batch();
-    slow.readings[0] = { ...slow.readings[0]!, typical_interval_seconds: 600 };
-    telemetry.accept(slow, false);
-    const view = render(<ExplorerPreview {...props} />);
-    const feed = () => view.container.querySelector(".ex-preview-feed")!;
-    vi.mocked(Date.now).mockReturnValue(NOW + 20 * 60_000);
-    act(() => { vi.advanceTimersByTime(1000); });
-    expect(feed().classList.contains("is-stale")).toBe(false);
-    vi.mocked(Date.now).mockReturnValue(NOW + 51 * 60_000);
-    act(() => { vi.advanceTimersByTime(1000); });
-    expect(feed().classList.contains("is-stale")).toBe(true);
-    vi.mocked(Date.now).mockReturnValue(NOW);
-    vi.useRealTimers();
   });
 
   it("uses a step chart for booleans and leaves identifiers as readable text", () => {

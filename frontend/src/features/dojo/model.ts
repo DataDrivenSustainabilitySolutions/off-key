@@ -51,7 +51,7 @@ export function runState(run: Pick<RunSummary, "status" | "points_read" | "point
     case "queued": return { label: "Waiting", tone: "neutral" };
     case "running": {
       const share = run.points_total ? Math.floor((run.points_read / run.points_total) * 100) : 0;
-      return { label: `Running ${share}%`, tone: "warning" };
+      return { label: `Running ${share}%`, tone: "neutral" };
     }
     case "succeeded": return { label: "Finished", tone: "positive" };
     case "failed": return { label: "Failed", tone: "danger" };

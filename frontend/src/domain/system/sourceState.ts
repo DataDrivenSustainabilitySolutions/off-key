@@ -43,24 +43,40 @@ export function readingState(node: Pick<ExplorerNode, "streamIds" | "connectionI
   const watching = node.streamIds.flatMap(id => watchers?.get(id) ?? []);
   const anomalies = anomalyCount(node.streamIds, watchers ?? new Map());
   if (anomalies > 0) {
-    return { tone: "anomaly", filled: activity.receiving, label: `${anomaliesText(anomalies)} in the last 24 hours. ${activity.label}` };
+    return { tone: "anomaly", filled: activity.receiving, summary: anomaliesText(anomalies),
+      label: `${anomaliesText(anomalies)} in the last 24 hours. ${activity.label}` };
   }
   if (watching.length && !activity.receiving) {
-    return { tone: "problem", filled: false, label: `A monitor watches this reading, but no fresh data arrives. ${activity.label}` };
+    return { tone: "problem", filled: false, summary: "No fresh data",
+      label: `A monitor watches this reading, but no fresh data arrives. ${activity.label}` };
   }
-  if (activity.listening) return { tone: "live", filled: activity.receiving, label: activity.label };
-  return { tone: "off", filled: false, label: activity.label };
+  if (activity.listening) {
+    return { tone: "live", filled: activity.receiving, summary: activity.receiving ? "Receiving" : "Waiting", label: activity.label };
+  }
+  return { tone: "off", filled: false, summary: "Not recorded", label: activity.label };
 }
 
-const BROKER_PROBLEMS: Record<string, string> = {
-  reconnecting: "The broker connection is reconnecting.",
-  error: "The broker cannot be reached.",
-  blocked: "The broker cannot be reached.",
+const BROKER_PROBLEMS: Record<string, { summary: string; label: string }> = {
+  reconnecting: { summary: "Reconnecting", label: "The broker connection is reconnecting." },
+  error: { summary: "Unreachable", label: "The broker cannot be reached." },
+  blocked: { summary: "Unreachable", label: "The broker cannot be reached." },
 };
 
 /** A broker shows a circle only while its recording connection fails. */
 export function brokerProblem(runtime: SystemRuntime | undefined, connectionId: string | undefined): SourceState | undefined {
   const source = runtime?.ingress?.sources?.[connectionId ?? ""];
-  const label = source && BROKER_PROBLEMS[source.state];
-  return label ? { tone: "problem", filled: false, label: source.message ? `${label} ${source.message}` : label } : undefined;
+  const problem = source && BROKER_PROBLEMS[source.state];
+  return problem ? { tone: "problem", filled: false, summary: problem.summary,
+    label: source.message ? `${problem.label} ${source.message}` : problem.label } : undefined;
+}
+
+/**
+ * What a broker's recording connection is doing, in the words every page uses:
+ * Recording, Reconnecting, Unreachable, Starting or Not recorded.
+ */
+export function brokerRecording(source: { state: string } | undefined, enabledReadings: number): string {
+  if (source?.state === "connected") return "Recording";
+  const problem = source && BROKER_PROBLEMS[source.state];
+  if (problem) return problem.summary;
+  return source || enabledReadings > 0 ? "Starting" : "Not recorded";
 }

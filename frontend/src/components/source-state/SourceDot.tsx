@@ -1,4 +1,4 @@
-import type { SourceTone } from "@/types/source-state";
+import type { SourceState } from "@/types/source-state";
 import "./source-state.css";
 
 /**
@@ -6,7 +6,7 @@ import "./source-state.css";
  * whether values arrive. It is hidden from assistive technology, so the caller
  * names the state in text, as the label's tooltip shows it on hover.
  */
-export function SourceDot({ tone, filled, label }: { tone: SourceTone; filled: boolean; label: string }) {
+export function SourceDot({ tone, filled, label }: Pick<SourceState, "tone" | "filled" | "label">) {
   return <span className="source-dot" data-tone={tone} data-filled={filled || undefined} title={label} aria-hidden="true" />;
 }
 

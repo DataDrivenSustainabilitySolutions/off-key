@@ -302,7 +302,7 @@ describe("catalogue browser", () => {
     const onOnlineOnlyChange = vi.fn();
     render(<CatalogueBrowser {...props} query="value" rows={props.rows.slice(0, 3)} onlineOnly onOnlineOnlyChange={onOnlineOnlyChange} />);
     expect(screen.getByRole("status").textContent).toBe("3 matches");
-    const filter = screen.getByRole("button", { name: "Recently active" });
+    const filter = screen.getByRole("button", { name: "Active only" });
     expect(filter.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(filter);
     expect(onOnlineOnlyChange).toHaveBeenCalledWith(false);

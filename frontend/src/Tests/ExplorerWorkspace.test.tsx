@@ -244,7 +244,7 @@ describe("service-centred monitoring workspace", () => {
     const sidebar = within(screen.getByRole("navigation", { name: "Catalogue" }));
     await sidebar.findByRole("button", { name: "Relative humidity, preview" });
     const location = screen.getByTestId("location").textContent;
-    const toggle = sidebar.getByRole("button", { name: "Recently active" });
+    const toggle = sidebar.getByRole("button", { name: "Active only" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     expect(sidebar.getByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
@@ -396,13 +396,14 @@ describe("service-centred monitoring workspace", () => {
   it("opens a recorded reading without requiring Connect or creating a preview lease", async () => {
     const saved = snapshot();
     saved.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 10 };
-    saved.runtime.ingress = { sources: { broker: { state: "connected" } } };
+    saved.runtime.mode = "collection";
+    saved.runtime.ingress = { status: "applied", revision: 1, sources: { broker: { state: "connected" } } };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? saved
       : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false }
       : otherwise(endpoint));
     mount();
     const preview = await selectTemperature();
-    expect(within(preview).getByRole("status").textContent).toContain("Recording");
+    expect(within(preview).getByRole("status").textContent).toBe("Waiting");
     expect(screen.queryByRole("button", { name: "View live" })).toBeNull();
     expect(vi.mocked(apiUtils.post).mock.calls.some(([endpoint]) => endpoint === "/v1/live/views")).toBe(false);
     expect(within(preview).queryByRole("button", { name: "Copy to Dojo" })).toBeNull();

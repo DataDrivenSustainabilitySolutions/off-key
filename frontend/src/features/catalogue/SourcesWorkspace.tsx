@@ -11,6 +11,8 @@ import { BrokerCheckMark } from "./BrokerCheck";
 import { checkProblem, checkTone, useBrokerChecks } from "./useBrokerChecks";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
+import { useReadingState } from "../workspace/use-reading-state";
+import { brokerRecording } from "@/domain/system/sourceState";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { catalogueSelectionLabel, missingSelectionMessage } from "../workspace/catalogue-navigation";
 import { systemApi } from "@/domain/system/systemApi";
@@ -23,11 +25,9 @@ type Tone = "positive" | "warning" | "danger" | "neutral";
 /** What a broker row says about recording; a live preview never counts as recording. */
 function brokerStatus(source: { state: string; message?: string | null } | undefined, enabled: number,
   check?: string): { label: string; tone: Tone; reason?: string } {
-  if (source?.state === "connected") return { label: "Recording", tone: "positive" };
-  if (source?.state === "error" || source?.state === "blocked") return { label: "Unavailable", tone: "danger", reason: source.message ?? undefined };
-  if (source?.state === "reconnecting") return { label: "Reconnecting…", tone: "warning" };
-  if (source || enabled > 0) return { label: "Starting…", tone: "warning" };
-  return { label: "Recording off", tone: "neutral", reason: check };
+  const label = brokerRecording(source, enabled);
+  const tone: Tone = label === "Recording" ? "positive" : label === "Unreachable" ? "danger" : label === "Not recorded" ? "neutral" : "warning";
+  return { label, tone, reason: label === "Unreachable" ? source?.message ?? undefined : label === "Not recorded" ? check : undefined };
 }
 /** A recorded broker that is retrying or gave up can be retried now. */
 const canRetry = (state?: string) => state === "error" || state === "reconnecting";
@@ -42,6 +42,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
   const [params] = useSearchParams();
   const { system, document, index, selected, selectionMissing, streamIds, liveStreamIds, telemetry, history,
     openEditor, selectSource, setExpanded, favourites, toggleFavourite } = useCatalogue();
+  const readingState = useReadingState(selected);
   const runtime = system.snapshot?.runtime;
   const scope = useMemo(() => scopeForNode(selected), [selected]);
   // MQTT topic policies apply across the whole broker, even when reached through an entity.
@@ -145,7 +146,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     {selectionMissing ? <p role="alert">{missingSelectionMessage(params)}</p> : selected ? <Suspense fallback={<p role="status">Opening source…</p>}>
       <Preview node={{ ...selected, streamIds: ids }} index={index} document={document} telemetry={telemetry} historyCache={history}
         canEdit={system.canEdit} saving={system.saving} error={system.error} onRename={rename} onEdit={openEditor}
-        runtime={runtime} favourite={favouriteReading} onFavourite={id => toggleFavourite("reading", id)}
+        runtime={runtime} favourite={favouriteReading} onFavourite={id => toggleFavourite("reading", id)} readingState={readingState}
         actions={sourceActions?.(catalogueSelectionLabel(document, selected) ?? selected.label, previewReadings)}
         connectionCheck={selectedBroker && !selectedState ? checkProblem(brokerChecks.checks[selectedBroker]) : undefined}>
         {configuration}

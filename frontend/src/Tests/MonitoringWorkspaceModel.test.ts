@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { buildMonitoringIndex, readingTargetId, serviceName, serviceState, servicesForScope } from "@/domain/monitoring/serviceModel";
+import { buildMonitoringIndex, readingTargetId, serviceName, servicesForScope } from "@/domain/monitoring/serviceModel";
+import { serviceState } from "@/lib/monitor-state";
 import { readingHistoryKey } from "@/domain/readings/readingHistoryCache";
 import { createEmptySystem } from "@/domain/system/systemDocument";
 import type { SystemDocument, SystemRuntime } from "@/types/system";

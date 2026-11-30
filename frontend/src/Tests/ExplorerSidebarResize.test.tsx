@@ -92,7 +92,7 @@ describe("desktop sidebar resize", () => {
     fireEvent.keyDown(edge, { key: "Home" });
     expect(edge.getAttribute("aria-valuenow")).toBe("224");
     fireEvent.keyDown(edge, { key: "End" });
-    expect(edge.getAttribute("aria-valuenow")).toBe("360");
+    expect(edge.getAttribute("aria-valuenow")).toBe("480");
     fireEvent.doubleClick(edge);
     expect(committed).toHaveBeenLastCalledWith(264);
     expect(edge.getAttribute("aria-valuenow")).toBe("264");

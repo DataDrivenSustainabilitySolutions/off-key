@@ -22,7 +22,7 @@ function mount(path = "/") {
 async function openSettings(section?: string) {
   fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  if (section && section !== "Preferences") fireEvent.click(within(dialog).getByRole("button", { name: section }));
+  if (section && section !== "Appearance") fireEvent.click(within(dialog).getByRole("button", { name: section }));
   return dialog;
 }
 
@@ -66,7 +66,7 @@ describe("shared application menu", () => {
   it("switches sections in place and closes back to the page it opened from", async () => {
     mount("/anomalies");
     const dialog = await openSettings("Account");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Preferences" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Appearance" }));
     expect(await screen.findByText("/anomalies?settings=preferences")).toBeTruthy();
     expect(within(dialog).getByRole("heading", { name: "Appearance", level: 2 })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close settings" }));
@@ -84,9 +84,9 @@ describe("shared application menu", () => {
   it("opens preferences over the current route, persists the theme and restores menu focus", async () => {
     const path = "/sources?reading=temperature";
     mount(path);
-    const dialog = await openSettings("Preferences");
+    const dialog = await openSettings("Appearance");
     expect(await screen.findByText(`${path}&settings=preferences`)).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "Preferences" }).getAttribute("aria-current")).toBe("page");
+    expect(within(dialog).getByRole("button", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
     expect(within(dialog).queryByText("Collection diagnostics")).toBeNull();
     expect((within(dialog).getByRole("radio", { name: "Light" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(dialog).getByRole("radio", { name: "Dark" }));
@@ -101,7 +101,7 @@ describe("shared application menu", () => {
 
   it("preserves a newer focus choice while preferences finishes closing", async () => {
     mount("/sources");
-    const dialog = await openSettings("Preferences");
+    const dialog = await openSettings("Appearance");
     vi.useFakeTimers();
     try {
       fireEvent.click(within(dialog).getByRole("button", { name: "Close settings" }));
@@ -117,14 +117,14 @@ describe("shared application menu", () => {
 
   it("closes preferences with Escape and reopens the saved choice", async () => {
     mount();
-    const dialog = await openSettings("Preferences");
+    const dialog = await openSettings("Appearance");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Follow system" }));
     expect(localStorage.getItem("vite-ui-theme")).toBe("system");
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Account menu" })));
     fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), { key: "Enter" });
-    const reopened = await openSettings("Preferences");
+    const reopened = await openSettings("Appearance");
     expect((within(reopened).getByRole("radio", { name: "Follow system" }) as HTMLInputElement).checked).toBe(true);
   });
 });

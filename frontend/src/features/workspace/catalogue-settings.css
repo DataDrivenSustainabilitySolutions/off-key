@@ -15,7 +15,6 @@
 .catalogue-settings-section-heading p { margin: 4px 0 0; color: var(--ex-muted); font-size: var(--text-caption); }
 .catalogue-settings-files { border-top: 1px solid var(--ex-line); padding-top: 24px; }
 .catalogue-settings-file-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.catalogue-settings .catalogue-settings-hint { margin: 12px 0 0; color: var(--ex-muted); font-size: var(--text-caption); line-height: 1.6; }
 .catalogue-settings-import { display: grid; gap: 12px; margin-top: 18px; padding: 16px; background: var(--ex-side); border: 1px solid var(--ex-line); border-radius: var(--radius); }
 .catalogue-settings-import-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .catalogue-settings-import-heading > svg { flex-shrink: 0; color: var(--ex-muted); }

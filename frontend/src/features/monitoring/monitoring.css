@@ -84,8 +84,7 @@
 .mn-field input,.mn-field select { background: hsl(var(--card)); border: 1px solid hsl(var(--input)); border-radius: var(--radius-control); padding: 9px 10px; color: var(--ex-ink); font: inherit; font-size: var(--text-body); min-width: 0; width: 100%; }
 .mn-history { min-width: 0; }
 .mn-history .ex-preview-section-heading h3 { margin-bottom: 0; }
-.mn-history-scope { display: flex; flex-direction: column; gap: 5px; color: var(--ex-muted); font-size: var(--text-caption); line-height: 1.5; margin: 14px 0; }
-.mn-history-scope strong { color: var(--ex-ink); font-weight: 500; text-transform: capitalize; }
+.mn-history-scope { color: var(--ex-muted); font-size: var(--text-caption); line-height: 1.5; margin: 14px 0; }
 .mn-history-chart { width: 100%; height: 100%; }
 .mn-history-readings { margin: 12px 0 18px; font-size: var(--text-caption); }
 .mn-history-readings summary { cursor: pointer; color: var(--ex-ink); padding: 5px 0; }

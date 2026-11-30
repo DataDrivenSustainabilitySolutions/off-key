@@ -103,7 +103,7 @@ test("removes a disabled invitation after confirmation and retains shared data",
       await page.setViewportSize({ width, height });
       // Account is open in the settings overlay, so switch theme from its Preferences section.
       const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-      await settings.getByRole("button", { name: "Preferences", exact: true }).click();
+      await settings.getByRole("button", { name: "Appearance", exact: true }).click();
       await settings.getByRole("radio", { name: theme, exact: true }).check();
       await settings.getByRole("button", { name: "Account", exact: true }).click();
       await expect(fixture.row.getByText("Disabled", { exact: true })).toBeVisible();

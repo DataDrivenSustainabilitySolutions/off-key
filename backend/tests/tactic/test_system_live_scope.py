@@ -219,3 +219,28 @@ async def test_each_view_reads_only_its_own_readings():
         service.read(2, lease_a["lease_id"], 0)
     assert refused.value.status == 404
     await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_view_that_adds_an_already_watched_reading_reads_its_history():
+    service, _ = harness()
+    snapshot = configuration()
+    snapshot.document.streams.append(
+        snapshot.document.streams[0].model_copy(
+            update={"id": "humidity", "payload_pointer": "/humidity"}
+        )
+    )
+    both = ["temperature", "humidity"]
+    await service.acquire(snapshot, 1, snapshot.revision, both)
+    lease = await service.acquire(snapshot, 2, snapshot.revision, ["temperature"])
+    service.workers[0].message(
+        "room/values", b'{"temperature":20,"humidity":40}', False
+    )
+    cursor = service.read(2, lease["lease_id"], 0)["sequence"]
+
+    await service.renew(snapshot, 2, lease["lease_id"], ["humidity"])
+    replay = service.read(2, lease["lease_id"], cursor)
+    assert replay["reset"]
+    assert [item["stream_id"] for item in replay["samples"]] == ["humidity"]
+    assert not service.read(2, lease["lease_id"], replay["sequence"])["reset"]
+    await service.stop()

@@ -73,6 +73,8 @@ class SystemLiveService:
         self.operations = asyncio.Lock()
         self.leases: dict[str, tuple[int, float]] = {}
         self.lease_streams: dict[str, set[str]] = {}
+        # Views whose own scope gained readings; their next read starts over.
+        self.lease_replays: set[str] = set()
         self.workers: list[LiveMqttWorker | HttpPollWorker] = []
         self.connection_workers: dict[str, LiveMqttWorker | HttpPollWorker] = {}
         self.connection_deadlines: dict[str, float] = {}
@@ -130,6 +132,7 @@ class SystemLiveService:
             for key, value in self.lease_streams.items()
             if key in self.leases
         }
+        self.lease_replays &= set(self.leases)
         if self.identity is not None:
             # Without leases the snapshot identity is irrelevant; skip hashing it.
             if not self.leases or _identity(snapshot) != self.identity:
@@ -216,9 +219,10 @@ class SystemLiveService:
                     404, "This live session ended. Start listening again."
                 )
             if stream_ids is not None:
-                self.lease_streams[lease] = self._validate_scope(
-                    snapshot, stream_ids, replacing=lease
-                )
+                scope = self._validate_scope(snapshot, stream_ids, replacing=lease)
+                if scope - self.lease_streams.get(lease, set()):
+                    self.lease_replays.add(lease)
+                self.lease_streams[lease] = scope
                 await self._apply_scope(snapshot)
             self.leases[lease] = (
                 owner,
@@ -235,6 +239,7 @@ class SystemLiveService:
                 )
             self.leases.pop(lease, None)
             self.lease_streams.pop(lease, None)
+            self.lease_replays.discard(lease)
             if not self.leases:
                 await self._stop_workers()
 
@@ -247,6 +252,7 @@ class SystemLiveService:
             workers, self.workers = self.workers, []
             self.leases.clear()
             self.lease_streams.clear()
+            self.lease_replays.clear()
             self._clear_observation()
         if workers:
             await asyncio.gather(
@@ -611,6 +617,9 @@ class SystemLiveService:
             raise LiveSessionError(
                 404, "This live session ended. Start listening again."
             )
+        if lease in self.lease_replays:
+            self.lease_replays.discard(lease)
+            after_sequence = 0
         return self.snapshot(after_sequence, self.lease_streams.get(lease, set()))
 
     def snapshot(self, after_sequence: int, scope: set[str] | None = None) -> dict:

@@ -204,9 +204,11 @@ async def test_each_view_reads_only_its_own_readings():
             update={"id": "humidity", "payload_pointer": "/humidity"}
         )
     )
-    lease_a = (await service.acquire(snapshot, 1, snapshot.revision, ["temperature"]))
-    lease_b = (await service.acquire(snapshot, 2, snapshot.revision, ["humidity"]))
-    service.workers[0].message("room/values", b'{"temperature":20,"humidity":40}', False)
+    lease_a = await service.acquire(snapshot, 1, snapshot.revision, ["temperature"])
+    lease_b = await service.acquire(snapshot, 2, snapshot.revision, ["humidity"])
+    service.workers[0].message(
+        "room/values", b'{"temperature":20,"humidity":40}', False
+    )
 
     first = service.read(1, lease_a["lease_id"], 0)
     second = service.read(2, lease_b["lease_id"], 0)

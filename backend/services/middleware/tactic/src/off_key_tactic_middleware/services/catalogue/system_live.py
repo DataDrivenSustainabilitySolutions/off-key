@@ -608,7 +608,9 @@ class SystemLiveService:
         """What one live view watches, after the given sequence number."""
         existing = self.leases.get(lease)
         if existing is None or existing[0] != owner:
-            raise LiveSessionError(404, "This live session ended. Start listening again.")
+            raise LiveSessionError(
+                404, "This live session ended. Start listening again."
+            )
         return self.snapshot(after_sequence, self.lease_streams.get(lease, set()))
 
     def snapshot(self, after_sequence: int, scope: set[str] | None = None) -> dict:

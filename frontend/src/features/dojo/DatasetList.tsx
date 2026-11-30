@@ -10,7 +10,7 @@ import type { DatasetSummary, DatasetView, SuiteSummary } from "@/types/dojo.gen
 import type { SystemStream } from "@/types/system";
 import { dojoApi } from "./api";
 import { BenchmarkImportDialog, CsvImportDialog, HistoryImportDialog } from "./DatasetImport";
-import { useSelection } from "./listing";
+import { useBulkDelete, useSelection } from "./listing";
 import { ListTable, type ListColumn } from "./ListTable";
 import { formatInstant, formatShortDate, formatShortSpan, formatSpan } from "./model";
 import { SuiteCreateDialog } from "./SuiteDialogs";
@@ -56,12 +56,10 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
 }) {
   const { can } = useAuth();
   const editable = can("use_dojo");
-  const [datasets, setDatasets] = useState<DatasetSummary[] | null>(null);
+  const [loaded, setDatasets] = useState<DatasetSummary[] | null>(null);
   const [error, setError] = useState("");
-  const [suites, setSuites] = useState<SuiteSummary[]>([]);
+  const [allSuites, setSuites] = useState<SuiteSummary[]>([]);
   const [importing, setImporting] = useState<"csv" | "history" | "benchmark" | "suite" | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
   const [confirm, confirmation] = useConfirm();
   const navigate = useNavigate();
   const load = useCallback(async (signal: AbortSignal) => {
@@ -73,6 +71,9 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
     }
   }, []);
   const { reload } = usePollingLoop(load, { startImmediately: true });
+  const removal = useBulkDelete(reload);
+  const suites = removal.kept(allSuites);
+  const datasets = loaded && removal.kept(loaded);
   const own = datasets?.filter(item => item.origin !== "benchmark") ?? null;
   const series = datasets?.filter(item => item.origin === "benchmark") ?? [];
   // One selection per view: suites and series share the benchmarks view's bar.
@@ -90,18 +91,9 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
         ? "Datasets take their values, labels, runs and results with them; suites take their studies. This cannot be undone."
         : "Their studies and runs go with them; their datasets stay. This cannot be undone.",
       confirmLabel: "Delete", destructive: true })) return;
-    setDeleting(true); setDeleteError("");
-    try {
-      const result = await dojoApi.deleteItems({ suite_ids: chosenSuites.map(item => item.id), dataset_ids: chosenDatasets.map(item => item.id) });
-      const names = new Map([...chosenSuites, ...chosenDatasets].map(item => [item.id, item.name]));
-      if (result.refused.length) setDeleteError(`${result.refused.length} could not be deleted. `
-        + result.refused.map(item => `${names.get(item.id) ?? item.id}: ${item.reason}`).join(" "));
-    } catch (reason) {
-      setDeleteError(getErrorMessage(reason));
-    } finally {
-      setDeleting(false);
-    }
-    await reload();
+    selection.clear();
+    await removal.remove([...chosenSuites, ...chosenDatasets],
+      () => dojoApi.deleteItems({ suite_ids: chosenSuites.map(item => item.id), dataset_ids: chosenDatasets.map(item => item.id) }));
   };
 
   const chosen = chosenSuites.length + chosenDatasets.length;
@@ -123,12 +115,12 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
         {item.label}<span>{item.id === "datasets" ? own?.length ?? "" : suites.length}</span></Link>)}
     </nav>
     {error && <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>}
-    {deleteError && <p className="dj-error" role="alert">{deleteError}</p>}
+    {removal.error && <p className="dj-error" role="alert">{removal.error}</p>}
     {chosen > 0 && <div className="dj-selection" role="region" aria-label="Selection">
       <strong>{chosen} selected</strong>
       <Button variant="ghost" size="sm" className="dj-clear-selection" aria-label="Clear selection" onClick={selection.clear}><X size={14} /></Button>
-      <Button variant="default" size="sm" className="dj-delete-selected" disabled={deleting} onClick={() => void removeChosen()}>
-        <Trash2 size={14} />{deleting ? "Deleting…" : "Delete selected"}</Button>
+      <Button variant="default" size="sm" className="dj-delete-selected" onClick={() => void removeChosen()}>
+        <Trash2 size={14} />Delete selected</Button>
     </div>}
     {datasets === null && !error ? <p className="dj-loading" role="status">Loading…</p>
       : view === "datasets" ? own?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>

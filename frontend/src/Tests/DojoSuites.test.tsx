@@ -88,8 +88,9 @@ describe("Dojo benchmark suites", () => {
     expect(within(series).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump A", "Pump B"]);
   });
 
-  it("deletes the selected suites and datasets in one request and names what was refused", async () => {
-    vi.mocked(dojoApi.deleteItems).mockResolvedValue({ deleted: 2, refused: [{ kind: "dataset", id: "d1", reason: "Pump B is in a suite." }] });
+  it("takes the selected suites and datasets off the list at once and brings back what was refused", async () => {
+    let answer!: (result: { deleted: number; refused: { kind: "suite" | "study" | "dataset"; id: string; reason: string }[] }) => void;
+    vi.mocked(dojoApi.deleteItems).mockReturnValue(new Promise(resolve => { answer = resolve; }));
     mount("/dojo?view=benchmarks");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Pumps" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all public series" }));
@@ -98,7 +99,28 @@ describe("Dojo benchmark suites", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Delete selected" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(dojoApi.deleteItems).toHaveBeenCalledWith({ suite_ids: ["s1"], dataset_ids: ["d0", "d1"] }));
+    expect(dojoApi.deleteItems).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("link", { name: "Pumps" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Pump A" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Pump B" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+    vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
+    vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [datasets[1]!], next_offset: null });
+    answer({ deleted: 2, refused: [{ kind: "dataset", id: "d1", reason: "Pump B is in a suite." }] });
     expect(await screen.findByText(/1 could not be deleted\. Pump B: Pump B is in a suite\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Pump B" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Pump A" })).toBeNull();
+  });
+
+  it("puts every selected dataset back when the delete request fails", async () => {
+    vi.mocked(dojoApi.deleteItems).mockRejectedValue(new Error("The server is not reachable."));
+    mount("/dojo?view=benchmarks");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all public series" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Selection" })).getByRole("button", { name: "Delete selected" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("The server is not reachable.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Pump A" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Pump B" })).toBeTruthy();
   });
 
   it("creates a suite from chosen datasets in the order they were chosen", async () => {
@@ -158,15 +180,24 @@ describe("Dojo benchmark suites", () => {
     expect(dojoApi.deleteItems).not.toHaveBeenCalled();
   });
 
-  it("deletes the picked studies in one request and names what it refused", async () => {
-    vi.mocked(dojoApi.deleteItems).mockResolvedValue({ deleted: 0,
-      refused: [{ kind: "study", id: "st1", reason: "A monitor uses one of its runs." }] });
+  it("takes the picked studies off the list at once and brings back what was refused", async () => {
+    let answer!: (result: { deleted: number; refused: { kind: "suite" | "study" | "dataset"; id: string; reason: string }[] }) => void;
+    vi.mocked(dojoApi.deleteItems).mockReturnValue(new Promise(resolve => { answer = resolve; }));
     mount("/dojo?suite=s1");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Forest" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Baseline" }));
     fireEvent.click(within(screen.getByRole("region", { name: "Selection" })).getByRole("button", { name: "Delete" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete", hidden: false }));
-    await waitFor(() => expect(dojoApi.deleteItems).toHaveBeenCalledWith({ study_ids: ["st1"] }));
+    await waitFor(() => expect(dojoApi.deleteItems).toHaveBeenCalledWith({ study_ids: ["st1", "st2"] }));
+    const table = screen.getByRole("table", { name: "Studies" });
+    expect(within(table).queryByRole("button", { name: "Forest" })).toBeNull();
+    expect(within(table).queryByRole("button", { name: "Baseline" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+    vi.mocked(dojoApi.suite).mockResolvedValue({ ...suite, leaderboard: [suite.leaderboard[0]!] });
+    answer({ deleted: 1, refused: [{ kind: "study", id: "st1", reason: "A monitor uses one of its runs." }] });
     expect((await screen.findByRole("alert")).textContent).toContain("Forest: A monitor uses one of its runs.");
+    expect(within(table).getByRole("button", { name: "Forest" })).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: "Baseline" })).toBeNull();
   });
 
   it("lets a member review a key's suite", async () => {

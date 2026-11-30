@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { getErrorMessage } from "@/lib/errors";
 import { LOCALE } from "@/lib/locale";
+import type { DojoDeletionResult } from "@/types/dojo.generated";
 
 /** A column a list can be ordered by, with how to read its value from a row. */
 export type SortColumn<Row> = { id: string; value: (row: Row) => string | number };
@@ -41,4 +43,41 @@ export function useSelection(ids: string[]) {
     }),
     clear: () => setChosen(new Set()),
   };
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Deletes several list items in one request. They leave the list as soon as
+ * the member confirms; the ones the server refuses come back, named with the
+ * reason, and the rest stay out for good, whatever an older load still holds.
+ */
+export function useBulkDelete(reload: () => Promise<void>) {
+  const [gone, setGone] = useState(NONE);
+  const [error, setError] = useState("");
+  const remove = useCallback(async (items: { id: string; name: string }[], request: () => Promise<DojoDeletionResult>) => {
+    const ids = items.map(item => item.id);
+    const restore = (back: Iterable<string>) => setGone(previous => {
+      const next = new Set(previous);
+      for (const id of back) next.delete(id);
+      return next;
+    });
+    setError("");
+    setGone(previous => new Set([...previous, ...ids]));
+    try {
+      const { refused } = await request();
+      restore(refused.map(item => item.id));
+      if (refused.length) {
+        const names = new Map(items.map(item => [item.id, item.name]));
+        setError(`${refused.length} could not be deleted. `
+          + refused.map(item => `${names.get(item.id) ?? item.id}: ${item.reason}`).join(" "));
+      }
+    } catch (reason) {
+      restore(ids);
+      setError(getErrorMessage(reason));
+    }
+    await reload();
+  }, [reload]);
+  const kept = useCallback(<Row extends { id: string }>(rows: Row[]) => gone.size ? rows.filter(row => !gone.has(row.id)) : rows, [gone]);
+  return { kept, remove, error };
 }

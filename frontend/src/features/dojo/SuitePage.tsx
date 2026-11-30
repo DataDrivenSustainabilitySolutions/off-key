@@ -10,7 +10,7 @@ import { usePollingLoop } from "@/hooks/use-polling";
 import { getErrorMessage } from "@/lib/errors";
 import type { StudyComparison, StudySummary, StudyTotals, StudyView, SuiteView } from "@/types/dojo.generated";
 import { dojoApi } from "./api";
-import { useSelection } from "./listing";
+import { useBulkDelete, useSelection } from "./listing";
 import { formatPerDay, formatRate, formatShortDate } from "./model";
 import { ProtocolPanel } from "./ProtocolPanel";
 import { StudyCreateDialog } from "./SuiteDialogs";
@@ -51,7 +51,8 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
     startImmediately: true, intervalMs: waiting ? POLL_MS : undefined,
     schedule: "after-completion", pauseWhenHidden: true, resumeOnVisible: true,
   });
-  const studies = suite ? [...suite.leaderboard, ...suite.unfinished] : [];
+  const removal = useBulkDelete(reload);
+  const studies = suite ? removal.kept([...suite.leaderboard, ...suite.unfinished]) : [];
   const selection = useSelection(studies.map(item => item.id));
   const act = async (action: () => Promise<unknown>) => {
     setActionError("");
@@ -85,14 +86,9 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
   const removeChosen = async () => {
     if (!await confirm({ title: chosen.length === 1 ? `Delete ${chosen[0]!.name || "this study"}?` : `Delete ${chosen.length} studies?`,
       description: "Their runs and results go with them. This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
-    let refused = "";
-    await act(async () => {
-      const result = await dojoApi.deleteItems({ study_ids: chosen.map(item => item.id) });
-      const names = new Map(chosen.map(item => [item.id, item.name || "Untitled study"]));
-      refused = result.refused.map(item => `${names.get(item.id) ?? item.id}: ${item.reason}`).join(" ");
-    });
-    if (refused) setActionError(`Some studies could not be deleted. ${refused}`);
     selection.clear();
+    await removal.remove(chosen.map(item => ({ id: item.id, name: item.name || "Untitled study" })),
+      () => dojoApi.deleteItems({ study_ids: chosen.map(item => item.id) }));
   };
   const meta = [`${suite.items.length} ${suite.items.length === 1 ? "dataset" : "datasets"}`,
     suite.created_by_agent ? `made by agent ${suite.created_by_agent}` : "made by a member",
@@ -110,7 +106,7 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
         {editable && <button type="button" className="dj-primary" onClick={() => setCreating(true)}><Play size={15} />New study</button>}
       </div>
     </div>
-    {actionError && <p className="dj-error" role="alert">{actionError}</p>}
+    {(actionError || removal.error) && <p className="dj-error" role="alert">{actionError || removal.error}</p>}
     {error && <p className="ex-banner ex-error" role="alert">{error}</p>}
     <div className="dj-tabs" role="tablist" aria-label="Suite sections">
       {(["studies", "datasets"] as const).map(item => <button key={item} type="button" role="tab" id={`dj-suite-tab-${item}`}

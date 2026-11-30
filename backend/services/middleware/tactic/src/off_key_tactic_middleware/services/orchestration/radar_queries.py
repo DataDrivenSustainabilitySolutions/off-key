@@ -172,6 +172,7 @@ class RadarServiceQueries:
 
         configuration = getattr(service, "launch_config", None) or {}
         monitoring = configuration.get("monitoring") or {}
+        alarms = (await alarm_activity(self.session, [service.id])).get(service.id)
 
         return {
             "id": service.id,
@@ -198,4 +199,6 @@ class RadarServiceQueries:
             "origin": _origin(
                 (await origins(self.session, [service.id])).get(service.id)
             ),
+            "alarms_24h": alarms[0] if alarms else 0,
+            "last_alarm_at": alarms[1].isoformat() if alarms else None,
         }

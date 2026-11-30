@@ -96,3 +96,16 @@ async def test_each_monitor_carries_its_alarms_of_the_last_day(queries):
         listed["stopping"] | {"alarms_24h": 0, "last_alarm_at": None}
         == (listed["stopping"])
     )
+
+
+@pytest.mark.asyncio
+async def test_a_monitor_shows_the_same_alarms_alone_as_in_the_list(queries):
+    queries.workloads = MagicMock(
+        get_status_and_labels=AsyncMock(return_value=(None, {}))
+    )
+    listed = {item["id"]: item for item in await queries.list()}
+    detail = await queries.get("running")
+    assert (detail["alarms_24h"], detail["last_alarm_at"]) == (
+        listed["running"]["alarms_24h"],
+        listed["running"]["last_alarm_at"],
+    )

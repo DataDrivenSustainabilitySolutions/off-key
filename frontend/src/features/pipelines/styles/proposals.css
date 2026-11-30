@@ -112,7 +112,7 @@
 .pl-proposals .pl-proposal-actions > .pl-decline:hover,
 .pl-proposals .pl-proposal-actions > .pl-decline[data-state="open"] { color: var(--ex-ink); }
 .pl-proposal-hint { flex: 1 1 100%; text-align: right; font-size: var(--text-caption); color: var(--ex-muted); }
-.pl-proposal-actions :is(.pl-apply-status, .pl-field-error) { flex: 1 1 100%; margin: 0; }
+.pl-proposal-actions .pl-field-error { flex: 1 1 100%; margin: 0; }
 
 /* A decision is made in a small dialog at its button: the page under it does not move. */
 .pl-decision { width: min(340px, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height); overflow: auto; padding: 16px;

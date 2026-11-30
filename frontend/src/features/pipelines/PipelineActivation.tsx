@@ -1,5 +1,6 @@
 import { useAuth } from "@/auth/AuthContext";
-import { PipelineApplyStatus } from "./PipelineApplyStatus";
+import { BusyArea } from "@/components/BusyOverlay";
+import { applyBusyState } from "./applyOverlay";
 import { usePipelineApply } from "./applySession";
 
 /** Existing activation links follow the same session as the monitoring workbench. */
@@ -15,6 +16,6 @@ export function PipelineActivation({ operationId, onClose, onComplete }: {
       <h3>Monitoring setup</h3>
       <button type="button" onClick={onClose}>Close</button>
     </div>
-    <PipelineApplyStatus apply={apply} onReset={onClose} />
+    <BusyArea className="pl-activation-progress" state={applyBusyState(apply, { onReset: onClose })}><div /></BusyArea>
   </section>;
 }

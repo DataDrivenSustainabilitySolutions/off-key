@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Link } from "react-router-dom";
+import { BusyArea, type BusyState } from "@/components/BusyOverlay";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetSummary, LabelOutcome, RunOutline } from "@/types/dojo.generated";
 import type { DesignTestProps, DesignTestStatusProps } from "../pipelines/designTest";
@@ -164,7 +165,14 @@ export function HistoryTestPanel({ session: key, definition, readings, name, sco
   const result = current && !progress && <Result tested={current} previous={test.previous} stale={stale} />;
   // A test the design came with is what the panel is opened for: its result reads first, and testing again comes after it.
   const came = !!current?.by && !!result;
-  return <div className={`dj-test${came ? " dj-test--came" : ""}`}>
+  const busy: BusyState | undefined = progress && {
+    label: progress.label.replace(/…$/, ""),
+    progress: progress.share, progressLabel: "Test progress",
+    detail: progress.share === undefined ? undefined : `${progress.share} %`,
+    actions: run && isActive(run) && <button type="button" className="busy-overlay-quiet" disabled={run.cancel_requested}
+      onClick={() => void session.cancel()}>Cancel</button>,
+  };
+  return <BusyArea state={busy} className={`dj-test${came ? " dj-test--came" : ""}`}>
     {came && <>{result}<h4 className="dj-test-again">Test again</h4></>}
     <p className="pl-help">Runs this design over recorded values in time order, as a live service would.
       Nothing reaches Monitoring or Reporting.</p>
@@ -195,25 +203,14 @@ export function HistoryTestPanel({ session: key, definition, readings, name, sco
     </fieldset>}
     {listError && <p className="pl-error" role="alert">The Dojo datasets could not be listed. {listError}</p>}
     {test.error && <p className="pl-error" role="alert">{test.error}</p>}
-    {progress
-      ? <div className="dj-test-progress">
-        {/* The words are announced when they change; the share is read from the bar, not every second. */}
-        <p><span role="status">{progress.label}</span>
-          {progress.share !== undefined && <span aria-hidden="true"> {progress.share} %</span>}</p>
-        {run && isActive(run) && <>
-          <div className="dj-test-bar" role="progressbar" aria-label="Test progress" aria-valuemin={0} aria-valuemax={100}
-            aria-valuenow={progress.share ?? 0}><span style={{ width: `${progress.share ?? 0}%` }} /></div>
-          <button type="button" disabled={run.cancel_requested} onClick={() => void session.cancel()}>Cancel</button>
-        </>}
-      </div>
-      : <div className="dj-test-actions">
-        <button type="button" disabled={reason !== undefined}
-          onClick={() => void session.start({ definition, readings, name, scope })}>
-          {current ? "Test again" : "Run test"}</button>
-        {reason && <p className="pl-help" role="status">{reason}
-          {copies && unread && !blocked && onChooseReadings && <> <button type="button" className="dj-test-inline"
-            onClick={onChooseReadings}>Choose readings</button></>}</p>}
-      </div>}
+    <div className="dj-test-actions">
+      <button type="button" disabled={reason !== undefined || !!progress}
+        onClick={() => void session.start({ definition, readings, name, scope })}>
+        {current ? "Test again" : "Run test"}</button>
+      {reason && <p className="pl-help" role="status">{reason}
+        {copies && unread && !blocked && onChooseReadings && <> <button type="button" className="dj-test-inline"
+          onClick={onChooseReadings}>Choose readings</button></>}</p>}
+    </div>
     {!came && result}
-  </div>;
+  </BusyArea>;
 }

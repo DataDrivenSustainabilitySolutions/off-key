@@ -10,7 +10,9 @@ import type { ActiveService } from "@/types/monitoring";
 import type { MonitorCapacity, PipelineProposalSummary } from "@/types/pipelines.generated";
 import { pipelinesApi } from "./api";
 import { usePipelineApply } from "./applySession";
-import { PipelineApplyStatus } from "./PipelineApplyStatus";
+import { BusyOverlay } from "@/components/BusyOverlay";
+import { useBusyArea } from "@/hooks/use-busy-area";
+import { applyBusyState } from "./applyOverlay";
 import { faultsCaught, proposalLede, proposalOutcome, proposalTone, testRunHref } from "./proposals";
 import { AuthorChip } from "../workspace/RationaleCard";
 import { FaultDots, ProposalSections } from "./ProposalSections";
@@ -143,6 +145,7 @@ function StartProposal({ proposal, blocked, describedBy, replaced, apply }: {
       await apply.session.submit({ definition: full.definition, layout: full.layout, bindings: full.bindings,
         display_name: full.name, idempotency_key: crypto.randomUUID(), replace_monitor_id: full.replace_monitor_id, shadow: inShadow,
         proposal_id: proposal.id });
+      setOpen(false);
     } catch (reason) { setError(getErrorMessage(reason)); }
     finally { setLoading(false); }
   };
@@ -175,32 +178,19 @@ function StartProposal({ proposal, blocked, describedBy, replaced, apply }: {
 
 /**
  * What a member who manages monitors does with a waiting proposal from the list: start it as it was
- * handed in, or decline it. While a start is under way its progress stands in their place. Once the
+ * handed in, or decline it. While a start is under way its progress covers the proposal. Once the
  * start is requested the proposal counts as accepted.
  */
-function ProposalActions({ proposal, full, replaced, review, onDeclined, onStarted }: {
+function ProposalActions({ proposal, full, replaced, review, apply, onDeclined }: {
   proposal: PipelineProposalSummary;
   full: boolean;
   replaced?: ActiveService;
   /** The way into the design, which stands between the two decisions. */
   review: ReactNode;
+  apply: ReturnType<typeof usePipelineApply>;
   onDeclined: () => void;
-  onStarted?: (id: string) => void;
 }) {
-  const completed = useCallback((id: string) => onStarted?.(id), [onStarted]);
-  const apply = usePipelineApply(`proposal:${proposal.id}:apply`, completed);
   const reason = useId();
-
-  // Starting the design accepts it, also when an interrupted request is recovered. Someone who
-  // decided it meanwhile keeps the last word.
-  const accepted = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!apply.operationId || accepted.current === apply.operationId) return;
-    accepted.current = apply.operationId;
-    void pipelinesApi.decideProposal(proposal.id, { status: "accepted" }).catch(() => undefined);
-  }, [apply.operationId, proposal.id]);
-
-  if (apply.request || apply.operationId) return <PipelineApplyStatus apply={apply} />;
   const blocked = startBlocked(proposal, full, replaced);
   return <>
     <DeclineProposal proposal={proposal} named onDeclined={onDeclined} />
@@ -208,7 +198,7 @@ function ProposalActions({ proposal, full, replaced, review, onDeclined, onStart
     <StartProposal proposal={proposal} blocked={blocked} describedBy={reason} replaced={replaced} apply={apply} />
     {blocked && <small id={reason} className="pl-proposal-hint">{blocked}</small>}
     {/* A refused start leaves no request behind; the actions stay, with the reason, to try again. */}
-    {apply.error && <p role="alert" className="pl-field-error">{apply.error}</p>}
+    {apply.error && !apply.request && !apply.operationId && <p role="alert" className="pl-field-error">{apply.error}</p>}
   </>;
 }
 
@@ -256,10 +246,22 @@ function ProposalDetail({ proposal, canDecide, full, replaced, onReview, onDecli
   onStarted?: (id: string) => void;
   onClose: () => void;
 }) {
+  const completed = useCallback((id: string) => onStarted?.(id), [onStarted]);
+  const apply = usePipelineApply(`proposal:${proposal.id}:apply`, completed);
+  // Starting the design accepts it, also when an interrupted request is recovered. Someone who
+  // decided it meanwhile keeps the last word.
+  const accepted = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!apply.operationId || accepted.current === apply.operationId) return;
+    accepted.current = apply.operationId;
+    void pipelinesApi.decideProposal(proposal.id, { status: "accepted" }).catch(() => undefined);
+  }, [apply.operationId, proposal.id]);
   const title = useId();
   const missing = missingReadings(proposal);
   const open = proposal.status === "open";
-  return <article className="pl-desk-detail" aria-labelledby={title}>
+  const starting = applyBusyState(apply);
+  const { ref, "aria-busy": busy } = useBusyArea<HTMLElement>(starting);
+  return <article ref={ref} className="pl-desk-detail busy-area" aria-labelledby={title} aria-busy={busy}>
     <button type="button" className="pl-desk-back" onClick={onClose}><ChevronLeft size={14} aria-hidden="true" />All proposals</button>
     <header className="pl-desk-head">
       <div className="pl-desk-title">
@@ -268,7 +270,7 @@ function ProposalDetail({ proposal, canDecide, full, replaced, onReview, onDecli
         <p className="pl-desk-lede">{proposalLede(proposal)}</p>
       </div>
       <div className="pl-proposal-actions">
-        {open && canDecide && <ProposalActions proposal={proposal} full={full} replaced={replaced} onDeclined={onDeclined} onStarted={onStarted}
+        {open && canDecide && <ProposalActions proposal={proposal} full={full} replaced={replaced} apply={apply} onDeclined={onDeclined}
           review={<button type="button" onClick={onReview}>Review design</button>} />}
         {(!open || !canDecide) && <button type="button" onClick={onReview}>{open ? "Review design" : "View design"}</button>}
       </div>
@@ -277,6 +279,7 @@ function ProposalDetail({ proposal, canDecide, full, replaced, onReview, onDecli
     {open && !canDecide && <p className="pl-review-quiet">It waits for a member who manages monitors.</p>}
     {missing && <p className="pl-proposal-missing"><TriangleAlert size={14} aria-hidden="true" />{missing}</p>}
     <ProposalSections proposal={proposal} />
+    <BusyOverlay state={starting} align="top" />
   </article>;
 }
 

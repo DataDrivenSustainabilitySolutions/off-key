@@ -40,37 +40,6 @@
   text-underline-offset: 3px;
 }
 
-.dj-test-progress {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 16px 0;
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-.dj-test-progress p {
-  margin: 0;
-}
-.dj-test-bar {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  height: 3px;
-  border-radius: var(--radius-control);
-  background: hsl(var(--border));
-  overflow: hidden;
-}
-.dj-test-bar span {
-  display: block;
-  height: 100%;
-  background: hsl(var(--foreground));
-  transition: width 400ms linear;
-}
-.dj-test-progress button {
-  grid-column: 2;
-  grid-row: 1;
-}
-
 .dj-test-result {
   margin-top: 20px;
   padding-top: 16px;
@@ -358,7 +327,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dj-test-bar span,
   .dj-test-meter {
     transition: none;
   }

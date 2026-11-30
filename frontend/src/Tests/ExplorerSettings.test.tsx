@@ -84,7 +84,11 @@ describe("explorer settings catalogue files", () => {
     fireEvent.click(preview());
     expect(props.onImport).toHaveBeenCalledTimes(1);
     expect(preview().matches(":disabled")).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe("Saving catalogue…");
+    expect(screen.getByRole("status").textContent).toBe("Saving catalogue");
+    // The section is covered while it saves: what is under the overlay cannot be reached.
+    const files = screen.getByRole("region", { name: "Import and export" });
+    expect(files.getAttribute("aria-busy")).toBe("true");
+    expect(files.firstElementChild!.hasAttribute("inert")).toBe(true);
     await act(async () => acknowledge(false));
     expect(screen.getByRole("alert").textContent).toContain("not imported");
     expect(preview().matches(":disabled")).toBe(false);

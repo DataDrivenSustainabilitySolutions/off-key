@@ -479,7 +479,8 @@ describe("the test panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run test" }));
     const bar = await screen.findByRole("progressbar", { name: "Test progress" });
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
-    expect(screen.getByRole("status").textContent).toBe("Testing");
+    expect(screen.getByRole("status").textContent).toBe("Testing25 %");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     // The button that opens the panel keeps its word and fills a line instead.
     const opener = screen.getByRole("button", { name: "Test on history, testing 25 %" });
     expect(opener.textContent).toBe("Test on history, testing 25 %");

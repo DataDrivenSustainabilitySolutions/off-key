@@ -367,7 +367,7 @@ describe("simple monitoring setup", () => {
     expect(vi.mocked(pipelinesApi.apply).mock.calls[0]![0].replace_monitor_id).toBe("old");
     view.rerender(ui());
     expect((screen.getByRole("textbox", { name: "Monitor name" }) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole("region", { name: "Monitoring setup progress" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Preparing your monitor" })).toBeTruthy();
     expect(screen.queryByText("Previous service retired")).toBeNull();
     vi.mocked(pipelinesApi.activation).mockResolvedValue({ id: "activation", phase: "succeeded", monitor_id: "service", run_id: "run",
       predecessor_monitor_id: "old", error: null, created_at: "2026-10-20T10:00:00Z", updated_at: "2026-10-20T10:00:00Z" });
@@ -469,11 +469,12 @@ describe("simple monitoring setup", () => {
       created_at: "2026-10-20T10:00:00Z", updated_at: "2026-10-20T10:00:00Z" });
     mount({ catalog: described });
     fireEvent.click(await screen.findByRole("button", { name: "Start monitoring" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Choose a positive window" }));
+    // The failure covers the setup; its issue leads back to the setup, at the parameter to correct.
+    await screen.findByRole("heading", { name: "Monitoring could not start" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose a positive window" }));
+    expect(screen.queryByRole("heading", { name: "Monitoring could not start" })).toBeNull();
     const control = screen.getByRole("spinbutton", { name: "Window" }) as HTMLInputElement;
     expect(control.getAttribute("aria-invalid")).toBe("true");
-    expect(control.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Return to setup" }));
     expect(control.disabled).toBe(false);
     fireEvent.change(control, { target: { value: "9" } });
     expect(control.value).toBe("9");

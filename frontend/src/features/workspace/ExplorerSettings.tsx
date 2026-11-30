@@ -1,11 +1,13 @@
 import { useId, useRef, useState } from "react";
-import { Box, ChevronDown, Database, Download, Layers, LoaderCircle, LockKeyhole, Plus, Radio, Server, Upload } from "lucide-react";
+import { Box, ChevronDown, Database, Download, Layers, LockKeyhole, Plus, Radio, Server, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { MAX_SYSTEM_BYTES, parseSystemDocument } from "@/domain/system/systemDocument";
 import type { SystemDocument, SystemEntityKind } from "@/types/system";
 import { CatalogueImportReview } from "./CatalogueImportReview";
 import { LOCALE } from "@/lib/locale";
+import { BusyOverlay } from "@/components/BusyOverlay";
+import { useBusyArea } from "@/hooks/use-busy-area";
 
 type Props = {
   document: SystemDocument;
@@ -44,6 +46,9 @@ function ExplorerSettings({
   const [candidate, setCandidate] = useState<Candidate>();
   const [fileError, setFileError] = useState("");
   const [pending, setPending] = useState<"read" | "import" | "export">();
+  const filesBusy = pending && {
+    label: pending === "read" ? "Reading your file" : pending === "import" ? "Saving catalogue" : "Preparing your export" };
+  const { ref: files, "aria-busy": filesPending } = useBusyArea<HTMLElement>(filesBusy);
   const disabled = saving || pending !== undefined;
   const failureMessage = (failure: unknown) =>
     failure instanceof SyntaxError ? "Use a valid JSON catalogue file." : getErrorMessage(failure).slice(0, 240);
@@ -142,7 +147,7 @@ function ExplorerSettings({
           </div>}
         </section>
 
-        <section className="catalogue-settings-section catalogue-settings-files" aria-label="Import and export">
+        <section ref={files} className="catalogue-settings-section catalogue-settings-files busy-area" aria-label="Import and export" aria-busy={filesPending}>
           <div className="catalogue-settings-section-heading">
             <h3>Import &amp; export</h3>
           </div>
@@ -165,9 +170,8 @@ function ExplorerSettings({
               setCandidate(undefined);
               setFileError("");
             }} />}
-          {pending && <p className="catalogue-settings-status" role="status"><LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-            {pending === "read" ? "Reading your file…" : pending === "import" ? "Saving catalogue…" : "Preparing your export…"}</p>}
           {(fileError || error) && <p className="catalogue-settings-error" role="alert">{fileError || error}</p>}
+          <BusyOverlay state={filesBusy} />
         </section>
       </div>
       <footer className="catalogue-settings-footer"><span>Shared across your workspace</span><span>Revision {revision}</span></footer>

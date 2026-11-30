@@ -1,0 +1,176 @@
+/* An area that is busy keeps its layout: the overlay sits over it instead of pushing it around.
+   An area on a card sets --busy-overlay-surface to the card, so the scrim matches it. */
+.busy-area { position: relative; }
+
+.busy-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px 16px;
+  overflow: hidden;
+  background: hsl(var(--busy-overlay-surface, var(--background)) / 0.86);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: hsl(var(--foreground));
+  animation: busy-overlay-in 160ms ease-out 300ms both;
+}
+/* A tall area: the message stays near the top of what is in view. */
+.busy-overlay--top { align-items: flex-start; }
+.busy-overlay--top .busy-overlay-body { position: sticky; top: min(20vh, 160px); margin-top: min(12vh, 96px); }
+/* An error answers an action already taken, so it shows at once. */
+.busy-overlay--error, .busy-overlay--done, .busy-overlay--stopped { animation-delay: 0ms; }
+
+.busy-overlay-line {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+}
+.busy-overlay-line::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: hsl(var(--primary));
+  animation: busy-overlay-slide 1.6s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+
+.busy-overlay-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(360px, 100%);
+  text-align: center;
+}
+.busy-overlay-icon { flex-shrink: 0; color: hsl(var(--primary)); }
+.busy-overlay--error .busy-overlay-icon { color: hsl(var(--destructive)); }
+.busy-overlay-spinner { animation: busy-overlay-spin .9s linear infinite; }
+
+.busy-overlay-text { display: grid; gap: 4px; }
+.busy-overlay-text h3 {
+  margin: 0;
+  font-size: var(--text-title3);
+  line-height: var(--leading-title3);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.busy-overlay-text p,
+.busy-overlay-body > p,
+.busy-overlay-body > ul {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  overflow-wrap: anywhere;
+}
+.busy-overlay-body > ul { display: grid; gap: 4px; padding: 0; list-style: none; }
+.busy-overlay-body > ul button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--foreground));
+  font: inherit;
+  text-align: center;
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--destructive) / 0.6);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.busy-overlay-progress {
+  width: min(200px, 100%);
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: hsl(var(--muted-foreground) / 0.25);
+}
+.busy-overlay-progress > span {
+  display: block;
+  height: 100%;
+  background: hsl(var(--primary));
+  transition: width 400ms linear;
+}
+
+.busy-overlay-steps {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+.busy-overlay-steps li {
+  display: grid;
+  gap: 6px;
+  min-width: 52px;
+}
+.busy-overlay-steps li::before {
+  content: "";
+  height: 3px;
+  border-radius: var(--radius-control);
+  background: hsl(var(--muted-foreground) / 0.25);
+}
+.busy-overlay-steps li.is-done::before { background: hsl(var(--primary)); }
+.busy-overlay-steps li.is-current { color: hsl(var(--foreground)); }
+.busy-overlay-steps li.is-current::before {
+  background: hsl(var(--primary));
+  animation: busy-overlay-pulse 1.4s ease-in-out infinite;
+}
+.busy-overlay--error .busy-overlay-steps li.is-current::before { background: hsl(var(--destructive)); animation: none; }
+
+.busy-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+/* The way out is quiet: a plain word, not a second box. */
+.busy-overlay-actions > button.busy-overlay-quiet {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-control);
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--border));
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.busy-overlay-actions > button.busy-overlay-quiet:hover:not(:disabled) { color: hsl(var(--foreground)); }
+.busy-overlay-actions > button.busy-overlay-quiet:disabled { opacity: 0.55; cursor: default; }
+@media (max-width: 760px) {
+  .busy-overlay-actions > button { min-height: 44px; }
+}
+
+@keyframes busy-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes busy-overlay-spin { to { transform: rotate(360deg); } }
+@keyframes busy-overlay-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes busy-overlay-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-overlay { animation-duration: 1ms; }
+  .busy-overlay-spinner, .busy-overlay-steps li.is-current::before { animation: none; }
+  .busy-overlay-line::after { animation: none; inset: 0; width: 100%; opacity: .5; }
+  .busy-overlay-progress > span { transition: none; }
+}
+
+/* The next step, when there is one, is a plain outlined button. */
+.busy-overlay-actions > button:not(.busy-overlay-quiet) {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+.busy-overlay-actions > button:not(.busy-overlay-quiet):hover { background: hsl(var(--accent)); }

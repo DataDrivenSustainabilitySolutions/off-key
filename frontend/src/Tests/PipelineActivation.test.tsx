@@ -21,7 +21,10 @@ describe("existing activation links", () => {
     vi.mocked(pipelinesApi.activation).mockResolvedValue(operation());
     const input = props();
     render(<PipelineActivation {...input} />);
-    await screen.findByRole("heading", { name: "Preparing your monitor…" });
+    await screen.findByRole("heading", { name: "Preparing your monitor" });
+    // The steps say where the start stands; the first one is under way.
+    expect(screen.getByRole("listitem", { current: "step" }).textContent).toBe("Check");
+    expect(screen.getByText("Step 1 of 3")).toBeTruthy();
     expect(pipelinesApi.activation).toHaveBeenCalledWith("activation", expect.any(AbortSignal));
     expect(pipelinesApi.apply).not.toHaveBeenCalled();
     expect(input.onComplete).not.toHaveBeenCalled();
@@ -34,8 +37,8 @@ describe("existing activation links", () => {
     vi.mocked(pipelinesApi.cancel).mockResolvedValue(operation("failed"));
     const input = props();
     render(<PipelineActivation {...input} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel start" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Return to setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to setup" }));
     expect(pipelinesApi.cancel).toHaveBeenCalledWith("activation");
     expect(input.onClose).toHaveBeenCalledOnce();
   });
@@ -44,7 +47,7 @@ describe("existing activation links", () => {
     vi.mocked(pipelinesApi.activation).mockResolvedValue({ ...operation("retiring"), retirement_started: true });
     render(<PipelineActivation {...props()} />);
     await screen.findByText(/this replacement can no longer be cancelled/);
-    expect(screen.queryByRole("button", { name: "Cancel start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("opens a successful monitor exactly once", async () => {

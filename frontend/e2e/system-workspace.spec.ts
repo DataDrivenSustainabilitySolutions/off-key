@@ -119,7 +119,7 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await page.goto(`/?reading=${encodeURIComponent(stream.id)}`);
     await expect(preview.locator(".ex-history-latest strong")).toHaveText("27");
     await expect(preview.getByText("Reading preview", { exact: true })).toHaveCount(0);
-    await expect(preview.getByRole("status").filter({ hasText: "Recording" })).toHaveText("Recording");
+    await expect(preview.getByRole("status").filter({ hasText: "Receiving" })).toHaveText("Receiving");
     await expect(preview.locator(".ex-history-latest time")).toHaveText(/^(just now|\d+ (seconds?|minutes?) ago)$/);
     await expect(preview.getByRole("navigation", { name: "Catalogue ancestry" })).toBeHidden();
     await preview.getByText("Source details", { exact: true }).click();

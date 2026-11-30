@@ -2,7 +2,8 @@ import type { ActiveService } from "@/types/monitoring";
 import type { SystemDocument, SystemReadingBinding, SystemRuntime, SystemStream } from "@/types/system";
 import { LOCALE } from "@/lib/locale";
 
-export type MonitoringInput = { stream: SystemStream; binding: SystemReadingBinding; path: string };
+/** `path` is "broker / entity"; `place` puts the entity first, so a cut-off line still names it. */
+export type MonitoringInput = { stream: SystemStream; binding: SystemReadingBinding; path: string; place: string };
 /** The readings one monitor may watch: a device's, or a broker's readings without a device. */
 export type MonitoringTarget = { id: string; label: string; inputs: MonitoringInput[] };
 
@@ -31,12 +32,33 @@ export function serviceState(service: ActiveService): ServiceState {
   if (stage === "degraded") return { label: "Degraded", tone: "warning", category: "attention" };
   // A shadow service records the alarms it would raise and raises none, so it does not read as watching.
   if (stage === "operational") return service.shadow ? { label: "Shadow", tone: "neutral", category: "monitoring" }
-    : { label: "Active", tone: "positive", category: "monitoring" };
+    : { label: "Watching", tone: "positive", category: "monitoring" };
   const labels: Partial<Record<typeof stage, string>> = {
     starting: "Starting", waiting_for_data: "Waiting for data", collecting_training: "Learning",
     collecting_calibration: "Calibrating", training: "Training",
   };
   return { label: `${labels[stage] ?? "Starting"}${service.shadow ? " · shadow" : ""}`, tone: "neutral", category: "preparing" };
+}
+
+/** What a monitor needing attention lacks, in one line; `since` follows the text as a relative time. */
+export function serviceProblem(service: ActiveService, inputs: MonitoringInput[]): { text: string; since?: string } | undefined {
+  const status = service.operational_status;
+  const stage = status.stage;
+  if (!service.active || stage === "stopped") return undefined;
+  if (stage === "failed") return { text: status.error || status.detail || "The monitor stopped with an error" };
+  if (status.is_stale) return status.updated_at ? { text: "Last report ", since: status.updated_at } : { text: "No report yet" };
+  const activity = status.activity;
+  if (activity?.inputs_stalled) {
+    const silent = new Set([...activity.missing_reading_ids, ...activity.stale_reading_ids]);
+    const labels = inputs.filter(input => silent.has(input.stream.id)).map(input => input.stream.label);
+    return labels.length ? { text: `No value from ${labels.join(", ")}` } : { text: "No value from its readings" };
+  }
+  if (activity?.inference_stalled) return { text: "Readings arrive and are not evaluated" };
+  if (activity?.persistence_stalled) return { text: "Results are not being saved" };
+  const gaps = status.coverage?.has_gaps ? status.coverage.possible_gap_count : 0;
+  if (gaps) return { text: `${gaps.toLocaleString(LOCALE)} possible ${gaps === 1 ? "gap" : "gaps"} in the data` };
+  if (stage === "degraded") return status.detail ? { text: status.detail } : undefined;
+  return undefined;
 }
 
 export function strategyName(service: Pick<ActiveService, "monitoring_strategy">): string {
@@ -60,8 +82,9 @@ export function buildMonitoringIndex(document: SystemDocument, runtime: SystemRu
     if (!binding || stream.value_type !== "number") continue;
     const broker = connections.get(stream.broker_id) ?? stream.broker_id;
     const entity = stream.device_id ? devices.get(stream.device_id) : undefined;
-    const path = entity && entity !== broker ? `${broker} / ${entity}` : broker;
-    const input = { stream, binding, path };
+    const named = entity && entity !== broker;
+    const path = named ? `${broker} / ${entity}` : broker;
+    const input = { stream, binding, path, place: named ? `${entity} · ${broker}` : broker };
     byId.set(stream.id, input);
     const id = readingTargetId(stream);
     const target = targets.get(id) ?? { id, label: path, inputs: [] };

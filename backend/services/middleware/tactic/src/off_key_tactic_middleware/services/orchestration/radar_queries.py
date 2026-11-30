@@ -1,16 +1,48 @@
 """Read projections of monitoring services for the TACTIC API."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from off_key_core.db.collection_runtime import read_collection_runtime
-from off_key_core.db.models import MonitoringService
+from off_key_core.db.models import Anomaly, MonitoringService
 from off_key_core.schemas.system_collection import SystemCollectionDefinition
 from off_key_core.utils.timestamps import as_utc
-from sqlalchemy import not_, select
+from sqlalchemy import func, not_, select
 
 from ..pipelines.history import origins
 from .monitor_intent import meant_to_run
 from .radar_status import derive_operational_status, name_inputs_by_reading
+
+ALARM_DAY = timedelta(hours=24)
+LAST_ALARM_WINDOW = timedelta(days=30)
+
+
+async def alarm_activity(
+    session, service_ids: list[str], now: datetime | None = None
+) -> dict[str, tuple[int, datetime]]:
+    """Each monitor's alarms of the last 24 hours and its newest of the last 30 days.
+
+    Monitors without an alarm in the last 30 days are left out.
+    """
+    if not service_ids:
+        return {}
+    now = now or datetime.now(UTC)
+    result = await session.execute(
+        select(
+            Anomaly.service_id,
+            func.count().filter(Anomaly.timestamp >= now - ALARM_DAY),
+            func.max(Anomaly.timestamp),
+        )
+        .where(
+            Anomaly.service_id.in_(service_ids),
+            Anomaly.timestamp >= now - LAST_ALARM_WINDOW,
+        )
+        .group_by(Anomaly.service_id)
+    )
+    return {
+        service_id: (count, as_utc(latest))
+        for service_id, count, latest in result.all()
+    }
 
 
 def _created_at(service: MonitoringService) -> str | None:
@@ -45,6 +77,7 @@ def service_summary(
     catalogue: SystemCollectionDefinition,
     probe: tuple[str, dict[str, str]] | None = None,
     origin=None,
+    alarms: tuple[int, datetime] | None = None,
 ) -> dict[str, Any]:
     configuration = service.launch_config or {}
     monitoring = configuration.get("monitoring") or {}
@@ -72,6 +105,8 @@ def service_summary(
         "shadow": _shadow(configuration),
         "created_at": _created_at(service),
         "origin": _origin(origin),
+        "alarms_24h": alarms[0] if alarms else 0,
+        "last_alarm_at": alarms[1].isoformat() if alarms else None,
     }
     if probe is not None:
         summary["workload_status"] = workload_status
@@ -97,11 +132,18 @@ class RadarServiceQueries:
         result = await self.session.execute(query)
         services = result.scalars().all()
         catalogue = (await read_collection_runtime(self.session)).catalog
-        found = await origins(self.session, [service.id for service in services])
+        ids = [service.id for service in services]
+        found = await origins(self.session, ids)
+        alarms = await alarm_activity(self.session, ids)
 
         if not include_workload_status:
             return [
-                service_summary(service, catalogue, origin=found.get(service.id))
+                service_summary(
+                    service,
+                    catalogue,
+                    origin=found.get(service.id),
+                    alarms=alarms.get(service.id),
+                )
                 for service in services
             ]
 
@@ -110,7 +152,9 @@ class RadarServiceQueries:
             [item.container_id for item in services]
         )
         return [
-            service_summary(service, catalogue, probe, found.get(service.id))
+            service_summary(
+                service, catalogue, probe, found.get(service.id), alarms.get(service.id)
+            )
             for service, probe in zip(services, probes, strict=True)
         ]
 

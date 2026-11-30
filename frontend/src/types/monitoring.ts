@@ -130,6 +130,10 @@ export interface ActiveService {
   created_at?: string;
   /** Who started the monitor and why; monitors started before this was recorded have none. */
   origin?: MonitorOrigin | null;
+  /** Alarms the monitor raised in the last 24 hours. */
+  alarms_24h?: number;
+  /** When the monitor last raised an alarm; null when none in the last 30 days. */
+  last_alarm_at?: string | null;
 }
 
 /**

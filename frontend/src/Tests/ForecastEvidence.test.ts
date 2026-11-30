@@ -22,7 +22,7 @@ const row = (seconds: number, forecasts = [forecast()], observed: number | null 
   detector_inputs: [{ detector_id: null, inputs: { frequency: observed } }], threshold: 1.5, alarm: true,
 });
 const input: MonitoringInput = { stream: { id: "reading", label: "Frequency", broker_id: "broker", topic: "frequency",
-  category: "Other", value_type: "number", unit: "Hz" }, binding: { policy: { mode: "original", interval_seconds: 1 } }, path: "Meter" };
+  category: "Other", value_type: "number", unit: "Hz" }, binding: { policy: { mode: "original", interval_seconds: 1 } }, path: "Meter", place: "Meter" };
 const presentation = { bindings: { input_1: "reading" }, rawInputs: {}, intervalLabel: "NexCP interval" };
 const colors = { foreground: "#111", mutedForeground: "#666", border: "#ddd", popover: "#fff", popoverForeground: "#111", muted: "#eee", primary: "#3a7e72" };
 const issued = (origin = 0.925): MonitoringIssuedForecast => ({

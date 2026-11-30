@@ -37,7 +37,7 @@ vi.mock("@/features/workspace/catalogue-context", () => ({ useCatalogue: () => c
 
 // One device with three recorded readings.
 const target: MonitoringTarget = { id: "device:charger-1", label: "Site / Charger", inputs: ["L1", "L2", "L3"].map(key => ({
-  path: "Site / Charger",
+  path: "Site / Charger", place: "Charger · Site",
   stream: { id: `stream-${key}`, label: key, topic: `site/charger-1/${key}`, value_type: "number", category: "Power", broker_id: "broker" },
   binding: { policy: { mode: "sample", interval_seconds: 10 } },
 })) };

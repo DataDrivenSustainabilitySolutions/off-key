@@ -452,8 +452,28 @@ describe("service-centred monitoring workspace", () => {
     expect(names).toEqual(["Zone sensors", "Attic", "Boiler"]);
     const filters = within(screen.getByLabelText("Filter monitors"));
     expect(filters.getByRole("button", { name: "All 3" })).toBeTruthy();
-    expect(filters.getByRole("button", { name: "Active 2" })).toBeTruthy();
+    expect(filters.getByRole("button", { name: "Watching 2" })).toBeTruthy();
     expect(filters.getByRole("button", { name: "Attention 1" }).querySelector(".mn-filter-count.is-alert")).toBeTruthy();
+  });
+
+  it("shows each monitor's place, readings, phase and alarms without status filler", async () => {
+    const watching = { ...service("service-watch", "Climate watch"), reading_ids: ["temperature", "humidity"], alarms_24h: 2, last_alarm_at: new Date().toISOString() };
+    const silent = service("service-silent", "Silent climate");
+    silent.operational_status = { ...silent.operational_status, activity: { stale_after_seconds: {}, missing_reading_ids: [], stale_reading_ids: ["temperature"],
+      inputs_stalled: true, inference_stalled: false, persistence_stalled: false } };
+    const calibrating = service("service-calibrate", "Calibrating climate");
+    calibrating.operational_status = { ...calibrating.operational_status, stage: "collecting_calibration", progress: { current: 340, target: 500 } };
+    withServices([watching, silent, calibrating]); mount();
+    const row = (name: string) => screen.getByRole("link", { name }).closest<HTMLElement>("[role=row]")!;
+    await screen.findByRole("link", { name: "Climate watch" });
+    expect(within(row("Climate watch")).getByText("Room station · Building broker", { selector: ".mn-service-place" })).toBeTruthy();
+    expect(within(row("Climate watch")).getByText("Relative humidity")).toBeTruthy();
+    expect(within(row("Climate watch")).getByText("Watching")).toBeTruthy();
+    expect(row("Climate watch").querySelector(".mn-alarm-count")?.textContent).toBe("2");
+    expect(within(row("Silent climate")).getByText("No value from Air temperature", { selector: ".mn-problem" })).toBeTruthy();
+    expect(within(row("Calibrating climate")).getByText("340 / 500")).toBeTruthy();
+    expect(screen.queryByText(/^Reported/)).toBeNull();
+    expect(screen.queryByText(/^\d+ readings?$/)).toBeNull();
   });
 
   it("saves service favourites to the account and quietly saves display names without changing workload identifiers", async () => {

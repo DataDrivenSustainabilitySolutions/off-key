@@ -539,7 +539,7 @@ monitor learns, calibrates and scores like any other and raises no alarm. Each
 alarm it would have raised is kept as **muted** evidence, an open dot on the
 monitor's chart, and none is listed or sent. The start button then reads
 **Start in shadow**, the monitor list shows **Shadow** where a monitor that
-raises alarms shows **Active**, and the monitor's page says that it runs in
+raises alarms shows **Watching**, and the monitor's page says that it runs in
 shadow. Use it to see how often a new design would alarm on live readings
 before anyone is alerted. To take the monitor live, choose **Edit monitor** on
 its **Pipeline** tab, clear **Shadow run** and choose **Update monitoring**;

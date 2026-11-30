@@ -113,7 +113,7 @@ describe("monitoring workspace identity and scale", () => {
 
   it("tells a shadow service from one that raises alarms, also while it learns", () => {
     const watching = monitor("one", []);
-    expect(serviceState(watching)).toEqual({ label: "Active", tone: "positive", category: "monitoring" });
+    expect(serviceState(watching)).toEqual({ label: "Watching", tone: "positive", category: "monitoring" });
     expect(serviceState({ ...watching, shadow: true })).toEqual({ label: "Shadow", tone: "neutral", category: "monitoring" });
     expect(serviceState({ ...monitor("one", [], "collecting_training"), shadow: true }).label).toBe("Learning · shadow");
     // What needs attention needs it in shadow too.

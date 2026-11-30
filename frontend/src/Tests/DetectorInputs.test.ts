@@ -101,7 +101,7 @@ describe("detector inputs", () => {
     const input: MonitoringInput = {
       stream: { id: "L1", label: "AC1", broker_id: "broker", topic: "L1", category: "Other", value_type: "number", unit: "A" },
       binding: { policy: { mode: "original", interval_seconds: 1 } },
-      path: "Charger 07",
+      path: "Charger 07", place: "Charger 07",
     };
     const rows = [row(0, flat(0.01, -0.01)), row(1, flat(0.02, -0.02))];
     const { model } = buildServiceHistoryModel({ serviceId: "phases", inputs: [input], allInputs: [input],
@@ -198,7 +198,7 @@ describe("forecasts of a forecaster step", () => {
     const input: MonitoringInput = {
       stream: { id: "L1", label: "Load", broker_id: "broker", topic: "L1", category: "Other", value_type: "number", unit: "kW" },
       binding: { policy: { mode: "original", interval_seconds: 1 } },
-      path: "Charger 07",
+      path: "Charger 07", place: "Charger 07",
     };
     const { model } = buildServiceHistoryModel({ serviceId: "phases", inputs: [input], allInputs: [input],
       histories: new Map([["L1", [{ timestamp: at(0), value: 11 }]]]),

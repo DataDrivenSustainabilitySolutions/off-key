@@ -15,7 +15,7 @@ const later = "2026-10-21T10:00:01.000Z";
 const input = (id: string, unit: string): MonitoringInput => ({
   stream: { id, label: id, broker_id: "broker", topic: id, category: "Other", value_type: "number", unit },
   binding: { policy: { mode: "original", interval_seconds: 1 } },
-  path: "Room station",
+  path: "Room station", place: "Room station",
 });
 const inputs = [input("temperature", "°C"), input("humidity", "%")];
 const histories = new Map([

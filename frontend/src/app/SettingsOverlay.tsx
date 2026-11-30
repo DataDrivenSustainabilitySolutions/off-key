@@ -15,24 +15,17 @@ const SystemStatusSettings = lazy(() => import("@/features/settings/SystemStatus
 type SectionDefinition = {
   id: SettingsSection;
   label: string;
-  heading?: string;
-  description: string;
   icon: LucideIcon;
-  group: "Personal" | "Workspace";
   /** Hidden from signed-out visitors. */
   membersOnly?: boolean;
   content: () => ReactNode;
 };
 
 const SECTIONS: SectionDefinition[] = [
-  { id: "account", label: "Account", description: "Your sign-in and who can access this organization.", icon: UserCircle,
-    group: "Personal", membersOnly: true, content: () => <AccountSettings /> },
-  { id: "preferences", label: "Preferences", heading: "Appearance", description: "Saved on this device.", icon: SlidersHorizontal,
-    group: "Personal", content: () => <AppearanceSettings /> },
-  { id: "catalogue", label: "Catalogue", description: "Manage your sources and catalogue files.", icon: Database,
-    group: "Workspace", content: () => <CatalogueSettings /> },
-  { id: "status", label: "System status", description: "Live collection and storage diagnostics.", icon: Activity,
-    group: "Workspace", membersOnly: true, content: () => <SystemStatusSettings /> },
+  { id: "account", label: "Account", icon: UserCircle, membersOnly: true, content: () => <AccountSettings /> },
+  { id: "preferences", label: "Appearance", icon: SlidersHorizontal, content: () => <AppearanceSettings /> },
+  { id: "catalogue", label: "Catalogue", icon: Database, content: () => <CatalogueSettings /> },
+  { id: "status", label: "System status", icon: Activity, membersOnly: true, content: () => <SystemStatusSettings /> },
 ];
 
 /**
@@ -46,7 +39,7 @@ export function SettingsOverlay() {
   const saving = !!catalogue?.system.saving;
   const sections = SECTIONS.filter(entry => !entry.membersOnly || isAuthenticated);
   const current = sections.find(entry => entry.id === section);
-  useSettingsDocumentTitle(current && (current.heading ?? current.label));
+  useSettingsDocumentTitle(current?.label);
   const dialog = useRef<HTMLDivElement>(null);
   const inOtherDialog = (target: EventTarget | null) => target instanceof Element
     && !dialog.current?.contains(target) && !!target.closest("[role=dialog], [role=alertdialog]");
@@ -59,7 +52,7 @@ export function SettingsOverlay() {
   return <Dialog.Root open={!!current} onOpenChange={open => { if (!open && !saving) close(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="app-settings-overlay" />
-      <Dialog.Content ref={dialog} className="app-settings-dialog"
+      <Dialog.Content ref={dialog} className="app-settings-dialog" aria-describedby={undefined}
         // Start on the window itself rather than lighting up the first section.
         onOpenAutoFocus={event => { event.preventDefault(); dialog.current?.focus(); revealSection(); }}
         // A dialog opened above the overlay (remove member, catalogue editor) handles its
@@ -75,23 +68,16 @@ export function SettingsOverlay() {
         <aside className="app-settings-sidebar">
           <Dialog.Title className="app-settings-title">Settings</Dialog.Title>
           <nav ref={nav} aria-label="Settings sections" className="app-settings-nav">
-            {(["Personal", "Workspace"] as const).map(group => {
-              const entries = sections.filter(entry => entry.group === group);
-              return entries.length > 0 && <div key={group} className="app-settings-nav-group">
-                <p className="app-settings-nav-label">{group}</p>
-                {entries.map(({ id, label, icon: Icon }) => (
-                  <button key={id} type="button" aria-current={id === current?.id ? "page" : undefined} onClick={() => select(id)}>
-                    <Icon size={16} aria-hidden="true" />{label}
-                  </button>
-                ))}
-              </div>;
-            })}
+            {sections.map(({ id, label, icon: Icon }) => (
+              <button key={id} type="button" aria-current={id === current?.id ? "page" : undefined} onClick={() => select(id)}>
+                <Icon size={16} aria-hidden="true" />{label}
+              </button>
+            ))}
           </nav>
         </aside>
         {current && <section key={current.id} className="app-settings-content" aria-labelledby="app-settings-heading">
           <header className="app-settings-heading">
-            <h2 id="app-settings-heading">{current.heading ?? current.label}</h2>
-            <Dialog.Description>{current.description}</Dialog.Description>
+            <h2 id="app-settings-heading">{current.label}</h2>
           </header>
           <div className="app-settings-body">
             <Suspense fallback={<p role="status" className="app-settings-loading">Loading…</p>}>{current.content()}</Suspense>

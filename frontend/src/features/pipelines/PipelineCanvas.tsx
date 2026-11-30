@@ -11,10 +11,7 @@ import {
   type OnConnectEnd,
   type ReactFlowInstance,
 } from "@xyflow/react";
-import {
-  ClipboardPaste, Copy, CopyPlus, LocateFixed, Magnet, Pencil, Plus, Power, PowerOff, Save, Scissors, SlidersHorizontal, StickyNote,
-  Trash2, Unlink, Wrench,
-} from "lucide-react";
+import { LocateFixed, Magnet, Wrench } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import type { StepChange } from "./comparison";
 import type { PipelineBlock, PipelineComponent, PipelineValidation } from "./contracts";
@@ -554,9 +551,9 @@ export default function PipelineCanvas({
       const held = heldSteps();
       // The card a new step would get stands centred on the place; a note and pasted steps are centred there too.
       return { ...add, items: [...add.items,
-        { key: "note", label: "Add a note", icon: StickyNote, keys: SHORTCUTS.note, separated: true,
+        { key: "note", label: "Add a note", keys: SHORTCUTS.note, separated: true,
           blocked: noteBlocker(document), run: () => writeNote(target.position) },
-        ...(held ? [{ key: "paste", label: "Paste", detail: plural(held.steps.length, "step"), icon: ClipboardPaste, keys: SHORTCUTS.paste,
+        ...(held ? [{ key: "paste", label: "Paste", detail: plural(held.steps.length, "step"), keys: SHORTCUTS.paste,
           run: () => paste(held, { x: target.position.x + NODE_SIZE.width / 2, y: target.position.y + NODE_SIZE.height / 2 }) }] : []),
       ] };
     }
@@ -565,18 +562,18 @@ export default function PipelineCanvas({
       const fitting = components.filter((component) => !insertBlocker(document.definition, target.link, component, components));
       const offered = blockItems((block) => insertBlock(document, target.link, block, components));
       return { label: `Connection between ${between}`, items: [
-        { key: "insert", label: "Insert here", icon: Plus,
+        { key: "insert", label: "Insert here",
           blocked: fitting.length || anyFits(offered) ? undefined : "No step fits this connection.",
           submenu: stepMenu("Insert a step", fitting,
             (component) => applied(insertOnEdge(document, target.link, component, components)), "No step fits this connection.",
             offered) },
-        { key: "delete", label: "Delete connection", icon: Trash2, destructive: true, separated: true,
+        { key: "delete", label: "Delete connection", destructive: true, separated: true,
           run: () => { setSelectedEdges([]); onChange({ ...document, definition: disconnectEdge(document.definition, target.link) }); } },
       ] };
     }
     if (target.kind === "note") return { label: "Note", items: [
-      { key: "edit", label: "Edit", icon: Pencil, run: () => setNoteWriting({ id: target.id }) },
-      { key: "delete", label: "Delete", icon: Trash2, keys: SHORTCUTS.remove, destructive: true, separated: true,
+      { key: "edit", label: "Edit", run: () => setNoteWriting({ id: target.id }) },
+      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
         run: () => onChange(removeNote(document, target.id)) },
     ] };
     const { id } = target;
@@ -584,13 +581,13 @@ export default function PipelineCanvas({
     if (selection.length > 1 && selection.includes(id)) {
       const turn = switchSteps(document, selection, components);
       return { label: plural(selection.length, "step"), items: [
-      { key: "duplicate", label: "Duplicate", icon: CopyPlus, keys: SHORTCUTS.duplicate, run: () => { duplicate(); } },
-      { key: "copy", label: "Copy", icon: Copy, keys: SHORTCUTS.copy, run: () => copyFromMenu() },
-      { key: "cut", label: "Cut", icon: Scissors, keys: SHORTCUTS.cut, run: () => copyFromMenu(true) },
-      { key: "switch", label: turn?.off === false ? "Switch on" : "Switch off", icon: turn?.off === false ? Power : PowerOff,
+      { key: "duplicate", label: "Duplicate", keys: SHORTCUTS.duplicate, run: () => { duplicate(); } },
+      { key: "copy", label: "Copy", keys: SHORTCUTS.copy, run: () => copyFromMenu() },
+      { key: "cut", label: "Cut", keys: SHORTCUTS.cut, run: () => copyFromMenu(true) },
+      { key: "switch", label: turn?.off === false ? "Switch on" : "Switch off",
         detail: turn && turn.ids.length < selection.length ? plural(turn.ids.length, "step") : undefined, keys: SHORTCUTS.switch,
         blocked: turn ? undefined : "None of these steps changes features.", run: () => { switchChosen(); } },
-      { key: "delete", label: "Delete", icon: Trash2, keys: SHORTCUTS.remove, destructive: true, separated: true,
+      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
         run: () => { onChange(removeElements(document, { nodeIds: selection })); onSelect(undefined); } },
       ] };
     }
@@ -600,26 +597,26 @@ export default function PipelineCanvas({
     const off = !!switchedOff(document.layout, node);
     const blocksAfter = blockItems((block) => addBlockAfter(document, id, block, components));
     return { label: nodeName(document, components, id), items: [
-      { key: "rename", label: "Rename", icon: Pencil, keys: SHORTCUTS.rename, run: () => setRenaming(id) },
-      { key: "configure", label: "Configure", icon: SlidersHorizontal, run: () => (onConfigure ?? onSelect)(id) },
-      { key: "after", label: "Add after", icon: Plus, separated: true,
+      { key: "rename", label: "Rename", keys: SHORTCUTS.rename, run: () => setRenaming(id) },
+      { key: "configure", label: "Configure", run: () => (onConfigure ?? onSelect)(id) },
+      { key: "after", label: "Add after", separated: true,
         blocked: node?.kind === "output" ? "Evidence output is the last step."
           : after.length || anyFits(blocksAfter) ? undefined : "No step takes this step's output.",
         submenu: stepMenu("Add after", after, (component) => applied(addAfter(document, id, component, components)),
           "No step takes this step's output.", blocksAfter) },
-      { key: "duplicate", label: "Duplicate", icon: CopyPlus, keys: SHORTCUTS.duplicate,
+      { key: "duplicate", label: "Duplicate", keys: SHORTCUTS.duplicate,
         blocked: duplicateBlocker(document.definition, id, components), run: () => { duplicate([id]); } },
-      { key: "copy", label: "Copy", icon: Copy, keys: SHORTCUTS.copy, run: () => copyFromMenu(false, [id]) },
+      { key: "copy", label: "Copy", keys: SHORTCUTS.copy, run: () => copyFromMenu(false, [id]) },
       // Listed for the steps it is for; elsewhere it would only say that it cannot be done.
-      ...(node?.kind === "transform" ? [{ key: "switch", label: off ? "Switch on" : "Switch off", icon: off ? Power : PowerOff,
+      ...(node?.kind === "transform" ? [{ key: "switch", label: off ? "Switch on" : "Switch off",
         keys: SHORTCUTS.switch, blocked: off ? undefined : switchOffBlocker(document, id, components),
         run: () => { switchChosen([id]); } }] : []),
-      ...(onSaveBlock ? [{ key: "block", label: "Save as block", icon: Save,
+      ...(onSaveBlock ? [{ key: "block", label: "Save as block",
         blocked: blockChain(document.definition, id).length ? undefined : "A block holds steps between the input and a detector.",
         run: () => onSaveBlock(id) }] : []),
-      { key: "disconnect", label: "Disconnect", icon: Unlink, blocked: connected ? undefined : "This step has no connections.",
+      { key: "disconnect", label: "Disconnect", blocked: connected ? undefined : "This step has no connections.",
         run: () => onChange(disconnectNode(document, id)) },
-      { key: "delete", label: "Delete", icon: Trash2, keys: SHORTCUTS.remove, destructive: true, separated: true,
+      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
         run: () => { onChange(removeElements(document, { nodeIds: [id] })); onSelect(undefined); } },
     ] };
   };

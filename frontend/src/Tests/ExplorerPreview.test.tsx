@@ -386,12 +386,10 @@ describe("explorer selected-object preview", () => {
     expect(screen.getByText("broker.test:1883")).toBeTruthy();
     expect(screen.getByText("MQTT · TCP")).toBeTruthy();
     expect(screen.getByText("TLS").nextElementSibling?.textContent).toBe("Disabled");
-    expect(screen.getByText("Broker ID").nextElementSibling?.textContent).toBe("broker");
     const entity = fixture(node("device"));
     view.rerender(<ExplorerPreview {...entity.props} />);
     expect(screen.getByText("Kind").nextElementSibling?.textContent).toBe("sensor");
     expect(screen.getByText("Brokers").nextElementSibling?.textContent).toBe("North building");
-    expect(screen.getByText("Device ID").nextElementSibling?.textContent).toBe("device");
     expect(screen.queryByText(/temporary preview/)).toBeNull();
   });
 

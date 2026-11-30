@@ -316,7 +316,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
               <Button variant="ghost" asChild>
                 <Link to={sourcesHref}>View in Sources</Link>
               </Button>
-              <CopyToDojo scope={label} readings={recordedReadings} />
+              <CopyToDojo compact scope={label} readings={recordedReadings} />
               <LiveTelemetryIndicator
                 hasRecentTelemetry={hasRecentTelemetry}
                 hasTelemetry={latestTelemetryTimestamp !== undefined}

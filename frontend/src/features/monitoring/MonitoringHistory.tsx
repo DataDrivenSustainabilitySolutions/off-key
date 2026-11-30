@@ -144,7 +144,6 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
   const latestSeries = completeModel.secondarySeries[0];
   const latest = latestSeries?.latestObservation;
   const latestScore = latestSeries && latestScoreText(latestSeries);
-  const modelName = service.model_type?.replace(/^aberrant_/, "").replace(/_/g, " ");
   return <section ref={chartWidthRef} className="ex-preview-history mn-history" aria-label="Monitoring history">
     <div className="ex-preview-section-heading"><h3>{forecasts.length ? "Forecast" : "Inputs and detection"}</h3>
       {model.extent && <div className="ex-history-tools" role="group" aria-label="Chart controls">
@@ -156,9 +155,8 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
         <button aria-label={inspection ? "Return to live" : "Live"} title={inspection ? "Return to live" : "Live"} disabled={!inspection} onClick={() => setInspection(undefined)}><RotateCcw size={14} /></button>
       </div>}
     </div>
-    {!forecasts.length && <p className="mn-history-scope">{modelName && <strong>{modelName}</strong>}{inputs.length > 1
-      ? `Joint result across all ${inputs.length} inputs. Display selection does not change detection.`
-      : "Reading and detector result on one timeline."}</p>}
+    {!forecasts.length && inputs.length > 1 && <p className="mn-history-scope">
+      Joint result across all {inputs.length} inputs. Display selection does not change detection.</p>}
     {inputs.length > 1 && <details className="mn-history-readings"><summary>Displayed readings · {selectedInputs.length} of {inputs.length}</summary>
       <fieldset><legend>Choose up to {MAX_VISIBLE_READINGS} readings to display</legend>{inputs.map(input => {
         const checked = selectedInputs.some(selected => selected.stream.id === input.stream.id);

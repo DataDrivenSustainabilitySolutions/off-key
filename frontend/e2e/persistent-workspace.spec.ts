@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { connectAsync, type MqttClient } from "mqtt";
 import type { SystemSnapshot } from "../src/types/system";
-import { openCatalogueSettings, setAppearance } from "./helpers/appearance";
+import { setAppearance } from "./helpers/appearance";
 import { accessToken } from "./helpers/auth";
 import { expectNoHorizontalScroll } from "./helpers/layout";
 
@@ -76,8 +76,11 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     // The extra brokers have no children, so their row action is preview.
     const emptyBroker = tree.getByRole("button", { name: "Root navigation broker 01, preview", exact: true });
     await expect(emptyBroker).toBeVisible();
-    await openCatalogueSettings(page);
-    await page.getByRole("button", { name: "Add collection", exact: true }).click();
+    // Sources owns adding to the catalogue; the sidebar stays as it is on the way there and back.
+    const workspaces = sidebar.getByRole("navigation", { name: "Workspace", exact: true });
+    await workspaces.getByRole("link", { name: "Sources", exact: true }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Collection", exact: true }).click();
     const collectionName = "Collection check " + run;
     await page.getByRole("textbox", { name: "collection name", exact: true }).fill(collectionName);
     await expect(page.getByRole("textbox", { name: "Find collection members", exact: true })).toBeVisible();
@@ -88,9 +91,9 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const createdId = (await created.json() as SystemSnapshot).document.groups.find(group => group.label === collectionName)?.id;
     expect(createdId).toBeTruthy();
     fixture.ownedIds.add(createdId!);
-    await expect(page.getByRole("dialog", { name: "Edit catalogue", exact: true })).toHaveCount(0);
-    await page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("button", { name: "Close settings", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await workspaces.getByRole("link", { name: "Monitoring", exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
 
     // A collection narrows the tree to its members without choosing a source.
     const collections = sidebar.getByRole("region", { name: "Collections", exact: true });

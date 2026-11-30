@@ -80,7 +80,9 @@ async function selectTemperature() {
 /** Catalogue settings open from the application menu. */
 async function openCatalogueSettings() {
   fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Catalogue" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Catalogue" }));
 }
 function fileFor(document: SystemDocument) {
   const file = new File([], "system.json", { type: "application/json" });
@@ -552,7 +554,6 @@ describe("hierarchical explorer workspace", () => {
   it("opens a generic entity from its stable-ID directory link and clears the link when selecting a reading", async () => {
     mount("/?entity=station");
     expect(await screen.findByRole("region", { name: "Device preview" })).toBeTruthy();
-    expect(screen.getByText("Device ID").nextElementSibling?.textContent).toBe("station");
     expect(screen.getByTestId("location").textContent).toBe("?entity=station");
     fireEvent.click(await screen.findByRole("button", { name: "Expand weather" }));
     fireEvent.click(await screen.findByRole("button", { name: "Air temperature, preview" }));
@@ -584,9 +585,7 @@ describe("hierarchical explorer workspace", () => {
     }
     expect(workspaces.getByRole("link", { name: "Monitoring" }).getAttribute("aria-current")).toBe("page");
     fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), { key: "Enter" });
-    for (const label of ["Account", "Preferences", "Catalogue", "System status"]) {
-      expect(screen.getByRole("menuitem", { name: label }).getAttribute("aria-haspopup")).toBe("dialog");
-    }
+    expect(screen.getByRole("menuitem", { name: "Settings" }).getAttribute("aria-haspopup")).toBe("dialog");
     expect(screen.queryByRole("menuitem", { name: "Monitoring" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Entities" })).toBeNull();
     expect(apiUtils.put).not.toHaveBeenCalled();
@@ -701,9 +700,7 @@ describe("hierarchical explorer workspace", () => {
     expect(apiUtils.get).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "View live" })).toBeNull();
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Add broker" })).toBeTruthy());
-    expect((within(dialog).getByRole("button", { name: "Add broker" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(dialog).getByRole("button", { name: "Import JSON" }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Import JSON" }) as HTMLButtonElement).disabled).toBe(true));
     expect(apiUtils.put).not.toHaveBeenCalled();
   });
 
@@ -939,7 +936,7 @@ describe("reporting", () => {
     await screen.findByText("Temperature spike");
     const [menu] = screen.getAllByRole("button", { name: /^Actions for Room station at / });
     fireEvent.keyDown(menu!, { key: "Enter" });
-    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Investigate anomaly", "Copy anomaly link", "Filter to Room station"]);
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Copy anomaly link", "Filter to Room station"]);
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete all matching' })).toBeNull();
   });
@@ -977,7 +974,7 @@ describe("reporting", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     const [menu] = screen.getAllByRole("button", { name: /^Actions for Room station at / });
     fireEvent.keyDown(menu!, { key: "Enter" });
-    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Investigate anomaly", "Copy anomaly link", "Filter to Room station", "Delete anomaly"]);
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Copy anomaly link", "Filter to Room station", "Delete anomaly"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete anomaly" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete this anomaly?" });
     expect(apiUtils.post).toHaveBeenCalledWith('/v1/alarms/deletion-preview', { alarm_ids: ['new'] });

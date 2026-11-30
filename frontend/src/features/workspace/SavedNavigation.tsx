@@ -13,7 +13,7 @@ import { useCatalogue } from "./catalogue-context";
 import type { SidebarSection } from "./preferences";
 
 /** A sidebar category whose items fold away under its heading. */
-function Category({ section, title, count, children }: { section: SidebarSection; title: string; count: number; children: ReactNode }) {
+function Category({ section, title, children }: { section: SidebarSection; title: string; children: ReactNode }) {
   const { sectionOpen, setSectionOpen } = useCatalogue();
   const body = useId();
   const open = sectionOpen(section);
@@ -21,7 +21,6 @@ function Category({ section, title, count, children }: { section: SidebarSection
     <button type="button" className="app-sidebar-category-toggle" aria-expanded={open} aria-controls={body}
       onClick={() => setSectionOpen(section, !open)}>
       <span className="app-sidebar-heading">{title}</span>
-      <span className="app-sidebar-count" aria-label={`${count} ${count === 1 ? "item" : "items"}`}>{count}</span>
       <ChevronRight className="app-sidebar-chevron" size={14} aria-hidden="true" />
     </button>
     <ul id={body} className="app-sidebar-items" hidden={!open}>{children}</ul>
@@ -52,7 +51,7 @@ export function SavedNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const open = (node: ExplorerNode) => { selectSource(node); onNavigate?.(); };
   const anomalies = (nodes: ExplorerNode[]) => anomalyCount(nodes.flatMap(node => scopeReadingIds(index, node)), watchers);
   return <>
-    {starred.length > 0 && <Category section="favourites" title="Pinned" count={starred.length}>
+    {starred.length > 0 && <Category section="favourites" title="Pinned">
       {starred.map(({ item, node, label }) => <li key={`${item.kind}:${item.id}`}>
         <button type="button" className="app-sidebar-item" aria-current={selected?.key === node.key ? "true" : undefined}
           title={[label, catalogueLocation(index, node)].filter(Boolean).join(" — ")} onClick={() => open(node)}>
@@ -61,7 +60,7 @@ export function SavedNavigation({ onNavigate }: { onNavigate?: () => void }) {
         </button>
       </li>)}
     </Category>}
-    {document.groups.length > 0 && <Category section="collections" title="Collections" count={document.groups.length}>
+    {document.groups.length > 0 && <Category section="collections" title="Collections">
       {document.groups.map(group => <li key={group.id} className="app-sidebar-collection">
         <button type="button" className="app-sidebar-item" aria-pressed={collection?.id === group.id}
           aria-label={`Show collection ${group.label}`} title={`${group.label}: show its ${group.member_ids.length} sources in the catalogue`}

@@ -113,7 +113,8 @@ describe("the head of a step's settings", () => {
 
   it("renames the step where its name stands", () => {
     render(<Settings />);
-    fireEvent.click(screen.getByRole("button", { name: "Rename step" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Rename/ }));
     const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Step title" });
     expect(field.value).toBe("Pass through");
     fireEvent.change(field, { target: { value: "Branch" } });
@@ -148,13 +149,12 @@ describe("the head of a step's settings", () => {
     expect(open().getByRole("menuitem", { name: /^Disconnect/ }).getAttribute("aria-disabled")).toBe("true");
     fireEvent.keyDown(screen.getByRole("menu").closest(".pl-context-menu")!, { key: "Escape" });
 
-    fireEvent.click(open().getByRole("menuitem", { name: /^Remove step/ }));
+    fireEvent.click(open().getByRole("menuitem", { name: /^Delete/ }));
     expect(shown.definition.nodes.some((node) => node.id === "pass")).toBe(false);
   });
 
   it("offers no changes where the design is only shown", () => {
     render(<Settings readOnly />);
-    expect(screen.queryByRole("button", { name: "Rename step" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Step actions" })).toBeNull();
     expect(screen.getByRole("button", { name: "Next step" })).toBeTruthy();
   });

@@ -498,11 +498,6 @@
   outline-offset: 3px;
   border-radius: var(--radius-control);
 }
-.pl-inspector .pl-step-title .pl-step-rename {
-  width: 24px;
-  height: 24px;
-  opacity: 0.7;
-}
 .pl-step-title input {
   flex: 1;
   min-width: 0;

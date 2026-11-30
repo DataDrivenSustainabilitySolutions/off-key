@@ -28,8 +28,7 @@ export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onD
     <td className="rp-entity">
       {source ? <Link className="rp-source-link" state={state} to={anomalyReadingsHref(alarm, document)} title={`View ${device} at this event`}>
         {device}<ArrowUpRight size={12} aria-hidden="true" /></Link> : <span className="rp-source-name">{device}</span>}
-      <div className="rp-time"><Link state={state} to={anomalyHref(alarm.alarm_id)} title={formatExactDateTime(alarm.timestamp)}>
-        <time dateTime={alarm.timestamp}>{formatTimeOfDay(alarm.timestamp)}</time></Link></div>
+      <div className="rp-time"><time dateTime={alarm.timestamp} title={formatExactDateTime(alarm.timestamp)}>{formatTimeOfDay(alarm.timestamp)}</time></div>
     </td>
     <td className="rp-type"><Link state={state} to={anomalyHref(alarm.alarm_id)}>{description.title}</Link><small>{description.strategy}</small></td>
     <td className="rp-readings"><div>
@@ -42,7 +41,6 @@ export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onD
       <span className="rp-result-label">{isProbabilityAnomalyValue(alarm.value_type) ? 'p' : isSilenceAnomalyValue(alarm.value_type) ? 'Quiet' : 'Score'}</span>{' '}
       <span className="rp-result-value">{formatAnomalyValue(alarm.value, alarm.value_type)}</span></span></td>
     <td className="rp-actions"><ActionMenu label={`Actions for ${device} at ${formatExactDateTime(alarm.timestamp)}`} actions={[
-      { label: 'Investigate anomaly', onSelect: () => onNavigate(anomalyHref(alarm.alarm_id)) },
       { label: 'Copy anomaly link', onSelect: () => void copyAnomalyLink(alarm.alarm_id)
         .then(() => toast.success('Anomaly link copied')).catch(() => toast.error('The link could not be copied.')) },
       ...(node ? [{ label: `Filter to ${device}`, onSelect: () => onNavigate(selectedSourceHref('/anomalies', node)) }] : []),

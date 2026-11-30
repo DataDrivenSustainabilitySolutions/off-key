@@ -1,5 +1,5 @@
 import { useRef, useState, type Ref } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, CopyPlus, Ellipsis, Pencil, Power, PowerOff, Save, Trash2, Unlink, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, X } from "lucide-react";
 import { blockChain } from "./blocks";
 import { duplicateSteps } from "./clipboard";
 import type { PipelineComponent, PipelineNode } from "./contracts";
@@ -40,7 +40,6 @@ export function PipelineStepHeader({ document, components, node, title, readOnly
   onSaveBlock }: Props) {
   // The step being renamed, so the field closes when another step takes its place.
   const [renaming, setRenaming] = useState<string>();
-  const rename = useRef<HTMLButtonElement>(null);
   // The menu belongs to the design it was opened on; any edit closes it.
   const [menu, setMenu] = useState<{ x: number; y: number; definition: GraphDocument["definition"] }>();
   const actions = useRef<HTMLButtonElement>(null);
@@ -55,7 +54,8 @@ export function PipelineStepHeader({ document, components, node, title, readOnly
   const operation = component?.label ?? node?.component;
   const connected = !!node && document.definition.edges.some((edge) => edge.source === node.id || edge.target === node.id);
   const stepMenu = (step: PipelineNode): Menu => ({ label, items: [
-    { key: "duplicate", label: "Duplicate", icon: CopyPlus, keys: SHORTCUTS.duplicate,
+    { key: "rename", label: "Rename", keys: SHORTCUTS.rename, run: () => setRenaming(step.id) },
+    { key: "duplicate", label: "Duplicate", keys: SHORTCUTS.duplicate,
       blocked: duplicateBlocker(document.definition, step.id, components),
       run: () => {
         const copy = duplicateSteps(document, [step.id], components);
@@ -64,18 +64,18 @@ export function PipelineStepHeader({ document, components, node, title, readOnly
         onSelect(copy.ids[0]);
       } },
     // Listed for the steps it is for; elsewhere it would only say that it cannot be done.
-    ...(step.kind === "transform" ? [{ key: "switch", label: off ? "Switch on" : "Switch off", icon: off ? Power : PowerOff,
+    ...(step.kind === "transform" ? [{ key: "switch", label: off ? "Switch on" : "Switch off",
       keys: SHORTCUTS.switch, blocked: off ? undefined : switchOffBlocker(document, step.id, components),
       run: () => {
         const turned = switchSteps(document, [step.id], components);
         if (turned) onChange(turned.document);
       } }] : []),
-    ...(onSaveBlock ? [{ key: "block", label: "Save as block", icon: Save,
+    ...(onSaveBlock ? [{ key: "block", label: "Save as block",
       blocked: blockChain(document.definition, step.id).length ? undefined : "A block holds steps between the input and a detector.",
       run: () => onSaveBlock(step.id) }] : []),
-    { key: "disconnect", label: "Disconnect", icon: Unlink, blocked: connected ? undefined : "This step has no connections.",
+    { key: "disconnect", label: "Disconnect", blocked: connected ? undefined : "This step has no connections.",
       run: () => onChange(disconnectNode(document, step.id)) },
-    { key: "remove", label: "Remove step", icon: Trash2, keys: SHORTCUTS.remove, destructive: true, separated: true,
+    { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
       run: () => onChange(removeNode(document, step.id)) },
   ] });
   const shownMenu = node && menu?.definition === document.definition ? menu : undefined;
@@ -119,16 +119,14 @@ export function PipelineStepHeader({ document, components, node, title, readOnly
       {node && renaming === node.id
         ? <StepTitleEditor title={label} operation={operation ?? ""} onFinish={(typed) => {
           setRenaming(undefined);
-          // Back on the button, so the keyboard carries on where the rename started.
-          requestAnimationFrame(() => rename.current?.focus({ preventScroll: true }));
+          // Back on the step's actions, so the keyboard carries on where the rename started.
+          requestAnimationFrame(() => actions.current?.focus({ preventScroll: true }));
           const titled = typed === undefined ? undefined : retitle(document, components, node.id, typed);
           if (titled) onChange(titled, true);
         }} />
         : <>
           <h3 ref={headingRef} tabIndex={-1} title={label}
             onDoubleClick={node && !readOnly ? () => setRenaming(node.id) : undefined}>{label}</h3>
-          {node && !readOnly && <button type="button" ref={rename} className="pl-step-rename" aria-label="Rename step" title="Rename"
-            onClick={() => setRenaming(node.id)}><Pencil size={14} aria-hidden="true" /></button>}
         </>}
     </div>
     {node && label !== operation && <p className="pl-step-operation">{operation}</p>}

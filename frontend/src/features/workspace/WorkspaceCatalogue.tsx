@@ -4,7 +4,6 @@ import { onlineNavigationIndex } from "@/domain/system/onlineNavigation";
 import { scopeReadingIds } from "@/domain/system/collectionRules";
 import { anomalyCount, readingWatchers } from "@/domain/system/sourceState";
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
-import { useSettingsNavigation } from "@/lib/settings-navigation";
 import { CatalogueBrowser } from "./CatalogueBrowser";
 import { catalogueRoots, catalogueSearchRows, catalogueTreeRows } from "./catalogue-tree";
 import { useCatalogue } from "./catalogue-context";
@@ -13,8 +12,7 @@ import { useLiveStatus } from "./use-live-status";
 /** The catalogue category of the sidebar, bound to the shared catalogue state. */
 export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () => void; searchRef?: Ref<HTMLInputElement> }) {
   const { document, index, system, telemetry, previewStreamIds, selected, query, setQuery, positions,
-    preferences, setPreferences, expanded, setExpanded, collapseAll, collection, showCollection, selectSource } = useCatalogue();
-  const settings = useSettingsNavigation();
+    preferences, setPreferences, expanded, setExpanded, collapseAll, collection, showCollection, selectSource, openEditor } = useCatalogue();
   const onlineOnly = preferences.onlineOnly ?? false;
   const now = useNow(1000, onlineOnly);
   const liveStatus = useLiveStatus(telemetry, onlineOnly);
@@ -50,6 +48,6 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
     emptyMessage={searching ? (onlineOnly ? "No recently active matches." : "No matches.")
       : onlineOnly ? "No recently active topics." : collection ? "This collection has no sources." : emptyCatalogue ? "No sources yet." : "No items here."}
     emptyAction={onlineOnly ? { label: "Show all topics", onClick: () => setPreferences(previous => ({ ...previous, onlineOnly: false })) }
-      : emptyCatalogue && !collection && !searching ? { label: "Open catalogue settings", onClick: () => { onDismiss?.(); settings.open("catalogue"); } }
+      : emptyCatalogue && !collection && !searching && system.canEdit ? { label: "Add broker", onClick: () => { onDismiss?.(); openEditor("connection"); } }
         : undefined} />;
 }

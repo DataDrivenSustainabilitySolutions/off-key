@@ -1194,6 +1194,7 @@ class Mine(Args):
     study_id: str | None = None
     suite_id: str | None = None
     experiment_id: str | None = None
+    investigation_id: str | None = None
 
 
 @tool(Nothing)
@@ -1224,16 +1225,18 @@ async def list_my_tests(api: Api, args: Nothing):
 async def delete_mine(api: Api, args: Mine):
     """Delete one thing your key made: a test, study or experiment, cancelled
     first if it runs; a dataset with only your tests on it; a suite with only your
-    studies; or a proposal once withdrawn or declined. A test a proposal or
-    monitor names as evidence stays."""
+    studies; an investigation nobody reviewed; or a proposal once withdrawn or
+    declined. A test a proposal, monitor or investigation cites stays."""
     named = _sent(args)
     if len(named) != 1:
         raise ApiRefusal(
             422,
-            "Name one of run_id, dataset_id, study_id, suite_id, experiment_id "
-            "or proposal_id",
+            "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
+            "investigation_id or proposal_id",
         )
-    if args.experiment_id is not None:
+    if args.investigation_id is not None:
+        await api.delete(f"/v1/dojo/investigations/{_segment(args.investigation_id)}")
+    elif args.experiment_id is not None:
         await _delete_experiment(api, args.experiment_id)
     elif args.study_id is not None:
         await _study_ended(api, args.study_id)
@@ -1687,6 +1690,110 @@ async def _front(api: Api, experiment: str, args: ExperimentRef) -> dict[str, An
                 **({"breaks": item["violations"]} if item["violations"] else {}),
             }
             for item in front["points"]
+        ],
+    }
+
+
+class Entry(Args):
+    kind: Literal["protocol", "note", "evidence", "case", "conclusion"]
+    text: str = Field(min_length=1, max_length=8000)
+    cites: str = Field(
+        default="",
+        pattern=r"^((experiment|study|run|proposal):.+)?$",
+        description="experiment:<id>, study:<id> or run:<id>; a conclusion's "
+        "proposal:<id>.",
+    )
+    objectives: list[str] = Field(default_factory=list, description="Its front.")
+    metric: str = Field(default="", description="Its table.")
+    window: list[datetime] = Field(
+        default_factory=list, max_length=2, description="A case: start, end."
+    )
+    reading: Literal["supports", "contradicts", "unclear"] | None = None
+
+    def sent(self) -> dict[str, Any]:
+        kind, _, cited = self.cites.partition(":")
+        body: dict[str, Any] = {"kind": self.kind, "text": self.text}
+        if cited:
+            body[f"{kind}_id"] = cited
+        if self.objectives:
+            body["objectives"] = self.objectives
+        if self.metric:
+            body["metric"] = self.metric
+        if len(self.window) == 1:
+            raise ApiRefusal(422, "A window is a start and an end")
+        if self.window:
+            body["start_at"], body["end_at"] = (
+                item.isoformat() for item in self.window
+            )
+        if self.reading:
+            body["reading"] = self.reading
+        return body
+
+
+class Investigate(Args):
+    investigation_id: str | None = Field(default=None, description="Out: open one.")
+    question: str | None = Field(default=None, max_length=300)
+    context: str = Field(default="", max_length=4000)
+    entries: list[Entry] = Field(default_factory=list, max_length=20)
+
+
+@tool(Investigate, changes=True)
+async def investigate(api: Api, args: Investigate):
+    """Open an investigation (a question) or add to one; members review it in
+    the web app. Write a protocol before the evidence; evidence cites one
+    experiment, study or run; a case is a run window you judged; a conclusion,
+    only in your own, may name the proposal that changes the method. Entries
+    are never edited."""
+    if args.investigation_id is None:
+        if not args.question:
+            raise ApiRefusal(422, "Give a question or an investigation_id")
+        opened = await api.post(
+            "/v1/dojo/investigations",
+            {"question": args.question, "context": args.context},
+        )
+        investigation_id = opened["id"]
+    else:
+        investigation_id = args.investigation_id
+    path = f"/v1/dojo/investigations/{_segment(investigation_id)}"
+    for item in args.entries:
+        await api.post(f"{path}/entries", item.sent())
+    view = await api.get(path)
+    return {
+        "investigation_id": investigation_id,
+        "status": view["status"],
+        "entries": view["entries"],
+    }
+
+
+class InvestigationRef(Args):
+    investigation_id: str | None = Field(default=None, description="Out: list.")
+    status: str | None = Field(
+        default=None, description="Listing: concluded waits for review."
+    )
+
+
+@tool(InvestigationRef)
+async def get_investigation(api: Api, args: InvestigationRef):
+    """An investigation's record in order, with each member's review, or the
+    list of investigations."""
+    if args.investigation_id is None:
+        query = {"limit": 100, **({"status": args.status} if args.status else {})}
+        listing = await api.get("/v1/dojo/investigations", query)
+        keys = ("id", "question", "status", "created_by_agent", "updated_at")
+        return [{key: item[key] for key in keys} for item in listing["items"]]
+    view = await api.get(f"/v1/dojo/investigations/{_segment(args.investigation_id)}")
+    shown = ("created_at", "dataset_id", "id")
+    return {
+        "question": view["question"],
+        "context": view["context"],
+        "status": view["status"],
+        "record": [
+            {
+                key: value
+                for key, value in item.items()
+                if key not in shown and value not in (None, [], False)
+            }
+            for item in view["record"]
         ],
     }
 

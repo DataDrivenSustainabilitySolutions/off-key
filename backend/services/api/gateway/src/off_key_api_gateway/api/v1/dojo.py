@@ -29,6 +29,7 @@ from off_key_core.schemas.dojo import (
     DatasetWithFaults,
     DojoDeletion,
     DojoDeletionResult,
+    EntryCreate,
     ExperimentCreate,
     ExperimentExport,
     ExperimentExportQuery,
@@ -40,6 +41,10 @@ from off_key_core.schemas.dojo import (
     ExperimentTableQuery,
     ExperimentView,
     FaultSuiteCreate,
+    InvestigationCreate,
+    InvestigationListPage,
+    InvestigationListQuery,
+    InvestigationView,
     LabelBatch,
     LabelChange,
     LabelCreate,
@@ -86,6 +91,9 @@ from off_key_tactic_middleware.services.dojo.experiments import (
     DojoExperiments,
     export_csv,
 )
+from off_key_tactic_middleware.services.dojo.investigations import (
+    DojoInvestigations,
+)
 from off_key_tactic_middleware.services.dojo.labels import DojoLabels
 from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
 from off_key_tactic_middleware.services.dojo.pending_labels import DojoPendingLabels
@@ -97,6 +105,7 @@ from ...providers import (
     get_dojo_datasets,
     get_dojo_deletions,
     get_dojo_experiments,
+    get_dojo_investigations,
     get_dojo_labels,
     get_dojo_metrics,
     get_dojo_pending_labels,
@@ -1239,4 +1248,91 @@ async def delete_dojo_experiment(
     """Delete an experiment with its studies and runs. A key deletes only an
     experiment it made."""
     await experiments.remove(experiment_id, caller)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/investigations",
+    response_model=InvestigationListPage,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@read_limit
+async def list_dojo_investigations(
+    request: Request,
+    query: Annotated[InvestigationListQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
+    investigations: DojoInvestigations = Depends(get_dojo_investigations),
+):
+    """Investigations, newest first; `status=concluded` lists those waiting for
+    a review."""
+    return await investigations.list_investigations(query, caller)
+
+
+@router.post(
+    "/investigations",
+    response_model=InvestigationView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@write_limit
+async def create_dojo_investigation(
+    request: Request,
+    investigation: InvestigationCreate,
+    caller: User | Agent = Depends(use_dojo),
+    investigations: DojoInvestigations = Depends(get_dojo_investigations),
+):
+    """Open an investigation: a question to answer with evidence, for review."""
+    return await investigations.create(investigation, caller)
+
+
+@router.get(
+    "/investigations/{investigation_id}",
+    response_model=InvestigationView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@read_limit
+async def get_dojo_investigation(
+    request: Request,
+    investigation_id: str,
+    investigations: DojoInvestigations = Depends(get_dojo_investigations),
+):
+    """An investigation with its whole record, in the order it was written."""
+    return await investigations.get(investigation_id)
+
+
+@router.post(
+    "/investigations/{investigation_id}/entries",
+    response_model=InvestigationView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@write_limit
+async def add_dojo_investigation_entry(
+    request: Request,
+    investigation_id: str,
+    entry: EntryCreate,
+    caller: User | Agent = Depends(use_dojo),
+    investigations: DojoInvestigations = Depends(get_dojo_investigations),
+):
+    """Add a protocol, note, evidence, case, conclusion or review. Entries are
+    never edited or removed. Only who opened the investigation concludes it,
+    and only a member reviews it."""
+    return await investigations.add_entry(investigation_id, entry, caller)
+
+
+@router.delete(
+    "/investigations/{investigation_id}",
+    status_code=204,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@write_limit
+async def delete_dojo_investigation(
+    request: Request,
+    investigation_id: str,
+    caller: User | Agent = Depends(use_dojo),
+    investigations: DojoInvestigations = Depends(get_dojo_investigations),
+):
+    """Delete an investigation with its record. A key deletes only its own,
+    and none a member has reviewed."""
+    await investigations.remove(investigation_id, caller)
     return Response(status_code=204)

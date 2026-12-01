@@ -1,6 +1,6 @@
 import { apiClient, apiUtils } from "@/lib/api-client";
 import type {
-  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
+  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, EntryCreate, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, InvestigationCreate, InvestigationListPage, InvestigationListQuery, InvestigationView, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
 } from "@/types/dojo.generated";
 
 const base = "/v1/dojo";
@@ -10,6 +10,7 @@ const run = (id: string) => `${base}/runs/${segment(id)}`;
 const suite = (id: string) => `${base}/suites/${segment(id)}`;
 const study = (id: string) => `${base}/studies/${segment(id)}`;
 const experiment = (id: string) => `${base}/experiments/${segment(id)}`;
+const investigation = (id: string) => `${base}/investigations/${segment(id)}`;
 // An upload may be 100 MB; the server copies it in one transaction.
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -119,4 +120,11 @@ export const dojoApi = {
   },
   cancelExperiment: (id: string) => apiUtils.post<ExperimentView>(`${experiment(id)}/cancel`),
   deleteExperiment: (id: string) => apiUtils.delete<void>(experiment(id)),
+  // An investigation's record is only ever added to; agents write most of it and members review it.
+  investigations: (query: InvestigationListQuery = {}, signal?: AbortSignal) =>
+    apiUtils.get<InvestigationListPage>(`${base}/investigations`, { signal, params: query }),
+  investigation: (id: string, signal?: AbortSignal) => apiUtils.get<InvestigationView>(investigation(id), { signal }),
+  createInvestigation: (request: InvestigationCreate) => apiUtils.post<InvestigationView>(`${base}/investigations`, request),
+  addEntry: (id: string, entry: EntryCreate) => apiUtils.post<InvestigationView>(`${investigation(id)}/entries`, entry),
+  deleteInvestigation: (id: string) => apiUtils.delete<void>(investigation(id)),
 };

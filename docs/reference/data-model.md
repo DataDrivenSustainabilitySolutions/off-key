@@ -75,6 +75,8 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `dojo_suites` | `id` | A benchmark suite: a fixed list of datasets that studies are run over, with who made it, the suite it was derived from and, for one an agent's key made, the member who reviewed it |
 | `dojo_suite_datasets` | `(suite_id, dataset_id)` | One dataset of a suite and its position; a suite's datasets never change |
 | `dojo_experiments` | `id` | Designs × setting values × suites, as studies: its name, its arms, grid, repeat keys and the study of every cell; its studies carry its `experiment_id` |
+| `dojo_investigations` | `id` | A question answered with evidence: the question, its context and who opened it; an agent's keeps its name and id like a dataset |
+| `dojo_investigation_entries` | `id` | One entry of an investigation's record, numbered in the order written and never changed: its kind, text, author and what it cites in `body` (an experiment, study, run, window, metric, objectives, pipeline proposal or verdict) |
 | `dojo_studies` | `id` | One design run over every dataset of a suite: its name, design and bindings by series name; its runs carry its `study_id`, and a study made by an experiment its `experiment_id` |
 
 ## Relationship highlights
@@ -89,6 +91,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 - `dojo_dataset_labels.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_labels.created_by → users.id` is cleared when the member is removed. `dojo_pending_labels.dataset_id → dojo_datasets.id`, deleted with the dataset; its `created_by → users.id` is cleared when the member is removed, and an agent's keeps its name and id like a dataset.
 - `dojo_runs.dataset_id → dojo_datasets.id`, deleted with the dataset, which is refused while one of its runs waits or runs. `dojo_run_results.run_id` has no foreign key, like dataset points; the Dojo service deletes results with their run. `dojo_runs.created_by → users.id` is cleared when the member is removed.
 - `dojo_suite_datasets.suite_id → dojo_suites.id`, deleted with the suite; `dojo_suite_datasets.dataset_id → dojo_datasets.id` refuses to delete a dataset a suite holds. `dojo_suites.derived_from → dojo_suites.id` is cleared when that suite goes. `dojo_studies.suite_id → dojo_suites.id`, deleted with the suite, and the Dojo service deletes a study's runs with it. `dojo_runs.study_id → dojo_studies.id` is cleared if a study row goes some other way. `dojo_studies.experiment_id → dojo_experiments.id` is cleared if the experiment row goes some other way; the Dojo service deletes an experiment's studies with it.
+- `dojo_investigation_entries.investigation_id → dojo_investigations.id`, deleted with the investigation; what an entry cites in `body` has no foreign key, so the record outlives a deleted run and marks it missing. `created_by → users.id` on both is cleared when the member is removed.
 
 ## Time-series characteristics
 

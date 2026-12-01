@@ -187,6 +187,11 @@ GATEWAY_ACCESS = {
         "GET /v1/dojo/experiments/{experiment_id}/export",
         "POST /v1/dojo/experiments/{experiment_id}/cancel",
         "DELETE /v1/dojo/experiments/{experiment_id}",
+        "GET /v1/dojo/investigations",
+        "POST /v1/dojo/investigations",
+        "GET /v1/dojo/investigations/{investigation_id}",
+        "POST /v1/dojo/investigations/{investigation_id}/entries",
+        "DELETE /v1/dojo/investigations/{investigation_id}",
         "POST /v1/dojo/deletions",
     },
     "manage_members": {
@@ -234,6 +239,11 @@ GATEWAY_AGENT_ACCESS = {
         "GET /v1/dojo/experiments/{experiment_id}/export",
         "POST /v1/dojo/experiments/{experiment_id}/cancel",
         "DELETE /v1/dojo/experiments/{experiment_id}",
+        "GET /v1/dojo/investigations",
+        "POST /v1/dojo/investigations",
+        "GET /v1/dojo/investigations/{investigation_id}",
+        "POST /v1/dojo/investigations/{investigation_id}/entries",
+        "DELETE /v1/dojo/investigations/{investigation_id}",
         "POST /v1/dojo/deletions",
         "GET /v1/dojo/benchmarks",
         "POST /v1/dojo/benchmarks/import",
@@ -386,7 +396,8 @@ def test_a_key_changes_nothing_it_did_not_make():
         which the services check (test_dojo_agent_cleanup). Its benchmark suites
     wait for a member's review, and it deletes only its own suites, studies and
     experiments,
-    one at a time or in one deletion."""
+    one at a time or in one deletion. It adds to any investigation but concludes
+    and deletes only its own, deletes none a member reviewed, and reviews none."""
     writes = {
         route
         for routes in GATEWAY_AGENT_ACCESS.values()
@@ -413,6 +424,9 @@ def test_a_key_changes_nothing_it_did_not_make():
         "POST /v1/dojo/experiments",
         "POST /v1/dojo/experiments/{experiment_id}/cancel",
         "DELETE /v1/dojo/experiments/{experiment_id}",
+        "POST /v1/dojo/investigations",
+        "POST /v1/dojo/investigations/{investigation_id}/entries",
+        "DELETE /v1/dojo/investigations/{investigation_id}",
         "POST /v1/dojo/deletions",
         "DELETE /v1/pipeline-proposals/{proposal_id}",
         "POST /v1/pipelines/edit",

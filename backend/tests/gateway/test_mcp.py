@@ -54,6 +54,8 @@ WITHOUT_THE_GRANT = [
     "get_study",
     "run_experiment",
     "get_experiment",
+    "investigate",
+    "get_investigation",
     "list_monitors",
     "get_monitor",
     "get_values",
@@ -79,6 +81,7 @@ class Stores:
         self.pending = AsyncMock()
         self.suites = AsyncMock()
         self.experiments = AsyncMock()
+        self.investigations = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -95,6 +98,7 @@ class Stores:
             providers.get_dojo_pending_labels: returning(self.pending),
             providers.get_dojo_suites: returning(self.suites),
             providers.get_dojo_experiments: returning(self.experiments),
+            providers.get_dojo_investigations: returning(self.investigations),
         }
 
     def asked(self) -> list:
@@ -217,6 +221,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "create_suite",
         "run_study",
         "run_experiment",
+        "investigate",
         "start_monitor",
         "stop_monitor",
     }
@@ -229,9 +234,10 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     # candidates over many datasets, and the rationale's one-line summary,
     # which members read first, to 35,500; the fault-injection protocol's
     # fault shapes and suite settings to 37,000; experiments over designs,
-    # settings and suites to 39,500.
+    # settings and suites to 39,500; investigations, the record of a question
+    # that members review, to 42,500.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 39_500
+    assert len(json.dumps(listing)) < 42_500
 
 
 def test_a_schema_says_nothing_twice():
@@ -848,8 +854,8 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
         for named in ({}, {"run_id": "run-1", "dataset_id": "d1"}):
             refused = await client.call_tool("delete_mine", named)
             assert said(refused) == (
-                "Name one of run_id, dataset_id, study_id, suite_id, experiment_id "
-                "or proposal_id"
+                "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
+                "investigation_id or proposal_id"
             )
         # What the key may not delete is refused in the API's words.
         stores.runs.get.side_effect = None
@@ -2077,3 +2083,110 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
     assert deleted == {"deleted": {"experiment_id": "ex1"}}
     assert stores.suites.get_study.await_args.args[0] == "st1"
     assert stores.experiments.remove.await_args.args[0] == "ex1"
+
+
+def investigation_view(record: list[dict] | None = None) -> dict:
+    record = record or []
+    return {
+        "id": "in1",
+        "question": "Does a monitor learn a fault as normal?",
+        "status": "concluded"
+        if any(i["kind"] == "conclusion" for i in record)
+        else "open",
+        "entries": {"case": 1} if record else {},
+        "created_by": None,
+        "created_by_agent": "test-agent",
+        "created_at": THEN,
+        "updated_at": THEN,
+        "context": "",
+        "record": record,
+    }
+
+
+def entry_view(position: int, kind: str, **fields) -> dict:
+    return {
+        "id": f"e{position}",
+        "position": position,
+        "kind": kind,
+        "text": "seen",
+        "author": "test-agent",
+        "by_agent": True,
+        "created_at": THEN,
+        **fields,
+    }
+
+
+async def test_an_agent_records_an_investigation_for_a_member_to_review(
+    gateway, key, stores
+):
+    case = entry_view(
+        1, "case", run_id="r1", start_at=THEN, end_at=LATER, reading="supports"
+    )
+    stores.investigations.create.return_value = investigation_view()
+    stores.investigations.add_entry.return_value = investigation_view([case])
+    stores.investigations.get.return_value = investigation_view([case])
+    summary = investigation_view([case])
+    del summary["context"], summary["record"]
+    stores.investigations.list_investigations.return_value = {
+        "items": [summary],
+        "next_offset": None,
+    }
+    async with connected(gateway) as client:
+        opened = said(
+            await client.call_tool(
+                "investigate",
+                {
+                    "question": "Does a monitor learn a fault as normal?",
+                    "entries": [
+                        {
+                            "kind": "case",
+                            "text": "seen",
+                            "cites": "run:r1",
+                            "window": [THEN, LATER],
+                            "reading": "supports",
+                        }
+                    ],
+                },
+            )
+        )
+        half = await client.call_tool(
+            "investigate",
+            {
+                "investigation_id": "in1",
+                "entries": [{"kind": "case", "text": "x", "window": [THEN]}],
+            },
+        )
+        read = said(
+            await client.call_tool("get_investigation", {"investigation_id": "in1"})
+        )
+        listed = said(await client.call_tool("get_investigation", {"status": "open"}))
+        deleted = said(
+            await client.call_tool("delete_mine", {"investigation_id": "in1"})
+        )
+    assert opened == {
+        "investigation_id": "in1",
+        "status": "open",
+        "entries": {"case": 1},
+    }
+    added = stores.investigations.add_entry.await_args.args[1]
+    assert (added.kind, added.run_id, added.reading) == ("case", "r1", "supports")
+    assert added.end_at > added.start_at
+    assert said(half) == "A window is a start and an end"
+    # The record in order, without what an agent need not read.
+    assert read["record"] == [
+        {
+            "position": 1,
+            "kind": "case",
+            "text": "seen",
+            "run_id": "r1",
+            "start_at": SAID,
+            "end_at": "2026-03-01T01:00:00Z",
+            "reading": "supports",
+            "author": "test-agent",
+            "by_agent": True,
+        }
+    ]
+    assert stores.investigations.list_investigations.await_args.args[0].status == "open"
+    assert listed[0]["id"] == "in1"
+    assert deleted == {"deleted": {"investigation_id": "in1"}}
+    assert stores.investigations.remove.await_args.args[0] == "in1"

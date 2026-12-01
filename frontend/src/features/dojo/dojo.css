@@ -208,3 +208,43 @@
 .dj-chart-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 10px 16px; margin-bottom: 4px; }
 .dj-chart-bar .dj-series-picker { flex: 1 1 auto; margin: 0; }
 .ex-shell .dj-action[aria-pressed="true"] { border-color: var(--ex-accent); color: var(--ex-accent); }
+
+/* Investigations: a status, the record in order, cases drawn, and how the cases lean. */
+.dj-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-caption); font-weight: 500; color: var(--ex-ink); }
+.dj-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ex-muted); }
+.dj-status--concluded::before { background: hsl(var(--warning)); }
+.dj-status--accepted::before { background: var(--ex-accent); }
+.dj-status--questioned::before { background: hsl(var(--warning)); }
+.dj-status--rejected::before { background: hsl(var(--destructive)); }
+.dj-conclusion { border: 1px solid var(--ex-line); border-left: 3px solid var(--ex-accent); border-radius: var(--radius-control);
+  padding: 12px 14px; margin: 16px 0; }
+.dj-conclusion h2 { font-size: var(--text-body); font-weight: 500; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
+.dj-record { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.dj-entry { border: 1px solid var(--ex-line); border-radius: var(--radius-control); padding: 12px 14px; min-width: 0; }
+.dj-entry--conclusion { border-left: 3px solid var(--ex-accent); }
+.dj-entry--review { background: var(--ex-hover); }
+.dj-entry-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
+.dj-entry-kind { font-size: var(--text-caption); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ex-muted); }
+.dj-entry-by { display: inline-flex; gap: 4px; align-items: center; font-size: var(--text-caption); color: var(--ex-muted); margin-left: auto; }
+.dj-entry-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.dj-entry-warn { font-size: var(--text-caption); color: hsl(var(--warning)); margin: 0 0 6px; }
+.dj-tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-caption); }
+.dj-tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.dj-tag--supports, .dj-tag--accept { color: var(--ex-accent); }
+.dj-tag--contradicts, .dj-tag--question { color: hsl(var(--warning)); }
+.dj-tag--unclear { color: var(--ex-muted); }
+.dj-tag--reject { color: hsl(var(--destructive)); }
+.dj-case-bar { margin: 12px 0 4px; }
+.dj-case-bar-track { display: flex; height: 10px; border-radius: var(--radius-control); overflow: hidden; gap: 2px; }
+.dj-case-bar-track span { display: block; min-width: 4px; }
+.dj-case-bar-track .dj-tag--supports { background: var(--ex-accent); }
+.dj-case-bar-track .dj-tag--contradicts { background: hsl(var(--warning)); }
+.dj-case-bar-track .dj-tag--unclear { background: var(--ex-muted); }
+.dj-chart--case { height: 300px; }
+.dj-case, .dj-evidence { margin-top: 8px; min-width: 0; }
+.dj-entry-form h2 { font-size: var(--text-title3); font-weight: 500; margin: 0 0 8px; }
+.dj-entry-form textarea { min-height: 96px; }
+@media (max-width: 640px) {
+  .dj-chart--case { height: 260px; }
+  .dj-entry-by { margin-left: 0; flex-basis: 100%; }
+}

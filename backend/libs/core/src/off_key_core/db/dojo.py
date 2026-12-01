@@ -246,6 +246,62 @@ class DojoExperiment(Base):
     __table_args__ = (Index("ix_dojo_experiments_created", "created_at"),)
 
 
+class DojoInvestigation(Base):
+    """A question answered with evidence and reviewed by a member.
+
+    Its record is its entries, written in order and never changed. The status
+    is read from them, so it cannot disagree with the record.
+    """
+
+    __tablename__ = "dojo_investigations"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    context: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Like a dataset, an agent's keeps its name and id, not a foreign key.
+    created_by_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    __table_args__ = (Index("ix_dojo_investigations_created", "created_at"),)
+
+
+class DojoInvestigationEntry(Base):
+    """One entry of an investigation's record, in the order it was written.
+
+    ``body`` keeps what the entry cites, as the API names it. Entries are only
+    ever added; deleting the investigation deletes them.
+    """
+
+    __tablename__ = "dojo_investigation_entries"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    investigation_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("dojo_investigations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[Any] = mapped_column(document(), nullable=False)
+    author: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "investigation_id", "position", name="uq_dojo_investigation_entry"
+        ),
+    )
+
+
 class DojoStudy(Base):
     """One design replayed over every dataset of a suite, one run each.
 

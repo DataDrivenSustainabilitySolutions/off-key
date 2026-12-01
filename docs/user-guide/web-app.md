@@ -24,7 +24,7 @@ Use this page for account, device, pinned items, monitor, and anomaly workflows 
 | `/services` | Legacy link to Monitoring | Authenticated |
 | `/sources` | Sources: configure brokers, HTTP APIs and recorded readings | Authenticated |
 | `/anomalies` | Reporting: review recent anomaly events | Authenticated |
-| `/dojo` | Dojo: datasets, labels, offline runs and comparisons; `?dataset=<id>&tab=values\|runs\|compare` opens one dataset, `?suite=<id>` one benchmark suite and `&study=<id>` one of its studies, `?experiment=<id>` one experiment | Members who may use the Dojo |
+| `/dojo` | Dojo: datasets, labels, offline runs and comparisons; `?dataset=<id>&tab=values\|runs\|compare` opens one dataset, `?suite=<id>` one benchmark suite and `&study=<id>` one of its studies, `?experiment=<id>` one experiment, `?investigation=<id>` one investigation | Members who may use the Dojo |
 | `?settings=<section>` | Settings overlay above any workspace page: `account`, `preferences`, `catalogue` or `status` | Authenticated |
 | `/account` | Legacy link: opens the Account settings section above Monitoring | Authenticated |
 | `/system/status` | Legacy link: opens the System status settings section above Monitoring | Authenticated |
@@ -333,7 +333,7 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
 
 1. Open **Dojo** at `/dojo`. Its front page has three views: **Datasets** lists
    your own data, **Benchmarks** lists suites and the public series
-   imported for them, and **Experiments** lists experiments run over suites. Every list orders by the header you press, and the
+   imported for them, and **Experiments** lists experiments run over suites, and **Investigations** the questions answered with them. Every list orders by the header you press, and the
    checkboxes pick rows for **Delete selected**, which deletes the chosen
    suites before the chosen datasets in one request. The chosen rows leave the
    list at once; any the server refuses come back, named with the reason. **Upload CSV** copies a file into a new dataset;
@@ -479,6 +479,18 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
    below says for each arm which arms beat it or which constraint it breaks.
    **Cancel runs** stops what still runs; deleting an experiment removes its
    studies and runs but keeps the suites.
+
+9. **Investigations** keep how a question was answered. **Ask a question**
+   opens one for agents to work on; agents also open their own with the
+   `investigate` tool. An investigation's page leads with its status, the
+   latest conclusion and a bar of how its cases lean, then shows the record
+   in the order it was written: the protocol, evidence drawn as the cited
+   experiment's front or table, and cases drawn as the run's values around a
+   dashed window, with labels and alarms. A protocol written after the first
+   evidence is marked, because it may describe results rather than plan
+   them. Once there is a conclusion, **Review the conclusion** accepts,
+   questions or rejects it with a reason; the list shows those waiting as
+   **Waiting for review**. Entries cannot be changed or removed.
 
 A design that is still being built is tested without leaving it: **Test** in
 the monitoring setup copies the recorded values of its readings into a dataset

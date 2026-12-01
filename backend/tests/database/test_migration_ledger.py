@@ -48,6 +48,9 @@ APPLIED_CHECKSUMS = {
     "013_dojo_experiments.sql": (
         "c49153819ef58095ee07dcc8aa63a51d430227d005e8bfc3a3a40f06402d3393"
     ),
+    "014_dojo_investigations.sql": (
+        "7b5601bd6f6555b286749f53ac9e7f0daf0b5d4d4d0f260ec1779a5a7adcaa2e"
+    ),
 }
 
 

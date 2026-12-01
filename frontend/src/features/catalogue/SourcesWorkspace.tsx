@@ -122,7 +122,8 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     {/* A selected source's preview carries the page title; the heading row keeps only the way back. */}
     <div className="ex-workspace-heading">{selected || selectionMissing
       ? <WorkspaceBack label="Sources" />
-      : <h1>Sources</h1>}<div className="ex-workspace-actions">
+      : <div><h1>Sources</h1>
+        <p className="app-page-subtitle">Brokers and APIs that send readings, and whether each one is recorded.</p></div>}<div className="ex-workspace-actions">
       {safeReturn !== "/" && <Link to={safeReturn}>Return to monitor setup</Link>}
       {selectedBroker && system.canEdit && canRetry(selectedState) && <Button variant="outline" size="sm"
         disabled={!!reconnects[selectedBroker]?.pending} title="Retry the recording connection to this broker now"
@@ -132,7 +133,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>
         {brokerChecks.running ? "Checking…" : "Check connections"}</Button>}
-      {system.canEdit && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline">Add</Button></DropdownMenuTrigger>
+      {system.canEdit && <DropdownMenu><DropdownMenuTrigger asChild><Button>Add</Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="app-popover">
           <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("connection")}>Broker</DropdownMenuItem>
           <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("device")}>Device</DropdownMenuItem>

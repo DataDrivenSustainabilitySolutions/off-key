@@ -1,7 +1,6 @@
 .dj-page { min-width: 0; }
 .dj-header { display: flex; gap: 18px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-bottom: 24px; }
 .dj-header h1 { font-size: var(--text-title1); font-weight: var(--heading-weight); line-height: var(--leading-title1); letter-spacing: var(--heading-tracking); margin: 0; overflow-wrap: anywhere; }
-.dj-header p { color: var(--ex-muted); font-size: var(--text-body); margin: 8px 0 0; max-width: 640px; }
 /* The catalogue selection that “Copy recorded readings” starts from, and a way to its readings. */
 .dj-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ex-shell .dj-action { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid var(--ex-line); border-radius: var(--radius-control); font-size: var(--text-control); color: var(--ex-ink); }

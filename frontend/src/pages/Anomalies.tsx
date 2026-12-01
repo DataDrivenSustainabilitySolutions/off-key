@@ -95,11 +95,11 @@ export default function AnomalyTable() {
     <header className="rp-heading">
       <div className="rp-heading-main">
         <h1 className="app-page-title">Reporting</h1>
-        <div className="rp-summary">
+        <p className="app-page-subtitle rp-summary">
           <span>{page ? page.summary.devices : '—'} {page?.summary.devices === 1 ? 'device' : 'devices'}</span>
           <span>Latest · {page?.summary.latest ? <time dateTime={page.summary.latest} title={formatExactDateTime(page.summary.latest)}>
             {compactRecency(page.summary.latest, now)}</time> : page ? 'none' : '—'}</span>
-        </div>
+        </p>
       </div>
       <div className="rp-heading-actions">
         <Button variant="ghost" size="sm" className="rp-refresh" aria-label="Refresh" title={result ? `Last updated ${formatExactDateTime(result.updatedAt)}. Select to refresh.` : 'Refresh'}

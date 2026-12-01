@@ -150,7 +150,8 @@ export function ExplorerWorkspace() {
   return <main className="ex-main-content" aria-label="Monitoring workspace">
     {!ownHeading && <><div className="ex-workspace-heading">
       {/* A selected source carries the page title, as on Sources; the heading row keeps only the way back. */}
-      {(selected || selectionMissing) && !creating && !requestedService ? <WorkspaceBack label="Monitoring" /> : <h1>Monitoring</h1>}
+      {(selected || selectionMissing) && !creating && !requestedService ? <WorkspaceBack label="Monitoring" /> : <div><h1>Monitoring</h1>
+        <p className="app-page-subtitle">Monitors watch your readings and flag what looks unusual.</p></div>}
       <div className="ex-workspace-actions">
         {selected && !creating && !requestedService && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry}
           canStart={system.canEdit} canView={!!system.snapshot} disabled={system.saving} preview />}

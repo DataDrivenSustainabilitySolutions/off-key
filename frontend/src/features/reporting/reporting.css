@@ -11,16 +11,14 @@
 .rp-page > .app-page-content { gap: 20px; padding-block: 40px 48px; }
 /* The same page title, at the same height, as Monitoring, Sources and the Dojo. */
 .rp-page .app-page-title { font-size: var(--text-title1); line-height: var(--leading-title1); font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); }
-.rp-heading { min-height: 38px; }
 @media (max-width: 1050px) { .rp-page > .app-page-content { padding-block: 32px 28px; } }
-.rp-heading, .rp-heading-main, .rp-heading-actions { display: flex; align-items: center; }
-.rp-heading { justify-content: space-between; gap: 16px; }
-.rp-heading-main { flex-wrap: wrap; gap: 8px 24px; min-width: 0; }
-.rp-heading-actions { gap: 6px; flex-shrink: 0; }
+.rp-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.rp-heading-main { min-width: 0; }
+.rp-heading-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .rp-heading-actions > button { color: var(--rp-muted); }
 .rp-heading-actions > button:hover { color: var(--rp-ink); }
 .rp-heading-actions [data-slot="button"][aria-label="Delete anomaly"] { width: 32px; height: 32px; }
-.rp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; color: var(--rp-muted); font-size: var(--text-caption); line-height: 18px; }
+.rp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .rp-summary > span + span { border-left: 1px solid var(--rp-line); padding-left: 16px; }
 .rp-summary time { font-variant-numeric: tabular-nums; }
 
@@ -189,8 +187,6 @@
 
 @media (max-width: 760px) {
   .rp-page > .app-page-content { gap: 16px; padding-block: 20px 28px; }
-  .rp-heading-main { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .rp-heading { align-items: flex-start; }
   .rp-summary { gap: 6px 12px; }
   .rp-summary > span + span { padding-left: 12px; }
   .rp-heading-actions [data-slot="button"][aria-label="Delete anomaly"] { width: 40px; height: 40px; }

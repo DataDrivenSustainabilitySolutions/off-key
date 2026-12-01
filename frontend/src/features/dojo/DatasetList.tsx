@@ -100,7 +100,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, onCreated,
   return <section className="dj-page" aria-label="Dojo datasets">
     <header className="dj-header">
       <div><h1>Dojo</h1>
-        <p>Try detection designs on data you already have, before they monitor anything.</p>
+        <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p>
         {view === "datasets" && catalogueSelection}</div>
       {editable && (view === "datasets" ? <div className="dj-actions">
         <button type="button" className="dj-action" onClick={() => setImporting("csv")}>Upload CSV</button>

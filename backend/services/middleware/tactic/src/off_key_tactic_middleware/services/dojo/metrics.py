@@ -30,6 +30,7 @@ from off_key_core.schemas.dojo import (
     LabelOutcome,
     MethodComparison,
     MethodMetrics,
+    RunCost,
     RunMetrics,
 )
 from pydantic import BaseModel
@@ -192,7 +193,7 @@ def _cache_key(run: DojoRun, labels: Sequence[DojoLabel], kind: str) -> str:
     return hashlib.sha256(
         json.dumps(
             [
-                7,
+                8,
                 run.result_count,
                 run.alarm_count,
                 run.config.get("calibration_comparison")
@@ -207,6 +208,16 @@ def _cache_key(run: DojoRun, labels: Sequence[DojoLabel], kind: str) -> str:
             sort_keys=True,
         ).encode()
     ).hexdigest()
+
+
+def _cost(run: DojoRun) -> RunCost | None:
+    if run.started_at is None or run.finished_at is None:
+        return None
+    seconds = max((run.finished_at - run.started_at).total_seconds(), 0.0)
+    return RunCost(
+        replay_seconds=seconds,
+        values_per_second=run.points_read / seconds if seconds else None,
+    )
 
 
 def _from_cache(run: DojoRun, kind: str, key: str) -> dict | None:
@@ -451,6 +462,7 @@ class DojoMetrics:
                     unusual=_unusual(run),
                 )
             ),
+            cost=_cost(run),
             labels=outcomes,
         )
 

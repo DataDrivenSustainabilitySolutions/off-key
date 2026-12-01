@@ -157,7 +157,8 @@ def dojo_contracts(shared: dict) -> str:
         f"labels: {dojo.MAX_DATASET_LABELS}, "
         f"benchmarkImport: {dojo.MAX_BENCHMARK_IMPORT}, "
         f"comparedRuns: {dojo.MAX_COMPARED_RUNS}, "
-        f"suiteDatasets: {dojo.MAX_SUITE_DATASETS} }} as const;\n"
+        f"suiteDatasets: {dojo.MAX_SUITE_DATASETS}, "
+        f"frontMetrics: {dojo.MAX_FRONT_METRICS} }} as const;\n"
     )
     return text
 

@@ -1,6 +1,6 @@
 import { apiClient, apiUtils } from "@/lib/api-client";
 import type {
-  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
+  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
 } from "@/types/dojo.generated";
 
 const base = "/v1/dojo";
@@ -109,6 +109,10 @@ export const dojoApi = {
   // Reading the table calculates the metrics its finished runs still lack, for a few seconds.
   experimentTable: (id: string, query: ExperimentTableQuery, signal?: AbortSignal) =>
     apiUtils.get<ExperimentTable>(`${experiment(id)}/table`, { signal, params: query }),
+  // The server reads `objective` and `constraint` once each, which axios would write as objective[].
+  experimentFront: (id: string, objectives: string[], constraints: string[], signal?: AbortSignal) =>
+    apiUtils.get<ExperimentFront>(`${experiment(id)}/front?${new URLSearchParams([
+      ...objectives.map(item => ["objective", item]), ...constraints.map(item => ["constraint", item])]).toString()}`, { signal }),
   experimentCsv: async (id: string) => {
     const response = await apiClient.get<Blob>(`${experiment(id)}/export`, { params: { format: "csv" }, responseType: "blob" });
     return response.data;

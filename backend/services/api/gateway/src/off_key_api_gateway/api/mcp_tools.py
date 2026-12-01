@@ -1619,6 +1619,16 @@ class ExperimentRef(Args):
         description="Any number of a run's metrics by path; `metrics` lists them.",
     )
     baseline: str | None = Field(default=None, description="An arm; the first.")
+    objectives: list[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description="For trade-offs, 2 or more of <metric>:max or :min.",
+    )
+    constraints: list[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description="Limits such as false_alarms_per_day<=1.",
+    )
     wait_seconds: int = WAIT
 
 
@@ -1626,10 +1636,13 @@ class ExperimentRef(Args):
 async def get_experiment(api: Api, args: ExperimentRef):
     """An experiment's table on `metric`: per arm and suite the mean, spread
     and repeats, and each arm against the baseline paired by dataset and
-    repeat with a Wilcoxon p-value. Call it again while not `complete`."""
-    path = f"/v1/dojo/experiments/{_segment(args.experiment_id)}/table"
-    query = _sent(args.model_copy(update={"wait_seconds": None}))
-    query.pop("experiment_id")
+    repeat with a Wilcoxon p-value. With `objectives`, also the Pareto front
+    within `constraints`. Call it again while not `complete`."""
+    experiment = f"/v1/dojo/experiments/{_segment(args.experiment_id)}"
+    path = f"{experiment}/table"
+    query = {"metric": args.metric}
+    if args.baseline is not None:
+        query["baseline"] = args.baseline
     table = await _settled(
         lambda: api.get(path, query), lambda item: item["complete"], args.wait_seconds
     )
@@ -1655,6 +1668,26 @@ async def get_experiment(api: Api, args: ExperimentRef):
         "metrics": table["metrics"],
         "note": "Each cell is [mean, sd, repeats, runs pending]. The export "
         "route gives every run with its dataset, fingerprint and code version.",
+        **(await _front(api, experiment, args) if args.objectives else {}),
+    }
+
+
+async def _front(api: Api, experiment: str, args: ExperimentRef) -> dict[str, Any]:
+    front = await api.get(
+        f"{experiment}/front",
+        {"objective": args.objectives, "constraint": args.constraints},
+    )
+    return {
+        "front": front["front"],
+        "trade_offs": [
+            {
+                "arm": item["arm"],
+                "rank": item["rank"],
+                "values": [value["mean"] for value in item["values"]],
+                **({"breaks": item["violations"]} if item["violations"] else {}),
+            }
+            for item in front["points"]
+        ],
     }
 
 

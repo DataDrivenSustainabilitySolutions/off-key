@@ -99,6 +99,29 @@ ground truth a protocol should reach for when a member's data has them, and a
 member's written objective (alarm budget, the faults that matter, the cost of
 a miss and a false alarm, latency) says what a protocol should measure.
 
+## One question, three depths
+
+The same Dojo has to serve three kinds of task, and each builds on the one
+before:
+
+1. **Improve a metric.** "Raise VUS-PR on this suite" is a grid, a table and
+   a baseline comparison. It must stay this simple.
+2. **Trade metrics off.** Most real choices weigh several things: detection
+   against false alarms per day against replay cost, with some limits that
+   are not negotiable. There is rarely one best design, but there is a front
+   of designs nothing else beats on every count, and the choice among them is
+   the member's. Objectives carry a direction, constraints rule arms out, and
+   the front is drawn so a member sees the trade, not a single winner.
+3. **Improve a method.** Some questions end in a number but are really about
+   how to get there, such as whether a monitor should learn from what it
+   alarmed on. The answer is a changed method backed by quantitative
+   evidence, annotated cases and judgements a person can check. The Dojo
+   records the question, the evidence and the judgement together, so a
+   member reviews the reasoning and not only the result.
+
+Each depth reuses the one below: an investigation cites experiments, and an
+experiment's front is read from the same metrics as its table.
+
 ## General, not tailored
 
 Every Dojo feature serves a whole class of experiments, never the question at
@@ -127,14 +150,16 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   setting by its path in the design; keys named as repeats, such as a seed,
   fold into a mean and spread. The table reads any number of a run's metrics
   by path and pairs every arm with a baseline by dataset and repeat. The
+  front weighs several metrics at once, each with a direction, under
+  constraints, and the web app draws it as a scatter. The
   export pins every run to its dataset, design fingerprint and the code
   revision and Aberrant version that replayed it. It keeps the contracts: its
   studies are ordinary studies on frozen suites, every arm is a valid design,
   and the results shape is the runs' own.
 - **Metrics**: detection and delay per label, false alarms per day, PR-AUC,
   VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
-  before, inside and after labels, and for a design with a learning policy, what it
-  did not learn.
+  before, inside and after labels, for a design with a learning policy, what it
+  did not learn, and what a run cost: its replay time and values per second.
 - **Replay without the stack**: `python -m off_key_mqtt_radar.dojo.local
   design.json data.csv --trace trace.csv` replays a design over a CSV file in
   process, through the worker's own replay, and needs no database
@@ -159,22 +184,26 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 
 In the order they are planned:
 
-1. **Agent-written steps**: the sandbox and the step contract's tests behind
+1. **Investigations**: a question, the experiments and runs it cites as
+   evidence, annotated cases (a window of a run with what a person or agent
+   saw there), qualitative judgements, and the method change it proposes, on
+   a page a member reviews.
+2. **Agent-written steps**: the sandbox and the step contract's tests behind
    the experimental and candidate rungs of the ladder, so an agent can bring
    any primitive it needs, such as a comparison method the catalog lacks.
-2. **Integrity of evaluation**: the held-back data as an access rule beyond
+3. **Integrity of evaluation**: the held-back data as an access rule beyond
    test suites, protocols committed before a candidate runs, and an
    append-only log of attempts.
-3. **Ground truth from members**: operator answers and confirmed incidents as
+4. **Ground truth from members**: operator answers and confirmed incidents as
    labels, and a written objective per member that protocols can read.
-4. **Experiments in the web app**: starting one there, not only through agents
+5. **Experiments in the web app**: starting one there, not only through agents
    and the API.
-5. **Reviewing findings**: a page per finding that shows the question, the
+6. **Reviewing findings**: a page per finding that shows the question, the
    committed protocol, the attempts, the evidence and a plain summary, where a
    member accepts, questions or rejects it, and an inbox of findings waiting
-   for review. Experiments drawn as charts, not only tables: each arm's
-   mean and spread per suite, and the paired differences against the baseline.
-6. **MCP gaps**: calibration comparison, study comparison, run cancel and
+   for review. More of an experiment drawn as charts: each arm's mean and
+   spread per suite, and the paired differences against the baseline.
+7. **MCP gaps**: calibration comparison, study comparison, run cancel and
    benchmark import as tools, and dataset export to move recordings between
    stacks.
 

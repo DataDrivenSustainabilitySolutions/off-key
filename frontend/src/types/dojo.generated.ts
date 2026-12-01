@@ -92,6 +92,12 @@ export type ComparisonQuery = {
   run_ids: Array<string>;
 };
 
+export type Constraint = {
+  metric: string;
+  bound: "<=" | ">=";
+  value: number;
+};
+
 export type CsvImportQuery = {
   name: string;
   description?: string;
@@ -266,6 +272,21 @@ export type ExperimentExportQuery = {
   format?: "json" | "csv";
 };
 
+export type ExperimentFront = {
+  experiment_id: string;
+  objectives: Array<Objective>;
+  constraints: Array<Constraint>;
+  points: Array<FrontPoint>;
+  front: Array<string>;
+  complete: boolean;
+  metrics: Array<string>;
+};
+
+export type ExperimentFrontQuery = {
+  objective: Array<string>;
+  constraint?: Array<string>;
+};
+
 export type ExperimentListPage = {
   items: Array<ExperimentSummary>;
   next_offset: number | null;
@@ -376,6 +397,16 @@ export type FaultSuiteCreate = {
   series?: Array<string>;
   clean_share?: number;
   seed?: number;
+};
+
+export type FrontPoint = {
+  arm: string;
+  values: Array<Spread>;
+  constraint_values: Array<Spread>;
+  feasible: boolean;
+  violations: Array<string>;
+  rank: number | null;
+  dominated_by: Array<string>;
 };
 
 export type LabelBatch = {
@@ -490,6 +521,11 @@ export type MethodMetrics = {
   median_delay_seconds: number | null;
   false_alarms: number;
   false_alarms_per_day: number | null;
+};
+
+export type Objective = {
+  metric: string;
+  direction: "max" | "min";
 };
 
 export type OutlineBucket = {
@@ -646,6 +682,11 @@ export type RunBinding = {
   series_name: string;
 };
 
+export type RunCost = {
+  replay_seconds: number;
+  values_per_second: number | null;
+};
+
 export type RunCreate = {
   dataset_id: string;
   name?: string;
@@ -709,6 +750,7 @@ export type RunMetrics = {
   learning?: LearningMetrics | null;
   alarm_regions?: AlarmRegions | null;
   diagnostics?: RunDiagnostics | null;
+  cost?: RunCost | null;
   labels: Array<LabelOutcome>;
 };
 
@@ -1071,4 +1113,4 @@ export type TableCell = {
   pending: number;
 };
 
-export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, benchmarkImport: 20, comparedRuns: 6, suiteDatasets: 100 } as const;
+export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, benchmarkImport: 20, comparedRuns: 6, suiteDatasets: 100, frontMetrics: 6 } as const;

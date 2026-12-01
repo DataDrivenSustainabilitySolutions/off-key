@@ -42,6 +42,8 @@ from off_key_core.schemas.dojo import (
     ExperimentCell,
     ExperimentCreate,
     ExperimentExport,
+    ExperimentFront,
+    ExperimentFrontQuery,
     ExperimentListPage,
     ExperimentListQuery,
     ExperimentSummary,
@@ -49,6 +51,7 @@ from off_key_core.schemas.dojo import (
     ExperimentTableQuery,
     ExperimentView,
     ExportedRun,
+    FrontPoint,
     RunMetrics,
     RunStatus,
     Spread,
@@ -159,6 +162,59 @@ def export_csv(export: ExperimentExport) -> str:
             ]
         )
     return out.getvalue()
+
+
+def _require_metric(path: str) -> None:
+    if path not in METRICS:
+        raise ValidationError(f"No metric {path!r}; choose one of {', '.join(METRICS)}")
+
+
+def _study_means(
+    cells: Sequence[ExperimentCell],
+    runs: Sequence[DojoRun],
+    found: Mapping[str, RunMetrics | None],
+    path: str,
+) -> dict[tuple[str, str], list[float]]:
+    """Each study's mean over its datasets, by its cell's arm and suite."""
+    means: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for cell in cells:
+        if cell.study_id is None:
+            continue
+        numbers = [
+            value
+            for run in runs
+            if run.study_id == cell.study_id
+            and (value := metric_value(found.get(run.id), path)) is not None
+        ]
+        if numbers:
+            means[(cell.arm, cell.suite_id)].append(mean(numbers))
+    return means
+
+
+def _dominates(left: Sequence[float], right: Sequence[float]) -> bool:
+    """Whether ``left`` is at least as good everywhere and better somewhere,
+    where higher is better."""
+    return all(a >= b for a, b in zip(left, right, strict=True)) and any(
+        a > b for a, b in zip(left, right, strict=True)
+    )
+
+
+def _ranks(points: Mapping[str, Sequence[float]]) -> dict[str, int]:
+    """Non-dominated sorting: rank 1 is the front, rank 2 the front of the rest."""
+    left = dict(points)
+    ranks: dict[str, int] = {}
+    rank = 1
+    while left:
+        layer = [
+            name
+            for name, values in left.items()
+            if not any(_dominates(other, values) for other in left.values())
+        ]
+        for name in layer:
+            ranks[name] = rank
+            del left[name]
+        rank += 1
+    return ranks
 
 
 class DojoExperiments:
@@ -301,10 +357,7 @@ class DojoExperiments:
     ) -> ExperimentTable:
         """One metric for every arm on every suite, and each arm against the
         baseline. Reading it calculates missing metrics for a few seconds."""
-        if query.metric not in METRICS:
-            raise ValidationError(
-                f"No metric {query.metric!r}; choose one of {', '.join(METRICS)}"
-            )
+        _require_metric(query.metric)
         row = await self._experiment(experiment_id)
         arms = [item["name"] for item in row.config["arms"]]
         baseline = query.baseline or arms[0]
@@ -373,6 +426,82 @@ class DojoExperiments:
             overall=overall,
             comparisons=comparisons,
             complete=not sum(pending.values()) and all(c.study_id for c in cells),
+            metrics=METRICS,
+        )
+
+    async def front(
+        self, experiment_id: str, query: ExperimentFrontQuery
+    ) -> ExperimentFront:
+        """The arms over several metrics at once: which keep every constraint,
+        and in what order they leave the front. Values are over every suite."""
+        objectives = query.objectives()
+        constraints = query.constraints()
+        for item in [*objectives, *constraints]:
+            _require_metric(item.metric)
+        row = await self._experiment(experiment_id)
+        arms = [item["name"] for item in row.config["arms"]]
+        cells = await self._cells(row)
+        runs, found = await self._measured(cells)
+
+        def spreads(path: str) -> dict[str, Spread]:
+            means = _study_means(cells, runs, found, path)
+            return {
+                arm: _spread(
+                    [
+                        v
+                        for (name, _), values in means.items()
+                        if name == arm
+                        for v in values
+                    ]
+                )
+                for arm in arms
+            }
+
+        by_objective = [spreads(item.metric) for item in objectives]
+        by_constraint = [spreads(item.metric) for item in constraints]
+        points = {}
+        for arm in arms:
+            values = [item[arm] for item in by_objective]
+            limits = [item[arm] for item in by_constraint]
+            violations = [
+                str(constraint)
+                for constraint, value in zip(constraints, limits, strict=True)
+                if not constraint.holds(value.mean)
+            ]
+            points[arm] = (values, limits, violations)
+        signs = [1.0 if item.direction == "max" else -1.0 for item in objectives]
+        ranked = {}
+        for arm, (values, _, violations) in points.items():
+            means = [value.mean for value in values]
+            if not violations and all(item is not None for item in means):
+                ranked[arm] = [
+                    sign * cast(float, item)
+                    for sign, item in zip(signs, means, strict=True)
+                ]
+        ranks = _ranks(ranked)
+        pending = sum(1 for run in runs if found.get(run.id) is None)
+        return ExperimentFront(
+            experiment_id=row.id,
+            objectives=objectives,
+            constraints=constraints,
+            points=[
+                FrontPoint(
+                    arm=arm,
+                    values=values,
+                    constraint_values=limits,
+                    feasible=not violations,
+                    violations=violations,
+                    rank=ranks.get(arm),
+                    dominated_by=[
+                        other
+                        for other in ranked
+                        if arm in ranked and _dominates(ranked[other], ranked[arm])
+                    ],
+                )
+                for arm, (values, limits, violations) in points.items()
+            ],
+            front=[arm for arm in arms if ranks.get(arm) == 1],
+            complete=not pending and all(cell.study_id for cell in cells),
             metrics=METRICS,
         )
 

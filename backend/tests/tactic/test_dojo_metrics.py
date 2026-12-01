@@ -1125,3 +1125,18 @@ async def test_alarms_that_flap_and_alarms_no_other_run_raised_need_no_labels(
     assert found[flapping].alarms_alone == 1
     assert found[other].alarms_alone == 0
     assert (found[quiet].quick_returns, found[quiet].alarms_alone) == (None, 0)
+
+
+def test_a_runs_cost_is_its_replay_time_and_pace():
+    from types import SimpleNamespace
+
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    run = SimpleNamespace(
+        started_at=start, finished_at=start + timedelta(seconds=4), points_read=10_000
+    )
+    cost = metrics_module._cost(run)
+    assert cost is not None
+    assert (cost.replay_seconds, cost.values_per_second) == (4.0, 2500.0)
+    assert (
+        metrics_module._cost(SimpleNamespace(started_at=None, finished_at=None)) is None
+    )

@@ -96,7 +96,11 @@ async def current_caller(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     session: AsyncSession = RequestSession,
 ) -> User | Agent:
-    """The signed-in member, or an agent on a route that is open to keys."""
+    """The signed-in member, or an agent on a route that is open to keys.
+
+    An agent is detached from the request's session: a service that rolls
+    back part of its work still knows which key called.
+    """
     if credentials is None:
         raise HTTPException(401, "Sign in to continue")
     if is_agent_key(credentials.credentials):
@@ -106,6 +110,7 @@ async def current_caller(
         refusal = agent_refusal(request.scope.get("route"), starts=agent.starts)
         if refusal:
             raise HTTPException(403, refusal)
+        session.expunge(agent)
         return agent
     member = await signed_in_member(credentials.credentials, session)
     if getattr(request.state, "demo_guest", False) and (

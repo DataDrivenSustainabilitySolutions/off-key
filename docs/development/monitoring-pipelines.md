@@ -1476,10 +1476,14 @@ comparison is asked for per run.
 `settings.learning` (`LearningPolicy` in `schemas/pipelines.py`) says which
 scored observations the detectors that keep learning take in. `everything`,
 the default, is left out of the stored design, so it does not change a
-design's fingerprint. `skip_alarms` withholds an observation whose score
-crossed the boundary, before the exceedance rule and muting, until
-`accept_after` crossings in a row: then the change counts as normal and is
-learned until a score falls back below. `LearningGate`
+design's fingerprint. `skip_alarms`, experimental, withholds an observation whose
+score crossed the boundary, before the exceedance rule and muting, until
+`accept_after` crossings in a row (at most 100,000): then the held
+observations are learned in order, so the detectors catch up on the whole
+change, and every one after them until a score falls back below. Without that
+catch-up the model stays behind and the next stretch opens at once. On
+readings whose normal level drifts the policy can still run away, which the
+withheld share shows. `LearningGate`
 (`off_key_mqtt_radar/learning_gate.py`) decides, and the adaptive and
 boundary services ask it in their operational step, so a monitor and a Dojo
 replay run the same policy. The gate keeps its count in the checkpoint. Only

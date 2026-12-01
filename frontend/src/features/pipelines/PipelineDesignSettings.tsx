@@ -191,13 +191,13 @@ export function PipelineDesignSettings({
                 : { kind: "everything" },
             }, "learning")}
           />
-          <span>Don't learn from alarms<small>Scores above the boundary teach the detectors nothing, so a fault does not become their normal. A change that keeps crossing is learned once it lasts long enough.</small></span>
+          <span>Don't learn from alarms (experimental)<small>Scores above the boundary teach the detectors nothing, so a fault does not become their normal. A change that keeps crossing is learned once it lasts long enough. On readings whose normal level drifts, the detectors can fall behind and alarm on most values: try it in the Dojo first and watch how much it did not learn.</small></span>
         </label>
         {learning.kind === "skip_alarms" && <div className="pl-settings-grid">
           <NumberSetting
             label="Crossings in a row before a change counts as normal"
             min={1}
-            max={1_000_000}
+            max={100_000}
             value={learning.accept_after}
             disabled={readOnly}
             onChange={(value) => setting({ learning: { kind: "skip_alarms", accept_after: value ?? learning.accept_after } }, "learning")}

@@ -20,6 +20,7 @@ nav = [
     { "Developer setup" = "development/setup.md" },
     { "Architecture" = "development/architecture.md" },
     { "Monitoring pipelines" = "development/monitoring-pipelines.md" },
+    { "Dojo as a testbed" = "development/dojo.md" },
     { "Testing and debugging" = "development/testing-debugging.md" },
     { "Contributing and CI" = "development/contributing-ci.md" },
     { "Local deployment" = "development/local-deployment.md" },

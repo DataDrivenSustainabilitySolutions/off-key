@@ -568,12 +568,15 @@ monitor, so a shadow run cannot stand beside a live monitor on the same
 readings. To judge a change to a running monitor, test the design on recorded
 history instead.
 
-**Don't learn from alarms**, in **Monitor settings** of a design whose
-detectors keep learning, stops them from learning a score above the boundary,
-so a fault that lasts does not become their normal and stop alarming. A change
-that keeps crossing for **Crossings in a row before a change counts as
-normal** is learned from then on, until a score falls back below the boundary;
-it starts at the calibration window's length. Prepare steps, a calibration step
+**Don't learn from alarms (experimental)**, in **Monitor settings** of a design
+whose detectors keep learning, stops them from learning a score above the
+boundary, so a fault that lasts does not become their normal and stop
+alarming. A change that keeps crossing for **Crossings in a row before a change
+counts as normal** (at most 100,000) is learned from its first held value,
+then onwards until a score falls back below the boundary; it starts at the
+calibration window's length. On readings whose normal level drifts, detectors
+that stop learning fall behind and can alarm on most values, so no template
+uses it and it is off unless you tick it. Prepare steps, a calibration step
 that adapts and detectors fitted once are not affected. Test both choices in the
 Dojo: its comparison shows how much each run did not learn and how often it
 alarms after a fault ends.

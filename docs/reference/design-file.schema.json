@@ -140,7 +140,7 @@
     },
     "LearnSkippingAlarms": {
       "additionalProperties": false,
-      "description": "An observation whose score crosses the boundary teaches the detectors\nnothing, so a fault does not become their normal. After ``accept_after``\nsuch observations in a row the change counts as the new normal: they learn\nagain until a score falls back below the boundary.",
+      "description": "Experimental: an observation whose score crosses the boundary teaches\nthe detectors nothing, so a fault does not become their normal. After\n``accept_after`` such observations in a row the change counts as the new\nnormal: the held observations are learned in order, and every one after\nthem until a score falls back below the boundary.\n\nOn readings whose normal level drifts, detectors that stop learning fall\nbehind and can alarm on most of the data; a run's withheld share shows it.",
       "properties": {
         "kind": {
           "const": "skip_alarms",
@@ -150,7 +150,7 @@
         "accept_after": {
           "default": 360,
           "description": "Crossing observations in a row after which learning resumes.",
-          "maximum": 1000000,
+          "maximum": 100000,
           "minimum": 1,
           "title": "Accept After",
           "type": "integer"

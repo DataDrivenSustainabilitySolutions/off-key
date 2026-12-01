@@ -152,10 +152,10 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     def _learn_scored(self, data: dict[str, float], crossed: bool) -> None:
         """Learn a scored observation if the design's learning policy admits it."""
-        if self.learning_gate.admits(crossed):
-            self._learn(data)
-        else:
-            self._withheld = True
+        admitted = self.learning_gate.admit(crossed, data)
+        self._withheld = not admitted
+        for observation in admitted:
+            self._learn(observation)
 
     def _fixed_threshold(self) -> float | None:
         """The threshold the design sets, when it has no calibration step."""

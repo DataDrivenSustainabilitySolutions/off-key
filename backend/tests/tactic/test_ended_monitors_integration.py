@@ -107,6 +107,9 @@ async def ended_db(disposable_database):
         session.add(run("other"))
         session.add(run("cancelled", status="cancelled"))
         session.add(run("live", ended=False))
+        await session.flush()
+        # An update of "live" that failed before stopping it: no handoff.
+        session.add(run("attempt", predecessor="live", status="failed"))
         session.add(
             MonitoringService(
                 id="live", container_name="pipeline-live", mqtt_topic=["t"]
@@ -116,20 +119,22 @@ async def ended_db(disposable_database):
         session.add(
             PipelineRunEvent(run_id="run-replaced", source="tactic", kind="run_ended")
         )
-        session.add(
-            PipelineActivation(
-                id="activation",
-                idempotency_key="key",
-                request_hash="hash",
-                revision_id="revision",
-                service_id="replaced",
-                run_id="run-replaced",
-                launch_config={},
-                claim_topics=[],
-                collection_fingerprint="fingerprint",
-                phase="succeeded",
+        for service_id, handed_off in (("replaced", True), ("attempt", False)):
+            session.add(
+                PipelineActivation(
+                    id=f"activation-{service_id}",
+                    idempotency_key=service_id,
+                    request_hash="hash",
+                    revision_id="revision",
+                    service_id=service_id,
+                    run_id=f"run-{service_id}",
+                    launch_config={},
+                    claim_topics=[],
+                    collection_fingerprint="fingerprint",
+                    phase="succeeded" if handed_off else "failed",
+                    retirement_started=handed_off,
+                )
             )
-        )
         for service_id in ("first", "replaced", "other", "live"):
             session.add_all([evidence(service_id, 1), evidence(service_id, 2)])
             session.add(anomaly(service_id, 1))
@@ -160,7 +165,7 @@ async def count(session, model, **where):
 async def test_ended_monitors_are_the_last_run_of_each_ended_chain(ended_db):
     async with ended_db() as session:
         listed = await EndedMonitors(session).recent()
-    assert sorted(item["id"] for item in listed) == ["other", "replaced"]
+    assert sorted(item["id"] for item in listed) == ["attempt", "other", "replaced"]
     replaced = next(item for item in listed if item["id"] == "replaced")
     assert replaced["display_name"] == "Pump watch"
     assert replaced["stream_ids"] == ["temperature"]
@@ -189,14 +194,51 @@ async def test_erasing_removes_the_whole_chain_and_nothing_else(ended_db):
             assert await count(session, Anomaly, service_id=service_id) == 0
             assert await count(session, MonitorEventRecord, service_id=service_id) == 0
             assert await count(session, PipelineRun, service_id=service_id) == 0
-        assert await count(session, PipelineActivation) == 0
+        assert await count(session, PipelineActivation) == 1
         assert await count(session, PipelineRunEvent) == 0
         assert await count(session, MemberFavorite) == 0
         assert await count(session, AnomalyIdentity) == 2
         for service_id in ("other", "live"):
             assert await count(session, MonitoringEvidence, service_id=service_id) == 2
             assert await count(session, Anomaly, service_id=service_id) == 1
-        assert [item["id"] for item in await ended.recent()] == ["other"]
+        assert sorted(item["id"] for item in await ended.recent()) == [
+            "attempt",
+            "other",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_update_never_reaches_the_monitor_it_tried_to_replace(
+    ended_db,
+):
+    async with ended_db() as session:
+        ended = EndedMonitors(session)
+        assert (await ended.data("attempt")).runs == 1
+        await ended.erase("attempt")
+        assert await count(session, PipelineRun, service_id="live") == 1
+        assert await count(session, MonitoringEvidence, service_id="live") == 2
+        assert await count(session, Anomaly, service_id="live") == 1
+
+        # Once the monitor itself stops, it ends on its own.
+        await session.delete(await session.get(MonitoringService, "live"))
+        live = await session.get(PipelineRun, "run-live")
+        live.ended_at = NOW
+        await session.commit()
+        assert "live" in [item["id"] for item in await ended.recent()]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_update_keeps_its_stopped_predecessor_listed(ended_db):
+    async with ended_db() as session:
+        await session.delete(await session.get(MonitoringService, "live"))
+        live = await session.get(PipelineRun, "run-live")
+        live.ended_at = NOW
+        await session.commit()
+        ended = EndedMonitors(session)
+        listed = [item["id"] for item in await ended.recent()]
+        assert {"attempt", "live"} <= set(listed)
+        assert (await ended.data("attempt")).runs == 1
+        assert (await ended.data("live")).runs == 1
 
 
 @pytest.mark.asyncio

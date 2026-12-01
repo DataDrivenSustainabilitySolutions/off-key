@@ -3,7 +3,9 @@
 Stopping or deleting a monitor removes its service row and keeps its run,
 evidence and alarms. A monitor that was replaced, by an update or a release,
 lives on in its successor run, so only the last run of a chain counts as an
-ended monitor, and erasing it erases every run of that chain.
+ended monitor, and erasing it erases every run of that chain. A replacement
+takes over only once it starts retiring its predecessor; one that failed
+before then leaves its predecessor a monitor of its own.
 """
 
 from dataclasses import dataclass
@@ -22,7 +24,7 @@ from off_key_core.db.pipelines import (
     PipelineRun,
 )
 from off_key_core.utils.timestamps import as_utc
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import ColumnElement, Select, delete, func, select, update
 from sqlalchemy.orm import aliased
 
 from ...domain import ConflictError, NotFoundError
@@ -41,6 +43,18 @@ class EndedData:
     runs: int
 
 
+def _took_over(run_id: Any) -> ColumnElement[bool]:
+    """Whether the run's activation started retiring the run it replaces."""
+    return (
+        select(PipelineActivation.id)
+        .where(
+            PipelineActivation.run_id == run_id,
+            PipelineActivation.retirement_started.is_(True),
+        )
+        .exists()
+    )
+
+
 def _ended_runs() -> Select:
     successor = aliased(PipelineRun)
     return (
@@ -51,7 +65,10 @@ def _ended_runs() -> Select:
             PipelineRun.ended_at.is_not(None),
             PipelineRun.status != "cancelled",
             ~select(successor.id)
-            .where(successor.predecessor_run_id == PipelineRun.id)
+            .where(
+                successor.predecessor_run_id == PipelineRun.id,
+                _took_over(successor.id),
+            )
             .exists(),
         )
     )
@@ -122,12 +139,19 @@ class EndedMonitors:
         if last is None:
             raise NotFoundError("No ended monitor has this ID.")
         chain = [last]
-        while chain[-1].predecessor_run_id is not None:
+        while chain[-1].predecessor_run_id is not None and await self.session.scalar(
+            select(_took_over(chain[-1].id))
+        ):
             previous = await self.session.get(
                 PipelineRun, chain[-1].predecessor_run_id, with_for_update=lock
             )
             if previous is None:
                 break
+            if await self.session.get(MonitoringService, previous.service_id):
+                raise ConflictError(
+                    "A monitor this one replaced still runs. Stop it before "
+                    "erasing data."
+                )
             chain.append(previous)
         return chain
 

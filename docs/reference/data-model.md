@@ -10,6 +10,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 - Primary database: PostgreSQL with TimescaleDB.
 - Time-series hypertables: `telemetry`, `anomalies`, and `monitoring_evidence`.
+- Continuous aggregates `telemetry_1m` and `telemetry_1h` hold each reading's minimum, maximum, sum, count and first and last time per minute and per hour. Chart history over long ranges sums them instead of reading every row; ragged range ends and intervals finer than a minute still read `telemetry`. They refresh in the background, answer the newest buckets from the rows below, and follow the same retention.
 - `TELEMETRY_RETENTION_DAYS` controls the retention window applied to telemetry, monitoring evidence and anomalies.
 - `TELEMETRY_STORAGE_CAP_GB` optionally caps telemetry and monitoring evidence storage; the oldest completed daily chunks are dropped first.
 

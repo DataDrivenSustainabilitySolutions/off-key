@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_telemetry_settings
 from ..config.logs import logger
 from ..schemas.storage import RetentionPolicyStatus, StorageStatus
+from .rollups import reconcile_rollups
 
 RETENTION_TABLES = ("telemetry", "monitoring_evidence")
 # Finer chunks let retention and the storage cap release space a day at a time.
@@ -218,6 +219,7 @@ def reconcile_retention_policies(connection: Connection) -> None:
             continue
         logger.info("Retention policy applied for %s: %s", table, drop_after)
 
+    reconcile_rollups(connection, drop_after)
     for procedure in _PROCEDURES:
         connection.execute(text(procedure))
     _reconcile_custom_job(

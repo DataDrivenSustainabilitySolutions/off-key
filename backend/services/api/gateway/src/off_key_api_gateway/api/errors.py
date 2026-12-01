@@ -51,7 +51,14 @@ class DomainErrorRoute(APIRoute):
                     503, "The database is busy. Try again shortly."
                 ) from exc
             except DBAPIError as exc:
-                if getattr(exc.orig, "sqlstate", None) != "53300":
+                state = getattr(exc.orig, "sqlstate", None)
+                if state == "57014":
+                    raise HTTPException(
+                        503,
+                        "This took too long to load. Choose a shorter range, "
+                        "then try again.",
+                    ) from exc
+                if state != "53300":
                     raise
                 raise HTTPException(
                     503, "The database is busy. Try again shortly."

@@ -206,6 +206,15 @@
     overflow-wrap: anywhere;
   }
 
+  /* One line under every top-level page title, so Monitoring, Sources, Reporting and the Dojo share one header height. */
+  .app-page-subtitle {
+    margin: 8px 0 0;
+    max-width: 640px;
+    color: hsl(var(--muted-foreground));
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+
   .brand-home {
     display: inline-flex;
     align-items: center;

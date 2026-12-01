@@ -69,6 +69,7 @@ button.ex-disclosure:hover { color: var(--ex-ink); background: color-mix(in srgb
 .ex-workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; min-height: 38px; }
 .ex-workspace-back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; color: hsl(var(--muted-foreground)); font-size: 13px; }
 .ex-workspace-back:hover { color: hsl(var(--foreground)); }
+.ex-workspace-heading:has(.app-page-subtitle) { align-items: flex-start; }
 .ex-workspace-heading h1 { font-size: var(--text-title1); font-weight: var(--heading-weight); line-height: var(--leading-title1); letter-spacing: var(--heading-tracking); margin: 0; }
 .ex-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 12px; padding: 0; list-style: none; font-size: var(--text-caption); color: var(--ex-muted); }
 .ex-breadcrumb li { display: flex; align-items: center; gap: 6px; min-width: 0; }

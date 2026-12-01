@@ -6,6 +6,7 @@ import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
 import { getErrorMessage } from "@/lib/errors";
 import type { ActiveService, JsonValue } from "@/types/monitoring";
+import type { EndedMonitorData } from "@/types/pipelines.generated";
 import { ActionMenu } from "@/components/ActionMenu";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -21,6 +22,7 @@ import { modelName, serviceName, strategyName, type MonitoringInput } from "@/do
 import { serviceState } from "@/lib/monitor-state";
 import type { PipelineState } from "../pipelines/PipelineDiagnostics";
 import { RationaleCard } from "../workspace/RationaleCard";
+import { describeErase } from "@/domain/monitoring/endedMonitor";
 import { ShadowReview } from "./ShadowReview";
 import { LOCALE } from "@/lib/locale";
 
@@ -31,10 +33,15 @@ type Props = { service: ActiveService; inputs: MonitoringInput[]; document: Syst
   pipelineState?: PipelineState;
   onFavourite: () => void; onRename: (name: string) => Promise<void>; onBack: () => void; onDeleted: () => Promise<void>; onStopped?: () => void | Promise<void> };
 const formatSetting = (value: JsonValue) => typeof value === "number" ? value.toLocaleString(LOCALE) : String(value);
-const tabs = [{ id: "overview", label: "Overview" }, { id: "evidence", label: "Evidence" }, { id: "pipeline", label: "Pipeline" }, { id: "configuration", label: "Configuration" }];
+const allTabs = [{ id: "overview", label: "Overview" }, { id: "evidence", label: "Evidence" }, { id: "pipeline", label: "Pipeline" }, { id: "configuration", label: "Configuration" }];
+// An ended monitor's design and settings are on its Pipeline tab.
+const endedTabs = allTabs.filter(item => item.id !== "configuration");
+
 
 export default function MonitoringServiceDetail({ service, inputs, document, historyCache, canEdit, favourite, pipelineState, onFavourite, onRename, onBack, onDeleted, onStopped }: Props) {
   const [params, setParams] = useSearchParams();
+  const ended = !!service.ended_at;
+  const tabs = ended ? endedTabs : allTabs;
   const tab = tabs.some(item => item.id === params.get("tab")) ? params.get("tab")! : "overview";
   const [configuration, setConfiguration] = useState<Configuration>();
   const [error, setError] = useState("");
@@ -42,6 +49,8 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [eraseToo, setEraseToo] = useState(false);
+  const [erasing, setErasing] = useState<EndedMonitorData | "loading">();
   const state = serviceState(service);
   const name = serviceName(service, inputs);
   const tabLabel = tabs.find(item => item.id === tab)!.label;
@@ -53,19 +62,34 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
   const describeInputs = (readingIds: string[]) => readingIds.map(id => inputNames.get(id) ?? id).join(", ");
   const removeLabel = service.active ? "Stop and remove monitor" : "Remove monitor";
   useEffect(() => {
+    if (ended) return;
     const controller = new AbortController();
     void apiUtils.get<{ configuration?: Configuration }>(API_CONFIG.ENDPOINTS.MONITORING.ITEM(service.id),
       { signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) { setConfiguration(result.configuration); setError(""); }
     }, reason => { if (!controller.signal.aborted) setError(getErrorMessage(reason)); });
     return () => controller.abort();
-  }, [service.id, retry]);
+  }, [service.id, retry, ended]);
   const chooseTab = (next: string, streamId?: string) => setParams(withTab(params, next, streamId));
   const remove = async () => {
     setDeleting(true); setDeleteError("");
     try {
-      await apiUtils.delete(API_CONFIG.ENDPOINTS.MONITORING.ITEM(service.id), undefined, { timeout: API_CONFIG.MONITORING_LIFECYCLE_TIMEOUT });
+      await apiUtils.delete(`${API_CONFIG.ENDPOINTS.MONITORING.ITEM(service.id)}${eraseToo ? "?erase=true" : ""}`, undefined,
+        { timeout: API_CONFIG.MONITORING_LIFECYCLE_TIMEOUT });
       setConfirm(false); await onDeleted();
+    } catch (reason) { setDeleteError(getErrorMessage(reason)); }
+    finally { setDeleting(false); }
+  };
+  const askErase = async () => {
+    setDeleteError(""); setErasing("loading");
+    try { setErasing(await apiUtils.get<EndedMonitorData>(API_CONFIG.ENDPOINTS.MONITORING.DATA(service.id))); }
+    catch (reason) { setErasing(undefined); toast.error(`The data to erase could not be counted. ${getErrorMessage(reason)}`); }
+  };
+  const erase = async () => {
+    setDeleting(true); setDeleteError("");
+    try {
+      await apiUtils.delete(API_CONFIG.ENDPOINTS.MONITORING.DATA(service.id));
+      setErasing(undefined); await onDeleted();
     } catch (reason) { setDeleteError(getErrorMessage(reason)); }
     finally { setDeleting(false); }
   };
@@ -75,11 +99,12 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
   };
   return <section className="mn-detail" aria-label="Monitor details">
     <Breadcrumb steps={[{ label: "Monitoring", onClick: onBack }]} current={name} />
-    <div className="mn-detail-header"><div><h1 aria-label={name}><InlineName value={name} editable={canEdit} onSave={onRename} ariaLabel="Rename monitor" /></h1>
+    <div className="mn-detail-header"><div><h1 aria-label={name}><InlineName value={name} editable={canEdit && !ended} onSave={onRename} ariaLabel="Rename monitor" /></h1>
       <small>{strategyName(service)}{service.model_type ? ` · ${modelName(service.model_type)}` : ""}{service.shadow ? " · Shadow run" : ""}</small></div>
-      <div className="mn-detail-actions"><button className="mn-favourite ex-icon-button" aria-pressed={favourite} aria-label={favourite ? "Unpin monitor" : "Pin monitor"} onClick={onFavourite}><Pin size={17} /></button>
+      <div className="mn-detail-actions">{!ended && <button className="mn-favourite ex-icon-button" aria-pressed={favourite} aria-label={favourite ? "Unpin monitor" : "Pin monitor"} onClick={onFavourite}><Pin size={17} /></button>}
         <ActionMenu label="Monitor actions" actions={[{ label: "Copy monitor ID", onSelect: () => void copyId() },
-          ...(canEdit ? [{ label: removeLabel, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setConfirm(true); } }] : [])]} />
+          ...(canEdit && ended ? [{ label: "Erase its data", destructive: true, separated: true, onSelect: () => void askErase() }] : []),
+          ...(canEdit && !ended ? [{ label: removeLabel, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setEraseToo(false); setConfirm(true); } }] : [])]} />
       </div></div>
     {service.origin && <RationaleCard author={service.origin.author} authorKind={service.origin.author_kind}
       rationale={service.origin.rationale} history={service.origin.history} />}
@@ -89,8 +114,11 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
           <div style={{ width: `${Math.min(100, Math.max(0, progress.current / Math.max(1, progress.target) * 100))}%` }} />
         </div></>}</dd></div>
       <div><dt>Inputs</dt><dd>{service.reading_ids.length} {service.reading_ids.length === 1 ? "reading" : "readings"}</dd></div>
-      <div><dt>Processed</dt><dd>{service.operational_status.processed_message_count.toLocaleString(LOCALE)}</dd></div>
-      <div><dt>Last update</dt><dd><RelativeTime value={service.operational_status.updated_at} fallback="Awaiting update" /></dd></div></dl>
+      {ended ? <><div><dt>Started</dt><dd>{formatDateTime(service.created_at ?? "") || "Not recorded"}</dd></div>
+        <div><dt>Ended</dt><dd><RelativeTime value={service.ended_at ?? undefined} fallback="Not recorded" /></dd></div></>
+        : <><div><dt>Processed</dt><dd>{service.operational_status.processed_message_count.toLocaleString(LOCALE)}</dd></div>
+          <div><dt>Last update</dt><dd><RelativeTime value={service.operational_status.updated_at} fallback="Awaiting update" /></dd></div></>}</dl>
+    {ended && <p className="ex-muted">This monitor no longer runs. Its results and anomalies are kept until you erase them or retention removes them.</p>}
     <div className="mn-tabs" role="tablist" aria-label="Monitor sections">{tabs.map((item, index) => <button key={item.id} id={`monitor-tab-${item.id}`} role="tab"
       aria-selected={tab === item.id} aria-controls={`monitor-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1} onClick={() => chooseTab(item.id)} onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -100,7 +128,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
     <div className="mn-detail-panel" role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`}>
       {tab === "pipeline" && <Suspense fallback={<p role="status">Opening pipeline…</p>}><PipelineRun key={service.id} serviceId={service.id} canEdit={canEdit} state={pipelineState} /></Suspense>}
       {tab === "overview" && <>
-        {service.shadow && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => setParams(takeLive(params, service.id))} onStopped={onStopped} />}
+        {service.shadow && !ended && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => setParams(takeLive(params, service.id))} onStopped={onStopped} />}
         {service.operational_status.error && <p className="ex-preview-error" role="alert">{service.operational_status.error}</p>}
         {service.operational_status.detail && <p className="ex-muted">{service.operational_status.detail}</p>}
         {activity && state.category === "attention" && <section className="mn-section"><h3>Monitoring activity</h3>
@@ -145,8 +173,16 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
           <div><dt>Monitor ID</dt><dd>{service.id}</dd></div></dl></section>
       </>}
     </div>
-    <ConfirmDialog open={confirm} title={`${removeLabel}?`} description={`${name}. Collected history is retained.`}
-      confirmLabel="Remove monitor" busyLabel="Removing…" destructive busy={deleting} error={deleteError}
+    <ConfirmDialog open={confirm} title={`${removeLabel}?`} description={<>{name}. {eraseToo
+      ? "Its results and anomalies are erased too. This cannot be undone."
+      : "Its results and anomalies stay under Ended until you erase them."}
+      <label className="mn-erase-choice"><input type="checkbox" checked={eraseToo} disabled={deleting} onChange={event => setEraseToo(event.target.checked)} />
+        Also erase its results and anomalies now</label></>}
+      confirmLabel={eraseToo ? "Remove and erase" : "Remove monitor"} busyLabel="Removing…" destructive busy={deleting} error={deleteError}
       onConfirm={() => void remove()} onCancel={() => setConfirm(false)} />
+    <ConfirmDialog open={erasing !== undefined && erasing !== "loading"} title={`Erase the data of ${name}?`}
+      description={erasing && erasing !== "loading" ? describeErase(erasing) : undefined}
+      confirmLabel="Erase data" busyLabel="Erasing…" destructive busy={deleting} error={deleteError}
+      onConfirm={() => void erase()} onCancel={() => setErasing(undefined)} />
   </section>;
 }

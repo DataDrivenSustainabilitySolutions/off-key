@@ -988,7 +988,17 @@ changed, so create them again.
 
 1. Open **Monitoring** at `/` and select the monitor.
 2. Choose **Stop and remove monitor** (or **Remove monitor** once it has stopped).
+   Check **Also erase its results and anomalies now** to erase them at once.
 3. Confirm that the monitor is absent from the monitor list and that its readings are available again.
+
+A removed monitor keeps its results and anomalies. The charts of its readings no
+longer show them, and anomalies stay in Reporting. The **Ended** filter of the
+monitor list shows it, with its results on **Evidence** and its design on
+**Pipeline**. A monitor replaced by an update lives on in the new one and is not
+listed. Once you are done investigating, choose **Erase its data** in the
+monitor's menu. It says how many results and anomalies it erases, including
+those of the runs the monitor replaced, before it erases them. Retention
+removes them anyway once they are older than the retention period.
 
 With the default `ephemeral` lifecycle, TACTIC also cleans up managed workloads when it restarts.
 

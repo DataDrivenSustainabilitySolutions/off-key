@@ -140,6 +140,28 @@ export type ElementwiseScopeParameters = {
   suffix?: string;
 };
 
+export type EndedMonitor = {
+  id: string;
+  display_name?: string | null;
+  monitoring_strategy?: string | null;
+  model_type?: string | null;
+  reading_ids?: Array<string>;
+  active: boolean;
+  operational_status?: Record<string, unknown>;
+  shadow?: boolean;
+  created_at?: string | null;
+  origin?: MonitorOrigin | null;
+  alarms_24h?: number;
+  last_alarm_at?: string | null;
+  ended_at?: string | null;
+};
+
+export type EndedMonitorData = {
+  alarms: number;
+  results: number;
+  runs: number;
+};
+
 export type ExpectedValueParameters = {
   apply_to?: Array<string> | null;
   result?: "replace" | "add";

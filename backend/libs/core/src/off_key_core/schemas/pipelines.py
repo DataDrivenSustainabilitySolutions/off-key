@@ -1339,6 +1339,22 @@ class MonitorSummary(BaseModel):
         return [] if value is None else value
 
 
+class EndedMonitor(MonitorSummary):
+    """A monitor that was stopped or deleted, with what it left behind."""
+
+    ended_at: datetime | None = Field(
+        default=None, description="When the monitor's last run ended."
+    )
+
+
+class EndedMonitorData(BaseModel):
+    """What erasing an ended monitor removes, or removed."""
+
+    alarms: int = Field(ge=0, description="Alarms it raised.")
+    results: int = Field(ge=0, description="Scores and other results it saved.")
+    runs: int = Field(ge=1, description="Its last run and every run that run replaced.")
+
+
 class MonitorDetail(MonitorSummary):
     """One monitor with the configuration it was started with."""
 

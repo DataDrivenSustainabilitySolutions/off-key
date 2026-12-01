@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_api_gateway.providers import get_radar_orchestration_service
 from off_key_core.db.maintenance import DeploymentInProgressError
+from off_key_tactic_middleware.services.orchestration.ended_monitors import EndedData
 
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.http import asgi_client
@@ -52,6 +53,8 @@ DETAIL = {
         ("POST", "/s1/stop", "stop_monitor_as", False, 404),
         ("DELETE", "/s1", "delete_radar_service", True, 204),
         ("DELETE", "/s1", "delete_radar_service", False, 404),
+        ("DELETE", "/s1?erase=true", "delete_and_erase", EndedData(1, 2, 1), 204),
+        ("DELETE", "/s1?erase=true", "delete_and_erase", None, 404),
         ("GET", "", "list_radar_services", [], 200),
     ],
 )

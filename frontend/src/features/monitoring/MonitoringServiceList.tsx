@@ -11,18 +11,22 @@ import { LOCALE } from "@/lib/locale";
 
 type Props = {
   draftKey?: string; services: ActiveService[]; index: MonitoringIndex; ready: boolean; error: string;
+  /** Stopped or deleted monitors; they show only under their own filter. */
+  ended?: ActiveService[];
   favourites: Set<string>; onFavourite: (id: string) => void; onOpen: (id: string) => void; onRetry: () => void;
   serviceHref?: (id: string) => string;
 };
 
-export function MonitoringServiceList({ draftKey, services, index, ready, error, favourites, onFavourite, onOpen, onRetry, serviceHref }: Props) {
+const NO_ENDED: ActiveService[] = [];
+
+export function MonitoringServiceList({ draftKey, services, ended = NO_ENDED, index, ready, error, favourites, onFavourite, onOpen, onRetry, serviceHref }: Props) {
   const [query, setQuery] = useNavigationDraft(draftKey && `${draftKey}:query`, "");
   const deferred = useDeferredValue(query);
   const [filter, setFilter] = useNavigationDraft(draftKey && `${draftKey}:filter`, "all");
   const [offset, setOffset] = useNavigationDraft(draftKey && `${draftKey}:offset`, 0);
   const restored = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
-  const rows = useMemo(() => services.map(service => {
+  const rows = useMemo(() => [...services, ...ended].map(service => {
     const inputs = index.inputs.get(service.id) ?? [];
     const name = serviceName(service, inputs);
     const place = [...new Set(inputs.map(input => input.place))].join(" · ");
@@ -33,12 +37,13 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
     const rank = state.category === "attention" ? 0 : favourites.has(service.id) ? 1 : 2;
     return { service, name, place, readings, state, problem, rank,
       search: `${name} ${place} ${service.model_type ?? ""} ${readings.join(" ")} ${service.reading_ids.join(" ")}`.toLocaleLowerCase() };
-  }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, LOCALE) || a.service.id.localeCompare(b.service.id, LOCALE)), [services, index, favourites]);
+  }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, LOCALE) || a.service.id.localeCompare(b.service.id, LOCALE)), [services, ended, index, favourites]);
   const matching = useMemo(() => rows.filter(row => !deferred || row.search.includes(deferred.toLocaleLowerCase())), [rows, deferred]);
-  const shown = useMemo(() => matching.filter(row => filter === "all" || (filter === "favourites" ? favourites.has(row.service.id) : row.state.category === filter)),
-    [matching, filter, favourites]);
-  const count = (id: string) => id === "all" ? matching.length
-    : matching.filter(row => id === "favourites" ? favourites.has(row.service.id) : row.state.category === id).length;
+  // Ended monitors show only under Ended, never under All or another filter.
+  const inFilter = useMemo(() => (row: (typeof rows)[number], id: string) => id === "ended" ? row.state.category === "ended"
+    : row.state.category !== "ended" && (id === "all" || (id === "favourites" ? favourites.has(row.service.id) : row.state.category === id)), [favourites]);
+  const shown = useMemo(() => matching.filter(row => inFilter(row, filter)), [matching, inFilter, filter]);
+  const count = (id: string) => matching.filter(row => inFilter(row, id)).length;
   // Keep this imperative viewport adapter outside React Compiler memoization.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => scroll.current, estimateSize: () => 76,
@@ -48,10 +53,11 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
   }, [ready, offset]);
   const filters = [{ id: "all", label: "All" }, { id: "monitoring", label: "Watching" }, { id: "preparing", label: "Preparing" }, { id: "stopped", label: "Stopped" },
     ...(filter === "attention" || rows.some(row => row.state.category === "attention") ? [{ id: "attention", label: "Attention" }] : []),
-    ...(filter === "favourites" || favourites.size ? [{ id: "favourites", label: "Pinned" }] : [])];
+    ...(filter === "favourites" || favourites.size ? [{ id: "favourites", label: "Pinned" }] : []),
+    ...(filter === "ended" || ended.length ? [{ id: "ended", label: "Ended" }] : [])];
   return <section className="mn-services" aria-label="Monitors">
     {error && <p className="ex-banner ex-error" role="alert">{error}<button onClick={onRetry}>Retry</button></p>}
-    {!ready && !error ? <p className="mn-loading" role="status">Loading monitors…</p> : ready && !services.length ?
+    {!ready && !error ? <p className="mn-loading" role="status">Loading monitors…</p> : ready && !services.length && !ended.length ?
       <div className="mn-empty"><h2>No monitors</h2><p>Create a monitor to watch readings from the catalogue.</p></div> : ready && <>
       <div className="mn-list-tools"><div className="mn-filters" aria-label="Filter monitors">
         {filters.map(item => {
@@ -92,8 +98,8 @@ export function MonitoringServiceList({ draftKey, services, index, ready, error,
                   {row.problem && <small className="mn-problem" title={row.problem.text}><Problem {...row.problem} /></small>}
                   <MobileAlarms service={service} /></div>
                 <div role="cell" className="mn-service-alarms"><AlarmCell service={service} /></div>
-                <div role="cell"><button className="mn-favourite ex-icon-button" aria-pressed={favourites.has(service.id)} aria-label={`${favourites.has(service.id) ? "Unpin" : "Pin"} ${row.name}`}
-                  onClick={() => onFavourite(service.id)}><Pin size={15} aria-hidden="true" /></button></div>
+                <div role="cell">{row.state.category !== "ended" && <button className="mn-favourite ex-icon-button" aria-pressed={favourites.has(service.id)} aria-label={`${favourites.has(service.id) ? "Unpin" : "Pin"} ${row.name}`}
+                  onClick={() => onFavourite(service.id)}><Pin size={15} aria-hidden="true" /></button>}</div>
               </div>;
             })}
           </div>

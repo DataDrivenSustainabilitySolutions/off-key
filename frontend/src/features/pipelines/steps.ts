@@ -63,8 +63,9 @@ export const FORMULA_STEPS = new Set([
 export const DECISION_STEPS = new Set(["prepare.gate", "prepare.mute"]);
 /** Steps that work on each feature and read a condition as well, below their own settings. */
 export const CONDITION_STEPS = new Set(["prepare.accumulate", "prepare.hold"]);
-// Combine detectors has its own control, shown once the design has two detectors.
-const CALIBRATION_CONTROLS = new Set(["fusion"]);
+// Combine detectors has its own control, shown once the design has two detectors. The alarm
+// rate is set once, in Monitor settings, as a count in a period.
+const CALIBRATION_CONTROLS = new Set(["fusion", "alpha"]);
 
 /** How the calibration step makes one value from several detectors, in the composer's words. */
 export const FUSION_CHOICES = [

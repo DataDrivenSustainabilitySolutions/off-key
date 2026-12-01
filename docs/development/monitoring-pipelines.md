@@ -272,9 +272,25 @@ of `policy.quantile` as `max(1 - quantile, 1 / (n + 1))`, the way
 another share back to that setting. The count per hour, day or week is the
 share times the observations in the period, at the interval of the start-up
 estimate; without one the setting reads as one score in so many. A design on
-`policy.martingale` has no budget. The compiler's `calibration_window` warning
-appears under the setting, and the method's promise (`coverage`) is left out
-then, because a window too short for the rate cannot keep it.
+`policy.martingale` has no budget. The calibration step's own `alpha` field is
+hidden (`CALIBRATION_CONTROLS` in `steps.ts`); its settings show the budget and
+open Monitor settings.
+
+The calibration length beside it (`CalibrationLengthSetting.tsx`,
+`calibrationWindow.ts`) mirrors `minimum_window()` and `automatic_window()` of
+`pipeline_calibration.py`; `calibrationWindows.generated.json` holds the
+compiler's answers, which a Vitest compares. The catalog states each adapting
+method's `calibration_window` rule (`quantile`, `tail` or `start`).
+`settings.calibration_window_automatic` asks for `automatic_window()`:
+`AUTOMATIC_ABOVE` (5) scores above the boundary, never below the minimum. The
+editor's `commit` re-sizes the window after every change
+(`withAutomaticWindow`), and the compiler writes the same size into the
+compiled design, so a design edited elsewhere runs at the size its rate asks
+for. The flag is left out of the fingerprint and out of a dump while it is
+false. A custom window below the minimum shows how long it has to be, with
+buttons to use that length or to allow the rate the window keeps
+(`rateForWindow`), and the method's promise (`coverage`) is left out then,
+because a window too short for the rate cannot keep it.
 
 Standard setups show a **Readings to monitor** checklist directly below the
 entity: uncheck unwanted readings to monitor any subset, such as AC1 and AC3.
@@ -1311,14 +1327,17 @@ The compiler checks schema 2 designs by learning mode instead of by lane
   of it may keep learning after calibration (no online step). A policy also has
   to fit its calibration step: the martingale and the score threshold need the
   fixed split, the exceedance rule a step that adapts.
-- `calibration_window` (warning): the calibration window is too short for the
-  alarm rate of a step that adapts.
-- `blind` (warning): a step that adapts can learn a lasting change before it
-  alarms. It warns when the exceedance rule asks for more scores in a row than
-  the about alarm rate x calibration window the boundary lets above it, and
-  when a rule detector scores a `prepare.condition` flag, whose condition
-  becomes the norm while it holds; the fixed split with the score threshold at
-  1.0 suits a flag.
+- `calibration_window` (error): the calibration window is too short for the
+  alarm rate of a step that adapts, or for the scores in a row its exceedance
+  rule counts (see below).
+- `blind` (warning): a rule detector scores a `prepare.condition` flag under a
+  step that adapts, so the condition becomes the norm while it holds; the fixed
+  split with the score threshold at 1.0 suits a flag.
+- `step_size` (warning): ACI's `gamma` is larger than `alpha - 2 / (n + 1)`
+  (BOCPD-ACI: larger than `alpha`), so one exceedance sends the rate it aims at
+  below what the window resolves, and the boundary is the largest score seen
+  for up to `1 / alpha` scores. `PRODUCT_DEFAULTS` sets `gamma` to 0.001 for
+  both, where Aberrant's 0.01 suits a rate of 0.1.
 
 The rules leave one policy for a design. A calibration step that adapts alarms
 by the exceedance rule. Under the fixed split, detectors that are all fitted
@@ -1417,8 +1436,12 @@ observations every 10 s, that was two hours. Several detectors need that for any
 method, and `ceil(2k / alpha) - 1` for k detectors under `max`, because each
 reaches the top of its window about once in n scores. SPOT and DSPOT are such a
 window until it holds 50 scores, enough to fit their tail, so one detector needs
-the smaller of 50 and `ceil(2 / alpha) - 1`. Below that the design does
-not run: the compiler reports a `calibration_window` error (`minimum_window`).
+the smaller of 50 and `ceil(2 / alpha) - 1`. An exceedance rule that counts
+`consecutive` scores in a row needs at least `ceil(consecutive / alpha)`
+observations as well, for any method, or the boundary lets fewer scores than
+that above it and follows a lasting change before the alarm fires. Below that
+the design does not run: the compiler reports a `calibration_window` error
+(`minimum_window`).
 
 #### Comparing calibration methods in the Dojo
 

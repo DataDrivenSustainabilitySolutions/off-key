@@ -18,6 +18,7 @@ from off_key_core.models.pipeline_calibration import (
     CALIBRATORS,
     TAIL_FIT_METHODS,
     TAIL_FIT_SCORES,
+    automatic_window,
     calibrator_id,
     minimum_window,
 )
@@ -165,7 +166,9 @@ def test_a_setting_the_method_does_not_take_is_refused(params, path):
 
 def test_the_rule_counts_at_least_one_exceedance():
     assert validate_pipeline(
-        boundary_definition(("mad",), policy_params={"consecutive": 5})
+        boundary_definition(
+            ("mad",), policy_params={"consecutive": 5}, calibration_window=50
+        )
     ).valid
     result = validate_pipeline(
         boundary_definition(("mad",), policy_params={"consecutive": 0})
@@ -216,11 +219,13 @@ def test_a_window_whose_boundary_is_its_largest_score_does_not_run(
     short = run(needed - 1)
     assert not short.valid
     found = [
-        item for item in short.issues if item.code != "point_detector_without_time"
+        item
+        for item in short.issues
+        if item.code not in {"point_detector_without_time", "step_size"}
     ]
     assert [
         (item.code, item.node_id, item.severity, item.parameter_path) for item in found
-    ] == [("calibration_window", "calibrate", "error", ["alpha"])]
+    ] == [("calibration_window", "calibrate", "error", None)]
     assert f"{needed:,} calibration observations" in found[0].message
     assert "one spike lifts it" in found[0].message
     # Why two detectors under max need twice the window is said too.
@@ -228,7 +233,8 @@ def test_a_window_whose_boundary_is_its_largest_score_does_not_run(
         len(detectors) > 1 and fusion == "max"
     )
     assert all(
-        item.code == "point_detector_without_time" for item in run(needed).issues
+        item.code in {"point_detector_without_time", "step_size"}
+        for item in run(needed).issues
     )
 
 
@@ -252,25 +258,30 @@ def test_one_spike_no_longer_sets_the_boundary(spikes, boundary):
     assert short.predict(window) == 1000.0
 
 
-def test_more_exceedances_in_a_row_than_the_window_lets_above_go_blind():
-    def run(consecutive):
+def test_more_exceedances_in_a_row_need_as_many_above_the_boundary_in_the_window():
+    def run(consecutive, window=20):
         return validate_pipeline(
             boundary_definition(
                 ("mad",),
                 params={"alpha": 0.1},
                 policy_params={"consecutive": consecutive},
-                calibration_window=20,
+                calibration_window=window,
             )
         )
 
     # 0.1 x 20 lets about 2 scores of the window above the boundary.
     assert run(2).issues == []
-    blind = run(3)
-    assert blind.valid
-    assert [
-        (item.code, item.node_id, item.parameter_path) for item in blind.issues
-    ] == [("blind", "policy", ["consecutive"])]
-    assert "about 2 scores (0.1 x 20)" in blind.issues[0].message
+    short = run(3)
+    assert not short.valid
+    assert [(item.code, item.node_id) for item in short.issues] == [
+        ("calibration_window", "calibrate")
+    ]
+    message = short.issues[0].message
+    assert "needs at least 30 calibration observations; 20 are set" in message
+    assert "An alarm takes 3 scores in a row above the boundary" in message
+    # The window alone is long enough, so no spike is blamed.
+    assert "one spike" not in message
+    assert run(3, window=30).issues == []
 
 
 def test_the_warning_writes_a_small_alarm_rate_out():
@@ -282,7 +293,8 @@ def test_the_warning_writes_a_small_alarm_rate_out():
     )
 
     assert result.issues[0].message.startswith(
-        "An alarm rate of 0.0000082672 needs at least 241,919 calibration observations"
+        "One score in 120,960 above the boundary needs at least 241,919 "
+        "calibration observations"
     )
 
 
@@ -331,13 +343,15 @@ def test_a_design_of_one_lane_can_take_a_step_that_adapts():
 )
 def test_the_run_takes_its_windows_from_the_design(detectors, settings, model_type):
     monitoring = derive_monitoring_config(
-        boundary_definition(detectors, policy_params={"consecutive": 3})
+        boundary_definition(
+            detectors, policy_params={"consecutive": 3}, calibration_window=40
+        )
     )
 
     assert isinstance(monitoring, settings)
     assert monitoring.model_type == model_type
     assert monitoring.training_window_size == 30
-    assert monitoring.calibration_window_size == 20
+    assert monitoring.calibration_window_size == 40
     # The rule's own settings stay in the graph: the defaults are untouched.
     defaults = settings(model_type=model_type, model_params=monitoring.model_params)
     policy = (
@@ -369,3 +383,80 @@ def test_the_alarm_rate_is_a_share_strictly_between_none_and_all():
     for value in (0, 1, -0.1, 1.5):
         with pytest.raises(ValueError):
             model(alpha=value)
+
+
+def test_an_automatic_window_holds_about_five_scores_above_the_boundary():
+    # One in 3,600: five above it take 18,000 scores, two take 7,200.
+    alpha = 1 / 3600
+    assert minimum_window("split", alpha, 1, "max") == 7199
+    assert automatic_window("split", alpha, 1, "max") == 17999
+    # Never below the minimum, whatever sets it.
+    assert automatic_window("split", 0.1, 1, "max", consecutive=8) == 80
+    # Ranks of two detectors under max reach the top twice as often.
+    assert automatic_window("aci", 0.01, 2, "max") == 999
+    # A tail fit reaches beyond its window.
+    assert automatic_window("spot", 1e-5, 1, "max") == TAIL_FIT_SCORES
+
+
+def test_the_compiled_design_carries_the_automatic_window():
+    definition = boundary_definition(
+        ("mad",), calibration="calibrate.split", params={"alpha": 0.01}
+    )
+    definition.settings.calibration_window_automatic = True
+    result = validate_pipeline(definition)
+
+    assert result.valid, result.issues
+    assert result.definition.settings.calibration_window_size == 499
+    # How the window was chosen is no part of what runs.
+    fixed = boundary_definition(
+        ("mad",),
+        calibration="calibrate.split",
+        params={"alpha": 0.01},
+        calibration_window=499,
+    )
+    assert validate_pipeline(fixed).fingerprint == result.fingerprint
+    # A design that leaves it manual keeps its window, and says nothing of it.
+    assert "calibration_window_automatic" not in fixed.model_dump()["settings"]
+
+
+@pytest.mark.parametrize(
+    ("calibration", "gamma", "window", "warned"),
+    [
+        # ACI's own step of 0.01 at a rate of 0.01: one exceedance sends its
+        # aim below the 2 / 361 the window resolves.
+        ("calibrate.aci", 0.01, 360, True),
+        ("calibrate.aci", 0.001, 360, False),
+        # At the smallest window there is no room at all.
+        ("calibrate.aci", 0.001, 199, True),
+        ("calibrate.bocpd_aci", 0.02, 360, True),
+        ("calibrate.bocpd_aci", 0.001, 360, False),
+    ],
+)
+def test_a_step_size_that_silences_aci_after_one_alarm_is_warned_about(
+    calibration, gamma, window, warned
+):
+    result = validate_pipeline(
+        boundary_definition(
+            ("mad",),
+            calibration=calibration,
+            params={"alpha": 0.01, "gamma": gamma},
+            calibration_window=window,
+        )
+    )
+    found = [item for item in result.issues if item.code == "step_size"]
+
+    assert result.valid
+    assert bool(found) == warned
+    if found:
+        assert found[0].parameter_path == ["gamma"]
+        assert "for up to about 100 observations" in found[0].message
+
+
+def test_aci_defaults_to_a_step_that_suits_the_default_alarm_rate():
+    result = validate_pipeline(
+        boundary_definition(("mad",), params={"alpha": 0.01}, calibration_window=360)
+    )
+
+    calibrate = next(node for node in result.definition.nodes if node.id == "calibrate")
+    assert calibrate.params["gamma"] == 0.001
+    assert result.issues == []

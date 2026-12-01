@@ -11,6 +11,11 @@ import json
 import re
 from pathlib import Path
 
+from off_key_core.models.pipeline_calibration import (
+    CALIBRATORS,
+    automatic_window,
+    minimum_window,
+)
 from off_key_core.models.pipeline_catalog import pipeline_catalog
 from off_key_core.models.pipeline_prepare import default_suffix, output_suffixes
 from off_key_core.schemas import dojo, pipelines
@@ -202,6 +207,30 @@ def feature_names() -> str:
     return json.dumps(cases, indent=1, ensure_ascii=False) + "\n"
 
 
+def calibration_windows() -> str:
+    """The minimum and automatic calibration window of each adapting method,
+    across alarm rates, detectors, fusions and exceedances in a row, as the
+    compiler sizes them, for the editor that sizes them as you type."""
+    cases = [
+        {
+            "method": method,
+            "alpha": alpha,
+            "detectors": detectors,
+            "fusion": fusion,
+            "consecutive": consecutive,
+            "minimum": minimum_window(method, alpha, detectors, fusion, consecutive),
+            "automatic": automatic_window(
+                method, alpha, detectors, fusion, consecutive
+            ),
+        }
+        for method in CALIBRATORS
+        for alpha in (0.1, 0.01, 1 / 3600, 8.2672e-06, 1e-7)
+        for detectors, fusion in ((1, "max"), (2, "max"), (3, "mean"))
+        for consecutive in (1, 3)
+    ]
+    return json.dumps(cases, indent=1, ensure_ascii=False) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -220,6 +249,10 @@ def main() -> None:
         repository
         / "frontend/src/Tests/support/fixtures/featureNames.generated.json": (
             feature_names()
+        ),
+        repository
+        / "frontend/src/Tests/support/fixtures/calibrationWindows.generated.json": (
+            calibration_windows()
         ),
     }
     for target, text in files.items():

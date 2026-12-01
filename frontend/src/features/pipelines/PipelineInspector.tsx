@@ -17,6 +17,7 @@ import {
   stepOrder,
   type GraphDocument,
 } from "./model";
+import { alarmBudget, scoresPerAlarm } from "./alarmBudget";
 import { afterGate, featureBlocker, rangeText, readyText } from "./features";
 import { showIssues } from "./issues";
 import {
@@ -85,6 +86,8 @@ type Props = {
   values?: (node: string) => ReactNode;
   onSelect: (id?: string) => void;
   onChange: (document: GraphDocument, history?: HistoryMode) => void;
+  /** Opens Monitor settings, where the alarm rate is set. */
+  onOpenSettings?: () => void;
 };
 
 export function PipelineInspector({
@@ -106,6 +109,7 @@ export function PipelineInspector({
   values,
   onSelect,
   onChange,
+  onOpenSettings,
 }: Props) {
   const connectionHelpId = useId();
   const tabsId = useId();
@@ -397,6 +401,7 @@ export function PipelineInspector({
       })()}
       {node.kind === "calibration" && (() => {
         const methods = catalog.components.filter((item) => item.kind === "calibration");
+        const budget = alarmBudget(document.definition, catalog.components);
         const groups = [...new Set(methods.map(calibrationFamily))];
         const promise = coverage(component);
         return (
@@ -427,6 +432,12 @@ export function PipelineInspector({
               {" "}The detection rule follows the method.
             </small>
             {swapNotice}
+            {budget && <p className="pl-help pl-step-budget">
+              {`Alarms while nothing is wrong: one score in ${scoresPerAlarm(budget.share).toLocaleString(LOCALE)} above the boundary. `}
+              {onOpenSettings
+                ? <button type="button" className="pl-link" onClick={onOpenSettings}>Change in Monitor settings</button>
+                : "Monitor settings set it."}
+            </p>}
           </div>
         );
       })()}

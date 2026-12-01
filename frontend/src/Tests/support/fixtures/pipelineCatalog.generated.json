@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "catalog_id": "bb4bef38706d9f87686d5ca3bc79a5f330d7b55c092c01bd4f624ffab8b5d6b2",
+ "catalog_id": "d3b676b3faff3dbdc924a1122ecaab30b9667440eb7e809325e491095a9db58a",
  "authoring_enabled": true,
  "components": [
   {
@@ -2094,7 +2094,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "exchangeable",
-   "reference": "Vovk et al. 2005; rolling calibration window"
+   "reference": "Vovk et al. 2005; rolling calibration window",
+   "calibration_window": "quantile"
   },
   {
    "id": "calibrate.aci",
@@ -2120,7 +2121,7 @@
      "name": "gamma",
      "label": "Step size",
      "type": "number",
-     "default": 0.01,
+     "default": 0.001,
      "has_default": true,
      "exclusive_minimum": 0.0,
      "description": "How far the level moves after each observation. Larger follows change faster and wobbles more."
@@ -2142,7 +2143,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Gibbs & Candes, NeurIPS 2021"
+   "reference": "Gibbs & Candes, NeurIPS 2021",
+   "calibration_window": "quantile"
   },
   {
    "id": "calibrate.dtaci",
@@ -2190,7 +2192,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Gibbs & Candes, JMLR 2024"
+   "reference": "Gibbs & Candes, JMLR 2024",
+   "calibration_window": "quantile"
   },
   {
    "id": "calibrate.agaci",
@@ -2229,7 +2232,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Zaffran et al., ICML 2022"
+   "reference": "Zaffran et al., ICML 2022",
+   "calibration_window": "quantile"
   },
   {
    "id": "calibrate.qt",
@@ -2277,7 +2281,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Angelopoulos, Candes & Tibshirani, NeurIPS 2023"
+   "reference": "Angelopoulos, Candes & Tibshirani, NeurIPS 2023",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.pid",
@@ -2334,7 +2339,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Angelopoulos, Candes & Tibshirani, NeurIPS 2023"
+   "reference": "Angelopoulos, Candes & Tibshirani, NeurIPS 2023",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.nexcp",
@@ -2383,7 +2389,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Barber, Candes, Ramdas & Tibshirani, Ann. Stat. 2023"
+   "reference": "Barber, Candes, Ramdas & Tibshirani, Ann. Stat. 2023",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.eci",
@@ -2449,7 +2456,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "none",
-   "reference": "Wu, Hu, Bao, Xia & Zou, ICLR 2025"
+   "reference": "Wu, Hu, Bao, Xia & Zou, ICLR 2025",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.sfogd",
@@ -2488,7 +2496,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Orabona & Pal 2016; Bhatnagar et al., ICML 2023"
+   "reference": "Orabona & Pal 2016; Bhatnagar et al., ICML 2023",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.saocp",
@@ -2536,7 +2545,8 @@
    "output_type": "p_values",
    "family": "conformal",
    "coverage": "long_run",
-   "reference": "Bhatnagar, Wang, Xiong & Bai, ICML 2023"
+   "reference": "Bhatnagar, Wang, Xiong & Bai, ICML 2023",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.belief",
@@ -2585,7 +2595,8 @@
    "output_type": "p_values",
    "family": "bayesian",
    "coverage": "none",
-   "reference": "Zhang, Bombara & Yang, The Benefit of Being Bayesian in Online Conformal Prediction, 2024"
+   "reference": "Zhang, Bombara & Yang, The Benefit of Being Bayesian in Online Conformal Prediction, 2024",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.bocpd_aci",
@@ -2611,7 +2622,7 @@
      "name": "gamma",
      "label": "Step size",
      "type": "number",
-     "default": 0.01,
+     "default": 0.001,
      "has_default": true,
      "exclusive_minimum": 0.0,
      "description": "How far the level moves after each observation. Larger follows change faster and wobbles more."
@@ -2642,7 +2653,8 @@
    "output_type": "p_values",
    "family": "bayesian",
    "coverage": "long_run",
-   "reference": "Adams & MacKay 2007; Gibbs & Candes 2021"
+   "reference": "Adams & MacKay 2007; Gibbs & Candes 2021",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.cpcp",
@@ -2690,7 +2702,8 @@
    "output_type": "p_values",
    "family": "bayesian",
    "coverage": "none",
-   "reference": "Barber et al. 2023 weights from Adams & MacKay 2007"
+   "reference": "Barber et al. 2023 weights from Adams & MacKay 2007",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.bocpd",
@@ -2738,7 +2751,8 @@
    "output_type": "p_values",
    "family": "bayesian",
    "coverage": "none",
-   "reference": "Adams & MacKay 2007"
+   "reference": "Adams & MacKay 2007",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.nig",
@@ -2787,7 +2801,8 @@
    "output_type": "p_values",
    "family": "bayesian",
    "coverage": "none",
-   "reference": "West & Harrison 1997, discount variance learning"
+   "reference": "West & Harrison 1997, discount variance learning",
+   "calibration_window": "start"
   },
   {
    "id": "calibrate.spot",
@@ -2836,7 +2851,8 @@
    "output_type": "p_values",
    "family": "extreme_value",
    "coverage": "none",
-   "reference": "Siffer, Fouque, Termier & Largouet, KDD 2017"
+   "reference": "Siffer, Fouque, Termier & Largouet, KDD 2017",
+   "calibration_window": "tail"
   },
   {
    "id": "calibrate.dspot",
@@ -2894,7 +2910,8 @@
    "output_type": "p_values",
    "family": "extreme_value",
    "coverage": "none",
-   "reference": "Siffer, Fouque, Termier & Largouet, KDD 2017"
+   "reference": "Siffer, Fouque, Termier & Largouet, KDD 2017",
+   "calibration_window": "tail"
   },
   {
    "id": "policy.martingale",
@@ -6957,6 +6974,7 @@
     "settings": {
      "training_window_size": 1200,
      "calibration_window_size": 360,
+     "calibration_window_automatic": true,
      "seed": 42,
      "conformal_strategy": "split"
     }
@@ -7102,6 +7120,7 @@
     "settings": {
      "training_window_size": 1200,
      "calibration_window_size": 360,
+     "calibration_window_automatic": true,
      "seed": 42,
      "conformal_strategy": "split"
     }

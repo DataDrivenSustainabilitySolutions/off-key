@@ -156,10 +156,12 @@ def test_every_method_runs_and_holds_its_alarms_near_the_target(method):
 
 
 def test_the_rule_waits_for_exceedances_in_a_row():
-    definition = boundary_definition(("knn",), policy_params={"consecutive": 3})
+    definition = boundary_definition(
+        ("knn",), policy_params={"consecutive": 3}, calibration_window=30
+    )
     service = BoundaryDetectionService(bound(definition))
     try:
-        feed(service, 0, LEARNED + 20)
+        feed(service, 0, TRAINING + 30 + 20)
         while service.boundary.run:
             service.process_data_point(wave(0))
         before = service.anomaly_count

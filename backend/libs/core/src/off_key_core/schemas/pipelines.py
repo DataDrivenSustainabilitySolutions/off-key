@@ -24,6 +24,7 @@ from .public_names import public
 PipelineStrategy = Strategy
 DEFAULT_TRAINING_WINDOW_SIZE = 1200
 DEFAULT_CALIBRATION_WINDOW_SIZE = 360
+MAX_CALIBRATION_WINDOW = 1_000_000
 NodeKind = Literal[
     "source", "transform", "merge", "detector", "calibration", "policy", "output"
 ]
@@ -125,7 +126,16 @@ class PipelineSettings(PipelineModel):
         default=DEFAULT_TRAINING_WINDOW_SIZE, ge=2, le=1_000_000
     )
     calibration_window_size: int = Field(
-        default=DEFAULT_CALIBRATION_WINDOW_SIZE, ge=1, le=1_000_000
+        default=DEFAULT_CALIBRATION_WINDOW_SIZE, ge=1, le=MAX_CALIBRATION_WINDOW
+    )
+    calibration_window_automatic: bool = Field(
+        default=False,
+        exclude_if=lambda automatic: not automatic,
+        description=(
+            "Size the calibration window from the alarm rate: enough scores for "
+            "a few above the boundary, and never fewer than it needs. The "
+            "compiled design carries the chosen size."
+        ),
     )
     seed: int | None = 42
     conformal_strategy: Literal["split"] = "split"
@@ -634,6 +644,9 @@ class PipelineComponent(PipelineModel):
     family: Literal["conformal", "bayesian", "extreme_value"] | None = None
     coverage: Literal["exchangeable", "long_run", "none"] | None = None
     reference: str | None = None
+    # How an adapting method uses its calibration window: as the quantile it
+    # sets the boundary at, to fit a tail beyond it, or only to start from.
+    calibration_window: Literal["quantile", "tail", "start"] | None = None
 
     @model_serializer(mode="wrap")
     def _compact(self, handler):

@@ -22,6 +22,7 @@ from collections.abc import Sequence
 import numpy as np
 from aberrant.calibration import ScoreCalibrator
 from off_key_core.models.dojo_runs import FIXED_METHOD
+from off_key_core.models.pipeline_calibration import PRODUCT_DEFAULTS
 
 from .fusion import RankFusion, RollingRanks, threshold_count
 from .pipelines.plan import ExecutionPlan
@@ -64,7 +65,12 @@ class _Adapting:
     """A method of ``aberrant.calibration``: predict, compare, then learn."""
 
     def __init__(self, method: str, alpha: float, window: int) -> None:
-        self.calibrator = ScoreCalibrator(method, alpha=alpha, window_size=window)
+        self.calibrator = ScoreCalibrator(
+            method,
+            alpha=alpha,
+            window_size=window,
+            **PRODUCT_DEFAULTS.get(method, {}),
+        )
         self.key = 0
 
     def seed(self, rows: list[list[float]], values: list[float]) -> None:

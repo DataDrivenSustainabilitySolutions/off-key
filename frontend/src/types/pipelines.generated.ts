@@ -458,6 +458,7 @@ export type PipelineComponent = {
   family?: "conformal" | "bayesian" | "extreme_value" | null;
   coverage?: "exchangeable" | "long_run" | "none" | null;
   reference?: string | null;
+  calibration_window?: "quantile" | "tail" | "start" | null;
 };
 
 export type PipelineCreate = {
@@ -818,6 +819,7 @@ export type PipelineServiceView = {
 export type PipelineSettings = {
   training_window_size?: number;
   calibration_window_size?: number;
+  calibration_window_automatic?: boolean;
   seed?: number | null;
   conformal_strategy?: "split";
 };

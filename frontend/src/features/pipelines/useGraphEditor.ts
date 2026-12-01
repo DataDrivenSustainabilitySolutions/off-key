@@ -5,6 +5,7 @@ import type {
   PipelineDefinition,
   PipelineValidation,
 } from "./contracts";
+import { withAutomaticWindow } from "./calibrationWindow";
 import { arrangeGraph } from "./layout";
 import { addComponent, lastNode, type GraphDocument } from "./model";
 import type { HistoryMode, PlacementRequest } from "./types";
@@ -69,7 +70,8 @@ export function useGraphEditor({
     lastGroup.current = undefined;
     record(current.current);
   };
-  const commit = (next: GraphDocument, mode: HistoryMode = true) => {
+  const commit = (proposed: GraphDocument, mode: HistoryMode = true) => {
+    const next = withAutomaticWindow(proposed, components);
     if (readOnly || next === current.current) return;
     const previous = current.current;
     const grouped = typeof mode === "string" && mode === lastGroup.current;

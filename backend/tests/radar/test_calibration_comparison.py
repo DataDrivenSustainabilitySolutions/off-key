@@ -50,6 +50,8 @@ def adapting(detectors, method="aci", consecutive=1):
         detectors,
         calibration=f"calibrate.{method}",
         policy_params={"consecutive": consecutive},
+        # As many scores above the boundary in the window as the rule counts.
+        calibration_window=max(CALIBRATION, 10 * consecutive),
     )
 
 

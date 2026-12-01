@@ -74,6 +74,41 @@
   width: auto;
 }
 
+.pl-calibration-length {
+  margin-top: 4px;
+}
+
+.pl-calibration-length .pl-budget-value select {
+  flex: none;
+  width: auto;
+}
+
+.pl-calibration-length > .pl-field {
+  margin-top: 8px;
+}
+
+.pl-shortfall p {
+  margin: 0;
+}
+
+.pl-shortfall-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pl-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--primary));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .pl-budget-value span {
   color: hsl(var(--muted-foreground));
   font-size: var(--text-body);

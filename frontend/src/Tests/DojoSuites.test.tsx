@@ -19,7 +19,7 @@ vi.mock("@/features/workspace/catalogue-context", () => ({
 }));
 vi.mock("@/features/workspace/SelectedSourceBar", () => ({ SelectedSourceBar: () => null }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
-  datasets: vi.fn(), dataset: vi.fn(), run: vi.fn(), suites: vi.fn(), suite: vi.fn(), createSuite: vi.fn(), deleteSuite: vi.fn(),
+  datasets: vi.fn(), dataset: vi.fn(), run: vi.fn(), suites: vi.fn(), experiments: vi.fn(), suite: vi.fn(), createSuite: vi.fn(), deleteSuite: vi.fn(),
   reviewSuite: vi.fn(), deleteItems: vi.fn(), createFaultSuite: vi.fn(), compareStudies: vi.fn(), study: vi.fn(), createStudy: vi.fn(), cancelStudy: vi.fn(), deleteStudy: vi.fn(),
 } }));
 vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { catalog: vi.fn(), list: vi.fn(), get: vi.fn() } }));
@@ -56,6 +56,7 @@ beforeEach(() => {
   access.guest = false;
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: datasets, next_offset: null });
   vi.mocked(dojoApi.suites).mockResolvedValue({ items: [suite], next_offset: null });
+  vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.suite).mockResolvedValue(suite);
   vi.mocked(dojoApi.compareStudies).mockResolvedValue({ suite_id: "s1", metric: "vus_pr", baseline: "st2", challenger: "st1",
     datasets: datasets.map(item => ({ dataset_id: item.id, dataset_name: item.name, baseline: 0.3, challenger: 0.6, delta: 0.3 })),

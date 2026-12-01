@@ -24,7 +24,7 @@ Use this page for account, device, pinned items, monitor, and anomaly workflows 
 | `/services` | Legacy link to Monitoring | Authenticated |
 | `/sources` | Sources: configure brokers, HTTP APIs and recorded readings | Authenticated |
 | `/anomalies` | Reporting: review recent anomaly events | Authenticated |
-| `/dojo` | Dojo: datasets, labels, offline runs and comparisons; `?dataset=<id>&tab=values\|runs\|compare` opens one dataset, `?suite=<id>` one benchmark suite and `&study=<id>` one of its studies | Members who may use the Dojo |
+| `/dojo` | Dojo: datasets, labels, offline runs and comparisons; `?dataset=<id>&tab=values\|runs\|compare` opens one dataset, `?suite=<id>` one benchmark suite and `&study=<id>` one of its studies, `?experiment=<id>` one experiment | Members who may use the Dojo |
 | `?settings=<section>` | Settings overlay above any workspace page: `account`, `preferences`, `catalogue` or `status` | Authenticated |
 | `/account` | Legacy link: opens the Account settings section above Monitoring | Authenticated |
 | `/system/status` | Legacy link: opens the System status settings section above Monitoring | Authenticated |
@@ -331,9 +331,9 @@ Detector results describe statistical evidence, not operational severity.
 The Dojo tries detection designs on stored data before anything is monitored
 live. Nothing in it claims readings, starts monitors or writes to Reporting.
 
-1. Open **Dojo** at `/dojo`. Its front page has two views: **Datasets** lists
-   your own data, and **Benchmarks** lists suites and the public series
-   imported for them. Every list orders by the header you press, and the
+1. Open **Dojo** at `/dojo`. Its front page has three views: **Datasets** lists
+   your own data, **Benchmarks** lists suites and the public series
+   imported for them, and **Experiments** lists experiments run over suites. Every list orders by the header you press, and the
    checkboxes pick rows for **Delete selected**, which deletes the chosen
    suites before the chosen datasets in one request. The chosen rows leave the
    list at once; any the server refuses come back, named with the reason. **Upload CSV** copies a file into a new dataset;
@@ -460,6 +460,19 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
    already catch. A fault counts as caught only where the clean copy stayed
    quiet, so an alarm that never stops earns nothing. Missing a fault type is
    a fair result.
+
+8. **Experiments** run several designs over several suites at once, with
+   settings varied and repeated over seeds. Agents start them with
+   `run_experiment`, and anyone else through the API. An experiment's page
+   shows one table: arms as rows, suites as columns, and in each cell the
+   mean ± standard deviation over the repeats of the metric you choose. Any
+   number a run reports can be chosen, such as VUS-PR, false alarms per day or
+   the share in alarm after a label. **Against the baseline** pairs every
+   arm with the arm you choose on the same dataset and repeat, and says
+   whether the difference could be chance. **Export CSV** saves every run with
+   its metrics, dataset, design fingerprint and the code version that ran it.
+   **Cancel runs** stops what still runs; deleting an experiment removes its
+   studies and runs but keeps the suites.
 
 A design that is still being built is tested without leaving it: **Test** in
 the monitoring setup copies the recorded values of its readings into a dataset

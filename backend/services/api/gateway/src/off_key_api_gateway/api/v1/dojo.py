@@ -29,6 +29,14 @@ from off_key_core.schemas.dojo import (
     DatasetWithFaults,
     DojoDeletion,
     DojoDeletionResult,
+    ExperimentCreate,
+    ExperimentExport,
+    ExperimentExportQuery,
+    ExperimentListPage,
+    ExperimentListQuery,
+    ExperimentTable,
+    ExperimentTableQuery,
+    ExperimentView,
     FaultSuiteCreate,
     LabelBatch,
     LabelChange,
@@ -72,6 +80,10 @@ from off_key_core.schemas.dojo import (
 from off_key_tactic_middleware.services.dojo.benchmarks import DojoBenchmarks
 from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
 from off_key_tactic_middleware.services.dojo.deletions import DojoDeletions
+from off_key_tactic_middleware.services.dojo.experiments import (
+    DojoExperiments,
+    export_csv,
+)
 from off_key_tactic_middleware.services.dojo.labels import DojoLabels
 from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
 from off_key_tactic_middleware.services.dojo.pending_labels import DojoPendingLabels
@@ -82,6 +94,7 @@ from ...providers import (
     get_dojo_benchmarks,
     get_dojo_datasets,
     get_dojo_deletions,
+    get_dojo_experiments,
     get_dojo_labels,
     get_dojo_metrics,
     get_dojo_pending_labels,
@@ -1066,4 +1079,143 @@ async def delete_dojo_study(
 ):
     """Delete a study and its runs. A key deletes only a study it queued."""
     await suites.remove_study(study_id, caller)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/experiments", response_model=ExperimentListPage, openapi_extra=OPEN_TO_AGENTS
+)
+@read_limit
+async def list_dojo_experiments(
+    request: Request,
+    query: Annotated[ExperimentListQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """Experiments, newest first."""
+    return await experiments.list_experiments(query, caller)
+
+
+@router.post(
+    "/experiments",
+    response_model=ExperimentView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@write_limit
+async def create_dojo_experiment(
+    request: Request,
+    experiment: ExperimentCreate,
+    caller: User | Agent = Depends(use_dojo),
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """Queue designs over suites with settings varied, one study per cell.
+
+    `grid` maps a setting's path (`settings.<name>` or
+    `nodes.<step id>.params.<name>`) to the values to try. Keys named in
+    `repeat_over` are repeats, such as a seed, and fold into a mean and
+    spread; the other keys make arms beside the designs. Every study is
+    queued, or none is, and the whole experiment takes one place among the
+    20 that may wait or run at once.
+    """
+    return await experiments.create(
+        experiment, created_by=member_id(caller), created_by_agent=agent_of(caller)
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}",
+    response_model=ExperimentView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@read_limit
+async def get_dojo_experiment(
+    request: Request,
+    experiment_id: str,
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """An experiment's arms, suites, grid and the study of every cell."""
+    return await experiments.get(experiment_id)
+
+
+@router.get(
+    "/experiments/{experiment_id}/table",
+    response_model=ExperimentTable,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@read_limit
+async def get_dojo_experiment_table(
+    request: Request,
+    experiment_id: str,
+    query: Annotated[ExperimentTableQuery, Query()],
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """One metric, named by its path in a run's metrics, for every arm on
+    every suite: the mean and spread over repeats, and each arm against the
+    baseline dataset by dataset under a Wilcoxon signed-rank test.
+
+    `metrics` lists every path that can be read. Reading the table calculates
+    missing metrics for a few seconds; `pending` counts those still to come.
+    """
+    return await experiments.table(experiment_id, query)
+
+
+@router.get(
+    "/experiments/{experiment_id}/export",
+    response_model=ExperimentExport,
+    openapi_extra=OPEN_TO_AGENTS,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+@read_limit
+async def export_dojo_experiment(
+    request: Request,
+    experiment_id: str,
+    query: Annotated[ExperimentExportQuery, Query()],
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """Every run with every metric, the dataset and its size, the design's
+    fingerprint and the code that replayed it, as JSON or as CSV."""
+    export = await experiments.export(experiment_id)
+    if query.format == "csv":
+        return Response(
+            export_csv(export),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="experiment-{experiment_id}.csv"'
+                )
+            },
+        )
+    return export
+
+
+@router.post(
+    "/experiments/{experiment_id}/cancel",
+    response_model=ExperimentView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@write_limit
+async def cancel_dojo_experiment(
+    request: Request,
+    experiment_id: str,
+    caller: User | Agent = Depends(use_dojo),
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """Cancel every waiting and running run of the experiment."""
+    return await experiments.cancel(experiment_id, caller)
+
+
+@router.delete(
+    "/experiments/{experiment_id}", status_code=204, openapi_extra=OPEN_TO_AGENTS
+)
+@write_limit
+async def delete_dojo_experiment(
+    request: Request,
+    experiment_id: str,
+    caller: User | Agent = Depends(use_dojo),
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """Delete an experiment with its studies and runs. A key deletes only an
+    experiment it made."""
+    await experiments.remove(experiment_id, caller)
     return Response(status_code=204)

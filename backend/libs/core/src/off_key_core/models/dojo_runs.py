@@ -28,6 +28,8 @@ MARTINGALE_RULE = "policy.martingale"
 # Where a finished run keeps what a few observations looked like at every
 # step, beside its settings.
 STEP_SAMPLES_KEY = "step_samples"
+# The worker's code revision and Aberrant version, in a finished run's config.
+ENGINE_KEY = "engine"
 
 
 def result_kind(definition: Mapping[str, Any]) -> Strategy:

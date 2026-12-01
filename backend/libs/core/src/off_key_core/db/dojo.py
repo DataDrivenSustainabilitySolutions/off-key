@@ -223,6 +223,29 @@ class DojoSuiteDataset(Base):
     __table_args__ = (Index("ix_dojo_suite_datasets_dataset", "dataset_id"),)
 
 
+class DojoExperiment(Base):
+    """Designs replayed over suites with settings varied, one study per cell.
+
+    ``config`` keeps the arms, the grid, the repeat keys, the suites and the
+    cells, each naming its study. Deleting the experiment through the service
+    deletes its studies and their runs.
+    """
+
+    __tablename__ = "dojo_experiments"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    config: Mapped[Any] = mapped_column(document(), nullable=False)
+    created_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    __table_args__ = (Index("ix_dojo_experiments_created", "created_at"),)
+
+
 class DojoStudy(Base):
     """One design replayed over every dataset of a suite, one run each.
 
@@ -243,6 +266,10 @@ class DojoStudy(Base):
     )
     # Like a run, an agent's study keeps its id, and its name in ``config``.
     created_by_agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The experiment that queued it; its studies take one place in the queue.
+    experiment_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("dojo_experiments.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

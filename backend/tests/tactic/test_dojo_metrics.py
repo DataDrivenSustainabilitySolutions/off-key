@@ -384,31 +384,34 @@ async def test_metrics_score_a_finished_run_against_the_current_labels(sessions)
 
 
 @pytest.mark.asyncio
-async def test_alarms_are_split_inside_after_and_away_from_labels(sessions):
+async def test_alarms_are_split_before_inside_after_and_away_from_labels(sessions):
     _, factory = sessions
     creator, view = await dataset(factory)
     run_id = await finished_run(
-        factory, view, alarm_minutes={33, 34, 41, 42, 43, 80, 112}
+        factory, view, alarm_minutes={25, 33, 34, 41, 42, 43, 80, 112}
     )
     async with factory() as session:
         labels = DojoLabels(session)
         await labels.create(view.id, label(30, 40), created_by=creator)
         await labels.create(view.id, label(100, 110), created_by=creator)
         metrics = await DojoMetrics(session).run(run_id)
-    # 30-40 holds 11 scored results and 41-50 after it 10; 100-110 holds 11
-    # and 111-119 the 9 after it, cut by the end of the run.
+    # 20-29 lie before 30-40, which holds 11 scored results, and 41-50 after
+    # it; 90-99 lie before 100-110 and 111-119 after it, cut by the run's end.
     assert [
-        (item.alarm_share_inside, item.alarm_share_after) for item in metrics.labels
-    ] == [(2 / 11, 3 / 10), (0.0, 1 / 9)]
-    assert metrics.alarm_regions.inside == pytest.approx(2 / 22)
-    assert metrics.alarm_regions.after == pytest.approx(4 / 19)
-    assert metrics.alarm_regions.clean == pytest.approx(1 / (110 - 22 - 19))
+        (item.alarm_share_before, item.alarm_share_inside, item.alarm_share_after)
+        for item in metrics.labels
+    ] == [(1 / 10, 2 / 11, 3 / 10), (0.0, 0.0, 1 / 9)]
+    regions = metrics.alarm_regions
+    assert regions.before == pytest.approx(1 / 20)
+    assert regions.inside == pytest.approx(2 / 22)
+    assert regions.after == pytest.approx(4 / 19)
+    assert regions.clean == pytest.approx(1 / (110 - 20 - 22 - 19))
     # A design that learns everything reports no learning.
     assert metrics.learning is None
 
 
 @pytest.mark.asyncio
-async def test_the_stretch_after_a_label_ends_at_the_next_label(sessions):
+async def test_the_stretches_around_a_label_end_at_its_neighbours(sessions):
     _, factory = sessions
     creator, view = await dataset(factory)
     run_id = await finished_run(factory, view, alarm_minutes={45, 46})
@@ -417,10 +420,11 @@ async def test_the_stretch_after_a_label_ends_at_the_next_label(sessions):
         await labels.create(view.id, label(30, 40), created_by=creator)
         await labels.create(view.id, label(45, 50), created_by=creator)
         metrics = await DojoMetrics(session).run(run_id)
-    # 41-44 lie after the first label; 45 opens the second.
+    # 41-44 lie after the first label, so nothing is left before the second.
     assert [
-        (item.alarm_share_inside, item.alarm_share_after) for item in metrics.labels
-    ] == [(0.0, 0.0), (2 / 6, 0.0)]
+        (item.alarm_share_before, item.alarm_share_inside, item.alarm_share_after)
+        for item in metrics.labels
+    ] == [(0.0, 0.0, 0.0), (None, 2 / 6, 0.0)]
 
 
 @pytest.mark.asyncio
@@ -996,7 +1000,7 @@ async def test_event_metrics_come_back_when_the_score_metrics_run_out_of_time(
     _, factory = sessions
     _, view = await dataset(factory)
     run_id = await scored_run(factory, view, [0.2] * 120)
-    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT", "1ms")
+    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT_SECONDS", 0.001)
     monkeypatch.setattr(
         score_module,
         "SPAN",
@@ -1008,6 +1012,24 @@ async def test_event_metrics_come_back_when_the_score_metrics_run_out_of_time(
     assert result.scores is None
     assert result.labels_total == 0
     assert limit == "0"
+
+
+@pytest.mark.asyncio
+async def test_extra_calculations_give_way_when_the_budget_runs_low(
+    sessions, monkeypatch
+):
+    """Score metrics and diagnostics take only what the request's budget has
+    left, so the event metrics come back however long the scan took."""
+    _, factory = sessions
+    _, view = await dataset(factory)
+    run_id = await scored_run(factory, view, [0.2] * 120)
+    monkeypatch.setattr(
+        metrics_module, "BUDGET_RESERVE_SECONDS", metrics_module.METRICS_TIMEOUT_SECONDS
+    )
+    async with factory() as session:
+        result = await DojoMetrics(session).run(run_id)
+    assert result.scores is None and result.diagnostics is None
+    assert result.alarm_count == 0 and result.labels_total == 0
 
 
 async def diagnosed_run(factory, view, minutes, score, alarm_minutes, name):

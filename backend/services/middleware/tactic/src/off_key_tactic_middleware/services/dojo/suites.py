@@ -557,6 +557,22 @@ class DojoSuites:
         created_by_agent: Agent | None = None,
     ) -> StudyView:
         await require_application_writes(self.session)
+        await DojoRuns(self.session).require_queue_room()
+        study = await self.queue_study(
+            request, created_by=created_by, created_by_agent=created_by_agent
+        )
+        await self.session.commit()
+        return await self.get_study(study.id)
+
+    async def queue_study(
+        self,
+        request: StudyCreate,
+        *,
+        created_by: int | None,
+        created_by_agent: Agent | None = None,
+        experiment_id: str | None = None,
+    ) -> DojoStudy:
+        """Add a study and queue its runs, without committing or checking room."""
         suite = await self._suite(request.suite_id)
         datasets = await self._datasets(suite.id)
         compiled = compile_design(request.definition)
@@ -581,7 +597,6 @@ class DojoSuites:
                 + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
             )
         runs = DojoRuns(self.session)
-        await runs.require_queue_room()
         name = request.name.strip() or suite.name
         study = DojoStudy(
             id=str(uuid4()),
@@ -599,6 +614,7 @@ class DojoSuites:
             },
             created_by=created_by,
             created_by_agent_id=created_by_agent.id if created_by_agent else None,
+            experiment_id=experiment_id,
         )
         self.session.add(study)
         await self.session.flush()
@@ -613,8 +629,7 @@ class DojoSuites:
                 created_by_agent=created_by_agent,
                 study_id=study.id,
             )
-        await self.session.commit()
-        return await self.get_study(study.id)
+        return study
 
     async def list_studies(
         self, query: StudyListQuery, caller: User | Agent | None = None

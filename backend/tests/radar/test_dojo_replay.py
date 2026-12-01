@@ -172,13 +172,19 @@ def test_a_replay_keeps_what_a_few_observations_looked_like_at_every_step(strate
 def test_step_samples_are_thinned_until_they_fit_beside_the_settings(monkeypatch):
     samples = [{"sequence": index, "steps": {"x": "v" * 1000}} for index in range(20)]
     run = _Run("r", replay=SimpleNamespace(samples=samples))
-    assert json.loads(run.observed()) == {"step_samples": samples}
+    engine = {"engine": worker_module.ENGINE}
+    assert json.loads(run.observed()) == {**engine, "step_samples": samples}
     monkeypatch.setattr(worker_module, "MAX_SAMPLE_BYTES", 6000)
     kept = json.loads(run.observed())["step_samples"]
     assert [item["sequence"] for item in kept] == [0, 4, 8, 12, 16]
     monkeypatch.setattr(worker_module, "MAX_SAMPLE_BYTES", 500)
-    assert run.observed() == "{}"
-    assert _Run("r").observed() == "{}"
+    assert json.loads(run.observed()) == engine
+    assert json.loads(_Run("r").observed()) == engine
+
+
+def test_a_run_names_the_code_that_replayed_it():
+    assert set(worker_module.ENGINE) == {"revision", "aberrant"}
+    assert worker_module.ENGINE["aberrant"]
 
 
 def test_static_baseline_discards_nothing_while_it_fits():

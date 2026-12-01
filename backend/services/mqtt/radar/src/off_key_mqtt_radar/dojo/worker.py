@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from off_key_core.db.models import DojoRunResult
-from off_key_core.models.dojo_runs import STEP_SAMPLES_KEY
+from off_key_core.models.dojo_runs import ENGINE_KEY, STEP_SAMPLES_KEY
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
 from pydantic import ValidationError
@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..execution_errors import FatalExecutionError
-from .replay import Replay, ReplayResult, detection_config
+from .replay import ENGINE, Replay, ReplayResult, detection_config
 
 logger = logging.getLogger(__name__)
 
@@ -144,14 +144,15 @@ class _Run:
         return _json(comparison.failed) if comparison and comparison.failed else None
 
     def observed(self) -> str:
-        """The sampled steps, thinned until they fit beside the run's settings."""
+        """The code that replayed the run, and the sampled steps, thinned until
+        they fit beside the run's settings."""
         samples = self.replay.samples if self.replay else []
         while samples:
-            document = _json({STEP_SAMPLES_KEY: samples})
+            document = _json({ENGINE_KEY: ENGINE, STEP_SAMPLES_KEY: samples})
             if len(document) <= MAX_SAMPLE_BYTES:
                 return document
             samples = samples[::2] if len(samples) > 1 else []
-        return "{}"
+        return _json({ENGINE_KEY: ENGINE})
 
 
 def _json(value) -> str:

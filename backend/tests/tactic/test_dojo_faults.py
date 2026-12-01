@@ -302,6 +302,36 @@ async def test_gain_noise_spike_freeze_and_impossible_values(sessions):
 
 
 @pytest.mark.asyncio
+async def test_a_spike_train_moves_every_nth_value_under_one_label(sessions):
+    creator, view = await ramp(sessions)
+    train = Fault(
+        kind="spike",
+        series_id=view.series[0].id,
+        start_at=at(30),
+        end_at=at(40),
+        size=50,
+        spike_every=4,
+    )
+    _, value, labels = await written(sessions, view, creator, [train])
+    moved = [i for i in range(25, 45) if value[at(i)] >= 150]
+    assert moved == [30, 34, 38]
+    assert (labels[0].start_at, labels[0].end_at) == (at(30), at(40))
+    assert labels[0].note.startswith("Injected 3 spikes of +50 (")
+    assert labels[0].note.endswith("σ), every 4 values on level")
+
+
+def test_only_a_spike_takes_spike_every():
+    with pytest.raises(SchemaError, match="Only a spike takes spike_every"):
+        Fault(
+            kind="step",
+            series_id="s",
+            start_at=at(0),
+            end_at=at(1),
+            spike_every=2,
+        )
+
+
+@pytest.mark.asyncio
 async def test_a_common_mode_fault_moves_several_series_under_one_label(sessions):
     creator, view = await source(sessions)
     flat, wave = (item.id for item in view.series)

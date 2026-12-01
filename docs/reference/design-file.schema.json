@@ -124,6 +124,44 @@
       "title": "InputSlot",
       "type": "object"
     },
+    "LearnEverything": {
+      "additionalProperties": false,
+      "description": "Every scored observation teaches the detectors, alarms included.",
+      "properties": {
+        "kind": {
+          "const": "everything",
+          "default": "everything",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "title": "LearnEverything",
+      "type": "object"
+    },
+    "LearnSkippingAlarms": {
+      "additionalProperties": false,
+      "description": "Experimental: an observation whose score crosses the boundary teaches\nthe detectors nothing, so a fault does not become their normal. After\n``accept_after`` such observations in a row the change counts as the new\nnormal: the held observations are learned in order, and every one after\nthem until a score falls back below the boundary.\n\nOn readings whose normal level drifts, detectors that stop learning fall\nbehind and can alarm on most of the data; a run's withheld share shows it.",
+      "properties": {
+        "kind": {
+          "const": "skip_alarms",
+          "title": "Kind",
+          "type": "string"
+        },
+        "accept_after": {
+          "default": 360,
+          "description": "Crossing observations in a row after which learning resumes.",
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Accept After",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "LearnSkippingAlarms",
+      "type": "object"
+    },
     "PipelineDefinition": {
       "additionalProperties": false,
       "description": "A monitoring design.\n\nA design has no lane of its own: how it runs follows from how its steps\nlearn, and a calibration step sits between the detectors and the alarm\npolicy.",
@@ -360,6 +398,25 @@
           "default": "split",
           "title": "Conformal Strategy",
           "type": "string"
+        },
+        "learning": {
+          "description": "What the detectors that keep learning take in once the monitor scores. The Prepare stage, a calibration step that adapts and detectors fitted once are not affected.",
+          "discriminator": {
+            "mapping": {
+              "everything": "#/$defs/LearnEverything",
+              "skip_alarms": "#/$defs/LearnSkippingAlarms"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/LearnEverything"
+            },
+            {
+              "$ref": "#/$defs/LearnSkippingAlarms"
+            }
+          ],
+          "title": "Learning"
         }
       },
       "title": "PipelineSettings",

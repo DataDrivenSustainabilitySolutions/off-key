@@ -121,6 +121,7 @@ export function PipelineDesignSettings({
   const fixed = definition.nodes.some((node) => node.component === FIXED_THRESHOLD);
   // An alarm rate on an adapting step sizes the window, beside the rate itself.
   const sized = !!catalog && !!windowTerms(definition, catalog.components);
+  const learning = settings.learning;
   const setting = (change: Partial<typeof settings>, field: string) =>
     onChange({
       ...document,
@@ -178,6 +179,31 @@ export function PipelineDesignSettings({
           onChange={(value) => setting({ seed: value }, "seed")}
         />
       </div>
+      {streaming && !untrained && <section className="pl-learning-policy">
+        <label className="pl-check">
+          <input
+            type="checkbox"
+            checked={learning.kind === "skip_alarms"}
+            disabled={readOnly}
+            onChange={(event) => setting({
+              learning: event.target.checked
+                ? { kind: "skip_alarms", accept_after: settings.calibration_window_size ?? 360 }
+                : { kind: "everything" },
+            }, "learning")}
+          />
+          <span>Don't learn from alarms (experimental)<small>Scores above the boundary teach the detectors nothing, so a fault does not become their normal. A change that keeps crossing is learned once it lasts long enough. On readings whose normal level drifts, the detectors can fall behind and alarm on most values: try it in the Dojo first and watch how much it did not learn.</small></span>
+        </label>
+        {learning.kind === "skip_alarms" && <div className="pl-settings-grid">
+          <NumberSetting
+            label="Crossings in a row before a change counts as normal"
+            min={1}
+            max={100_000}
+            value={learning.accept_after}
+            disabled={readOnly}
+            onChange={(value) => setting({ learning: { kind: "skip_alarms", accept_after: value ?? learning.accept_after } }, "learning")}
+          />
+        </div>}
+      </section>}
       {startup && <StartupTimeline startup={startup} />}
       {streaming && !untrained && (
         <p className="pl-help">

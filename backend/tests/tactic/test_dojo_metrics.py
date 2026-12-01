@@ -161,6 +161,8 @@ async def finished_run(
     status="succeeded",
     comparison=None,
     method_minutes=(),
+    withheld_minutes=(),
+    learning=None,
 ):
     """A run as the worker leaves it: learning for 10 minutes, then scoring.
 
@@ -176,7 +178,12 @@ async def finished_run(
                 status=status,
                 config={
                     "execution": {
-                        "definition": {"nodes": [{"component": "policy.martingale"}]}
+                        "definition": {
+                            "nodes": [{"component": "policy.martingale"}],
+                            **(
+                                {"settings": {"learning": learning}} if learning else {}
+                            ),
+                        }
                     },
                     **({"calibration_comparison": comparison} if comparison else {}),
                 },
@@ -197,6 +204,7 @@ async def finished_run(
                 score=None if minute < 10 else 0.5,
                 threshold=None,
                 alarm=minute in alarm_minutes,
+                withheld=minute in withheld_minutes,
                 method_alarms=(
                     sum(
                         1 << position
@@ -373,6 +381,68 @@ async def test_metrics_score_a_finished_run_against_the_current_labels(sessions)
     assert metrics.strategy == "static_baseline"
     # Moving a label re-scores the run: the alarm at 80 now detects it.
     assert rescored.false_alarms == 0 and rescored.labels_detected == 3
+
+
+@pytest.mark.asyncio
+async def test_alarms_are_split_inside_after_and_away_from_labels(sessions):
+    _, factory = sessions
+    creator, view = await dataset(factory)
+    run_id = await finished_run(
+        factory, view, alarm_minutes={33, 34, 41, 42, 43, 80, 112}
+    )
+    async with factory() as session:
+        labels = DojoLabels(session)
+        await labels.create(view.id, label(30, 40), created_by=creator)
+        await labels.create(view.id, label(100, 110), created_by=creator)
+        metrics = await DojoMetrics(session).run(run_id)
+    # 30-40 holds 11 scored results and 41-50 after it 10; 100-110 holds 11
+    # and 111-119 the 9 after it, cut by the end of the run.
+    assert [
+        (item.alarm_share_inside, item.alarm_share_after) for item in metrics.labels
+    ] == [(2 / 11, 3 / 10), (0.0, 1 / 9)]
+    assert metrics.alarm_regions.inside == pytest.approx(2 / 22)
+    assert metrics.alarm_regions.after == pytest.approx(4 / 19)
+    assert metrics.alarm_regions.clean == pytest.approx(1 / (110 - 22 - 19))
+    # A design that learns everything reports no learning.
+    assert metrics.learning is None
+
+
+@pytest.mark.asyncio
+async def test_the_stretch_after_a_label_ends_at_the_next_label(sessions):
+    _, factory = sessions
+    creator, view = await dataset(factory)
+    run_id = await finished_run(factory, view, alarm_minutes={45, 46})
+    async with factory() as session:
+        labels = DojoLabels(session)
+        await labels.create(view.id, label(30, 40), created_by=creator)
+        await labels.create(view.id, label(45, 50), created_by=creator)
+        metrics = await DojoMetrics(session).run(run_id)
+    # 41-44 lie after the first label; 45 opens the second.
+    assert [
+        (item.alarm_share_inside, item.alarm_share_after) for item in metrics.labels
+    ] == [(0.0, 0.0), (2 / 6, 0.0)]
+
+
+@pytest.mark.asyncio
+async def test_a_learning_policy_reports_what_it_withheld(sessions):
+    _, factory = sessions
+    _, view = await dataset(factory)
+    run_id = await finished_run(
+        factory,
+        view,
+        alarm_minutes=set(),
+        withheld_minutes={33, 34, 35, 60, 61},
+        learning={"kind": "skip_alarms", "accept_after": 360},
+    )
+    async with factory() as session:
+        metrics = await DojoMetrics(session).run(run_id)
+    assert metrics.learning.model_dump() == {
+        "withheld": 5,
+        "withheld_share": 5 / 110,
+        "episodes": 2,
+        "median_episode_results": 2.5,
+        "longest_episode_results": 3,
+    }
 
 
 @pytest.mark.asyncio

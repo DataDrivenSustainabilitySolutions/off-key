@@ -1471,6 +1471,34 @@ moved label re-scores the methods too. All 17 adapting methods together cost
 about 2 ms per observation, mostly the Bayesian ones, which is why the
 comparison is asked for per run.
 
+#### Learning policy
+
+`settings.learning` (`LearningPolicy` in `schemas/pipelines.py`) says which
+scored observations the detectors that keep learning take in. `everything`,
+the default, is left out of the stored design, so it does not change a
+design's fingerprint. `skip_alarms`, experimental, withholds an observation whose
+score crossed the boundary, before the exceedance rule and muting, until
+`accept_after` crossings in a row (at most 100,000): then the held
+observations are learned in order, so the detectors catch up on the whole
+change, and every one after them until a score falls back below. Without that
+catch-up the model stays behind and the next stretch opens at once. On
+readings whose normal level drifts the policy can still run away, which the
+withheld share shows. `LearningGate`
+(`off_key_mqtt_radar/learning_gate.py`) decides, and the adaptive and
+boundary services ask it in their operational step, so a monitor and a Dojo
+replay run the same policy. The gate keeps its count in the checkpoint. Only
+the detector graphs are gated: the Prepare stage, a calibration step that
+adapts and detectors fitted once learn as before. A withheld result carries
+`withheld` in its context, and the Dojo stores it in
+`dojo_run_results.withheld`. A new policy is one more member of the union and
+one more branch in `LearningGate.admits`.
+
+The run metrics read it back as `learning` (withheld share, stretches in a
+row and their lengths) for a design whose policy is not `everything`, and
+`alarm_regions` for every run: the alarm share on clean data, inside labels
+and in the stretch after each label (`services/dojo/regions.py`), counted in
+the same scan as the event metrics.
+
 #### The editor without a lane
 
 The composer has no strategy switch and no `strategy.ts`. `learning.ts` holds

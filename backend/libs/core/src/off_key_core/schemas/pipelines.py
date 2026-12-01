@@ -25,6 +25,9 @@ PipelineStrategy = Strategy
 DEFAULT_TRAINING_WINDOW_SIZE = 1200
 DEFAULT_CALIBRATION_WINDOW_SIZE = 360
 MAX_CALIBRATION_WINDOW = 1_000_000
+# A design that skips alarms holds back at most this many observations to
+# learn once a change counts as normal.
+MAX_HELD_OBSERVATIONS = 100_000
 NodeKind = Literal[
     "source", "transform", "merge", "detector", "calibration", "policy", "output"
 ]
@@ -121,6 +124,37 @@ class PipelineEdge(PipelineModel):
     )
 
 
+class LearnEverything(PipelineModel):
+    """Every scored observation teaches the detectors, alarms included."""
+
+    kind: Literal["everything"] = "everything"
+
+
+class LearnSkippingAlarms(PipelineModel):
+    """Experimental: an observation whose score crosses the boundary teaches
+    the detectors nothing, so a fault does not become their normal. After
+    ``accept_after`` such observations in a row the change counts as the new
+    normal: the held observations are learned in order, and every one after
+    them until a score falls back below the boundary.
+
+    On readings whose normal level drifts, detectors that stop learning fall
+    behind and can alarm on most of the data; a run's withheld share shows it.
+    """
+
+    kind: Literal["skip_alarms"]
+    accept_after: int = Field(
+        default=DEFAULT_CALIBRATION_WINDOW_SIZE,
+        ge=1,
+        le=MAX_HELD_OBSERVATIONS,
+        description="Crossing observations in a row after which learning resumes.",
+    )
+
+
+LearningPolicy = Annotated[
+    LearnEverything | LearnSkippingAlarms, Field(discriminator="kind")
+]
+
+
 class PipelineSettings(PipelineModel):
     training_window_size: int = Field(
         default=DEFAULT_TRAINING_WINDOW_SIZE, ge=2, le=1_000_000
@@ -139,6 +173,15 @@ class PipelineSettings(PipelineModel):
     )
     seed: int | None = 42
     conformal_strategy: Literal["split"] = "split"
+    learning: LearningPolicy = Field(
+        default_factory=LearnEverything,
+        exclude_if=lambda policy: policy.kind == "everything",
+        description=(
+            "What the detectors that keep learning take in once the monitor "
+            "scores. The Prepare stage, a calibration step that adapts and "
+            "detectors fitted once are not affected."
+        ),
+    )
 
 
 class PipelineDefinition(PipelineModel):

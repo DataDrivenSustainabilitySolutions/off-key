@@ -64,6 +64,8 @@ FAULT_KINDS: tuple[FaultKind, ...] = (
 SIZED_KINDS = ("step", "drift", "gain", "spike")
 # Kinds that come in and leave along an envelope.
 SHAPED_KINDS = ("step", "drift", "gain")
+# The values one spike fault moves at most.
+MAX_SPIKES = 1000
 FaultRecovery = Literal["sudden", "gradual", "none"]
 FaultProtocol = Literal["screening-v1", "full-v1"]
 FaultPurpose = Literal["practice", "test"]
@@ -214,9 +216,10 @@ class Fault(DojoModel):
         description="'step' adds the size, 'drift' ramps up to it, 'gain' "
         "scales the values so that a typical value moves by the size, 'noise' "
         "multiplies the short-term noise by `noise_factor`, 'spike' moves the "
-        "first value only, 'freeze' holds the last value before start_at (or "
-        "`value`), 'gap' drops the values and 'out_of_range' writes a value "
-        "far outside anything recorded (or `value`)."
+        "first value or every `spike_every`-th, 'freeze' holds the last "
+        "value before start_at (or `value`), 'gap' drops the values and "
+        "'out_of_range' writes a value far outside anything recorded (or "
+        "`value`)."
     )
     series_id: str
     with_series: list[str] = Field(
@@ -266,6 +269,13 @@ class Fault(DojoModel):
         description="For 'freeze', the value it is stuck at, such as 0; for "
         "'out_of_range', the value written.",
     )
+    spike_every: int | None = Field(
+        default=None,
+        ge=1,
+        description="For 'spike': move every this many values from the first, "
+        f"a train of at most {MAX_SPIKES} isolated spikes; left out, only the "
+        "first value.",
+    )
     seed: int = Field(default=0, ge=0, description="For 'noise': its draws.")
 
     @model_validator(mode="after")
@@ -290,6 +300,8 @@ class Fault(DojoModel):
             and self.onset_seconds > (self.end_at - self.start_at).total_seconds()
         ):
             raise ValueError("onset_seconds must fit between start_at and end_at")
+        if self.spike_every is not None and self.kind != "spike":
+            raise ValueError("Only a spike takes spike_every")
         if self.noise_factor is not None and self.kind != "noise":
             raise ValueError("Only a noise fault takes noise_factor")
         if self.value is not None and self.kind not in ("freeze", "out_of_range"):
@@ -990,6 +1002,47 @@ class LabelOutcome(DojoModel):
         description="How likely the run's alarms outside labels, scattered at "
         "random, would hit the label: 1 - (1 - alarm_share) ^ results.",
     )
+    alarm_share_inside: float | None = Field(
+        default=None,
+        description="Share of the scored results inside the label that alarm.",
+    )
+    alarm_share_after: float | None = Field(
+        default=None,
+        description="Share of the scored results that alarm after the label, "
+        "for as long again as the label lasted or until the next one: a "
+        "design that learned the fault alarms when it ends. Null without "
+        "scored results there.",
+    )
+
+
+class LearningMetrics(DojoModel):
+    """What the design's learning policy kept the detectors from learning."""
+
+    withheld: int = Field(description="Scored results the detectors did not learn.")
+    withheld_share: float | None = Field(
+        description="Of the scored results, the share the detectors did not learn."
+    )
+    episodes: int = Field(description="Stretches of withheld results in a row.")
+    median_episode_results: float | None = Field(
+        description="Results in a typical stretch."
+    )
+    longest_episode_results: int | None = Field(
+        description="Results in the longest stretch."
+    )
+
+
+class AlarmRegions(DojoModel):
+    """Alarm shares of scored results by where they lie against the labels."""
+
+    clean: float | None = Field(
+        description="Outside every label and the stretch after it: the "
+        "false-alarm rate on normal data."
+    )
+    inside: float | None = Field(description="Inside the labels.")
+    after: float | None = Field(
+        description="In the stretch after each label, as long again as the "
+        "label or until the next one."
+    )
 
 
 class ScoreMetrics(DojoModel):
@@ -1159,6 +1212,16 @@ class RunMetrics(DojoModel):
         default=None,
         description="Threshold-free metrics of the scores; null when the run "
         "scored nothing.",
+    )
+    learning: LearningMetrics | None = Field(
+        default=None,
+        description="With a learning policy other than learning everything: "
+        "what it held back. Null past the time limit, like scores.",
+    )
+    alarm_regions: AlarmRegions | None = Field(
+        default=None,
+        description="Alarm shares on clean data, inside labels and after them. "
+        "Null past the time limit.",
     )
     diagnostics: RunDiagnostics | None = Field(
         default=None,

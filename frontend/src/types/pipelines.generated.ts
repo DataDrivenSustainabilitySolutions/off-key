@@ -255,6 +255,15 @@ export type LagsParameters = {
   lags?: Array<number>;
 };
 
+export type LearnEverything = {
+  kind?: "everything";
+};
+
+export type LearnSkippingAlarms = {
+  kind: "skip_alarms";
+  accept_after?: number;
+};
+
 export type MathParameters = {
   apply_to?: Array<string> | null;
   result?: "replace" | "add";
@@ -822,6 +831,7 @@ export type PipelineSettings = {
   calibration_window_automatic?: boolean;
   seed?: number | null;
   conformal_strategy?: "split";
+  learning?: LearnEverything | LearnSkippingAlarms;
 };
 
 export type PipelineSummary = {

@@ -112,6 +112,7 @@ export function normalizeDefinition(
       seed: 42,
       conformal_strategy: "split",
       ...definition.settings,
+      learning: definition.settings?.learning ?? { kind: "everything" },
     },
   };
 }

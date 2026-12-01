@@ -379,6 +379,13 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
    credits a score that peaks just before or after a label. With exactly one
    label, **Top score at the label** says whether the highest score came
    within 100 values of it, as the UCR anomaly archive scores a series.
+   **In alarm on clean data**, **inside labels** and **after labels** split
+   the share of scored values in alarm by where they lie. After a label means
+   as long again as the label lasted, or until the next one: a design that
+   learned a fault as normal alarms when the fault ends, so a high share there
+   is the sign. **Not learned** shows, for a design that does not learn from
+   alarms, the share of scored values its detectors did not learn and how
+   many stretches of them came in a row.
    **Score persistence** is the correlation of the scores 20 values apart:
    above 0.7 the scores follow the level of the series, so the detector says
    where the series is rather than what is unusual, and a Lags or Change step,

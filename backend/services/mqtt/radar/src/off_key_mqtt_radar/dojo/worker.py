@@ -346,6 +346,7 @@ class DojoWorker:
                 threshold=item.threshold,
                 alarm=item.alarm,
                 method_alarms=item.method_alarms,
+                withheld=item.withheld,
             )
             for item in run.pending
         ]

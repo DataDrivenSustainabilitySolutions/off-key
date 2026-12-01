@@ -15,7 +15,8 @@ read the page for the area you touch instead of guessing.
 - **pipeline / monitor**: a visual detection design (built in the composer) and its running activation.
 - **step**: one node of a pipeline: a detector, transform, forecaster or rule.
 - **RADAR**: the per-monitor detection workload. **TACTIC**: the background worker that starts and stops it.
-- **Dojo**: offline replay of a pipeline against recorded data.
+- **Dojo**: offline replay of a pipeline against recorded data; the testbed for
+  experiments by people and agents (`docs/development/dojo.md`).
 - **evidence**: what a monitor stores to explain an anomaly.
 
 ## Where code lives

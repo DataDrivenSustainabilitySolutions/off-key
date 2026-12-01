@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from off_key_core.db.models import DojoLabel, DojoPoint, DojoSeries
-from off_key_core.schemas.dojo import MAX_DATASET_LABELS, Fault
+from off_key_core.schemas.dojo import MAX_DATASET_LABELS, MAX_SPIKES, Fault
 from sqlalchemy import (
     BigInteger,
     Float,
@@ -77,7 +77,8 @@ class Target:
     gain: float | None = None
     amplitude: float | None = None
     frozen: float | None = None
-    first: datetime | None = None
+    # The values a spike moves.
+    spikes: tuple[datetime, ...] = ()
     # The last moment the fault changes values; a gap is noticed at the first
     # value after it, so its label runs there.
     label_end: datetime | None = None
@@ -130,6 +131,9 @@ class PlannedFault:
             what = f"drift to {size}"
         elif kind == "gain":
             what = f"gain error moving a typical value by {size}"
+        elif kind == "spike" and len(first.spikes) > 1:
+            every = self.fault.spike_every
+            what = f"{len(first.spikes)} spikes of {size}, every {every} values"
         elif kind == "spike":
             what = f"spike of {size}"
         elif kind == "noise":
@@ -180,7 +184,7 @@ def _inside(item: PlannedFault, target: Target):
     if item.fault.kind in ("step", "drift", "gain") and target.label_end:
         end = target.label_end
     if item.fault.kind == "spike":
-        return DojoPoint.timestamp == target.first
+        return DojoPoint.timestamp.in_(target.spikes)
     return and_(DojoPoint.timestamp >= start, DojoPoint.timestamp <= end)
 
 
@@ -394,10 +398,21 @@ async def _plan_sized(
             )
         size = (fault.sigmas or DEFAULT_SIGMAS) * sigma
     if fault.kind == "spike":
-        first = await session.scalar(
-            select(func.min(DojoPoint.timestamp)).where(within)
+        every = fault.spike_every or 1
+        ranked = select(
+            DojoPoint.timestamp,
+            func.row_number().over(order_by=DojoPoint.timestamp).label("position"),
+        ).where(within)
+        if fault.spike_every is None:
+            ranked = ranked.order_by(DojoPoint.timestamp).limit(1)
+        ranked = ranked.subquery()
+        spikes = await session.scalars(
+            select(ranked.c.timestamp)
+            .where((ranked.c.position - 1) % every == 0)
+            .order_by(ranked.c.timestamp)
+            .limit(MAX_SPIKES)
         )
-        return Target(series, sigma=sigma, size=size, first=first)
+        return Target(series, sigma=sigma, size=size, spikes=tuple(spikes))
     if fault.kind != "gain":
         return Target(series, sigma=sigma, size=size, label_end=label_end)
     typical = await session.scalar(

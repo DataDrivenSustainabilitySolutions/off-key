@@ -43,6 +43,20 @@ const ROWS: Row[] = [
     help: "Alarms that begin outside every label, per day outside the labels. An alarm held for many values counts once.", value: item => formatPerDay(item.false_alarms_per_day),
     best: { score: item => item.false_alarms_per_day, prefer: "low" } },
   { label: "Time outside labels", value: item => formatDuration(item.evaluated_seconds) },
+  // A design that learned a fault as normal alarms again once it ends.
+  { label: "In alarm on clean data", help: "Share of scored values that alarm away from every label and the stretch after it.",
+    value: item => formatRate(item.alarm_regions?.clean),
+    best: { score: item => item.alarm_regions?.clean, prefer: "low" } },
+  { label: "In alarm inside labels", help: "Share of scored values inside the labels that alarm.",
+    value: item => formatRate(item.alarm_regions?.inside),
+    best: { score: item => item.alarm_regions?.inside, prefer: "high" } },
+  { label: "In alarm after labels", help: "Share of scored values that alarm after each label, for as long again as the label lasted. A design that learned the fault alarms when it ends.",
+    value: item => formatRate(item.alarm_regions?.after),
+    best: { score: item => item.alarm_regions?.after, prefer: "low" } },
+  { label: "Not learned", help: "Scored values the design's learning policy kept from the detectors, and the stretches of them in a row.",
+    value: item => item.learning
+      ? `${formatRate(item.learning.withheld_share)} · ${item.learning.episodes.toLocaleString(LOCALE)} stretches, longest ${item.learning.longest_episode_results?.toLocaleString(LOCALE) ?? "–"}`
+      : "–" },
   // Threshold-free: how well the scores rank labelled results above the rest.
   { label: "PR-AUC", help: "How well the scores rank labelled values above the rest, before any threshold.", value: item => formatScore(item.scores?.pr_auc),
     best: { score: item => item.scores?.pr_auc, prefer: "high" } },

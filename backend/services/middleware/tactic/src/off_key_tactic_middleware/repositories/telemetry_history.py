@@ -1,23 +1,26 @@
-"""Bounded chart views calculated from recorded measurements, never extrema."""
+"""Bounded chart views calculated from recorded measurements, never extrema.
 
-import typing
+Means and extremes of long ranges come from the minute and hour rollups.
+"""
+
 from datetime import UTC, datetime, timedelta
 from math import ceil, log10
 from typing import Literal
 
 from off_key_core.db.models import Telemetry
+from off_key_core.db.rollups import ROLLUPS, SECONDS
 from off_key_core.schemas.devices import (
     MeasurementBucket,
     MeasurementHistory,
     MeasurementSummary,
 )
-from sqlalchemy import Float, cast, func, select
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Original readings per mean bucket: a pixel column is about a third of a bucket.
 RAW_COLUMNS_PER_BUCKET = 3
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+TIMEOUT = "15s"
 
 
 def history_interval(span_ms: float, buckets: int, minimum_ms: int | None) -> int:
@@ -58,6 +61,122 @@ def history_interval(span_ms: float, buckets: int, minimum_ms: int | None) -> in
     return ceil(target / (86400000 * magnitude)) * 86400000 * magnitude
 
 
+def summary_sources(
+    start: datetime, end: datetime, interval_ms: int
+) -> list[tuple[str, datetime, datetime, bool]]:
+    """Where each part of ``[start, end]`` is summarized from, coarsest possible.
+
+    A rollup serves only the whole buckets inside the range, and only when the
+    interval is a multiple of its width, so every interval sums whole rollup
+    buckets and gives the same statistics as the original readings. The ragged
+    ends are read from the original readings. Each entry is ``(source, low,
+    high, high_inclusive)``.
+    """
+    usable = [rollup for rollup in ROLLUPS if interval_ms % rollup.width_ms == 0]
+    edges: list[tuple[str, datetime, datetime]] = []
+    for rollup in usable:
+        width = timedelta(milliseconds=rollup.width_ms)
+        low = EPOCH + -((EPOCH - start) // width) * width
+        high = EPOCH + ((end - EPOCH) // width) * width
+        if low >= high:
+            break
+        edges.append((rollup.view, low, high))
+    if not edges:
+        return [("telemetry", start, end, True)]
+    parts = [
+        ("telemetry", start, edges[0][1], False),
+        ("telemetry", edges[0][2], end, True),
+    ]
+    for (view, low, high), coarser in zip(edges, [*edges[1:], None], strict=True):
+        if coarser is None:
+            parts.append((view, low, high, False))
+        else:
+            parts.append((view, low, coarser[1], False))
+            parts.append((view, coarser[2], high, False))
+    return [part for part in parts if part[1] < part[2] or part[3]]
+
+
+# Per source: what one row contributes, as (at, minimum, maximum, total, samples,
+# first_at, last_at, first_pair, last_pair, low_pair, high_pair).
+_RAW_COLUMNS = f"""
+    timestamp, value, value, value, CAST(1 AS bigint), timestamp, timestamp,
+    ARRAY[{SECONDS}, value], ARRAY[{SECONDS}, value],
+    ARRAY[value, {SECONDS}], ARRAY[value, -{SECONDS}]
+"""
+_ROLLUP_COLUMNS = """
+    bucket, CAST(minimum AS double precision), CAST(maximum AS double precision),
+    CAST(total AS double precision), CAST(samples AS bigint), first_at, last_at,
+    first_pair, last_pair, low_pair, high_pair
+"""
+_SUMMARY = """
+    sum(total) / CAST(sum(samples) AS double precision), min(minimum), max(maximum),
+    CAST(sum(samples) AS bigint), min(first_at), max(last_at)
+"""
+_EXTREMES = "min(first_pair), max(last_pair), min(low_pair), max(high_pair)"
+
+
+def _sourced_query(
+    sources: list[tuple[str, datetime, datetime, bool]], aggregates: str
+):
+    """Group the parts of a range, read from their sources, by epoch-aligned slot."""
+    selects = []
+    params: dict[str, object] = {}
+    for index, (source, low, high, inclusive) in enumerate(sources):
+        params[f"low{index}"], params[f"high{index}"] = low, high
+        upper = "<=" if inclusive else "<"
+        raw = source == "telemetry"
+        at = "timestamp" if raw else "bucket"
+        selects.append(
+            f"""
+            SELECT {_RAW_COLUMNS if raw else _ROLLUP_COLUMNS}
+            FROM {source}
+            WHERE charger_id = :charger_id AND type = :telemetry_type
+              {"AND value IS NOT NULL" if raw else ""}
+              AND {at} >= :low{index} AND {at} {upper} :high{index}
+            """
+        )
+    union = " UNION ALL ".join(selects)
+    return (
+        text(
+            f"""
+            SELECT date_bin(:width, at, :epoch) AS slot, {aggregates}
+            FROM ({union}) AS parts (at, minimum, maximum, total, samples,
+                first_at, last_at, first_pair, last_pair, low_pair, high_pair)
+            GROUP BY slot
+            ORDER BY slot
+            """
+        ),
+        params,
+    )
+
+
+async def _grouped(
+    session: AsyncSession,
+    *,
+    charger_id: str,
+    telemetry_type: str,
+    start: datetime,
+    end: datetime,
+    interval_ms: int,
+    aggregates: str,
+):
+    statement, params = _sourced_query(
+        summary_sources(start, end, interval_ms), aggregates
+    )
+    return (
+        await session.execute(
+            statement,
+            {
+                **params,
+                "charger_id": charger_id,
+                "telemetry_type": telemetry_type,
+                "width": timedelta(milliseconds=interval_ms),
+                "epoch": EPOCH,
+            },
+        )
+    ).all()
+
+
 async def read_history(
     session: AsyncSession,
     *,
@@ -69,29 +188,39 @@ async def read_history(
     view: Literal["auto", "raw"],
     window_ms: int | None,
 ) -> MeasurementHistory:
+    # A chart read that runs long is cancelled, so retries cannot pile up and
+    # hold every database connection.
+    await session.execute(text(f"SET LOCAL statement_timeout = '{TIMEOUT}'"))
+    interval_ms = history_interval(
+        (end - start).total_seconds() * 1000, buckets, window_ms
+    )
+    width = timedelta(milliseconds=interval_ms)
+    query = {"charger_id": charger_id, "telemetry_type": telemetry_type}
+    summaries = await _grouped(
+        session,
+        **query,
+        start=start,
+        end=end,
+        interval_ms=interval_ms,
+        aggregates=_SUMMARY,
+    )
+    if not summaries:
+        return MeasurementHistory(representation="raw", points=[])
+    count = sum(row[4] for row in summaries)
+    first = min(row[5] for row in summaries)
+    last = max(row[6] for row in summaries)
+    result = MeasurementHistory(
+        representation="raw",
+        points=[],
+        sample_count=count,
+        extent=(first.isoformat(), last.isoformat()),
+    )
     conditions = (
         Telemetry.charger_id == charger_id,
         Telemetry.type == telemetry_type,
         Telemetry.value.is_not(None),
         Telemetry.timestamp >= start,
         Telemetry.timestamp <= end,
-    )
-    count, first, last = (
-        await session.execute(
-            select(
-                func.count(),
-                func.min(Telemetry.timestamp),
-                func.max(Telemetry.timestamp),
-            ).where(*conditions)
-        )
-    ).one()
-    if not count:
-        return MeasurementHistory(representation="raw", points=[])
-    result = MeasurementHistory(
-        representation="raw",
-        points=[],
-        sample_count=count,
-        extent=(first.isoformat(), last.isoformat()),
     )
     # Sparse views recover every original timestamp. An explicit averaging
     # window still applies to sparse numeric series.
@@ -102,7 +231,15 @@ async def read_history(
         if view == "raw" and count > columns * 4:
             column_ms = history_interval(span_ms, columns, None)
             result.column_ms = column_ms
-            result.points = await _thinned_readings(session, conditions, column_ms)
+            columns = await _grouped(
+                session,
+                **query,
+                start=start,
+                end=end,
+                interval_ms=column_ms,
+                aggregates=_EXTREMES,
+            )
+            result.points = _thinned_readings(columns)
             return result
         rows = await session.execute(
             select(Telemetry.timestamp, Telemetry.value)
@@ -116,27 +253,9 @@ async def read_history(
         ]
         return result
 
-    interval_ms = history_interval(
-        (end - start).total_seconds() * 1000, buckets, window_ms
-    )
-    width = timedelta(milliseconds=interval_ms)
-    bucket = func.date_bin(width, Telemetry.timestamp, EPOCH)
-    rows = await session.execute(
-        select(
-            bucket.label("bucket"),
-            func.avg(Telemetry.value),
-            func.min(Telemetry.value),
-            func.max(Telemetry.value),
-            func.count(),
-        )
-        .where(*conditions)
-        .group_by(bucket)
-        .order_by(bucket)
-    )
     result.representation = "mean"
     result.interval_ms = interval_ms
-    for time, mean, low, high, size in rows:
-        assert low is not None and high is not None  # Query excludes null readings.
+    for time, mean, low, high, size, _, _ in summaries:
         left, right = max(time, start), min(time + width, end)
         result.points.append(
             MeasurementSummary(
@@ -152,37 +271,18 @@ async def read_history(
     return result
 
 
-async def _thinned_readings(
-    session: AsyncSession, conditions: tuple, column_ms: int
-) -> list[MeasurementBucket]:
+def _thinned_readings(columns) -> list[MeasurementBucket]:
     """Each column's first, last, lowest and highest original reading (M4).
 
     Columns start at the epoch, so the client can tell them apart. Every point is
     a real reading with its own time and value: a line through them covers the
-    same pixels as one through every reading, and no spike is lost. One hashed
-    aggregation finds all four, without sorting the range: arrays compare
-    element by element, so ``[time, value]`` picks by time and ``[value, time]``
-    by value, the earliest reading winning a tie.
+    same pixels as one through every reading, and no spike is lost. Arrays
+    compare element by element, so ``[time, value]`` picks by time and
+    ``[value, time]`` by value, the earliest reading winning a tie; the rollups
+    keep the same four pairs per bucket, so a column sums them exactly.
     """
-    column = func.date_bin(
-        timedelta(milliseconds=column_ms), Telemetry.timestamp, EPOCH
-    )
-    time = cast(func.extract("epoch", Telemetry.timestamp), Float)
-    value = cast(Telemetry.value, Float)
-    rows = await session.execute(
-        select(
-            func.min(array([time, value])),
-            func.max(array([time, value])),
-            func.min(array([value, time])),
-            func.max(array([value, -time])),
-        )
-        .where(*conditions)
-        .group_by(column)
-    )
-    # Each row holds four [time, value] or [value, time] pairs.
-    columns = typing.cast(list[tuple[list[float], ...]], rows.all())
     readings: dict[float, float] = {}
-    for first, last, low, high in columns:
+    for _, first, last, low, high in columns:
         readings[first[0]] = first[1]
         readings[last[0]] = last[1]
         readings[low[1]] = low[0]

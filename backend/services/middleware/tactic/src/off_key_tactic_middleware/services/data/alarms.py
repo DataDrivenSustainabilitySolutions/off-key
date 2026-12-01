@@ -26,6 +26,7 @@ from ...domain import (
 )
 from ...repositories import AnomalyRepository
 from ...repositories.anomaly_filters import AnomalyFilters
+from ...repositories.data import clear_deleted_alarms
 from .alarm_catalogue import AlarmCatalogue
 
 
@@ -153,6 +154,11 @@ class AlarmService:
 
         try:
             await self._repository.delete(anomaly)
+            await self._session.flush()
+            await clear_deleted_alarms(
+                self._session,
+                [(anomaly.service_id, anomaly.charger_id, anomaly.timestamp)],
+            )
             await self._session.commit()
         except Exception as exc:
             await self._session.rollback()

@@ -268,9 +268,12 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
     }, { replace: true });
   };
 
+  // A deleted monitor is no longer listed; its retained scores stay in its run history.
   const evidenceByTelemetry = useMemo(() => {
+    const listed = new Set(monitoringServices.map((service) => service.id));
     const grouped = new Map<string, MonitoringChartEvidence[]>();
     monitoringEvidence.forEach((item) => {
+      if (!listed.has(item.monitor_id)) return;
       item.reading_ids.forEach((readingId) => {
         const readingEvidence = grouped.get(readingId) ?? [];
         readingEvidence.push(item);
@@ -278,7 +281,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
       });
     });
     return grouped;
-  }, [monitoringEvidence]);
+  }, [monitoringEvidence, monitoringServices]);
 
   const serviceByTelemetry = useMemo(() => {
     if (!source.id) return new Map<string, ActiveService>();

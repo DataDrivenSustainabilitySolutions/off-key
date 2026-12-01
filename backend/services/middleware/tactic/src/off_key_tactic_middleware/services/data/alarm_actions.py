@@ -22,7 +22,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...domain import NotFoundError, ValidationError
-from ...repositories.data import ANOMALY_IDENTITY_JOIN, matching_anomalies
+from ...repositories.data import (
+    ANOMALY_IDENTITY_JOIN,
+    clear_deleted_alarms,
+    matching_anomalies,
+)
 from .alarm_catalogue import AlarmCatalogue
 from .catalogue_data import CatalogueDataService
 
@@ -145,15 +149,18 @@ class AlarmActions:
                 .where(ANOMALY_IDENTITY_JOIN, AnomalyIdentity.anomaly_id.in_(ids))
                 .exists()
             )
-            removed = (
-                delete(Anomaly)
-                .where(matches)
-                .returning(Anomaly.timestamp)
-                .cte("removed")
-            )
-            count = (
-                await self.session.execute(select(func.count()).select_from(removed))
-            ).scalar_one()
+            removed = [
+                (row.service_id, row.charger_id, row.timestamp)
+                for row in await self.session.execute(
+                    delete(Anomaly)
+                    .where(matches)
+                    .returning(
+                        Anomaly.service_id, Anomaly.charger_id, Anomaly.timestamp
+                    )
+                )
+            ]
+            count = len(removed)
+            await clear_deleted_alarms(self.session, removed)
             await self.session.execute(
                 update(AlarmDeletion)
                 .where(AlarmDeletion.id == token)

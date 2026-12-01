@@ -111,8 +111,9 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
     return monitoring.services.map(item => ({ id: item.id, name: item.display_name || item.id, color: colors.get(item.id)! }));
   }, [monitoring.services, resolvedTheme]);
   // Raw data shows the reading alone; a monitor's view adds what that monitor recorded.
-  const evidence = useMemo(() => !service && monitors.length ? [] : monitoring.evidence.filter((item) => item.reading_ids.includes(readingId)
-    && (!service || item.monitor_id === service.id)), [monitoring.evidence, service, monitors.length, readingId]);
+  // A deleted monitor has no view, so its retained scores stay in its run history.
+  const evidence = useMemo(() => service ? monitoring.evidence.filter((item) => item.reading_ids.includes(readingId)
+    && item.monitor_id === service.id) : [], [monitoring.evidence, service, readingId]);
   // Raw data carries every monitor's anomalies on the strip; a monitor's view only its own.
   const stripRows = useMemo(() => {
     const results = new Map<string, Array<{ time: number; alarm: boolean }>>();

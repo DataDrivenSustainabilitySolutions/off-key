@@ -151,6 +151,7 @@ async def test_delete_alarm_uses_identity_lookup_and_delete():
     anomaly = SimpleNamespace(
         charger_id="charger-1",
         timestamp=datetime.now(UTC),
+        service_id="",
     )
     repository.get_by_anomaly_id = AsyncMock(return_value=("id-1", anomaly))
     repository.delete = AsyncMock()

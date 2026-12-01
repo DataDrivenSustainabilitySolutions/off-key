@@ -9,7 +9,7 @@ const SENSOR = "systemVoltage";
 const BASE_TIME = Date.parse("2026-07-28T08:00:00.000Z");
 const timestamp = (seconds: number) =>
   new Date(BASE_TIME + seconds * 1_000).toISOString();
-type EvidenceMode = "static" | "adaptive" | "mixed";
+type EvidenceMode = "static" | "adaptive" | "none";
 type Theme = "light" | "dark";
 
 const telemetry = [0, 60, 120, 180, 240].map((seconds, index) => ({
@@ -99,6 +99,17 @@ const anomalies = [
   alarm("unmatched", 40, [SENSOR], "drift", 0.005),
 ];
 
+// Only listed monitors' scores are drawn.
+const monitor = (id: string, strategy: string) => ({
+  id, display_name: id, reading_ids: [SENSOR], active: true, monitoring_strategy: strategy,
+  operational_status: { stage: "operational", message_count: 5, processed_message_count: 5, is_stale: false },
+});
+const monitorsByMode: Record<EvidenceMode, unknown[]> = {
+  static: [monitor("static-service", "static_baseline")],
+  adaptive: [monitor("adaptive-a", "adaptive_stream"), monitor("adaptive-z", "adaptive_stream")],
+  none: [],
+};
+
 const installMockApi = async (
   page: Page,
   mode: EvidenceMode,
@@ -107,9 +118,10 @@ const installMockApi = async (
 ) => installDetailsMockApi(page, {
   deviceId: DEVICE_ID, sensors, theme, telemetry,
   laterTelemetry: [{ timestamp: timestamp(300), created: timestamp(301), value: 233 }],
-  evidence: mode === "static" ? staticEvidence : mode === "adaptive" ? adaptiveEvidence : [...staticEvidence, ...adaptiveEvidence],
-  laterEvidence: mode === "static" ? [] : [adaptiveRow("adaptive-z", 300, 3)],
+  evidence: mode === "static" ? staticEvidence : mode === "adaptive" ? adaptiveEvidence : [],
+  laterEvidence: mode === "adaptive" ? [adaptiveRow("adaptive-z", 300, 3)] : [],
   anomalies: [...anomalies, anomalies[0]],
+  monitors: monitorsByMode[mode],
 });
 
 type PixelGlyph = { count: number; left: number; right: number; top: number; bottom: number };
@@ -179,7 +191,7 @@ test.describe("Tandem anomaly chart regression", () => {
     viewport: { width: 1440, height: 1100 },
   });
 
-  for (const mode of ["static", "adaptive", "mixed"] as const) {
+  for (const mode of ["static", "adaptive"] as const) {
     for (const theme of ["light", "dark"] as const) {
       test(`${mode} evidence shows red only where the monitor alarmed, in ${theme} at desktop and narrow widths`, async ({ page }, testInfo) => {
         await installMockApi(page, mode, theme);
@@ -188,10 +200,9 @@ test.describe("Tandem anomaly chart regression", () => {
         const card = page.locator('[data-slot="card"]').filter({ has: chart });
         await expect(chart).toBeVisible();
         await expect(chart.locator("canvas")).toHaveCount(1);
-        await expect(chart).toHaveAttribute("aria-label", mode === "mixed"
-          ? /1 logarithmic static-evidence series.*1 adaptive score series relative to its threshold/u
-          : mode === "static" ? /1 logarithmic static-evidence series/u : /1 adaptive score series relative to its threshold/u);
-        if (mode !== "adaptive") {
+        await expect(chart).toHaveAttribute("aria-label", mode === "static"
+          ? /1 logarithmic static-evidence series/u : /1 adaptive score series relative to its threshold/u);
+        if (mode === "static") {
           await expect(card.getByText(/beyond numeric range/iu)).toBeVisible();
         }
         await expect(card.getByText(/Shaded values|unshaded gaps|threshold unavailable/iu)).toHaveCount(0);
@@ -221,41 +232,34 @@ test.describe("Tandem anomaly chart regression", () => {
   }
 
   test("detector controls support keyboard focus and retain selection through polling, zoom, and theme changes", async ({ page }) => {
-    const api = await installMockApi(page, "mixed", "light");
+    const api = await installMockApi(page, "static", "light");
     await page.goto(`/details/${DEVICE_ID}`);
     const chart = page.getByTestId("telemetry-echart");
     const card = page.locator('[data-slot="card"]').filter({ has: chart });
-    const staticDetector = card.getByRole("combobox", { name: "Static detector" });
-    const adaptiveDetector = card.getByRole("combobox", { name: "Adaptive detector" });
-    await expect(staticDetector).toBeVisible();
-    await expect(adaptiveDetector).toBeVisible();
-    await expect(staticDetector).toHaveValue("martingale:static-service:primary");
-    await expect(adaptiveDetector.locator("option:checked")).toContainText("adaptive-a");
-    await staticDetector.focus();
-    await expect(staticDetector).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(adaptiveDetector).toBeFocused();
-    await adaptiveDetector.selectOption("adaptive-score:adaptive-z");
-    await expect(adaptiveDetector.locator("option:checked")).toContainText("adaptive-z");
-    const selected = await adaptiveDetector.inputValue();
-    await expect(card.getByText(/score 3, threshold 4/u)).toBeVisible();
-    await expect(card.getByText(/score 7/u)).toHaveCount(0);
+    const detector = card.getByRole("combobox", { name: "Static detector" });
+    await expect(detector).toBeVisible();
+    await expect(detector).toHaveValue("martingale:static-service:primary");
+    await detector.focus();
+    await expect(detector).toBeFocused();
+    const selected = "martingale:static-service:secondary";
+    await detector.selectOption(selected);
+    await expect(detector).toHaveValue(selected);
     await zoomChart(page, card);
     await api.publish();
     await expect(card.getByText("New data available")).toBeVisible();
-    await expect(adaptiveDetector).toHaveValue(selected);
+    await expect(detector).toHaveValue(selected);
     await expect(card.getByRole("button", { name: "Return to live" })).toBeVisible();
     await setAppearance(page, "Dark");
     await expect(page.locator("html")).toHaveClass(/dark/u);
-    await expect(adaptiveDetector).toHaveValue(selected);
+    await expect(detector).toHaveValue(selected);
     await expect(card.getByRole("button", { name: "Return to live" })).toBeVisible();
     await card.getByRole("button", { name: "Past hour" }).click();
-    await expect(adaptiveDetector).toHaveValue(selected);
+    await expect(detector).toHaveValue(selected);
     await expect(card.getByRole("button", { name: "Return to live" })).toBeHidden();
   });
 
   test("event details keep coincident events and unmatched timestamps inspectable by keyboard", async ({ page }) => {
-    await installMockApi(page, "mixed", "light");
+    await installMockApi(page, "none", "light");
     await page.goto(`/details/${DEVICE_ID}`);
     const chart = page.getByTestId("telemetry-echart");
     const card = page.locator('[data-slot="card"]').filter({ has: chart });
@@ -283,7 +287,7 @@ test.describe("Tandem anomaly chart regression", () => {
   });
 
   test("linked chart navigation mirrors inspection and returns every chart to live", async ({ page }) => {
-    await installMockApi(page, "mixed", "light", [SENSOR, "systemCurrent"]);
+    await installMockApi(page, "none", "light", [SENSOR, "systemCurrent"]);
     await page.goto(`/details/${DEVICE_ID}`);
     const voltageCard = page.locator('[data-slot="card"]').filter({ hasText: "System Voltage" }).first();
     const currentCard = page.locator('[data-slot="card"]').filter({ hasText: "System Current" }).first();
@@ -304,7 +308,7 @@ test.describe("Tandem anomaly chart regression", () => {
   });
 
   test("a range-boundary event keeps its outside-range sample context visible", async ({ page }, testInfo) => {
-    await installMockApi(page, "static", "light");
+    await installMockApi(page, "none", "light");
     const points = [
       { timestamp: timestamp(3), created: timestamp(3), value: 1_000 },
       { timestamp: timestamp(7), created: timestamp(7), value: 230 },

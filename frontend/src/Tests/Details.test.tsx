@@ -25,6 +25,7 @@ const mockApiGet = vi.fn<(...args: unknown[]) => Promise<unknown[]>>(() =>
   Promise.resolve([])
 );
 const mockChartAnomalyProps: unknown[][] = [];
+const mockChartEvidenceProps = new Map<string, unknown[]>();
 
 vi.mock("../lib/api-client", () => ({
   apiUtils: { get: (...args: unknown[]) => mockApiGet(...args) },
@@ -41,11 +42,13 @@ vi.mock("../features/charts/DynamicTelemetryChart", () => ({
   default: ({
     telemetryData,
     anomalies,
+    evidence,
     navigationState,
     onNavigationStateChange,
   }: {
     telemetryData: { type: string };
     anomalies: unknown[];
+    evidence: unknown[];
     navigationState: ChartNavigationState;
     onNavigationStateChange: (
       telemetryType: string,
@@ -53,6 +56,7 @@ vi.mock("../features/charts/DynamicTelemetryChart", () => ({
     ) => void;
   }) => {
     mockChartAnomalyProps.push(anomalies);
+    mockChartEvidenceProps.set(telemetryData.type, evidence);
     return (
       <div data-testid="telemetry-chart">
         {telemetryData.type}
@@ -98,6 +102,7 @@ describe("<Details />", () => {
   beforeEach(() => {
     access.dojo = false;
     mockChartAnomalyProps.length = 0;
+    mockChartEvidenceProps.clear();
     mockApiGet.mockResolvedValue([]);
     mockLoadAllTelemetryTypes.mockResolvedValue([
       {
@@ -317,6 +322,19 @@ describe("<Details />", () => {
     expect(
       mockChartAnomalyProps.slice(2).every((value) => value === firstReference),
     ).toBe(true);
+  });
+
+  it("leaves a deleted monitor's scores out of the charts", async () => {
+    const score = (monitor_id: string) => ({ monitor_id, timestamp: "2026-04-14T10:00:00Z", created: "2026-04-14T10:00:00Z",
+      sequence_number: 1, reading_ids: ["controllerCpuUsage"], input_timestamps: { controllerCpuUsage: "2026-04-14T10:00:00Z" },
+      strategy: "adaptive_stream", anomaly_score: 4, threshold: 3, alarm: true, restarted_martingale: null });
+    mockApiGet.mockImplementation((endpoint) => Promise.resolve(
+      String(endpoint).startsWith("/v1/evidence/chart?") ? [score("deleted"), score("listed")]
+        : String(endpoint).startsWith("/v1/monitors") ? [{ id: "listed", active: false, reading_ids: ["controllerCpuUsage"] }]
+          : []));
+    renderDetails();
+    await waitFor(() => expect(mockChartEvidenceProps.get("controllerCpuUsage")).toHaveLength(1));
+    expect(mockChartEvidenceProps.get("controllerCpuUsage")).toEqual([expect.objectContaining({ monitor_id: "listed" })]);
   });
 
   it("shows the empty state when no telemetry is available", async () => {

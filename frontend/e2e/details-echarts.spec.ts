@@ -97,6 +97,20 @@ const adaptiveEvidence = (timestamp: string, sequence: number) =>
     restarted_martingale: null,
     threshold: 5,
   });
+const STATIC_SERVICE = {
+  id: "radar-service-e2e",
+  display_name: "radar-static",
+  reading_ids: ["systemVoltage"],
+  active: true,
+  monitoring_strategy: "static_baseline",
+  operational_status: {
+    stage: "operational",
+    message_count: 3,
+    processed_message_count: 3,
+    is_stale: false,
+  },
+};
+
 const ADAPTIVE_SERVICE = {
   id: "adaptive-delayed",
   display_name: "radar-delayed",
@@ -117,7 +131,7 @@ const installDetailsApi = async (
     telemetryTypes = ["systemVoltage"],
     telemetry = INITIAL_POINTS,
     anomalies = [ANOMALY],
-    services = [] as unknown[],
+    services = [STATIC_SERVICE] as unknown[],
     initialEvidence = STATIC_EVIDENCE,
     delayedEvidence = [] as unknown[],
   } = {},

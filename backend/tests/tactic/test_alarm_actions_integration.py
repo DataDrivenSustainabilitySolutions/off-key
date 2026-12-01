@@ -14,7 +14,9 @@ from off_key_core.db.models import (
 from off_key_core.schemas.alarms import AlarmQuery, AlarmSelection
 from off_key_core.schemas.system import SystemDocument, SystemRuntime, SystemSnapshot
 from off_key_tactic_middleware.domain import NotFoundError, ValidationError
+from off_key_tactic_middleware.repositories import AnomalyRepository
 from off_key_tactic_middleware.services.data.alarm_actions import AlarmActions
+from off_key_tactic_middleware.services.data.alarms import AlarmService
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -241,3 +243,88 @@ async def test_event_detail_uses_exact_monitor_time_and_device_evidence(actions_
         await session.execute(delete(MonitoringEvidence))
         await session.commit()
         assert (await actions.detail(event_id, CATALOGUE)).evidence is None
+
+
+def evidence(time, sequence, *, monitor="monitor-a", device="busy", alarm=True):
+    return MonitoringEvidence(
+        service_id=monitor,
+        timestamp=time,
+        sequence_number=sequence,
+        charger_id=device,
+        sensor_set=["temperature"],
+        input_timestamps={"temperature": time.isoformat()},
+        strategy="static_baseline",
+        p_value=0.0001,
+        threshold=100,
+        alarm=alarm,
+    )
+
+
+async def alarmed(session) -> set[tuple[str, str, datetime]]:
+    rows = await session.execute(
+        select(
+            MonitoringEvidence.service_id,
+            MonitoringEvidence.charger_id,
+            MonitoringEvidence.timestamp,
+        ).where(MonitoringEvidence.alarm.is_(True))
+    )
+    return {tuple(row) for row in rows}
+
+
+async def alarm_id(session, time, key, *, monitor="monitor-a", device="busy"):
+    return await session.scalar(
+        select(AnomalyIdentity.anomaly_id).where(
+            AnomalyIdentity.charger_id == device,
+            AnomalyIdentity.timestamp == time,
+            AnomalyIdentity.telemetry_type == key,
+            AnomalyIdentity.service_id == monitor,
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_deleting_an_alarm_clears_its_monitor_result_once_none_remains(
+    actions_db,
+):
+    sessions, at = actions_db
+    earlier = at - timedelta(seconds=1)
+    async with sessions() as session:
+        session.add_all(
+            [
+                evidence(at, 1),
+                evidence(earlier, 2),
+                evidence(at, 3, monitor="adaptive"),
+                evidence(at, 4, device="quiet"),
+            ]
+        )
+        await session.commit()
+        actions = AlarmActions(session)
+
+        # Two of the three alarms at `at` remain, so the result still alarms.
+        preview = await actions.preview(
+            AlarmSelection(alarm_ids=[await alarm_id(session, at, "temperature")]),
+            CATALOGUE,
+        )
+        assert await actions.delete(preview.token) == 1
+        assert ("monitor-a", "busy", at) in await alarmed(session)
+
+        preview = await actions.preview(
+            AlarmSelection(
+                alarm_ids=[
+                    await alarm_id(session, at, "pressure"),
+                    await alarm_id(session, at, "__multivariate__"),
+                    await alarm_id(session, earlier, "temperature"),
+                ]
+            ),
+            CATALOGUE,
+        )
+        assert await actions.delete(preview.token) == 3
+        assert await alarmed(session) == {
+            ("adaptive", "busy", at),
+            ("monitor-a", "quiet", at),
+        }
+
+        await AlarmService(session, AnomalyRepository(session)).delete_alarm(
+            alarm_id=await alarm_id(session, at, "temperature", device="quiet")
+        )
+        assert await alarmed(session) == {("adaptive", "busy", at)}

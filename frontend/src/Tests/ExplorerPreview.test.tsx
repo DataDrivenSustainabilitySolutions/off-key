@@ -212,6 +212,19 @@ describe("workspace chart navigation and monitoring", () => {
     expect(screen.getByRole("button", { name: "Reset zoom" })).toBeTruthy();
   });
 
+  it("leaves a deleted monitor's scores out once no monitor watches the reading", () => {
+    const time = new Date(NOW).toISOString();
+    vi.mocked(useReadingMonitoring).mockReturnValue({ binding: { readingId: "temperature" }, error: "", services: [], anomalies: [],
+      telemetry: [{ timestamp: time, value: 22 }],
+      evidence: [{ monitor_id: "deleted", created: time, timestamp: time, sequence_number: 1, input_timestamps: { temperature: time },
+        reading_ids: ["temperature"], strategy: "adaptive_stream", anomaly_score: 4, threshold: 3, alarm: true, restarted_martingale: null }],
+    });
+    render(<ExplorerHistoryChart stream={system.readings[0]!} connection={system.brokers[0]} />);
+    const series = lastChartProps().option.series as Array<{ id?: string }>;
+    expect(series.some(item => item.id === "adaptive-score:deleted")).toBe(false);
+    expect(lastChartProps().option.grid).toHaveLength(1);
+  });
+
   it("draws stored history before collected values, and asks for the chosen span and inspected window", () => {
     const day = 86_400_000;
     const stored = [{ timestamp: new Date(NOW - 3 * day).toISOString(), value: 10 }, { timestamp: new Date(NOW - 60_000).toISOString(), value: 11 }];

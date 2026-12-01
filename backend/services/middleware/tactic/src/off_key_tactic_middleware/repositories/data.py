@@ -33,6 +33,7 @@ from sqlalchemy import (
     select,
     true,
     tuple_,
+    update,
 )
 from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.engine import Row
@@ -47,6 +48,48 @@ ANOMALY_IDENTITY_JOIN = and_(
     Anomaly.telemetry_type == AnomalyIdentity.telemetry_type,
     Anomaly.service_id == AnomalyIdentity.service_id,
 )
+
+
+AlarmKey = tuple[str, str, datetime]
+
+
+async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -> None:
+    """Clear the alarm flag on monitor results whose alarms were all deleted.
+
+    Charts draw a monitor's alarm spans from its results, so a deleted alarm
+    would otherwise stay red there. `removed` holds the deleted alarms'
+    (monitor, entity, time).
+    """
+    keys = sorted({key for key in removed if key[0]})
+    if not keys:
+        return
+    services, entities, times = (list(column) for column in zip(*keys, strict=True))
+    deleted = select(
+        func.unnest(array(services, type_=Text)).label("service_id"),
+        func.unnest(array(entities, type_=Text)).label("charger_id"),
+        func.unnest(array(times)).label("timestamp"),
+    ).subquery()
+    remaining = (
+        select(1)
+        .where(
+            Anomaly.service_id == MonitoringEvidence.service_id,
+            Anomaly.charger_id == MonitoringEvidence.charger_id,
+            Anomaly.timestamp == MonitoringEvidence.timestamp,
+        )
+        .exists()
+    )
+    await session.execute(
+        update(MonitoringEvidence)
+        .where(
+            MonitoringEvidence.alarm.is_(True),
+            MonitoringEvidence.service_id == deleted.c.service_id,
+            MonitoringEvidence.charger_id == deleted.c.charger_id,
+            MonitoringEvidence.timestamp == deleted.c.timestamp,
+            ~remaining,
+        )
+        .values(alarm=False)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def _has_sensor_set() -> ColumnElement[bool]:

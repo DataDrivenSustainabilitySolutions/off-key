@@ -105,7 +105,9 @@ Use this page when mapping API behaviour to persisted entities and relationships
 - Deletion previews (`alarm_deletions`) each freeze
   the matching event IDs for ten minutes, so new arrivals cannot widen a reviewed
   selection. A successful deletion clears the IDs and retains its result for
-  retries; subsequent previews remove expired records.
+  retries; subsequent previews remove expired records. Deleting a monitor's
+  alarm also clears `alarm` on its evidence at that time once none of that
+  monitor's alarms there remain, so charts stop drawing the alarm.
 - Monitor alarms carry their originating `service_id`, so independent monitors can
   report multivariate alarms for the same entity and timestamp. Retrying one
   monitor's result remains idempotent. The API returns this ID for exact chart

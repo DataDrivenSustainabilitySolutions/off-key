@@ -21,6 +21,7 @@ from off_key_core.schemas.devices import MeasurementHistory
 from off_key_core.schemas.user import normalize_email
 from sqlalchemy import (
     ColumnElement,
+    DateTime,
     Text,
     and_,
     case,
@@ -28,6 +29,7 @@ from sqlalchemy import (
     distinct,
     false,
     func,
+    literal,
     not_,
     or_,
     select,
@@ -35,7 +37,7 @@ from sqlalchemy import (
     tuple_,
     update,
 )
-from sqlalchemy.dialects.postgresql import array, insert
+from sqlalchemy.dialects.postgresql import ARRAY, array, insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,9 +67,9 @@ async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -
         return
     services, entities, times = (list(column) for column in zip(*keys, strict=True))
     deleted = select(
-        func.unnest(array(services, type_=Text)).label("service_id"),
-        func.unnest(array(entities, type_=Text)).label("charger_id"),
-        func.unnest(array(times)).label("timestamp"),
+        func.unnest(literal(services, ARRAY(Text))).label("service_id"),
+        func.unnest(literal(entities, ARRAY(Text))).label("charger_id"),
+        func.unnest(literal(times, ARRAY(DateTime(timezone=True)))).label("timestamp"),
     ).subquery()
     remaining = (
         select(1)

@@ -15,6 +15,7 @@ from off_key_core.schemas.alarms import AlarmQuery, AlarmSelection
 from off_key_core.schemas.system import SystemDocument, SystemRuntime, SystemSnapshot
 from off_key_tactic_middleware.domain import NotFoundError, ValidationError
 from off_key_tactic_middleware.repositories import AnomalyRepository
+from off_key_tactic_middleware.repositories.data import clear_deleted_alarms
 from off_key_tactic_middleware.services.data.alarm_actions import AlarmActions
 from off_key_tactic_middleware.services.data.alarms import AlarmService
 from sqlalchemy import delete, func, select, update
@@ -298,6 +299,7 @@ async def test_deleting_an_alarm_clears_its_monitor_result_once_none_remains(
             ]
         )
         await session.commit()
+        written = await session.scalar(select(func.max(MonitoringEvidence.created)))
         actions = AlarmActions(session)
 
         # Two of the three alarms at `at` remain, so the result still alarms.
@@ -328,3 +330,26 @@ async def test_deleting_an_alarm_clears_its_monitor_result_once_none_remains(
             alarm_id=await alarm_id(session, at, "temperature", device="quiet")
         )
         assert await alarmed(session) == {("adaptive", "busy", at)}
+
+        # Open charts read forward from the newest cursor they saw, so a cleared
+        # result moves past it.
+        moved = await session.execute(
+            select(
+                MonitoringEvidence.service_id,
+                MonitoringEvidence.charger_id,
+                MonitoringEvidence.timestamp,
+            ).where(MonitoringEvidence.created > written)
+        )
+        assert set(moved.tuples()) == {
+            ("monitor-a", "busy", at),
+            ("monitor-a", "busy", earlier),
+            ("monitor-a", "quiet", at),
+        }
+
+
+@pytest.mark.asyncio
+async def test_clearing_results_binds_each_key_column_once(actions_db):
+    sessions, at = actions_db
+    removed = [("monitor-a", "busy", at - timedelta(seconds=n)) for n in range(11_000)]
+    async with sessions() as session:
+        await clear_deleted_alarms(session, removed)

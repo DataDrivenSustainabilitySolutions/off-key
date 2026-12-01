@@ -1,5 +1,5 @@
--- A transaction timestamp is not a commit cursor. Every evidence INSERT
--- reserves a monotonic watermark while holding this singleton row through
+-- A transaction timestamp is not a commit cursor. Every evidence INSERT, and
+-- every change of a result's alarm flag, reserves a monotonic watermark while holding this singleton row through
 -- commit. Later writers wait, including transactions that began earlier.
 CREATE TABLE IF NOT EXISTS monitoring_evidence_clock (
     id integer PRIMARY KEY,
@@ -33,9 +33,9 @@ END;
 $$ LANGUAGE plpgsql;
 -- statement
 CREATE OR REPLACE TRIGGER trg_evidence_reserve_time
-BEFORE INSERT ON monitoring_evidence FOR EACH STATEMENT
+BEFORE INSERT OR UPDATE OF alarm ON monitoring_evidence FOR EACH STATEMENT
 EXECUTE FUNCTION off_key_reserve_evidence_time();
 -- statement
 CREATE OR REPLACE TRIGGER trg_evidence_stamp
-BEFORE INSERT ON monitoring_evidence FOR EACH ROW
+BEFORE INSERT OR UPDATE OF alarm ON monitoring_evidence FOR EACH ROW
 EXECUTE FUNCTION off_key_stamp_evidence();

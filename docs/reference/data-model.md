@@ -29,7 +29,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `member_favorites` | `(user_id, kind, item_id)` | Catalogue devices, catalogue readings and monitors each member starred |
 | `anomalies` | `(charger_id, timestamp, telemetry_type, service_id)` | Detected anomaly events and contributing sensor set |
 | `monitoring_evidence` | `(service_id, timestamp, sequence_number)` | Per-inference strategy evidence used by charts and alarms |
-| `monitoring_evidence_clock` | `id = 1` | Durable watermark serializing evidence creation times through commit, so forward cursors cannot skip late commits |
+| `monitoring_evidence_clock` | `id = 1` | Durable watermark serializing evidence creation times, and alarm changes on evidence, through commit, so forward cursors cannot skip late commits |
 | `anomaly_identity` | `anomaly_id` | Stable identifier mapped to an anomaly composite key |
 | `alarm_deletions` | `id` | Short-lived exact event selections and committed counts for confirmed, retryable bulk deletion |
 | `remembered_sessions` | `token_hash` | Rotating remember-me refresh tokens grouped by session family |
@@ -107,7 +107,8 @@ Use this page when mapping API behaviour to persisted entities and relationships
   selection. A successful deletion clears the IDs and retains its result for
   retries; subsequent previews remove expired records. Deleting a monitor's
   alarm also clears `alarm` on its evidence at that time once none of that
-  monitor's alarms there remain, so charts stop drawing the alarm.
+  monitor's alarms there remain, so charts stop drawing the alarm. That change
+  takes a new creation time from the watermark, so open charts read it again.
 - Monitor alarms carry their originating `service_id`, so independent monitors can
   report multivariate alarms for the same entity and timestamp. Retrying one
   monitor's result remains idempotent. The API returns this ID for exact chart

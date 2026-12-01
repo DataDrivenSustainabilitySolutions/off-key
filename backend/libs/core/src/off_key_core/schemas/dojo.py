@@ -2123,3 +2123,171 @@ class ExperimentFront(DojoModel):
     front: list[str] = Field(description="The arms of rank 1.")
     complete: bool
     metrics: list[str]
+
+
+# Investigations: a question, the evidence for an answer, and a member's review.
+
+MAX_INVESTIGATION_ENTRIES = 500
+InvestigationStatus = Literal["open", "concluded", "accepted", "questioned", "rejected"]
+EntryKind = Literal["protocol", "note", "evidence", "case", "conclusion", "review"]
+CaseReading = Literal["supports", "contradicts", "unclear"]
+ReviewVerdict = Literal["accept", "question", "reject"]
+_ENTRY_FIELDS: dict[str, set[str]] = {
+    "protocol": set(),
+    "note": set(),
+    "evidence": {"experiment_id", "study_id", "run_id", "objectives", "metric"},
+    "case": {"run_id", "start_at", "end_at", "reading"},
+    "conclusion": {"proposal_id"},
+    "review": {"verdict"},
+}
+
+
+class InvestigationCreate(DojoModel):
+    """Open an investigation: a question to answer with evidence, for review.
+
+    The answer may be a number, a trade-off or a changed method; what the
+    investigation keeps is how it was reached.
+    """
+
+    question: str = Field(min_length=1, max_length=300)
+    context: str = Field(
+        default="",
+        max_length=4000,
+        description="Why the question matters and what is known already.",
+    )
+
+
+class EntryCreate(DojoModel):
+    """Add to an investigation's record. Entries are never edited or removed.
+
+    - ``protocol``: what will be measured and how, before the evidence.
+    - ``note``: reasoning, a dead end, a change of plan.
+    - ``evidence``: what one experiment, study or run shows. With
+      ``objectives`` an experiment is drawn as its front, with ``metric`` as
+      its table on that metric.
+    - ``case``: a window of a run and what was seen there, with whether it
+      ``supports`` or ``contradicts`` the answer, or is ``unclear``.
+    - ``conclusion``: the answer, optionally the pipeline proposal that
+      carries a changed method. A later conclusion replaces an earlier one.
+    - ``review``: a member's verdict on the latest conclusion.
+    """
+
+    kind: EntryKind
+    text: str = Field(min_length=1, max_length=8000)
+    experiment_id: str | None = None
+    study_id: str | None = None
+    run_id: str | None = None
+    objectives: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_FRONT_METRICS,
+        description="Evidence on an experiment: <metric>:max or :min, two or more.",
+    )
+    metric: str | None = Field(default=None, pattern=r"^[a-z_.]+$")
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    reading: CaseReading | None = None
+    proposal_id: str | None = None
+    verdict: ReviewVerdict | None = None
+
+    @model_validator(mode="after")
+    def shape(self):
+        given = {
+            name
+            for name in EntryCreate.model_fields
+            if name not in {"kind", "text"} and getattr(self, name) not in (None, [])
+        }
+        extra = given - _ENTRY_FIELDS[self.kind]
+        if extra:
+            raise ValueError(f"A {self.kind} takes no {', '.join(sorted(extra))}")
+        if self.kind == "evidence":
+            self._evidence()
+        if self.kind == "case":
+            self._case()
+        if self.kind == "review" and self.verdict is None:
+            raise ValueError("A review accepts, questions or rejects")
+        return self
+
+    def _evidence(self) -> None:
+        cited = [self.experiment_id, self.study_id, self.run_id]
+        if sum(item is not None for item in cited) != 1:
+            raise ValueError("Evidence cites one experiment, study or run")
+        if (self.objectives or self.metric) and self.experiment_id is None:
+            raise ValueError("Objectives and a metric belong to an experiment")
+        if self.objectives and self.metric:
+            raise ValueError("Give objectives or a metric, not both")
+        if len(self.objectives) == 1:
+            raise ValueError("A front needs two objectives or more")
+        for item in self.objectives:
+            if not OBJECTIVE.match(item):
+                raise ValueError(f"{item!r} is no objective: use <metric>:max or :min")
+
+    def _case(self) -> None:
+        if self.run_id is None or self.start_at is None or self.end_at is None:
+            raise ValueError("A case names a run, a start and an end")
+        if self.end_at <= self.start_at:
+            raise ValueError("A case ends after it starts")
+        if self.reading is None:
+            raise ValueError(
+                "Say whether the case supports or contradicts the answer, or is unclear"
+            )
+
+
+class InvestigationEntry(DojoModel):
+    id: str
+    position: int = Field(description="1 for the first entry, in the order written.")
+    kind: EntryKind
+    text: str
+    experiment_id: str | None = None
+    study_id: str | None = None
+    run_id: str | None = None
+    objectives: list[str] = Field(default_factory=list)
+    metric: str | None = None
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    reading: CaseReading | None = None
+    proposal_id: str | None = None
+    verdict: ReviewVerdict | None = None
+    dataset_id: str | None = Field(
+        default=None, description="A case's or a cited run's dataset."
+    )
+    missing: bool = Field(
+        default=False,
+        description="What the entry cites was deleted after it was written.",
+    )
+    author: str = Field(description="The member's email or the agent key's name.")
+    by_agent: bool
+    created_at: datetime
+
+
+class InvestigationSummary(DojoModel):
+    id: str
+    question: str
+    status: InvestigationStatus = Field(
+        description="open until a conclusion; concluded while it waits for a "
+        "review; then the verdict of the latest review."
+    )
+    entries: dict[str, int] = Field(description="Entries by kind.")
+    created_by: int | None
+    created_by_agent: str | None = None
+    created_at: datetime
+    updated_at: datetime = Field(description="When the latest entry was written.")
+
+
+class InvestigationView(InvestigationSummary):
+    context: str
+    record: list[InvestigationEntry]
+
+
+class InvestigationListQuery(DojoModel):
+    limit: int = Field(default=25, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+    mine: bool = Field(
+        default=False,
+        description="Only what the caller made: a key's own, or the member's own.",
+    )
+    status: InvestigationStatus | None = None
+
+
+class InvestigationListPage(DojoModel):
+    items: list[InvestigationSummary]
+    next_offset: int | None

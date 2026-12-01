@@ -175,35 +175,40 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 - **Learning policy**: a design can choose whether its detectors learn from
   alarms (experimental), so a run can test whether a monitor learns a fault as
   normal.
-- **Agents** reach datasets, runs, suites, studies and experiments with an
-  agent key, over REST or the MCP tools (`test_design`, `get_test`,
-  `create_suite`, `run_study`, `get_study`, `run_experiment`,
-  `get_experiment`).
+- **Investigations** keep how a question was answered
+  (`off_key_tactic_middleware/services/dojo/investigations.py`): the question
+  and what was known, then a record that is only ever added to. A protocol
+  says what will be measured; evidence cites one experiment, study or run,
+  drawn as its front or table; a case is a window of a run and whether it
+  supports or contradicts the answer, drawn with the run's values, labels and
+  alarms; a conclusion may name the pipeline proposal that changes the method;
+  and a member accepts, questions or rejects it. Any key adds to any
+  investigation, so one agent can check another; only who opened it concludes
+  it, only a member reviews it, and a key cannot delete a run an
+  investigation cites. The page marks a protocol written after the first
+  evidence. It keeps the contracts: it cites the platform's own runs and
+  experiments rather than copying results, and a member reviews it in the web
+  app.
+- **Agents** reach datasets, runs, suites, studies, experiments and
+  investigations with an agent key, over REST or the MCP tools
+  (`test_design`, `get_test`, `create_suite`, `run_study`, `get_study`,
+  `run_experiment`, `get_experiment`, `investigate`, `get_investigation`).
 
 ## What is missing
 
 In the order they are planned:
 
-1. **Investigations**: a question, the experiments and runs it cites as
-   evidence, annotated cases (a window of a run with what a person or agent
-   saw there), qualitative judgements, and the method change it proposes, on
-   a page a member reviews.
-2. **Agent-written steps**: the sandbox and the step contract's tests behind
+1. **Agent-written steps**: the sandbox and the step contract's tests behind
    the experimental and candidate rungs of the ladder, so an agent can bring
    any primitive it needs, such as a comparison method the catalog lacks.
-3. **Integrity of evaluation**: the held-back data as an access rule beyond
+2. **Integrity of evaluation**: the held-back data as an access rule beyond
    test suites, protocols committed before a candidate runs, and an
    append-only log of attempts.
-4. **Ground truth from members**: operator answers and confirmed incidents as
+3. **Ground truth from members**: operator answers and confirmed incidents as
    labels, and a written objective per member that protocols can read.
-5. **Experiments in the web app**: starting one there, not only through agents
+4. **Experiments in the web app**: starting one there, not only through agents
    and the API.
-6. **Reviewing findings**: a page per finding that shows the question, the
-   committed protocol, the attempts, the evidence and a plain summary, where a
-   member accepts, questions or rejects it, and an inbox of findings waiting
-   for review. More of an experiment drawn as charts: each arm's mean and
-   spread per suite, and the paired differences against the baseline.
-7. **MCP gaps**: calibration comparison, study comparison, run cancel and
+5. **MCP gaps**: calibration comparison, study comparison, run cancel and
    benchmark import as tools, and dataset export to move recordings between
    stacks.
 

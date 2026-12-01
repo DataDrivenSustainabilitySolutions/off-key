@@ -230,6 +230,21 @@ export type DojoDeletionResult = {
 
 export type DojoModel = Record<string, unknown>;
 
+export type EntryCreate = {
+  kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
+  text: string;
+  experiment_id?: string | null;
+  study_id?: string | null;
+  run_id?: string | null;
+  objectives?: Array<string>;
+  metric?: string | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  reading?: "supports" | "contradicts" | "unclear" | null;
+  proposal_id?: string | null;
+  verdict?: "accept" | "question" | "reject" | null;
+};
+
 export type ExperimentArm = {
   name: string;
   design: string;
@@ -407,6 +422,69 @@ export type FrontPoint = {
   violations: Array<string>;
   rank: number | null;
   dominated_by: Array<string>;
+};
+
+export type InvestigationCreate = {
+  question: string;
+  context?: string;
+};
+
+export type InvestigationEntry = {
+  id: string;
+  position: number;
+  kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
+  text: string;
+  experiment_id?: string | null;
+  study_id?: string | null;
+  run_id?: string | null;
+  objectives?: Array<string>;
+  metric?: string | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  reading?: "supports" | "contradicts" | "unclear" | null;
+  proposal_id?: string | null;
+  verdict?: "accept" | "question" | "reject" | null;
+  dataset_id?: string | null;
+  missing?: boolean;
+  author: string;
+  by_agent: boolean;
+  created_at: string;
+};
+
+export type InvestigationListPage = {
+  items: Array<InvestigationSummary>;
+  next_offset: number | null;
+};
+
+export type InvestigationListQuery = {
+  limit?: number;
+  offset?: number;
+  mine?: boolean;
+  status?: "open" | "concluded" | "accepted" | "questioned" | "rejected" | null;
+};
+
+export type InvestigationSummary = {
+  id: string;
+  question: string;
+  status: "open" | "concluded" | "accepted" | "questioned" | "rejected";
+  entries: Record<string, number>;
+  created_by: number | null;
+  created_by_agent?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InvestigationView = {
+  id: string;
+  question: string;
+  status: "open" | "concluded" | "accepted" | "questioned" | "rejected";
+  entries: Record<string, number>;
+  created_by: number | null;
+  created_by_agent?: string | null;
+  created_at: string;
+  updated_at: string;
+  context: string;
+  record: Array<InvestigationEntry>;
 };
 
 export type LabelBatch = {

@@ -17,7 +17,7 @@ vi.mock("@/features/charts/EChart", () => ({
 }));
 vi.mock("@/features/workspace/SelectedSourceBar", () => ({ SelectedSourceBar: () => null }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
-  datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), experiment: vi.fn(), experimentTable: vi.fn(), experimentFront: vi.fn(),
+  datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), experiment: vi.fn(), experimentTable: vi.fn(), experimentFront: vi.fn(),
   experimentCsv: vi.fn(), cancelExperiment: vi.fn(), deleteExperiment: vi.fn(),
 } }));
 
@@ -65,6 +65,7 @@ beforeEach(() => {
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [summary], next_offset: null });
+  vi.mocked(dojoApi.investigations).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiment).mockResolvedValue(view);
   vi.mocked(dojoApi.experimentTable).mockImplementation(async (_id, query) => table(query.baseline ?? ARMS[0]!));
   vi.mocked(dojoApi.experimentFront).mockImplementation(async (_id, objectives) => ({ ...FRONT,

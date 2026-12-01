@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...config.config import get_tactic_settings
 from ...domain import ForbiddenError, ValidationError
 from ..pipelines import history
+from .ended_monitors import EndedData, EndedMonitors
 from .monitor_intent import mark_deleting, purge_service_rows, retire_workload
 from .radar_environment import (
     build_radar_config_fingerprint,
@@ -521,6 +522,12 @@ class RadarOrchestrationService:
             return False
 
         return await self.retire_service(service)
+
+    async def delete_and_erase(self, service_id: str) -> EndedData | None:
+        """Delete a monitor, then erase what it left behind; None if not found."""
+        if not await self.delete_radar_service(service_id):
+            return None
+        return await EndedMonitors(self.session).erase(service_id)
 
     async def _cancel_pipeline_activations(self, service_id: str) -> bool:
         affected = [

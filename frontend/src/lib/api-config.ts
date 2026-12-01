@@ -79,6 +79,10 @@ export const API_CONFIG = {
       LIST: '/v1/monitors',
       OVERVIEW: '/v1/monitors/overview',
       ITEM: (monitorId: string) => `/v1/monitors/${encodeURIComponent(monitorId)}`,
+      /** Stopped or deleted monitors, most recently ended first. */
+      ENDED: '/v1/monitors/ended',
+      /** What erasing an ended monitor removes; DELETE erases it. */
+      DATA: (monitorId: string) => `/v1/monitors/${encodeURIComponent(monitorId)}/data`,
       STOP: (monitorId: string) => `/v1/monitors/${encodeURIComponent(monitorId)}/stop`,
       /** The newest observations of a monitor that alarmed, muted or not. */
       ALARMS: (monitorId: string, readingIds: readonly string[]) => {

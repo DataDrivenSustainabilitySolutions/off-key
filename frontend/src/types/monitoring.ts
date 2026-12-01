@@ -134,6 +134,8 @@ export interface ActiveService {
   alarms_24h?: number;
   /** When the monitor last raised an alarm; null when none in the last 30 days. */
   last_alarm_at?: string | null;
+  /** When a stopped or deleted monitor's last run ended; its results and alarms stay until erased. */
+  ended_at?: string | null;
 }
 
 /**

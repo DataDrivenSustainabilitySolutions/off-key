@@ -36,6 +36,7 @@
 .ex-shell .mn-favourite { color: var(--ex-muted); }
 .ex-shell .mn-favourite[aria-pressed="true"] { color: var(--ex-accent); }
 .mn-favourite[aria-pressed="true"] svg { fill: var(--ex-active); }
+.mn-erase-choice { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ex-ink); }
 .mn-mobile-scope { display: none !important; }
 .mn-loading { font-size: var(--text-caption); color: var(--ex-muted); margin: 15px 0 0; }
 .mn-empty { padding: 48px 0 24px; border-top: 1px solid var(--ex-line); }

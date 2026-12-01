@@ -303,8 +303,11 @@ here; changes need `manage_monitors`.
 | `GET` | `/monitors/overview` | What the Monitoring page loads: every monitor, whether designs may be edited, and the selected monitor's pipeline state | Optional `selected_monitor_id` |
 | `GET` | `/monitors/{monitor_id}` | One monitor with the configuration it was started with | Path: `monitor_id` |
 | `PATCH` | `/monitors/{monitor_id}` | Rename a monitor | Body: `display_name` |
-| `POST` | `/monitors/{monitor_id}/stop` | Stop a monitor and remove its workload; it stays listed as stopped | Path: `monitor_id` |
-| `DELETE` | `/monitors/{monitor_id}` | Delete a monitor and its workload; 204, its alarms stay | Path: `monitor_id` |
+| `POST` | `/monitors/{monitor_id}/stop` | Stop a monitor and remove its workload; it moves to `/monitors/ended` with its results and alarms | Path: `monitor_id` |
+| `DELETE` | `/monitors/{monitor_id}` | Delete a monitor and its workload; 204. It moves to `/monitors/ended` with its results and alarms, unless `erase` is set | Optional `erase` |
+| `GET` | `/monitors/ended` | Stopped or deleted monitors, most recently ended first, with `ended_at`. A monitor that was replaced lives on in its successor and is not listed | `limit` (at most 200) |
+| `GET` | `/monitors/{monitor_id}/data` | What erasing an ended monitor removes: `alarms`, `results` and `runs` (its last run and every run it replaced); 404 for no ended monitor, 409 while it runs | Path: `monitor_id` |
+| `DELETE` | `/monitors/{monitor_id}/data` | Erase an ended monitor's results, alarms, runs and history, and answer with the counts erased; 404 for no ended monitor, 409 while it runs | Path: `monitor_id` |
 | `GET` | `/monitors/{monitor_id}/pipeline` | The design a monitor runs, its current run, recent history and validation | Optional `selected_node_id` |
 | `GET` | `/monitors/{monitor_id}/pipeline/history` | Earlier runs it replaced, newest first; the next page is the history of `next_monitor_id` | `limit` |
 | `GET` | `/monitors/{monitor_id}/pipeline/timeline` | The run's lifecycle events, oldest first, and how it ended | Path: `monitor_id` |

@@ -219,8 +219,15 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await page.screenshot({ path: testInfo.outputPath("monitoring-shared-workspace.png") });
     await page.getByRole("button", { name: "Monitor actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Stop and remove monitor", exact: true }).click();
-    await page.getByRole("dialog", { name: "Stop and remove monitor?", exact: true }).getByRole("button", { name: "Remove monitor", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "No monitors", exact: true })).toBeVisible();
+    const remove = page.getByRole("dialog", { name: "Stop and remove monitor?", exact: true });
+    await remove.getByRole("checkbox", { name: "Also erase its results and anomalies now", exact: true }).check();
+    await remove.getByRole("button", { name: "Remove and erase", exact: true }).click();
+    await expect(remove).toBeHidden();
+    // Earlier journeys leave their removed monitors under Ended; this one erased its own.
+    const ended = await (await api.get("/api/v1/monitors/ended", { headers })).json() as Array<{ id: string }>;
+    expect(ended.map(item => item.id)).not.toContain(serviceId);
+    const kept = await (await api.get(`/api/v1/evidence?reading_id=${encodeURIComponent(stream.id)}`, { headers })).json() as Array<{ monitor_id: string }>;
+    expect(kept.filter(row => row.monitor_id === serviceId)).toHaveLength(0);
     serviceId = undefined;
   } finally {
     await publisher?.endAsync();

@@ -6,6 +6,8 @@ from off_key_core.db.models import Agent, User
 from off_key_core.schemas.pipelines import (
     MAX_RATIONALE_TEXT,
     ComponentField,
+    EndedMonitor,
+    EndedMonitorData,
     MonitorDetail,
     MonitorSummary,
 )
@@ -15,12 +17,20 @@ from off_key_core.schemas.radar import (
     RadarServiceLabel,
 )
 from off_key_tactic_middleware.models.catalog import available_models
+from off_key_tactic_middleware.services.orchestration.ended_monitors import (
+    MAX_ENDED,
+    EndedMonitors,
+)
 from off_key_tactic_middleware.services.orchestration.radar import (
     RadarOrchestrationService,
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...providers import get_form_monitor_starter, get_radar_orchestration_service
+from ...providers import (
+    get_ended_monitors,
+    get_form_monitor_starter,
+    get_radar_orchestration_service,
+)
 from ..access import current_caller
 from ..errors import DomainErrorRoute
 from ..rate_limiter import limiter
@@ -118,6 +128,21 @@ async def list_monitors(
     return await service.list_radar_services(active)
 
 
+@router.get("/ended", response_model=list[EndedMonitor], openapi_extra=OPEN_TO_AGENTS)
+@shared_limit_fetch
+async def list_ended_monitors(
+    request: Request,
+    limit: int = Query(default=MAX_ENDED, ge=1, le=MAX_ENDED),
+    ended: EndedMonitors = Depends(get_ended_monitors),
+):
+    """Monitors that were stopped or deleted, the most recently ended first.
+
+    Their results and alarms stay until retention removes them or they are
+    erased with `DELETE /monitors/{monitor_id}/data`.
+    """
+    return await ended.recent(limit)
+
+
 @router.post("", response_model=MonitorStarted, status_code=202)
 @shared_limit_execute
 async def create_monitor(
@@ -196,7 +221,7 @@ async def stop_monitor(
 ):
     """Stop a monitor and remove its workload. Needs `manage_monitors`.
 
-    The monitor stays listed as stopped and its alarms stay in Reporting. A
+    It moves to the ended monitors with its results and alarms. A
     key that may start monitors stops the shadow monitors it started, with a
     `note` on why.
     """
@@ -215,17 +240,49 @@ async def stop_monitor(
 async def delete_monitor(
     request: Request,
     monitor_id: str,
+    erase: bool = Query(
+        default=False, description="Also erase its results, alarms and runs."
+    ),
     service: RadarOrchestrationService = Depends(get_radar_orchestration_service),
 ):
     """Stop a monitor and delete it, releasing its readings. Needs `manage_monitors`.
 
-    Its alarms stay in Reporting.
+    Its results and alarms stay, and it is listed under `/monitors/ended`,
+    unless `erase` is set.
     """
-    if not await service.delete_radar_service(monitor_id):
+    deleted = (
+        await service.delete_and_erase(monitor_id)
+        if erase
+        else await service.delete_radar_service(monitor_id)
+    )
+    if not deleted:
         raise HTTPException(
             404, f"RADAR service '{monitor_id}' not found or could not be deleted"
         )
     return Response(status_code=204)
+
+
+@router.get("/{monitor_id}/data", response_model=EndedMonitorData)
+@shared_limit_fetch
+async def ended_monitor_data(
+    request: Request,
+    monitor_id: str,
+    ended: EndedMonitors = Depends(get_ended_monitors),
+):
+    """What erasing an ended monitor would remove. 409 while it still runs."""
+    return await ended.data(monitor_id)
+
+
+@router.delete("/{monitor_id}/data", response_model=EndedMonitorData)
+@shared_limit_execute
+async def erase_ended_monitor(
+    request: Request,
+    monitor_id: str,
+    ended: EndedMonitors = Depends(get_ended_monitors),
+):
+    """Erase an ended monitor's results, alarms, runs and history. Needs
+    `manage_monitors`; 409 while it still runs. Answers with what was erased."""
+    return await ended.erase(monitor_id)
 
 
 detectors_router = APIRouter(route_class=DomainErrorRoute)

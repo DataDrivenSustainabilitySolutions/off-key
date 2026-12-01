@@ -10,6 +10,7 @@ import { MonitoringServiceList } from "../monitoring/MonitoringServiceList";
 import { monitoringNavigationKey, resetView } from "@/domain/monitoring/monitoringView";
 import { buildMonitoringIndex, readingTargetId, serviceName, servicesForScope } from "@/domain/monitoring/serviceModel";
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
+import { useEndedMonitors } from "@/domain/monitoring/useEndedMonitors";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
 import { useReadingState } from "../workspace/use-reading-state";
@@ -42,6 +43,7 @@ export function ExplorerWorkspace() {
   const initialTarget = params.get("target") ?? (requestedStream && readingTargetId(requestedStream));
   const creating = params.get("create") === "monitoring";
   const monitoring = useMonitoringServices(canRead, requestedService ? 5_000 : 20_000, requestedService ?? params.get("replace") ?? undefined);
+  const ended = useEndedMonitors(canRead);
   const pipelineView = !!params.get("pipeline") || ["pipelines", "proposals"].includes(params.get("view") ?? "") || params.has("proposal")
     || creating && monitoring.authoringEnabled;
   // Counted where the button shows, so the number is fresh on the way back from a decision.
@@ -49,11 +51,13 @@ export function ExplorerWorkspace() {
   const loadingCreation = creating && !params.get("pipeline") && params.get("view") !== "pipelines" && isAuthenticated
     && (!monitoring.ready || !system.document || system.status === "loading");
   const creationError = monitoring.error || system.error;
-  const monitoringIndex = useMemo(() => buildMonitoringIndex(document, system.snapshot?.runtime, monitoring.services),
-    [document, system.snapshot?.runtime, monitoring.services]);
+  const monitoringIndex = useMemo(() => buildMonitoringIndex(document, system.snapshot?.runtime, [...monitoring.services, ...ended.ended]),
+    [document, system.snapshot?.runtime, monitoring.services, ended.ended]);
   const scopedServices = useMemo(() => servicesForScope(monitoring.services, monitoringIndex, streamIds),
     [monitoring.services, monitoringIndex, streamIds]);
-  const selectedService = monitoring.services.find(service => service.id === requestedService);
+  const scopedEnded = useMemo(() => servicesForScope(ended.ended, monitoringIndex, streamIds), [ended.ended, monitoringIndex, streamIds]);
+  const selectedService = monitoring.services.find(service => service.id === requestedService)
+    ?? ended.ended.find(service => service.id === requestedService);
   const favourites = useMemo(() => new Set(starred.filter(item => item.kind === "monitor").map(item => item.id)), [starred]);
   // A selected source shows the same header as on Sources; the services that use it follow.
   const preview = !!selected;
@@ -119,7 +123,7 @@ export function ExplorerWorkspace() {
       <ServiceDetail key={selectedService.id} service={selectedService} inputs={monitoringIndex.inputs.get(selectedService.id) ?? []}
         document={document} historyCache={history} canEdit={manageMonitors} favourite={favourites.has(selectedService.id)}
         pipelineState={monitoring.pipelineState ?? undefined} onFavourite={() => toggleFavourite("monitor", selectedService.id)} onRename={name => monitoring.rename(selectedService.id, name)} onBack={closeView}
-        onDeleted={async () => { monitoring.remove(selectedService.id); closeView(); await monitoring.reload(); }}
+        onDeleted={async () => { monitoring.remove(selectedService.id); closeView(); await Promise.all([monitoring.reload(), ended.reload()]); }}
         onStopped={() => monitoring.reload()} />
     </Suspense>;
     // A retained run outlives its service row.
@@ -128,9 +132,9 @@ export function ExplorerWorkspace() {
       <button onClick={closeView}><ArrowLeft size={14} aria-hidden="true" />All monitors</button>{monitoring.error && <button onClick={() => void monitoring.reload()}>Retry</button>}
     </div>;
     const services = canRead && <MonitoringServiceList draftKey={`monitoring:${userId}:services`} services={scopedServices}
-      index={monitoringIndex} ready={monitoring.ready} error={monitoring.error} favourites={favourites}
+      ended={scopedEnded} index={monitoringIndex} ready={monitoring.ready} error={monitoring.error || ended.error} favourites={favourites}
       serviceHref={id => withCatalogueSource(`/?service=${encodeURIComponent(id)}`, selected)}
-      onFavourite={id => toggleFavourite("monitor", id)} onOpen={openService} onRetry={() => void monitoring.reload()} />;
+      onFavourite={id => toggleFavourite("monitor", id)} onOpen={openService} onRetry={() => void Promise.all([monitoring.reload(), ended.reload()])} />;
     if (!preview) return services;
     return <Suspense fallback={<p className="ex-muted" role="status">Opening source…</p>}><Preview key={selected.key} node={{ ...selected, streamIds: streamIds ?? [] }}
         index={index} document={document} telemetry={telemetry} historyCache={history} canEdit={system.canEdit} saving={system.saving}

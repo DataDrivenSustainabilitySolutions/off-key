@@ -1,9 +1,10 @@
 import type { ActiveService } from "@/types/monitoring";
 
 /** The phase a monitor is in, in the words and tones every page uses for it. */
-export type ServiceState = { label: string; tone: "neutral" | "positive" | "warning" | "danger"; category: "monitoring" | "preparing" | "stopped" | "attention" };
+export type ServiceState = { label: string; tone: "neutral" | "positive" | "warning" | "danger"; category: "monitoring" | "preparing" | "stopped" | "attention" | "ended" };
 export function serviceState(service: ActiveService): ServiceState {
   const stage = service.operational_status.stage;
+  if (service.ended_at) return { label: "Ended", tone: "neutral", category: "ended" };
   if (!service.active || stage === "stopped") return { label: "Stopped", tone: "neutral", category: "stopped" };
   if (stage === "failed") return { label: "Failed", tone: "danger", category: "attention" };
   if (service.operational_status.is_stale) return { label: "No recent status", tone: "warning", category: "attention" };

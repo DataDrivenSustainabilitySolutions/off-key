@@ -40,6 +40,9 @@ from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
 from off_key_tactic_middleware.services.dojo.pending_labels import DojoPendingLabels
 from off_key_tactic_middleware.services.dojo.runs import DojoRuns
 from off_key_tactic_middleware.services.dojo.suites import DojoSuites
+from off_key_tactic_middleware.services.orchestration.ended_monitors import (
+    EndedMonitors,
+)
 from off_key_tactic_middleware.services.orchestration.radar import (
     RadarOrchestrationService,
 )
@@ -65,6 +68,10 @@ def get_radar_orchestration_service(
     session: AsyncSession = RequestSession,
 ) -> RadarOrchestrationService:
     return RadarOrchestrationService(session)
+
+
+def get_ended_monitors(session: AsyncSession = RequestSession) -> EndedMonitors:
+    return EndedMonitors(session)
 
 
 def get_user_service(

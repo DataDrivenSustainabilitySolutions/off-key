@@ -1000,7 +1000,7 @@ async def test_event_metrics_come_back_when_the_score_metrics_run_out_of_time(
     _, factory = sessions
     _, view = await dataset(factory)
     run_id = await scored_run(factory, view, [0.2] * 120)
-    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT", "1ms")
+    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT_SECONDS", 0.001)
     monkeypatch.setattr(
         score_module,
         "SPAN",
@@ -1012,6 +1012,24 @@ async def test_event_metrics_come_back_when_the_score_metrics_run_out_of_time(
     assert result.scores is None
     assert result.labels_total == 0
     assert limit == "0"
+
+
+@pytest.mark.asyncio
+async def test_extra_calculations_give_way_when_the_budget_runs_low(
+    sessions, monkeypatch
+):
+    """Score metrics and diagnostics take only what the request's budget has
+    left, so the event metrics come back however long the scan took."""
+    _, factory = sessions
+    _, view = await dataset(factory)
+    run_id = await scored_run(factory, view, [0.2] * 120)
+    monkeypatch.setattr(
+        metrics_module, "BUDGET_RESERVE_SECONDS", metrics_module.METRICS_TIMEOUT_SECONDS
+    )
+    async with factory() as session:
+        result = await DojoMetrics(session).run(run_id)
+    assert result.scores is None and result.diagnostics is None
+    assert result.alarm_count == 0 and result.labels_total == 0
 
 
 async def diagnosed_run(factory, view, minutes, score, alarm_minutes, name):

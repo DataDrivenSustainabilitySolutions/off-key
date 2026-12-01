@@ -43,7 +43,7 @@ At its edges the platform owns four contracts:
 | --- | --- | --- |
 | Data in | Datasets are frozen, read-only copies of recorded readings, uploads or public benchmarks, with labels and planted faults | Two runs on one dataset are comparable, and a finding names the data it holds on |
 | Steps | A detector, transform, measurement or learning policy learns, scores and exposes its state the way RADAR runs it: seeded, deterministic, within resource limits and checkpointable | What wins in the Dojo can run live without being rewritten |
-| Results | One results shape: a value per observation (score, boundary, alarm, learned or withheld) and metrics per labelled window | The web app draws any experiment, so a member can see and judge it |
+| Results | One results shape: a value per observation (score, boundary, alarm, learned or withheld) and metrics per labelled window, and a finding a member can review in the web app | The web app draws any experiment, so a member can see and judge it without reading code or logs |
 | Evaluation | Not the protocol, only its integrity: data the proposer never reads, a protocol committed before the results, and a log of every attempt | A claim that one design is better survives chance and tuning on the test data |
 
 Steps use the pipeline's primitives: an agent composes the ones that exist or
@@ -53,6 +53,26 @@ only, in a sandbox), **candidate** (passes the step contract's tests and a
 member's review), then **catalog** (can run in a live monitor). A new
 primitive meets a higher bar than a new composition of existing ones, and
 nothing an agent writes reaches a live monitor without that review.
+
+The ladder ends in the composer. A promoted step is a component like any
+built-in one: the same kinds, declared settings and state, so the composer,
+validation, probes and RADAR need no special case. The palette shows each
+block's rung, author, tests and the evidence that promoted it; experimental
+and candidate blocks appear only in the Dojo. The library then grows from
+experiments instead of staying a fixed catalog.
+
+### Fixed edges are reviewable edges
+
+A finding is only as good as a member's ability to check it. Whatever an agent
+did inside, what comes out must be easy to review in the web app: what was
+asked, the protocol it committed to, how many attempts it took, the result in
+the platform's own charts and tables, and a summary in plain words with links
+to the runs behind it. Show rather than tell wherever possible: a chart
+of the scores and alarms over the data, arms side by side with their spread,
+where a design caught a fault and where it missed one. A table or a number
+comes second to a picture a member can read at a glance. A member should judge a claim in minutes, and accept,
+question or reject it there. Where the web app cannot show a kind of finding
+yet, that is a gap in the Dojo, not a reason to hand over a file.
 
 ### Evaluation is free, its integrity is not
 
@@ -115,6 +135,18 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
   before, inside and after labels, and for a design with a learning policy, what it
   did not learn.
+- **Replay without the stack**: `python -m off_key_mqtt_radar.dojo.local
+  design.json data.csv --trace trace.csv` replays a design over a CSV file in
+  process, through the worker's own replay, and needs no database
+  (`off_key_mqtt_radar/dojo/local.py`; `replay_csv` for tests). It streams the
+  file and the trace, so its memory stays flat on recordings of millions of
+  values; it runs at the worker's pace, a few thousand values a second for a
+  small design. `--probe` reads any step's state after each result, read-only,
+  by path (`<step id>.<attribute>` or `service.<attribute>`), and `--measure`
+  adds measurements from any module (`package.module:factory`). The summary
+  names the design fingerprint and code version, as an experiment's export
+  does. It keeps the contracts: the steps run the way RADAR runs them, and
+  the trace has a stored run's shape.
 - **Learning policy**: a design can choose whether its detectors learn from
   alarms (experimental), so a run can test whether a monitor learns a fault as
   normal.
@@ -127,21 +159,21 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 
 In the order they are planned:
 
-1. **Replay without the stack**: a command that replays a design over a file in
-   process, writes the full trace with read-only probes of each step's state
-   (such as a MAD median or a forecaster level) and pluggable measurements, and
-   handles recordings of millions of values. Coding agents and pytest can then
-   run experiments without a database.
-2. **Agent-written steps**: the sandbox and the step contract's tests behind
+1. **Agent-written steps**: the sandbox and the step contract's tests behind
    the experimental and candidate rungs of the ladder, so an agent can bring
    any primitive it needs, such as a comparison method the catalog lacks.
-3. **Integrity of evaluation**: the held-back data as an access rule beyond
+2. **Integrity of evaluation**: the held-back data as an access rule beyond
    test suites, protocols committed before a candidate runs, and an
    append-only log of attempts.
-4. **Ground truth from members**: operator answers and confirmed incidents as
+3. **Ground truth from members**: operator answers and confirmed incidents as
    labels, and a written objective per member that protocols can read.
-5. **Experiments in the web app**: starting one there, not only through agents
+4. **Experiments in the web app**: starting one there, not only through agents
    and the API.
+5. **Reviewing findings**: a page per finding that shows the question, the
+   committed protocol, the attempts, the evidence and a plain summary, where a
+   member accepts, questions or rejects it, and an inbox of findings waiting
+   for review. Experiments drawn as charts, not only tables: each arm's
+   mean and spread per suite, and the paired differences against the baseline.
 6. **MCP gaps**: calibration comparison, study comparison, run cancel and
    benchmark import as tools, and dataset export to move recordings between
    stacks.

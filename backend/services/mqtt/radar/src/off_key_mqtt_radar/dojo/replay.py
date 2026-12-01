@@ -11,11 +11,13 @@ values that went in and came out, as the live diagnostics preview them.
 """
 
 import json
+import os
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from aberrant import __version__ as aberrant_version
 from off_key_core.models.dojo_runs import DOJO_SENSOR_KEY_STRATEGY
 from off_key_core.schemas.dojo import MAX_STEP_SAMPLES, RunAlignment
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
@@ -37,6 +39,11 @@ SENSOR_KEY_STRATEGY = DOJO_SENSOR_KEY_STRATEGY
 # A run keeps the steps of this many observations at least, and fewer than
 # twice as many, spread evenly from its first result to its last.
 STEP_SAMPLES = MAX_STEP_SAMPLES // 2
+# Which code replays, so results name what made them.
+ENGINE = {
+    "revision": os.environ.get("OFF_KEY_REVISION", "unknown"),
+    "aberrant": aberrant_version,
+}
 
 
 @dataclass(frozen=True)

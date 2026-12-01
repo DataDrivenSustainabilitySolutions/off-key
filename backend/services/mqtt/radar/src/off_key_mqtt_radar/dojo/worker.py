@@ -11,14 +11,12 @@ import asyncio
 import heapq
 import json
 import logging
-import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from aberrant import __version__ as aberrant_version
 from off_key_core.db.models import DojoRunResult
 from off_key_core.models.dojo_runs import ENGINE_KEY, STEP_SAMPLES_KEY
 from off_key_core.schemas.dojo import RunAlignment
@@ -29,18 +27,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..execution_errors import FatalExecutionError
-from .replay import Replay, ReplayResult, detection_config
+from .replay import ENGINE, Replay, ReplayResult, detection_config
 
 logger = logging.getLogger(__name__)
 
 STALE_ERROR = "The Dojo worker stopped during the run"
 # A wide design previews many features per step; its samples are thinned.
 MAX_SAMPLE_BYTES = 256 * 1024
-# Which code replayed a run, so an experiment's results name what made them.
-ENGINE = {
-    "revision": os.environ.get("OFF_KEY_REVISION", "unknown"),
-    "aberrant": aberrant_version,
-}
 
 FAIL_STALE = text(
     "UPDATE dojo_runs SET status = CASE WHEN cancel_requested THEN 'cancelled' "

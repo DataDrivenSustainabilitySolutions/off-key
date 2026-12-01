@@ -13,12 +13,12 @@ import asyncio
 import hashlib
 import json
 from bisect import bisect_right
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from statistics import median
-from typing import Literal
+from typing import Any, Literal
 
 from off_key_core.db.locks import DOJO_METRICS_LOCK
 from off_key_core.db.models import DojoDataset, DojoLabel, DojoRun, DojoRunResult
@@ -48,7 +48,9 @@ METRICS_TIMEOUT_SECONDS = 30.0
 # How long a metrics transaction may run its statements, and of that the score
 # metrics at most.
 STATEMENT_TIMEOUT = "25s"
-SCORES_TIMEOUT = "12s"
+SCORES_TIMEOUT_SECONDS = 12.0
+# What a limited calculation leaves of the budget, for the rest to finish.
+BUDGET_RESERVE_SECONDS = 2.0
 TIMED_OUT = "Dojo metrics exceeded the calculation time limit"
 # PostgreSQL's query_canceled, which statement_timeout raises.
 QUERY_CANCELED = "57014"
@@ -276,11 +278,15 @@ class Scan:
 class DojoMetrics:
     def __init__(self, session):
         self.session = session
+        self._deadline: float | None = None
 
     @asynccontextmanager
     async def _budget(self):
         try:
             async with asyncio.timeout(METRICS_TIMEOUT_SECONDS):
+                self._deadline = asyncio.get_running_loop().time() + (
+                    METRICS_TIMEOUT_SECONDS
+                )
                 yield
         except TimeoutError:
             await self.session.rollback()
@@ -463,11 +469,23 @@ class DojoMetrics:
             )
         )
 
-    async def _limited[T](self, calculation: Awaitable[T]) -> T | None:
-        """A calculation within SCORES_TIMEOUT, or None past it."""
+    async def _limited[T](self, calculation: Coroutine[Any, Any, T]) -> T | None:
+        """A calculation within its own time limit, or None past it.
+
+        The limit is SCORES_TIMEOUT_SECONDS, or less where the request's budget
+        has less left, so the metrics that need no extra calculation still come
+        back in time.
+        """
+        seconds = SCORES_TIMEOUT_SECONDS
+        if self._deadline is not None:
+            left = self._deadline - asyncio.get_running_loop().time()
+            seconds = min(seconds, left - BUDGET_RESERVE_SECONDS)
+        if seconds <= 0:
+            calculation.close()
+            return None
         try:
             async with self.session.begin_nested():
-                await _statement_timeout(self.session, SCORES_TIMEOUT)
+                await _statement_timeout(self.session, f"{int(seconds * 1000)}ms")
                 result = await calculation
                 await _statement_timeout(self.session, STATEMENT_TIMEOUT)
                 return result

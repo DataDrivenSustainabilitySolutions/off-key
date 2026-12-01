@@ -6,15 +6,18 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from off_key_core.db.models import DojoDataset, DojoLabel, DojoRun, DojoRunResult
+from off_key_core.db.models import DojoDataset, DojoLabel, DojoRun, DojoRunResult, User
+from off_key_core.schemas.agents import AgentCreate
 from off_key_core.schemas.dojo import (
     TEST_SEEDS,
     CsvImportQuery,
     FaultSuiteCreate,
     LabelCreate,
     StudyCreate,
+    SuiteView,
 )
 from off_key_tactic_middleware.domain import ValidationError
+from off_key_tactic_middleware.services.accounts.agents import AgentService
 from off_key_tactic_middleware.services.dojo import protocol
 from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
 from off_key_tactic_middleware.services.dojo.labels import DojoLabels
@@ -24,6 +27,8 @@ from sqlalchemy import select
 
 from tests.support.dojo import create_dojo_tables
 from tests.support.env import set_auth_env
+from tests.support.gateway import gateway_app
+from tests.support.http import asgi_client
 from tests.support.membership import bootstrap
 from tests.support.pipelines import chained
 
@@ -46,14 +51,15 @@ async def sessions(member_database, monkeypatch):
     return factory
 
 
-async def history(factory, values=VALUES):
+async def history(factory, values=VALUES, *, steps=0.0):
     """A value a minute: a slow daily-like wave plus a small, repeating wobble,
-    and one known problem at minute 900."""
+    and one known problem at minute 900. With ``steps`` the values are read
+    to that resolution, so most hold still from one minute to the next."""
     creator = await bootstrap(factory)
-    rows = "\n".join(
-        f"{at(i).isoformat()},{230 + 3 * math.sin(i / 90) + (i * 37 % 11) / 10:.4f}"
-        for i in range(values)
-    )
+    wave = [230 + 3 * math.sin(i / 90) + (i * 37 % 11) / 10 for i in range(values)]
+    if steps:
+        wave = [round(3 * math.sin(i / 90) / steps) * steps for i in range(values)]
+    rows = "\n".join(f"{at(i).isoformat()},{value:.4f}" for i, value in enumerate(wave))
     async with factory() as session:
         view = await DojoDatasets(session).import_csv(
             f"time,voltage\n{rows}\n".encode(),
@@ -149,6 +155,29 @@ async def test_a_test_suite_draws_its_own_seed(sessions):
     assert "drawn by the server" in suite.description
     with pytest.raises(SchemaError, match="A test suite follows a protocol"):
         FaultSuiteCreate(dataset_id=view.id, name="x", purpose="test")
+
+
+@pytest.mark.asyncio
+async def test_a_key_makes_a_suite_where_some_faults_do_not_fit(sessions):
+    creator, view = await history(sessions, steps=0.5)
+    async with sessions() as session:
+        admin = await session.get(User, creator)
+        _, key = await AgentService(session).create(AgentCreate(name="Scout"), admin)
+    async with asgi_client(gateway_app(sessions=sessions)) as client:
+        response = await client.post(
+            "/v1/dojo/suites/faults",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "dataset_id": view.id,
+                "name": "Screen",
+                "protocol": "screening-v1",
+                "warmup_values": WARMUP,
+                "window_values": WINDOW,
+            },
+        )
+    assert response.status_code == 201, response.text
+    (clean, *faulted) = await sources(sessions, SuiteView(**response.json()))
+    assert clean["protocol"]["untestable"] and faulted
 
 
 @pytest.mark.asyncio

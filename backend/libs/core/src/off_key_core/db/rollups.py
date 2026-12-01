@@ -125,7 +125,9 @@ def reconcile_rollups(connection: Connection, drop_after: str) -> None:
 
     The views start empty; their refresh policies materialize all stored
     history in the background, and real-time aggregation answers from the
-    rows below until then.
+    rows below until then. Batches run oldest first: the watermark only moves
+    past buckets already materialized, so a partly filled rollup never hides
+    older readings.
     """
     for rollup in ROLLUPS:
         connection.execute(
@@ -146,7 +148,8 @@ def reconcile_rollups(connection: Connection, drop_after: str) -> None:
                         'public.{rollup.view}',
                         start_offset => NULL,
                         end_offset => INTERVAL '{rollup.end_offset}',
-                        schedule_interval => INTERVAL '{rollup.schedule}'
+                        schedule_interval => INTERVAL '{rollup.schedule}',
+                        refresh_newest_first => false
                     )
                     """
                 )

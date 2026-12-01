@@ -1,5 +1,6 @@
 """Long chart ranges read the minute and hour rollups, with unchanged answers."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -203,3 +204,53 @@ async def test_a_history_read_is_cancelled_once_it_runs_long(disposable_database
     finally:
         await engine.dispose()
     assert limit == TIMEOUT
+
+
+@pytest.mark.asyncio
+async def test_a_partly_filled_rollup_still_answers_every_reading(
+    disposable_database,
+):
+    with disposable_database.begin() as connection:
+        bootstrap_schema(connection)
+    points = readings()
+    with disposable_database.begin() as connection:
+        connection.execute(
+            insert(Telemetry),
+            [
+                {
+                    "charger_id": "rollup",
+                    "type": "power",
+                    "timestamp": time,
+                    "value": value,
+                    "data_source": "test",
+                }
+                for time, value in points
+            ],
+        )
+    with disposable_database.connect().execution_options(
+        isolation_level="AUTOCOMMIT"
+    ) as connection:
+        # The first policy run stops after one batch of a day, as an
+        # interrupted backfill would.
+        for view in ("telemetry_1m", "telemetry_1h"):
+            job, config = connection.execute(
+                text(
+                    "SELECT job_id, config FROM timescaledb_information.jobs "
+                    "WHERE hypertable_name = :view "
+                    "AND proc_name = 'policy_refresh_continuous_aggregate'"
+                ),
+                {"view": view},
+            ).one()
+            size = 1440 if view == "telemetry_1m" else 24
+            config.update(buckets_per_batch=size, max_batches_per_execution=1)
+            connection.execute(
+                text("SELECT alter_job(:job, config => CAST(:config AS jsonb))"),
+                {"job": job, "config": json.dumps(config)},
+            )
+            connection.execute(text("CALL run_job(:job)"), {"job": job})
+
+    history = await history_of(disposable_database, buckets=100, view="auto")
+
+    want = expected(points, START, END, 3_600_000)
+    assert history.sample_count == sum(count for count, *_ in want)
+    assert [point.count for point in history.points] == [row[0] for row in want]

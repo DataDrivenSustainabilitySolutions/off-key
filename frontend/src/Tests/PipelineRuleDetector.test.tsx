@@ -120,7 +120,7 @@ describe("a detector that follows a rule", () => {
       readOnly={false} onChange={() => undefined} />);
     expect(screen.getByText(/follow a rule and learn nothing, so calibration starts with the first observation/)).toBeTruthy();
     expect(screen.getAllByRole<HTMLInputElement>("spinbutton").map((item) => item.labels?.[0]?.textContent))
-      .toEqual(["Alarm budget", "Calibration observations", "Default random seed"]);
+      .toEqual(["Alarms while nothing is wrong", "Calibration observations", "Default random seed"]);
     expect(screen.queryByText(/Upstream steps initialize first/)).toBeNull();
     const learns = changeDetector(ruled(), "rule", find("detector:aberrant_xstream"), components).definition;
     view.rerender(<PipelineDesignSettings document={{ definition: learns, layout: { nodes: {} } }} catalog={catalog}

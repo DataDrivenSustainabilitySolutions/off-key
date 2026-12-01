@@ -337,6 +337,12 @@
           "title": "Calibration Window Size",
           "type": "integer"
         },
+        "calibration_window_automatic": {
+          "default": false,
+          "description": "Size the calibration window from the alarm rate: enough scores for a few above the boundary, and never fewer than it needs. The compiled design carries the chosen size.",
+          "title": "Calibration Window Automatic",
+          "type": "boolean"
+        },
         "seed": {
           "anyOf": [
             {

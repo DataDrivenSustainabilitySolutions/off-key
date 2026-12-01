@@ -28,6 +28,7 @@ from .adaptive import MODEL_IDS, POINT_DETECTORS, detector_warmup
 from .pipeline_calibration import (
     CALIBRATORS,
     EXCEEDANCE_RULE,
+    automatic_window,
     calibrator_id,
     minimum_window,
 )
@@ -772,19 +773,18 @@ def _validate_calibration(compilation: _Compilation) -> bool:
             policy.id,
         )
         return False
-    _validate_calibration_window(compilation, calibration, method)
-    _validate_blindness(compilation, calibration, policy)
+    _size_automatic_window(compilation, calibration, policy, method)
+    _validate_calibration_window(compilation, calibration, policy, method)
+    _validate_blindness(compilation, calibration)
+    _validate_step_size(compilation, calibration)
     return True
 
 
-def _validate_blindness(
-    compilation: _Compilation, calibration: PipelineNode, policy: PipelineNode
-) -> None:
-    """Where an adapting boundary can learn a lasting change before it alarms.
+def _validate_blindness(compilation: _Compilation, calibration: PipelineNode) -> None:
+    """Where an adapting boundary learns a rule's condition as the norm.
 
-    It lets about alarm rate x calibration window scores of its window above it,
-    so a change that lasts longer becomes what it expects. A rule that scores a
-    condition's 0/1 flag makes a condition that holds for a while the norm.
+    A rule that scores a condition's 0/1 flag makes a condition that holds for
+    a while what the boundary expects.
     """
     flags = [
         identifier
@@ -804,71 +804,133 @@ def _validate_blindness(
             "fixed split with the calibrated score threshold at 1.0.",
             calibration.id,
         )
-        return
+
+
+def _boundary_terms(
+    compilation: _Compilation, calibration: PipelineNode, policy: PipelineNode
+) -> tuple[float, int, str, int] | None:
+    """The alarm rate, detectors, fusion and exceedances in a row that size a
+    calibration window; none while the alarm rate is out of range, which is
+    reported with the step's other settings."""
     alpha = calibration.params.get("alpha")
-    consecutive = policy.params.get("consecutive")
-    if not isinstance(alpha, float) or not isinstance(consecutive, int):
-        return
-    window = compilation.definition.settings.calibration_window_size
-    above = alpha * window
-    if consecutive > 1 and consecutive > above:
-        compilation.warning(
-            "blind",
-            f"{consecutive} exceedances in a row are more than the about "
-            f"{above:g} scores ({Decimal(repr(alpha)):f} x {window:,}) the "
-            "boundary lets above it in its calibration window, so it can follow "
-            "a lasting change before the alarm fires, and the monitor goes "
-            "quiet. Ask for fewer in a row, or raise the alarm rate or the "
-            "window.",
-            policy.id,
-            parameter_path=["consecutive"],
-        )
+    if not isinstance(alpha, float) or not 0 < alpha < 1:
+        return None
+    consecutive = policy.params.get("consecutive", 1)
+    return (
+        alpha,
+        _detector_count(compilation.definition),
+        fusion_mode(calibration.params),
+        consecutive if isinstance(consecutive, int) and consecutive > 0 else 1,
+    )
+
+
+def _size_automatic_window(
+    compilation: _Compilation,
+    calibration: PipelineNode,
+    policy: PipelineNode,
+    method: str,
+) -> None:
+    """An automatic calibration window takes its size from the alarm rate."""
+    settings = compilation.definition.settings
+    terms = _boundary_terms(compilation, calibration, policy)
+    if settings.calibration_window_automatic and terms is not None:
+        settings.calibration_window_size = automatic_window(method, *terms)
 
 
 def _validate_calibration_window(
-    compilation: _Compilation, calibration: PipelineNode, method: str
+    compilation: _Compilation,
+    calibration: PipelineNode,
+    policy: PipelineNode,
+    method: str,
 ) -> None:
     """A boundary at a small alarm rate needs enough calibration scores.
 
     With too few, the boundary is the largest score of its window, so one
     spike lifts it until the window lets the spike go and the monitor misses
-    anything smaller meanwhile. A monitor must not go blind like that, so the
-    design does not run.
+    anything smaller meanwhile. An alarm that takes several scores in a row
+    above the boundary needs as many above it in the window, or the boundary
+    follows a lasting change before the alarm fires. A monitor must not go
+    blind like that, so the design does not run.
     """
+    terms = _boundary_terms(compilation, calibration, policy)
+    if terms is None:
+        return
+    alpha, detectors, fusion, consecutive = terms
+    window = compilation.definition.settings.calibration_window_size
+    needed = minimum_window(method, alpha, detectors, fusion, consecutive)
+    if window >= needed:
+        return
+    base = minimum_window(method, alpha, detectors, fusion)
+    reasons = []
+    if window < base:
+        reasons.append(
+            "With fewer, the boundary is the largest score of the window: one "
+            "spike lifts it until the window lets the spike go, and the monitor "
+            "misses anything smaller meanwhile."
+        )
+    if detectors > 1 and fusion == "max" and window < base:
+        reasons.append(
+            f"{detectors} detectors combined by max each reach the top rank, so "
+            f"they need {detectors} times the observations one detector would."
+        )
+    if needed > base:
+        reasons.append(
+            f"An alarm takes {consecutive:,} scores in a row above the boundary, "
+            "and the window has to let as many lie above it, or the boundary "
+            "follows a lasting change before the alarm fires."
+        )
+    compilation.error(
+        "calibration_window",
+        f"One score in {_one_in(alpha)} above the boundary needs at least "
+        f"{needed:,} calibration observations; {window:,} are set. "
+        + " ".join(reasons)
+        + " Lengthen calibration, or allow more scores above the boundary.",
+        calibration.id,
+        blocks_features=False,
+    )
+
+
+def _one_in(alpha: float) -> str:
+    return f"{max(round(1 / alpha), 2):,}"
+
+
+def _validate_step_size(compilation: _Compilation, calibration: PipelineNode) -> None:
+    """ACI's step size against its alarm rate.
+
+    Each score above the boundary lowers the rate ACI aims at by about the step size,
+    and each one below raises it by step size x alarm rate. A step larger than
+    the room between the alarm rate and the smallest rate the window can tell
+    apart sends the aim below it after a single exceedance, so the boundary
+    stays at the largest score seen until about 1 / alarm rate scores later.
+    """
+    method = calibrator_id(calibration.component)
+    if method not in {"aci", "bocpd_aci"}:
+        return
     alpha = calibration.params.get("alpha")
-    # An alarm rate out of range is reported with the step's other settings.
-    if not isinstance(alpha, float) or not 0 < alpha < 1:
+    gamma = calibration.params.get("gamma")
+    if not isinstance(alpha, float) or not isinstance(gamma, float):
         return
     window = compilation.definition.settings.calibration_window_size
-    needed = minimum_window(
-        method,
-        alpha,
-        _detector_count(compilation.definition),
-        fusion_mode(calibration.params),
+    # ACI takes its boundary from the window, the Bayesian one from its model,
+    # which reaches any rate above 0.
+    room = alpha - 2 / (window + 1) if method == "aci" else alpha
+    if gamma * (1 - alpha) <= room:
+        return
+    advice = (
+        f"Use a step size below {Decimal(repr(float(f'{room:.2g}'))):f}"
+        if room > 0
+        else "Lengthen calibration, then lower the step size"
     )
-    if window < needed:
-        detectors = _detector_count(compilation.definition)
-        fused = detectors > 1 and fusion_mode(calibration.params) == "max"
-        compilation.error(
-            "calibration_window",
-            # Written out, as the setting shows it: a small rate has no exponent.
-            f"An alarm rate of {Decimal(repr(alpha)):f} needs at least {needed:,} "
-            f"calibration observations; the calibration window has {window:,}. "
-            + (
-                f"{detectors} detectors combined by max each reach the top "
-                f"rank, so they need {detectors} times the observations one "
-                "detector would. "
-                if fused
-                else ""
-            )
-            + "With fewer, the boundary is the largest score of the window: one "
-            "spike lifts it until the window lets the spike go, and the monitor "
-            "misses anything smaller meanwhile. Raise the alarm rate or the "
-            "calibration window.",
-            calibration.id,
-            blocks_features=False,
-            parameter_path=["alpha"],
-        )
+    compilation.warning(
+        "step_size",
+        f"After each score above the boundary, a step size of "
+        f"{Decimal(repr(gamma)):f} makes the boundary the largest score seen, "
+        f"and it stays there for up to about {_one_in(alpha)} observations: "
+        "the monitor raises one alarm and then misses smaller ones. "
+        f"{advice}.",
+        calibration.id,
+        parameter_path=["gamma"],
+    )
 
 
 _RULE_CALIBRATION = 60
@@ -961,6 +1023,8 @@ def _validate_learning(compilation: _Compilation) -> None:
 
 def _definition_fingerprint(definition: PipelineDefinition) -> str:
     executable = definition.model_dump(mode="json")
+    # The compiled window is what runs; how it was chosen changes nothing.
+    executable["settings"].pop("calibration_window_automatic", None)
     for slot in executable["input_slots"]:
         slot.pop("label", None)
     for node in executable["nodes"]:

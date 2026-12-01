@@ -113,35 +113,40 @@ describe("the alarm budget of a design", () => {
   it("says what it counts and how far it holds", () => {
     expect(budgetSentence(budgetOf(adapting())!, { interval: 5 })).toBe(
       "That is one score in 100 above the boundary, at one observation every 5 s. "
-      + "While nothing is wrong, each is a false alarm. It holds over a long run, also when the readings drift.");
+      + "Each is a false alarm. A problem that lasts soon stops alarming, because the boundary learns from it. "
+      + "It holds over a long run, also when the readings drift.");
     expect(budgetSentence(budgetOf(adapting({}, { consecutive: 3 }))!, { interval: 5, gated: true })).toBe(
       "That is one score in 100 above the boundary, at one observation every 5 s. "
-      + "An alarm takes 3 in a row, so alarms come less often. It holds over a long run, also when the readings drift. "
+      + "An alarm takes 3 in a row, so alarms come less often. "
+      + "A problem that lasts soon stops alarming, because the boundary learns from it. "
+      + "It holds over a long run, also when the readings drift. "
       + "A Gate holds back observations, so there can be fewer.");
     expect(budgetSentence(budgetOf(frozen())!, { interval: 1 })).toBe(
       "That is one score in 361 above the boundary, at one observation every 1 s. "
-      + "While nothing is wrong, each is a false alarm. It holds while the readings behave as they did during calibration. "
-      + "Fewer alarms need more calibration observations.");
+      + "Each is a false alarm. A problem that lasts keeps alarming, because the threshold stays as calibrated. "
+      + "It holds while the readings behave as they did during calibration. "
+      + "Fewer need more calibration observations.");
     expect(budgetSentence(budgetOf(design({ component: "calibrate.bocpd" }, { component: "policy.exceedance" }))!)).toBe(
       "A count per hour appears once the chosen readings report how often they arrive. "
-      + "While nothing is wrong, each is a false alarm. The method aims at it without a guarantee.");
-    // A window too short for the budget cannot keep it, which the check says itself.
+      + "Each is a false alarm. A problem that lasts soon stops alarming, because the boundary learns from it. "
+      + "The method aims at it without a guarantee.");
+    // A window too short for the budget cannot keep it, which the calibration setting says.
     expect(budgetSentence(budgetOf(adapting({ alpha: 1e-5 }))!, { interval: 5, short: true })).toBe(
       "That is one score in 100,000 above the boundary, at one observation every 5 s. "
-      + "While nothing is wrong, each is a false alarm.");
+      + "Each is a false alarm. A problem that lasts soon stops alarming, because the boundary learns from it.");
   });
 });
 
 describe("the alarm budget setting", () => {
   const changed = vi.fn();
-  function Setting({ start, interval, shortfall, readOnly = false }: {
-    start: GraphDocument; interval?: number; shortfall?: string; readOnly?: boolean;
+  function Setting({ start, interval, readOnly = false }: {
+    start: GraphDocument; interval?: number; readOnly?: boolean;
   }) {
     const [document, setDocument] = useState(start);
-    return <AlarmBudgetSetting document={document} components={components} interval={interval} shortfall={shortfall}
+    return <AlarmBudgetSetting document={document} components={components} interval={interval}
       readOnly={readOnly} onChange={(next, history) => { changed(params(next, "calibrate"), params(next, "policy"), history); setDocument(next); }} />;
   }
-  const field = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "Alarm budget" });
+  const field = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "Alarms while nothing is wrong" });
   const period = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Budget period" });
   const type = (value: string) => fireEvent.change(field(), { target: { value } });
 
@@ -197,7 +202,7 @@ describe("the alarm budget setting", () => {
     expect(field().value).toBe("14");
     type("0.1");
     expect(changed).toHaveBeenLastCalledWith({}, { quantile: 1 }, "setting:budget");
-    expect(screen.getByText(/Fewer alarms need more calibration observations\./)).toBeTruthy();
+    expect(screen.getByText(/Fewer need more calibration observations\./)).toBeTruthy();
     fireEvent.blur(field());
     // 720 observations an hour, one in 361 above the largest calibration score.
     expect(field().value).toBe("2");
@@ -217,13 +222,6 @@ describe("the alarm budget setting", () => {
     type("1");
     expect(screen.getByText("Use at least 2. The last valid value is kept.")).toBeTruthy();
     expect(changed).toHaveBeenCalledTimes(1);
-  });
-
-  it("says what the check says about a calibration window too short for the budget", () => {
-    const shortfall = "An alarm rate of 0.00001 needs at least 99,999 calibration observations; the calibration window has 360.";
-    render(<Setting start={adapting({ alpha: 1e-5 })} interval={5} shortfall={shortfall} />);
-    expect(screen.getByRole("status").textContent).toBe(shortfall);
-    expect(screen.queryByText(/It holds over a long run/)).toBeNull();
   });
 
   it("can be read in any period but not set by someone who may not change the design", () => {

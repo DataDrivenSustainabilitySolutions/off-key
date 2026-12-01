@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import { AlarmBudgetSetting } from "./AlarmBudgetSetting";
+import { CalibrationLengthSetting } from "./CalibrationLengthSetting";
+import { windowTerms } from "./calibrationWindow";
 import type { PipelineCatalog } from "./contracts";
 import { FIXED_THRESHOLD, hasFittedDetector, hasStreamingDetector, learningWindow } from "./learning";
 import { PIPELINE_LIMITS, type GraphDocument } from "./model";
@@ -93,7 +95,6 @@ export function PipelineDesignSettings({
   document,
   catalog,
   startup,
-  shortfall,
   shadow,
   onShadow,
   readOnly,
@@ -103,8 +104,6 @@ export function PipelineDesignSettings({
   /** Tells how the design's detectors learn, which names the learning window. */
   catalog?: PipelineCatalog;
   startup?: Startup;
-  /** What the check says when the calibration window is too short for the alarm budget. */
-  shortfall?: string;
   /** Whether the service starts in shadow, where the page starts a service. */
   shadow?: boolean;
   onShadow?: (shadow: boolean) => void;
@@ -120,6 +119,8 @@ export function PipelineDesignSettings({
   const untrained = !!catalog && learningWindow(definition, catalog.components) === "none";
   // A fixed threshold alarms at a value the design sets, so nothing is calibrated.
   const fixed = definition.nodes.some((node) => node.component === FIXED_THRESHOLD);
+  // An alarm rate on an adapting step sizes the window, beside the rate itself.
+  const sized = !!catalog && !!windowTerms(definition, catalog.components);
   const setting = (change: Partial<typeof settings>, field: string) =>
     onChange({
       ...document,
@@ -131,7 +132,9 @@ export function PipelineDesignSettings({
     <>
       {(catalog || onShadow) && <section className="pl-alarms">
         {catalog && <AlarmBudgetSetting document={document} components={catalog.components} interval={startup?.interval}
-          gated={startup?.gated} shortfall={shortfall} readOnly={readOnly} onChange={onChange} />}
+          gated={startup?.gated} readOnly={readOnly} onChange={onChange} />}
+        {catalog && <CalibrationLengthSetting document={document} components={catalog.components}
+          interval={startup?.interval} readOnly={readOnly} onChange={onChange} />}
         {onShadow && <label className="pl-check">
           <input type="checkbox" checked={!!shadow} disabled={readOnly} onChange={(event) => onShadow(event.target.checked)} />
           <span>Shadow run<small>Records the anomalies it would raise and raises none. An update without it takes the monitor live.</small></span>
@@ -158,7 +161,7 @@ export function PipelineDesignSettings({
           disabled={readOnly}
           onChange={(value) => setting({ training_window_size: value ?? settings.training_window_size }, "training")}
         />}
-        {!fixed && <NumberSetting
+        {!fixed && !sized && <NumberSetting
           label="Calibration observations"
           min={1}
           max={1_000_000}

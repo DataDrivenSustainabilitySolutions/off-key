@@ -15,7 +15,7 @@ from typing import Annotated, Any
 from pydantic import Field, create_model
 
 from ..schemas.pipeline_versions import CALIBRATION_PREFIX, FIXED_SPLIT
-from ..schemas.pipelines import FusionMode, PipelineModel
+from ..schemas.pipelines import MAX_CALIBRATION_WINDOW, FusionMode, PipelineModel
 
 CALIBRATION_CATALOG: dict[str, Any] = json.loads(
     files(__package__).joinpath("calibration_catalog.json").read_text()
@@ -123,12 +123,24 @@ def _parameter(schema: dict[str, Any]) -> tuple[type, Any]:
     )
 
 
+# Defaults this product sets where the method's own suit another alarm rate.
+# ACI's step of 0.01 suits a rate of 0.1; at the default rate of 0.01 one
+# exceedance would send its aim below what the calibration window resolves.
+PRODUCT_DEFAULTS: dict[str, dict[str, float]] = {
+    "aci": {"gamma": 0.001},
+    "bocpd_aci": {"gamma": 0.001},
+}
+
+
 def _calibrator_model(method: str) -> type[PipelineModel]:
     spec = CALIBRATORS[method]
     fields: dict[str, Any] = {"alpha": (AlarmRate, 0.01)}
+    defaults = PRODUCT_DEFAULTS.get(method, {})
     fields.update(
         {
-            name: _parameter(schema)
+            name: _parameter(
+                {**schema, "default": defaults.get(name, schema["default"])}
+            )
             for name, schema in spec["parameters"]["properties"].items()
         }
     )
@@ -148,7 +160,29 @@ CALIBRATION_MODELS: dict[str, type[PipelineModel]] = {
 }
 
 
-def minimum_window(method: str, alpha: float, detectors: int, fusion: str) -> int:
+# Scores above the boundary that an automatic calibration window holds: with
+# about two, as the minimum allows, a rolling window keeps a rate that is off by
+# some 70 % for good; with five, by some 45 %.
+AUTOMATIC_ABOVE = 5
+
+
+def window_rule(method: str) -> str:
+    """How a calibration method uses its window: as the quantile it sets the
+    boundary at, to fit a tail beyond it, or only to start from."""
+    if method in WINDOW_QUANTILE_METHODS:
+        return "quantile"
+    if method in TAIL_FIT_METHODS:
+        return "tail"
+    return "start"
+
+
+def _reach(detectors: int, fusion: str) -> int:
+    return detectors if detectors > 1 and fusion == "max" else 1
+
+
+def minimum_window(
+    method: str, alpha: float, detectors: int, fusion: str, consecutive: int = 1
+) -> int:
     """The calibration observations a boundary at this alarm rate needs.
 
     A window of n scores puts its (1 - alpha) conformal quantile below its
@@ -158,11 +192,32 @@ def minimum_window(method: str, alpha: float, detectors: int, fusion: str) -> in
     detectors meet as ranks in the window, whose largest value each of them
     reaches about once in n scores. An extreme-value method is such a window
     until it holds enough scores to fit its tail.
+
+    An alarm that takes several exceedances in a row needs the window to let
+    as many scores lie above its boundary, or a boundary that keeps adapting
+    follows a lasting change before the alarm fires.
     """
-    reach = detectors if detectors > 1 and fusion == "max" else 1
-    needed = max(math.ceil(2 * reach / alpha - 1e-9) - 1, 1)
-    if detectors > 1 or method in WINDOW_QUANTILE_METHODS:
-        return needed
-    if method in TAIL_FIT_METHODS:
-        return min(needed, TAIL_FIT_SCORES)
-    return 1
+    needed = max(math.ceil(2 * _reach(detectors, fusion) / alpha - 1e-9) - 1, 1)
+    rule = window_rule(method)
+    if detectors > 1 or rule == "quantile":
+        base = needed
+    elif rule == "tail":
+        base = min(needed, TAIL_FIT_SCORES)
+    else:
+        base = 1
+    if consecutive > 1:
+        base = max(base, math.ceil(consecutive / alpha - 1e-9))
+    return base
+
+
+def automatic_window(
+    method: str, alpha: float, detectors: int, fusion: str, consecutive: int = 1
+) -> int:
+    """The calibration window an automatic setting chooses: enough for about
+    ``AUTOMATIC_ABOVE`` scores above the boundary, and never below the minimum.
+    A tail fit reaches beyond its window, so it needs no more than its fit."""
+    minimum = minimum_window(method, alpha, detectors, fusion, consecutive)
+    if detectors == 1 and window_rule(method) == "tail":
+        return max(minimum, TAIL_FIT_SCORES)
+    above = math.ceil(AUTOMATIC_ABOVE * _reach(detectors, fusion) / alpha - 1e-9) - 1
+    return min(max(minimum, above), MAX_CALIBRATION_WINDOW)

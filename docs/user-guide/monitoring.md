@@ -516,23 +516,41 @@ step** with that reason and cannot be chosen as a detector model.
 
 When a change also moves steps or the detection rule, a notice says what
 changed, and **Undo** reverses all of it.
-**Monitor settings** open with the **Alarm budget**: how many scores may lie
-above the boundary per hour, day or week. The design keeps the budget as the
-**Target alarm rate** of its calibration step or, under the **Fixed split**, as
-the quantile of the **Calibrated score threshold**, so the budget and those
-settings always agree and either can be changed. The count follows from how
-often the chosen readings arrive; until they report that, the budget reads as
-one score in so many. While nothing is wrong, every score above the boundary is
-a false alarm, so the budget is what a healthy machine may raise. With
-**Exceedances in a row** above 1, alarms come less often than the budget. The
-text under the setting repeats what the calibration method holds. A small
-budget needs a long calibration window: where the boundary is a quantile of
-that window, one alarm a week at a reading every 5 seconds needs a week of
-calibration scores, and the setting says so when the window is too short. Under
+**Monitor settings** open with **Alarms while nothing is wrong**: how many
+scores may lie above the boundary per hour, day or week while the machine is
+healthy. Each of them is a false alarm. The design keeps this as the alarm rate
+of its calibration step or, under the **Fixed split**, as the quantile of the
+**Calibrated score threshold**. The calibration step shows it and links here;
+it is set only in Monitor settings. The count follows from how often the chosen
+readings arrive; until they report that, it reads as one score in so many. With
+**Exceedances in a row** above 1, alarms come less often. The text under the
+setting says what a lasting problem does: a calibration step that adapts learns
+from it and soon stops alarming, while the fixed split keeps alarming. Under
 the fixed split the threshold cannot lie above the largest calibration score,
 so the budget goes no lower than one score in **Calibration observations** plus
 one. A design that alarms by the **Conformal alarm policy** has no share of
 scores to set and shows no budget.
+
+Under a calibration step that adapts, **Calibration** sets how long the monitor
+watches before it alarms, and how many of the latest scores the boundary ranks
+each new one against. **Automatic** sizes it from the alarm rate: enough for
+about five scores above the boundary, so the rate it keeps is steady. One alarm
+an hour then calibrates for 5 hours, one a day for 5 days, at any reading rate.
+**Custom** takes a number of observations and shows how long they take. Either
+way the window needs room for two scores above the boundary, or one spike
+becomes the boundary, and room for as many as **Exceedances in a row** counts,
+or the boundary follows a lasting change before the alarm fires. Several
+detectors combined by max need that much for each. A custom window shorter than
+that says how long it has to be, and offers to use that length or to allow as
+many alarms as the window can keep. The design does not run until one is
+chosen.
+
+**ACI** moves the rate it aims at by its **Step size** after every score. A
+step larger than the room between the alarm rate and what the window can tell
+apart makes the boundary the largest score seen after a single alarm, and the
+monitor misses smaller problems for up to one score in the alarm rate. The step
+size is then marked, with the largest one that avoids it. Its default, 0.001,
+suits the default alarm rate of 0.01.
 
 **Shadow run**, under the budget, starts the monitor in shadow. A shadow
 monitor learns, calibrates and scores like any other and raises no alarm. Each

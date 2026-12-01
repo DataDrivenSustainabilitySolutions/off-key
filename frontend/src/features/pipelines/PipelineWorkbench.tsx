@@ -487,6 +487,7 @@ export function PipelineWorkbench({
     <PipelineInspector document={props.document} catalog={catalog} selected={props.selected} selection={selection}
       validation={validation} lastValidation={lastValidation} readOnly={props.readOnly} onSelect={select}
       onChange={props.onChange} input={input} forecast={forecast} values={stepValues}
+      onOpenSettings={settings ? () => setPanel("service") : undefined}
       headingRef={heading} onClose={close} onSaveBlock={saveBlock} layout={drawer ? "drawer" : "side"}
       header={panel !== "component" && <div className="pl-inspector-heading">
         <h3 ref={heading} tabIndex={-1}>{panelTitle}</h3>

@@ -3,6 +3,7 @@ import {
   alarmBudget, BUDGET_PERIODS, budgetCount, budgetNumber, budgetPeriod, budgetSentence, budgetShare, scoresPerAlarm,
   withAlarmShare, type BudgetPeriod,
 } from "./alarmBudget";
+import { minimumWindow, windowTerms } from "./calibrationWindow";
 import type { PipelineComponent } from "./contracts";
 import type { GraphDocument } from "./model";
 import type { HistoryMode } from "./types";
@@ -12,15 +13,13 @@ import { LOCALE } from "@/lib/locale";
  * rate of its calibration step, or as the quantile of its threshold, so the steps and this
  * setting always agree. Without a measured interval it reads as one score in so many. */
 export function AlarmBudgetSetting({
-  document, components, interval, gated, shortfall, readOnly, onChange,
+  document, components, interval, gated, readOnly, onChange,
 }: {
   document: GraphDocument;
   components: PipelineComponent[];
   /** Seconds between observations, when every reading has a measured interval. */
   interval?: number;
   gated?: boolean;
-  /** What the check says when the calibration window is too short for this budget. */
-  shortfall?: string;
   readOnly: boolean;
   onChange: (document: GraphDocument, history?: HistoryMode) => void;
 }) {
@@ -32,6 +31,9 @@ export function AlarmBudgetSetting({
   const [typed, setTyped] = useState<{ text: string; editing: boolean }>();
   const budget = alarmBudget(document.definition, components);
   if (!budget) return null;
+  const terms = windowTerms(document.definition, components);
+  // A window too short for the budget cannot keep it; the calibration setting says so.
+  const short = !!terms && document.definition.settings.calibration_window_size < minimumWindow(terms);
   const period = interval
     ? BUDGET_PERIODS.find((item) => item.id === chosen) ?? budgetPeriod(budget.share, interval)
     : undefined;
@@ -52,7 +54,7 @@ export function AlarmBudgetSetting({
   return (
     <>
       <div className="pl-field pl-budget">
-        <label htmlFor={field}>Alarm budget</label>
+        <label htmlFor={field}>Alarms while nothing is wrong</label>
         <div className="pl-budget-value">
           {!period && <span>1 in</span>}
           <input
@@ -84,8 +86,7 @@ export function AlarmBudgetSetting({
         </div>
         {error && <small className="pl-field-error" id={errorId}>{error} The last valid value is kept.</small>}
       </div>
-      <p className="pl-help" id={help}>{budgetSentence(budget, { interval, gated, short: !!shortfall })}</p>
-      {shortfall && <p className="pl-warning" role="status">{shortfall}</p>}
+      <p className="pl-help" id={help}>{budgetSentence(budget, { interval, gated, short })}</p>
     </>
   );
 }

@@ -37,6 +37,7 @@ const normalized = {
   settings: {
     training_window_size: 1200,
     calibration_window_size: 360,
+    calibration_window_automatic: false,
     seed: 42,
     conformal_strategy: "split",
   },

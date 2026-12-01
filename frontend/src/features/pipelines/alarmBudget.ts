@@ -86,9 +86,9 @@ const PROMISE: Record<NonNullable<AlarmBudget["promise"]>, string> = {
   none: "The method aims at it without a guarantee.",
 };
 
-/** What a budget counts and how far it can be relied on, for the text under the setting.
- * A calibration window that is too short for the budget (`short`) cannot keep it, which the
- * check says in its own words, so the promise is left out then. */
+/** What a budget counts, what a lasting problem does, and how far it can be relied on, for the
+ * text under the setting. A calibration window that is too short for the budget (`short`) cannot
+ * keep it, which the calibration setting says, so the promise is left out then. */
 export function budgetSentence(
   budget: AlarmBudget,
   { interval, gated, short }: { interval?: number; gated?: boolean; short?: boolean } = {},
@@ -100,10 +100,13 @@ export function budgetSentence(
       : "A count per hour appears once the chosen readings report how often they arrive.",
     consecutive > 1
       ? `An alarm takes ${consecutive.toLocaleString(LOCALE)} in a row, so alarms come less often.`
-      : "While nothing is wrong, each is a false alarm.",
+      : "Each is a false alarm.",
+    budget.field === "alpha"
+      ? "A problem that lasts soon stops alarming, because the boundary learns from it."
+      : "A problem that lasts keeps alarming, because the threshold stays as calibrated.",
     budget.promise && !short ? PROMISE[budget.promise] : "",
     // The boundary is the largest calibration score already.
-    finest !== undefined && share <= finest ? "Fewer alarms need more calibration observations." : "",
+    finest !== undefined && share <= finest ? "Fewer need more calibration observations." : "",
     gated ? "A Gate holds back observations, so there can be fewer." : "",
   ].filter(Boolean).join(" ");
 }

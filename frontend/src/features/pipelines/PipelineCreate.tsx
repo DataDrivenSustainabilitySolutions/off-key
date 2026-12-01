@@ -372,7 +372,6 @@ export function PipelineCreate(props: PipelineSetupProps) {
           definition={draft.document.definition} onOpenTest={() => setInspectorPanel("test")} />}
       </>)}
       settings={<PipelineDesignSettings document={draft.document} catalog={catalog} startup={startup}
-        shortfall={compiledValidation?.issues.find((issue) => issue.code === "calibration_window")?.message}
         shadow={!!draft.shadow} onShadow={(shadow) => setDraft((previous) => ({ ...previous, shadow }))}
         readOnly={!canAuthor || locked || checking}
         onChange={(document, history) => {

@@ -33,6 +33,7 @@ from .pipeline_calibration import (
     CALIBRATION_MODELS,
     CALIBRATORS,
     EXCEEDANCE_RULE,
+    window_rule,
 )
 from .pipeline_digest import digest
 from .pipeline_fields import component_fields
@@ -592,6 +593,7 @@ def _calibration_facts(identifier: str) -> dict[str, Any]:
         "family": method["family"],
         "coverage": method["coverage"],
         "reference": method["reference"],
+        "calibration_window": window_rule(identifier.removeprefix(CALIBRATION_PREFIX)),
     }
 
 
@@ -662,6 +664,8 @@ def pipeline_catalog(authoring_enabled: bool = False) -> PipelineCatalog:
                     {"source": source, "target": target}
                     for source, target in pairwise(chain)
                 ],
+                # A method that adapts, once chosen, sizes its window itself.
+                "settings": {"calibration_window_automatic": True},
             }
         )
         compiled = compile_pipeline(definition).definition

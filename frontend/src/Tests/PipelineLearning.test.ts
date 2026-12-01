@@ -48,7 +48,7 @@ const catalog = normalizeCatalog({
     component("calibrate.fixed_split", "calibration", "none", [fusion],
       { label: "Fixed split", family: "conformal", coverage: "exchangeable" }),
     component("calibrate.aci", "calibration", "none", [alpha, fusion,
-      { name: "gamma", label: "Step size", type: "number", default: 0.01, has_default: true }],
+      { name: "gamma", label: "Step size", type: "number", default: 0.001, has_default: true }],
     { label: "ACI", family: "conformal", coverage: "long_run", reference: "Gibbs & Candes, NeurIPS 2021" }),
     component("calibrate.bocpd", "calibration", "none", [alpha, fusion],
       { label: "BOCPD", family: "bayesian", coverage: "none" }),
@@ -165,7 +165,7 @@ describe("changing the calibration method", () => {
     definition.nodes.find((node) => node.id === "calibrate")!.params = { fusion: "mean" };
     const adapting = changeCalibration(definition, "calibrate", find("calibrate.aci"), components);
     expect(nodes(adapting.definition).calibrate).toMatchObject({
-      component: "calibrate.aci", params: { alpha: 0.01, fusion: "mean", gamma: 0.01 },
+      component: "calibrate.aci", params: { alpha: 0.01, fusion: "mean", gamma: 0.001 },
     });
     expect(adapting.policy?.id).toBe("policy.exceedance");
     const tuned = adapting.definition;

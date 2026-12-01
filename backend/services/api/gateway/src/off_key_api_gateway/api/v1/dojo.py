@@ -32,6 +32,8 @@ from off_key_core.schemas.dojo import (
     ExperimentCreate,
     ExperimentExport,
     ExperimentExportQuery,
+    ExperimentFront,
+    ExperimentFrontQuery,
     ExperimentListPage,
     ExperimentListQuery,
     ExperimentTable,
@@ -1158,6 +1160,25 @@ async def get_dojo_experiment_table(
     missing metrics for a few seconds; `pending` counts those still to come.
     """
     return await experiments.table(experiment_id, query)
+
+
+@router.get(
+    "/experiments/{experiment_id}/front",
+    response_model=ExperimentFront,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+@read_limit
+async def get_dojo_experiment_front(
+    request: Request,
+    experiment_id: str,
+    query: Annotated[ExperimentFrontQuery, Query()],
+    experiments: DojoExperiments = Depends(get_dojo_experiments),
+):
+    """The arms over several metrics at once, each over every suite and
+    repeat. An arm that breaks a constraint stays off the front; the others
+    are ranked by non-dominated sorting, rank 1 being the Pareto front, and
+    each names the arms that beat it on every objective."""
+    return await experiments.front(experiment_id, query)
 
 
 @router.get(

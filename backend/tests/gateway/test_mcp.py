@@ -1972,6 +1972,37 @@ def experiment_table(complete: bool) -> dict:
     }
 
 
+def experiment_front() -> dict:
+    def point(arm, values, violations, rank):
+        return {
+            "arm": arm,
+            "values": [{"mean": v, "sd": None, "repeats": 1} for v in values],
+            "constraint_values": [{"mean": values[1], "sd": None, "repeats": 1}],
+            "feasible": not violations,
+            "violations": violations,
+            "rank": rank,
+            "dominated_by": [],
+        }
+
+    return {
+        "experiment_id": "ex1",
+        "objectives": [
+            {"metric": "scores.vus_pr", "direction": "max"},
+            {"metric": "false_alarms_per_day", "direction": "min"},
+        ],
+        "constraints": [
+            {"metric": "false_alarms_per_day", "bound": "<=", "value": 1.0}
+        ],
+        "points": [
+            point("a · settings.x=1", [0.2, 2.0], ["false_alarms_per_day<=1"], None),
+            point("a · settings.x=2", [0.4, 0.5], [], 1),
+        ],
+        "front": ["a · settings.x=2"],
+        "complete": True,
+        "metrics": ["scores.vus_pr", "false_alarms_per_day"],
+    }
+
+
 @pytest.mark.asyncio
 async def test_an_agent_runs_an_experiment_and_reads_its_table(
     gateway, key, stores, no_pause
@@ -2000,6 +2031,21 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
                 {"experiment_id": "ex1", "metric": "alarm_regions.after"},
             )
         )
+        reads = stores.experiments.table.await_count
+        query = stores.experiments.table.await_args.args[1]
+        stores.experiments.table.side_effect = None
+        stores.experiments.table.return_value = experiment_table(True)
+        stores.experiments.front.return_value = experiment_front()
+        traded = said(
+            await client.call_tool(
+                "get_experiment",
+                {
+                    "experiment_id": "ex1",
+                    "objectives": ["scores.vus_pr:max", "false_alarms_per_day:min"],
+                    "constraints": ["false_alarms_per_day<=1"],
+                },
+            )
+        )
         deleted = said(await client.call_tool("delete_mine", {"experiment_id": "ex1"}))
     assert queued == {
         "experiment_id": "ex1",
@@ -2010,13 +2056,23 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
     assert request.repeat_over == ["settings.seed"]
     assert request.designs[0].name == "a"
     # Read until complete, on the metric the agent named.
-    assert stores.experiments.table.await_count == 2
-    query = stores.experiments.table.await_args.args[1]
+    assert reads == 2
     assert query.metric == "alarm_regions.after"
     assert read["complete"] is True
     assert read["columns"] == ["Pump faults", "overall"]
     assert read["rows"]["a · settings.x=2"] == [[0.4, 0.1, 2, 0], [0.4, 0.1, 2, 0]]
     assert read["against_baseline"][0]["p_value"] == 0.03125
+    # Several objectives at once: the front, and what each arm breaks.
+    asked = stores.experiments.front.await_args.args[1]
+    assert asked.objective == ["scores.vus_pr:max", "false_alarms_per_day:min"]
+    assert asked.constraint == ["false_alarms_per_day<=1"]
+    assert traded["front"] == ["a · settings.x=2"]
+    assert traded["trade_offs"][0] == {
+        "arm": "a · settings.x=1",
+        "rank": None,
+        "values": [0.2, 2.0],
+        "breaks": ["false_alarms_per_day<=1"],
+    }
     # Deleting waits for the studies that remain, then deletes the experiment.
     assert deleted == {"deleted": {"experiment_id": "ex1"}}
     assert stores.suites.get_study.await_args.args[0] == "st1"

@@ -100,6 +100,7 @@ GUEST_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/v1/dojo/experiments"),
         ("GET", "/v1/dojo/experiments/{experiment_id}"),
         ("GET", "/v1/dojo/experiments/{experiment_id}/table"),
+        ("GET", "/v1/dojo/experiments/{experiment_id}/front"),
         ("GET", "/v1/dojo/experiments/{experiment_id}/export"),
         ("POST", "/v1/recording/status"),
         ("POST", "/v1/alarms/query"),

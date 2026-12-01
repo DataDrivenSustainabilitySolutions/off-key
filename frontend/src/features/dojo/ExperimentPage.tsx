@@ -12,6 +12,7 @@ import { dojoApi } from "./api";
 import { experimentProgress, formatDelta, formatSpread } from "./experiments";
 import { formatShortDate } from "./model";
 import { describePValue } from "./suites";
+import { ExperimentTradeOffs } from "./ExperimentTradeOffs";
 
 const POLL_MS = 5000;
 
@@ -131,6 +132,7 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
         </tr>)}</tbody>
       </table></div>
     </section>}
+    <ExperimentTradeOffs id={id} metrics={table.metrics} refresh={table} />
     {confirmation}
   </section>;
 }

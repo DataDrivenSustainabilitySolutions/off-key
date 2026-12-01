@@ -28,6 +28,14 @@
 .dj-muted { color: var(--ex-muted); font-size: var(--text-caption); }
 .dj-chart { height: 420px; width: 100%; min-width: 0; touch-action: none; }
 .dj-chart--alarms { height: calc(434px + var(--dj-alarm-rows, 3) * 22px); }
+.dj-chart--front { height: 380px; }
+.dj-front-rows { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; border: 0; padding: 0; margin: 12px 0; min-width: 0; }
+.dj-front-rows legend { font-size: var(--text-caption); font-weight: 500; padding: 0; margin-bottom: 6px; }
+.dj-front-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 100%; }
+.dj-front-row :is(select, input) { min-width: 0; max-width: 100%; border: 1px solid hsl(var(--input)); border-radius: var(--radius-control);
+  background: hsl(var(--card)); color: hsl(var(--foreground)); padding: 7px 10px; font: inherit; font-size: var(--text-body); }
+.dj-front-row input { width: 8em; }
+.dj-front-table td.dj-num { white-space: nowrap; }
 .dj-series-picker { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; font-size: var(--text-caption); }
 .dj-series-picker label { display: inline-flex; gap: 6px; align-items: center; }
 .dj-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 12px 0; font-size: var(--text-caption); font-weight: 500; }
@@ -90,6 +98,8 @@
   .dj-runs td:nth-child(2), .dj-runs td:last-child { flex-basis: 100%; }
   .dj-chart { height: 340px; }
   .dj-chart--alarms { height: calc(300px + var(--dj-alarm-rows, 3) * 22px); }
+  .dj-chart--front { height: 320px; }
+  .dj-front-row :is(select, input) { min-height: 44px; }
 }
 .dj-section-head--spaced { margin-top: 24px; }
 .dj-field--grow { flex: 1; min-width: 180px; }

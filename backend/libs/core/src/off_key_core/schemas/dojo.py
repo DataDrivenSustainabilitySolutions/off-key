@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .devices import Autocorrelation, RecentValues, Season, SuggestedLag
 from .pipelines import PipelineDefinition, PipelineNodePreview
@@ -1021,6 +1021,15 @@ class LabelOutcome(DojoModel):
     )
 
 
+class RunCost(DojoModel):
+    """What replaying the run took, so a cheaper design shows as one."""
+
+    replay_seconds: float = Field(description="From the worker's start to its end.")
+    values_per_second: float | None = Field(
+        description="Values replayed per second; null for an instant run."
+    )
+
+
 class LearningMetrics(DojoModel):
     """What the design's learning policy kept the detectors from learning."""
 
@@ -1236,6 +1245,9 @@ class RunMetrics(DojoModel):
         default=None,
         description="What the scores and alarms say without labels; null when "
         "they took too long to read.",
+    )
+    cost: RunCost | None = Field(
+        default=None, description="What the replay took; null before it ended."
     )
     labels: list[LabelOutcome] = Field(max_length=MAX_DATASET_LABELS)
 
@@ -2000,3 +2012,114 @@ class ExperimentExport(DojoModel):
     grid: dict[str, list[Any]]
     repeat_over: list[str]
     runs: list[ExportedRun]
+
+
+MAX_FRONT_METRICS = 6
+OBJECTIVE = re.compile(r"^(?P<metric>[a-z_.]+):(?P<direction>max|min)$")
+CONSTRAINT = re.compile(
+    r"^(?P<metric>[a-z_.]+)(?P<bound><=|>=)(?P<value>-?[0-9.eE+-]+)$"
+)
+
+
+def _parts(pattern: re.Pattern[str], text: str) -> dict[str, str]:
+    found = pattern.match(text)
+    if found is None:
+        raise ValueError(f"{text!r} does not read as {pattern.pattern}")
+    return found.groupdict()
+
+
+class Objective(DojoModel):
+    metric: str
+    direction: Literal["max", "min"]
+
+
+class Constraint(DojoModel):
+    metric: str
+    bound: Literal["<=", ">="]
+    value: float
+
+    def holds(self, value: float | None) -> bool:
+        if value is None:
+            return False
+        return value <= self.value if self.bound == "<=" else value >= self.value
+
+    def __str__(self) -> str:
+        return f"{self.metric}{self.bound}{self.value:g}"
+
+
+class ExperimentFrontQuery(DojoModel):
+    """Several metrics at once: the arms no other arm beats on all of them."""
+
+    objective: list[str] = Field(
+        min_length=2,
+        max_length=MAX_FRONT_METRICS,
+        description="A metric path and its direction, such as scores.vus_pr:max "
+        "or false_alarms_per_day:min; once per objective.",
+    )
+    constraint: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_FRONT_METRICS,
+        description="A limit an arm must keep to be on the front at all, such "
+        "as false_alarms_per_day<=1; once per constraint. A limit is a budget, "
+        "not a goal.",
+    )
+
+    @field_validator("objective")
+    @classmethod
+    def _objectives(cls, items: list[str]) -> list[str]:
+        for item in items:
+            if not OBJECTIVE.match(item):
+                raise ValueError(f"{item!r} is no objective: use <metric>:max or :min")
+        if len({item.split(":")[0] for item in items}) != len(items):
+            raise ValueError("Name each metric once")
+        return items
+
+    @field_validator("constraint")
+    @classmethod
+    def _constraints(cls, items: list[str]) -> list[str]:
+        for item in items:
+            if not CONSTRAINT.match(item):
+                raise ValueError(
+                    f"{item!r} is no constraint: use <metric><=<number> or >="
+                )
+        return items
+
+    def objectives(self) -> list[Objective]:
+        return [
+            Objective.model_validate(_parts(OBJECTIVE, item)) for item in self.objective
+        ]
+
+    def constraints(self) -> list[Constraint]:
+        return [
+            Constraint.model_validate(_parts(CONSTRAINT, item))
+            for item in self.constraint
+        ]
+
+
+class FrontPoint(DojoModel):
+    arm: str
+    values: list[Spread] = Field(
+        description="Per objective, in order: the mean and spread over every "
+        "suite and repeat."
+    )
+    constraint_values: list[Spread] = Field(description="Per constraint, in order.")
+    feasible: bool = Field(description="Every constraint holds on the mean.")
+    violations: list[str] = Field(description="The constraints the arm breaks.")
+    rank: int | None = Field(
+        description="1 on the front; 2 on the front once those are gone, and so "
+        "on. Null for an arm that breaks a constraint or lacks a value."
+    )
+    dominated_by: list[str] = Field(
+        description="Feasible arms at least as good on every objective and "
+        "better on one."
+    )
+
+
+class ExperimentFront(DojoModel):
+    experiment_id: str
+    objectives: list[Objective]
+    constraints: list[Constraint]
+    points: list[FrontPoint]
+    front: list[str] = Field(description="The arms of rank 1.")
+    complete: bool
+    metrics: list[str]

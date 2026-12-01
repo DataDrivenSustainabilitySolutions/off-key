@@ -10,6 +10,7 @@ from off_key_core.models.dojo_runs import ENGINE_KEY
 from off_key_core.schemas.dojo import (
     ExperimentCreate,
     ExperimentDesign,
+    ExperimentFrontQuery,
     ExperimentListQuery,
     ExperimentTableQuery,
     SuiteCreate,
@@ -289,3 +290,63 @@ async def test_a_key_cancels_and_deletes_only_its_own_experiment(sessions):
     async with factory() as session:
         assert (await session.scalars(select(DojoStudy))).all() == []
         assert (await session.scalars(select(DojoRun))).all() == []
+
+
+def test_ranks_peel_the_front_layer_by_layer():
+    from off_key_tactic_middleware.services.dojo.experiments import _ranks
+
+    # Higher is better on both: a and b trade off, c is beaten by b, d by c.
+    ranks = _ranks({"a": [3, 1], "b": [1, 3], "c": [1, 2], "d": [0, 2]})
+    assert ranks == {"a": 1, "b": 1, "c": 2, "d": 3}
+    # Equal points beat neither.
+    assert _ranks({"a": [1, 1], "b": [1, 1]}) == {"a": 1, "b": 1}
+
+
+def test_a_front_names_metrics_with_their_direction():
+    query = ExperimentFrontQuery(
+        objective=["scores.vus_pr:max", "false_alarms_per_day:min"],
+        constraint=["alarm_share<=0.05"],
+    )
+    assert [item.direction for item in query.objectives()] == ["max", "min"]
+    (limit,) = query.constraints()
+    assert limit.holds(0.01) and not limit.holds(0.1) and not limit.holds(None)
+    with pytest.raises(SchemaError, match="no objective"):
+        ExperimentFrontQuery(objective=["scores.vus_pr", "alarm_share:min"])
+    with pytest.raises(SchemaError, match="each metric once"):
+        ExperimentFrontQuery(objective=["alarm_share:max", "alarm_share:min"])
+
+
+@pytest.mark.asyncio
+async def test_the_front_keeps_to_constraints_and_ranks_the_rest(sessions):
+    _, factory = sessions
+    creator = await bootstrap(factory)
+    suite = await suite_of(factory, creator, "Two", [30, 60])
+    async with factory() as session:
+        view = await DojoExperiments(session).create(
+            request([suite.id], repeat_over=[], grid={"settings.seed": [1, 2, 3]}),
+            created_by=creator,
+        )
+    arms = [arm.name for arm in view.arm_list]
+    by_study = {cell.study_id: cell for cell in view.cells}
+    peaks = {item.dataset_id: 30 + 30 * index for index, item in enumerate(suite.items)}
+    for run in await runs_of(factory, view.id):
+        arm = by_study[run.study_id].arm
+        # The first arm finds the labels, the second alarms away from them,
+        # the third finds them too but replays slower.
+        peak = 100 if arm == arms[1] else peaks[run.dataset_id]
+        await finish(factory, run.id, peak_at=peak)
+    async with factory() as session:
+        front = await DojoExperiments(session).front(
+            view.id,
+            ExperimentFrontQuery(
+                objective=["scores.vus_pr:max", "false_alarms_per_day:min"],
+                constraint=["labels_detected>=1"],
+            ),
+        )
+    points = {item.arm: item for item in front.points}
+    assert not points[arms[1]].feasible
+    assert points[arms[1]].violations == ["labels_detected>=1"]
+    assert points[arms[1]].rank is None
+    assert set(front.front) == {arms[0], arms[2]}
+    assert all(points[arm].rank == 1 for arm in front.front)
+    assert front.complete and len(points[arms[0]].values) == 2

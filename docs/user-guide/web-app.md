@@ -471,6 +471,12 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
    arm with the arm you choose on the same dataset and repeat, and says
    whether the difference could be chance. **Export CSV** saves every run with
    its metrics, dataset, design fingerprint and the code version that ran it.
+   **Trade-offs** weighs several numbers at once: choose two or more
+   objectives, each with higher or lower is better, and add constraints such
+   as replay time at most 60 seconds. The chart plots two objectives; arms on
+   the front, which no other arm beats on every objective, are named, arms
+   behind it are grey, and arms that break a constraint are hollow. The table
+   below says for each arm which arms beat it or which constraint it breaks.
    **Cancel runs** stops what still runs; deleting an experiment removes its
    studies and runs but keeps the suites.
 

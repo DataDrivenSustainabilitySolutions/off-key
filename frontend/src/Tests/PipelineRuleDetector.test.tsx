@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { normalizeCatalog, normalizeDefinition } from "@/features/pipelines/contracts";
+import { normalizeCatalog, normalizeDefinition, type PipelineDefinition } from "@/features/pipelines/contracts";
 import {
   changeCalibration,
   changeDetector,
@@ -127,5 +127,35 @@ describe("a detector that follows a rule", () => {
       readOnly={false} onChange={() => undefined} />);
     expect(screen.getByRole("spinbutton", { name: "Detector learning updates before calibration" })).toBeTruthy();
     expect(screen.getByText(/Upstream steps initialize first/)).toBeTruthy();
+  });
+});
+
+describe("the learning policy of a design", () => {
+  const learns = () => changeDetector(ruled(), "rule", find("detector:aberrant_xstream"), components).definition;
+
+  it("is offered only where a detector keeps learning", () => {
+    render(<PipelineDesignSettings document={{ definition: ruled(), layout: { nodes: {} } }} catalog={catalog}
+      readOnly={false} onChange={() => undefined} />);
+    expect(screen.queryByRole("checkbox", { name: /Don't learn from alarms/ })).toBeNull();
+  });
+
+  it("skips alarms and accepts a lasting change after the calibration window", () => {
+    const changes: PipelineDefinition["settings"][] = [];
+    const definition = learns();
+    const view = render(<PipelineDesignSettings document={{ definition, layout: { nodes: {} } }} catalog={catalog}
+      readOnly={false} onChange={(document) => changes.push(document.definition.settings)} />);
+    expect(definition.settings.learning).toEqual({ kind: "everything" });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Don't learn from alarms/ }));
+    const [first] = changes;
+    if (!first) throw new Error("The setting changed nothing");
+    const skipping = { ...definition, settings: first };
+    expect(skipping.settings.learning).toEqual({
+      kind: "skip_alarms", accept_after: definition.settings.calibration_window_size,
+    });
+    view.rerender(<PipelineDesignSettings document={{ definition: skipping, layout: { nodes: {} } }} catalog={catalog}
+      readOnly={false} onChange={(document) => changes.push(document.definition.settings)} />);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Crossings in a row before a change counts as normal" }),
+      { target: { value: "50" } });
+    expect(changes[changes.length - 1]?.learning).toEqual({ kind: "skip_alarms", accept_after: 50 });
   });
 });

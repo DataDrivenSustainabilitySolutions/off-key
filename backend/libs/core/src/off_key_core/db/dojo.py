@@ -331,6 +331,10 @@ class DojoRunResult(Base):
     # ``calibration_comparison``, set where that method would have alarmed.
     # Null where no method was asked or the run was still learning.
     method_alarms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # The design's learning policy kept the detectors from learning it.
+    withheld: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     __table_args__ = (
         PrimaryKeyConstraint("run_id", "sequence", name="pk_dojo_run_result"),
     )

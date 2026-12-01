@@ -50,6 +50,8 @@ class ReplayResult:
     # One bit per compared calibration method that would alarm; none where
     # the run compares no methods or was still learning.
     method_alarms: int | None = None
+    # The design's learning policy kept the detectors from learning it.
+    withheld: bool = False
 
 
 class _ReplayClock:
@@ -213,6 +215,7 @@ class Replay:
             ),
             alarm=bool(result.is_anomaly),
             method_alarms=context.get("method_alarms"),
+            withheld=bool(context.get("withheld")),
         )
 
     def stats(self) -> dict[str, int]:

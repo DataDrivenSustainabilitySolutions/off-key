@@ -91,7 +91,7 @@ class BoundaryDetectionService(MixedDetectionService):
         judgement = self.boundary.judge(self._detector_scores(data))
         # One detector's raw score meets the boundary; ranks have no such band.
         self._expect(judgement.threshold if judgement.surprises is None else None)
-        self._learn(data)
+        self._learn_scored(data, judgement.exceeded)
         # Only an observation every detector took in moves the boundary.
         self.boundary.learn(judgement)
         self._issue(

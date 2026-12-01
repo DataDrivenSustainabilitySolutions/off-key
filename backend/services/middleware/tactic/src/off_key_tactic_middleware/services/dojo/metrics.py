@@ -40,6 +40,7 @@ from sqlalchemy.exc import DBAPIError
 from ...domain import ConflictError, NotFoundError, ValidationError
 from .diagnostics import alone, run_diagnostics
 from .labels import dataset_labels, label_view
+from .regions import RegionAlarms, learning_metrics, region_alarms, regions
 from .score_metrics import score_metrics
 
 DAY_SECONDS = 86_400.0
@@ -189,7 +190,7 @@ def _cache_key(run: DojoRun, labels: Sequence[DojoLabel], kind: str) -> str:
     return hashlib.sha256(
         json.dumps(
             [
-                6,
+                7,
                 run.result_count,
                 run.alarm_count,
                 run.config.get("calibration_comparison")
@@ -250,6 +251,12 @@ def _per_day(evaluation: Evaluation) -> float | None:
     return evaluation.false_alarms * DAY_SECONDS / evaluation.evaluated_seconds
 
 
+def _withholds(run: DojoRun) -> bool:
+    """Whether the run's design has a learning policy that can hold back."""
+    settings = run.config["execution"]["definition"].get("settings", {})
+    return settings.get("learning", {}).get("kind", "everything") != "everything"
+
+
 def _unusual(run: DojoRun) -> Literal["high", "low"]:
     """A static baseline stores p-values: the low ones are unusual."""
     kind = result_kind(run.config["execution"]["definition"])
@@ -262,6 +269,8 @@ class Scan:
     scored_to: datetime | None
     results: int
     evaluations: list[tuple[Evaluation, int]]
+    # The run's own alarm shares inside, after and away from the labels.
+    regions: RegionAlarms
 
 
 class DojoMetrics:
@@ -391,6 +400,14 @@ class DojoMetrics:
         scan = await self._scan(run.id, _intervals(labels))
         evaluation, _ = scan.evaluations[0]
         delays = _delays(evaluation)
+        outcomes = [
+            outcome.model_copy(
+                update={"alarm_share_inside": inside, "alarm_share_after": after}
+            )
+            for outcome, inside, after in zip(
+                evaluation.labels, scan.regions.inside, scan.regions.after, strict=True
+            )
+        ]
         return RunMetrics(
             run_id=run.id,
             run_name=run.name,
@@ -411,6 +428,12 @@ class DojoMetrics:
             chance_detections=evaluation.chance_detections,
             adjusted_detection_rate=evaluation.adjusted_detection_rate,
             scores=await self._scores(run, labels),
+            learning=(
+                await self._limited(learning_metrics(self.session, run.id))
+                if _withholds(run)
+                else None
+            ),
+            alarm_regions=scan.regions.overall,
             diagnostics=await self._limited(
                 run_diagnostics(
                     self.session,
@@ -419,7 +442,7 @@ class DojoMetrics:
                     unusual=_unusual(run),
                 )
             ),
-            labels=evaluation.labels,
+            labels=outcomes,
         )
 
     async def _scores(self, run: DojoRun, labels: list[DojoLabel]):
@@ -530,6 +553,15 @@ class DojoMetrics:
         ordered = select(*columns).where(DojoRunResult.run_id == run_id).subquery()
         c = ordered.c
         group = literal(0)
+        found = regions([(label.start_at, label.end_at) for label in labels])
+        region = literal(0)
+        if found:
+            starts = array(
+                [item.start for item in found], type_=DateTime(timezone=True)
+            )
+            ends = array([item.end for item in found], type_=DateTime(timezone=True))
+            bucket = func.width_bucket(c.timestamp, starts)
+            region = case((c.timestamp <= ends[bucket], bucket), else_=0)
         if labels:
             starts = array(
                 [label.start_at for label in labels], type_=DateTime(timezone=True)
@@ -561,6 +593,7 @@ class DojoMetrics:
             )
         statement = select(
             group.label("label_index"),
+            region.label("region"),
             func.min(c.timestamp).filter(c.score.is_not(None))
             if method_count is None
             else func.min(c.timestamp),
@@ -568,10 +601,13 @@ class DojoMetrics:
             func.count(),
             *aggregates,
             func.count().filter(c.score.is_not(None)),
-        ).group_by(group)
+        ).group_by(group, region)
         if method_count is not None:
             statement = statement.where(c.method_alarms.is_not(None))
-        rows = (await self.session.execute(statement)).all()
+        grouped = (await self.session.execute(statement)).all()
+        # The own alarms and the scored results of each region.
+        by_region = {item[1]: (item[-1], item[6]) for item in grouped}
+        rows = [(item[0], *item[2:]) for item in grouped]
         scored_from = min((row[1] for row in rows if row[1] is not None), default=None)
         scored_to = max((row[2] for row in rows if row[2] is not None), default=None)
         scored = {row[0]: row[-1] for row in rows}
@@ -604,4 +640,10 @@ class DojoMetrics:
                     sum(row[offset + 1] for row in rows),
                 )
             )
-        return Scan(scored_from, scored_to, sum(row[3] for row in rows), evaluations)
+        return Scan(
+            scored_from,
+            scored_to,
+            sum(row[3] for row in rows),
+            evaluations,
+            region_alarms(found, len(labels), by_region),
+        )

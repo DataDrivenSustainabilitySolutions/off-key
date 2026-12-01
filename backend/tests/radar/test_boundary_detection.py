@@ -422,3 +422,18 @@ def test_a_dojo_replay_runs_an_adapting_calibration_step_end_to_end(detectors):
     assert len({row.threshold for row in scored}) > 1
     assert rows[LEARNED + 20].alarm
     assert replayed() == rows
+
+
+def test_skipping_alarms_withholds_crossing_scores_under_a_boundary():
+    data = boundary_definition(("mad",)).model_dump(mode="json")
+    data["settings"]["learning"] = {"kind": "skip_alarms"}
+    service = BoundaryDetectionService(bound(PipelineDefinition.model_validate(data)))
+    feed(service, 0, LEARNED + 40)
+    shifted = [
+        service.process_data_point(reading(math.sin(index / 5) + 9, 0))
+        for index in range(20)
+    ]
+    stream = [item.context["adaptive_stream"] for item in shifted]
+    crossed = [item["anomaly_score"] > item["threshold"] for item in stream]
+    assert any(crossed)
+    assert [item.get("withheld", False) for item in stream] == crossed

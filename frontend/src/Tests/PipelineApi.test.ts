@@ -40,6 +40,7 @@ const normalized = {
     calibration_window_automatic: false,
     seed: 42,
     conformal_strategy: "split",
+    learning: { kind: "everything" },
   },
 };
 /** Satisfies every normalizer, so the routing rows can share one response. */

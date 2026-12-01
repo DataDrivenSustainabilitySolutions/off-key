@@ -2,6 +2,12 @@
 
 import type { PipelineDefinition, PipelineNodePreview } from "./pipelines.generated";
 
+export type AlarmRegions = {
+  clean: number | null;
+  inside: number | null;
+  after: number | null;
+};
+
 export type Autocorrelation = {
   step_seconds: number;
   count: number;
@@ -220,6 +226,7 @@ export type Fault = {
   recovery_seconds?: number | null;
   noise_factor?: number | null;
   value?: number | null;
+  spike_every?: number | null;
   seed?: number;
 };
 
@@ -274,6 +281,8 @@ export type LabelOutcome = {
   delay_seconds: number | null;
   results?: number;
   chance?: number | null;
+  alarm_share_inside?: number | null;
+  alarm_share_after?: number | null;
 };
 
 export type LabelRule = {
@@ -311,6 +320,14 @@ export type LabelView = {
   suggested_by_agent?: string | null;
   created_by: number | null;
   created_at: string;
+};
+
+export type LearningMetrics = {
+  withheld: number;
+  withheld_share: number | null;
+  episodes: number;
+  median_episode_results: number | null;
+  longest_episode_results: number | null;
 };
 
 export type MethodComparison = {
@@ -556,6 +573,8 @@ export type RunMetrics = {
   chance_detections?: number | null;
   adjusted_detection_rate?: number | null;
   scores?: ScoreMetrics | null;
+  learning?: LearningMetrics | null;
+  alarm_regions?: AlarmRegions | null;
   diagnostics?: RunDiagnostics | null;
   labels: Array<LabelOutcome>;
 };

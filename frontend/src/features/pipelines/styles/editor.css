@@ -51,6 +51,21 @@
   font-size: var(--text-body);
 }
 
+/* Which scored observations the detectors learn. */
+.pl-learning-policy {
+  margin-top: 16px;
+}
+
+.pl-learning-policy > .pl-check {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.pl-learning-policy > .pl-settings-grid {
+  margin-top: 12px;
+}
+
+.pl-learning-policy > .pl-check small,
 .pl-alarms > .pl-check small {
   display: block;
   color: hsl(var(--muted-foreground));

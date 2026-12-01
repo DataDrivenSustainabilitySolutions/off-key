@@ -31,6 +31,7 @@ from .execution_errors import FatalExecutionError, ObservationRejected
 from .forecast_band import forecast_entry
 from .forecast_issuance import ForecastTimeline, issued_forecast
 from .fusion import RankFusion, threshold_count
+from .learning_gate import LearningGate
 from .memory import process_rss_mb
 from .models import AnomalyResult, inference_key
 from .pipelines.adapters import adaptive_graph, resolved_detector_config
@@ -69,6 +70,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self.comparison: CalibrationComparison | None = None
         # The bound readings of the current observation, before any Prepare step.
         self._bound: dict[str, float] = {}
+        # The learning policy kept the detectors from learning this observation.
+        self._withheld = False
         self._forecast_timeline = ForecastTimeline()
         self.config = config
         adaptive_config = config.monitoring
@@ -140,8 +143,19 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self.operational_count = 0
         self.anomaly_count = 0
         self.last_checkpoint = 0
+        self.learning_gate = self._learning_gate()
         if self.state == AdaptiveStreamState.CALIBRATING:
             self._calibrate_or_fix()
+
+    def _learning_gate(self) -> LearningGate:
+        return LearningGate(self.plan.compiled.definition.settings.learning)
+
+    def _learn_scored(self, data: dict[str, float], crossed: bool) -> None:
+        """Learn a scored observation if the design's learning policy admits it."""
+        if self.learning_gate.admits(crossed):
+            self._learn(data)
+        else:
+            self._withheld = True
 
     def _fixed_threshold(self) -> float | None:
         """The threshold the design sets, when it has no calibration step."""
@@ -191,6 +205,13 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self.anomaly_count = int(checkpoint.get("anomaly_count", 0))
         self.last_checkpoint = self.processed_count
         self.training_error = checkpoint.get("training_error")
+        gate = checkpoint.get("learning_gate")
+        self.learning_gate = (
+            gate
+            if isinstance(gate, LearningGate)
+            and gate.policy == self._learning_gate().policy
+            else self._learning_gate()
+        )
         if len(self.pipelines) != len(self.online_ids) or (
             not self.feature_keys and self.processed_count != 0
         ):
@@ -324,6 +345,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self._detector_results: list[dict[str, Any]] | None = None
         self._forecasts: list[dict[str, Any]] | None = None
         self._method_alarms: int | None = None
+        self._withheld = False
         self._diagnose(
             self.diagnostics.begin, self.processed_count + 1, self.state.value
         )
@@ -490,7 +512,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
             )
         # Combined detectors meet as ranks, so no step's own score has a threshold.
         self._expect(None if self.plan.fused else self.threshold)
-        self._learn(data)
+        self._learn_scored(data, is_anomaly)
         self._issue(None if self.plan.fused else self.threshold)
         # Like the run's own step, they see only what every detector took in.
         self._compare(
@@ -833,6 +855,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                     # The policy fired and the alarm was kept back, by a Mute
                     # alarms step or because the run is a shadow run.
                     **({"alarm_muted": True} if self._alarm_muted else {}),
+                    # The learning policy kept the detectors from learning it.
+                    **({"withheld": True} if self._withheld else {}),
                     "feature_keys": list(self.feature_keys),
                     # Each detector's score and surprise, so an alarm names
                     # the detector that drove it.
@@ -885,6 +909,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                 "calibration_count": self.calibration_count,
                 "operational_count": self.operational_count,
                 "anomaly_count": self.anomaly_count,
+                "learning_gate": self.learning_gate,
                 "training_error": self.training_error,
                 "schema_signature": self.schema_signature,
                 "aberrant_version": aberrant_version,

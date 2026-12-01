@@ -121,6 +121,32 @@ class PipelineEdge(PipelineModel):
     )
 
 
+class LearnEverything(PipelineModel):
+    """Every scored observation teaches the detectors, alarms included."""
+
+    kind: Literal["everything"] = "everything"
+
+
+class LearnSkippingAlarms(PipelineModel):
+    """An observation whose score crosses the boundary teaches the detectors
+    nothing, so a fault does not become their normal. After ``accept_after``
+    such observations in a row the change counts as the new normal: they learn
+    again until a score falls back below the boundary."""
+
+    kind: Literal["skip_alarms"]
+    accept_after: int = Field(
+        default=DEFAULT_CALIBRATION_WINDOW_SIZE,
+        ge=1,
+        le=MAX_CALIBRATION_WINDOW,
+        description="Crossing observations in a row after which learning resumes.",
+    )
+
+
+LearningPolicy = Annotated[
+    LearnEverything | LearnSkippingAlarms, Field(discriminator="kind")
+]
+
+
 class PipelineSettings(PipelineModel):
     training_window_size: int = Field(
         default=DEFAULT_TRAINING_WINDOW_SIZE, ge=2, le=1_000_000
@@ -139,6 +165,15 @@ class PipelineSettings(PipelineModel):
     )
     seed: int | None = 42
     conformal_strategy: Literal["split"] = "split"
+    learning: LearningPolicy = Field(
+        default_factory=LearnEverything,
+        exclude_if=lambda policy: policy.kind == "everything",
+        description=(
+            "What the detectors that keep learning take in once the monitor "
+            "scores. The Prepare stage, a calibration step that adapts and "
+            "detectors fitted once are not affected."
+        ),
+    )
 
 
 class PipelineDefinition(PipelineModel):

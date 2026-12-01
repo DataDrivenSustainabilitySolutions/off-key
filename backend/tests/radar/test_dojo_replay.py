@@ -26,6 +26,7 @@ from off_key_core.models.dojo_runs import (
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment, RunSteps
+from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_mqtt_radar import calibration_comparison as comparison_module
 from off_key_mqtt_radar.dojo import worker as worker_module
 from off_key_mqtt_radar.dojo.replay import (
@@ -666,3 +667,47 @@ async def test_a_cancelled_run_whose_worker_vanished_ends_cancelled(dojo_engine)
     run, _ = await stored_run(sessions)
     assert (run.status, run.error) == ("cancelled", None)
     assert run.finished_at is not None
+
+
+def shifted(learning):
+    """A replay whose readings step up by 8 for 60 observations, then return."""
+    data = quick().model_dump(mode="json")
+    if learning is not None:
+        data["settings"]["learning"] = learning
+    run = replay(definition=PipelineDefinition.model_validate(data))
+    rows = []
+    try:
+        for index in range(300):
+            for slot in range(3):
+                value = wave(index, slot) + (8 if 200 <= index < 260 else 0)
+                row = run.step(series_topic(slot), START.timestamp() + index, value)
+                if row is not None:
+                    rows.append(row)
+    finally:
+        run.close()
+    return rows
+
+
+def test_learning_everything_withholds_nothing():
+    rows = shifted(None)
+    assert any(row.alarm for row in rows)
+    assert not any(row.withheld for row in rows)
+
+
+def test_skipping_alarms_withholds_every_crossing_score():
+    rows = shifted({"kind": "skip_alarms"})
+    withheld = [row for row in rows if row.withheld]
+    assert withheld
+    assert all(row.score > row.threshold for row in withheld)
+    assert all(row.withheld for row in rows if row.alarm)
+
+
+def test_a_long_crossing_is_learned_after_accept_after_observations():
+    rows = shifted({"kind": "skip_alarms", "accept_after": 5})
+    longest = current = 0
+    for row in rows:
+        current = current + 1 if row.withheld else 0
+        longest = max(longest, current)
+    assert longest == 4
+    # A crossing that outlasts the limit is learned from its fifth score on.
+    assert any(row.alarm and not row.withheld for row in rows)

@@ -18,6 +18,7 @@ from off_key_core.db.models import (
     DojoRun,
     DojoRunResult,
     DojoSeries,
+    DojoStudy,
     User,
 )
 from off_key_core.models.dojo_runs import (
@@ -112,17 +113,19 @@ class DojoRuns:
     async def require_queue_room(self) -> None:
         """Hold the queue lock and refuse when it is full.
 
-        A study's runs take one place together, so one study cannot fill the
-        queue; the worker claims single runs before a study's, so a long
-        study never holds up a quick test.
+        A study's runs take one place together, and so do an experiment's, so
+        neither can fill the queue; the worker claims single runs before a
+        study's, so a long study never holds up a quick test.
         """
         await self.session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": DOJO_QUEUE_LOCK}
         )
+        place = func.coalesce(DojoStudy.experiment_id, DojoRun.study_id, DojoRun.id)
         active = await self.session.scalar(
-            select(
-                func.count(func.distinct(func.coalesce(DojoRun.study_id, DojoRun.id)))
-            ).where(DojoRun.status.in_(ACTIVE))
+            select(func.count(func.distinct(place)))
+            .select_from(DojoRun)
+            .outerjoin(DojoStudy, DojoStudy.id == DojoRun.study_id)
+            .where(DojoRun.status.in_(ACTIVE))
         )
         if active >= MAX_ACTIVE_RUNS:
             raise ConflictError(

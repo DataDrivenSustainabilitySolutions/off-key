@@ -7,6 +7,7 @@ import { useCatalogue } from "../workspace/catalogue-context";
 import { SelectedSourceBar } from "../workspace/SelectedSourceBar";
 import { DatasetDetail } from "./DatasetDetail";
 import { DatasetList, type DojoView } from "./DatasetList";
+import { ExperimentPage } from "./ExperimentPage";
 import { SuitePage } from "./SuitePage";
 import { dojoApi } from "./api";
 import { useDojoAccess } from "./access";
@@ -22,7 +23,9 @@ export function DojoWorkspace() {
   const datasetId = params.get("dataset");
   const runId = params.get("run");
   const suiteId = params.get("suite");
-  const view: DojoView = params.get("view") === "benchmarks" ? "benchmarks" : "datasets";
+  const experimentId = params.get("experiment");
+  const requested = params.get("view");
+  const view: DojoView = requested === "benchmarks" || requested === "experiments" ? requested : "datasets";
   const [runError, setRunError] = useState<{ run: string; message: string }>();
   // A link to one run, such as a proposal's test, names only the run: its dataset is read first.
   useEffect(() => {
@@ -34,7 +37,7 @@ export function DojoWorkspace() {
     );
     return () => controller.abort();
   }, [allowed, runId, datasetId, setParams]);
-  useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : suiteId ? "Benchmark suite" : "Datasets", "Dojo");
+  useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : suiteId ? "Benchmark suite" : experimentId ? "Experiment" : "Datasets", "Dojo");
   const href = (next: Record<string, string | null>) => {
     const url = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
@@ -54,6 +57,7 @@ export function DojoWorkspace() {
   // A dataset opened from a suite leaves the suite: its link leads back to the list.
   const datasetHref = (id: string) => href({ dataset: id, suite: null, study: null, tab: null, run: null });
   const benchmarksHref = href({ view: "benchmarks", dataset: null, suite: null, study: null, tab: null, run: null });
+  const experimentsHref = href({ view: "experiments", experiment: null, dataset: null, suite: null, study: null, tab: null, run: null });
 
   return <main className="ex-main-content" aria-label="Dojo workspace">
     {!allowed ? <div className="dj-empty"><h2>The Dojo is not open to you</h2>
@@ -74,7 +78,10 @@ export function DojoWorkspace() {
         onStudy={study => setParams(previous => { const next = new URLSearchParams(previous);
           if (study) next.set("study", study); else next.delete("study"); return next; })}
         onDeleted={() => navigate(benchmarksHref, { replace: true })} />
-      : <DatasetList view={view} viewHref={next => href({ view: next === "datasets" ? null : next })} datasetHref={datasetHref} suiteHref={id => href({ suite: id, study: null })} onCreated={open}
+      : experimentId ? <ExperimentPage key={experimentId} id={experimentId} listHref={experimentsHref}
+        onDeleted={() => navigate(experimentsHref, { replace: true })} />
+      : <DatasetList view={view} viewHref={next => href({ view: next === "datasets" ? null : next })} datasetHref={datasetHref} suiteHref={id => href({ suite: id, study: null })}
+        experimentHref={id => href({ experiment: id, view: null })} onCreated={open}
         scope={scoped?.label} readings={readings} selection={<SelectedSourceBar />} />}
   </main>;
 }

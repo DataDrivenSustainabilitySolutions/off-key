@@ -4,8 +4,19 @@ import type { PipelineDefinition, PipelineNodePreview } from "./pipelines.genera
 
 export type AlarmRegions = {
   clean: number | null;
+  before: number | null;
   inside: number | null;
   after: number | null;
+};
+
+export type ArmComparison = {
+  arm: string;
+  compared: number;
+  higher: number;
+  lower: number;
+  ties: number;
+  mean_delta: number | null;
+  p_value: number | null;
 };
 
 export type Autocorrelation = {
@@ -213,6 +224,127 @@ export type DojoDeletionResult = {
 
 export type DojoModel = Record<string, unknown>;
 
+export type ExperimentArm = {
+  name: string;
+  design: string;
+  settings?: Record<string, unknown>;
+};
+
+export type ExperimentCell = {
+  arm: string;
+  suite_id: string;
+  repeat?: Record<string, unknown>;
+  study_id: string | null;
+};
+
+export type ExperimentCreate = {
+  name: string;
+  description?: string;
+  designs: Array<ExperimentDesign>;
+  suite_ids: Array<string>;
+  grid?: Record<string, Array<unknown>>;
+  repeat_over?: Array<string>;
+  alignment?: RunAlignment;
+};
+
+export type ExperimentDesign = {
+  name: string;
+  definition: PipelineDefinition;
+  bindings?: Record<string, string>;
+};
+
+export type ExperimentExport = {
+  experiment_id: string;
+  name: string;
+  exported_at: string;
+  grid: Record<string, Array<unknown>>;
+  repeat_over: Array<string>;
+  runs: Array<ExportedRun>;
+};
+
+export type ExperimentExportQuery = {
+  format?: "json" | "csv";
+};
+
+export type ExperimentListPage = {
+  items: Array<ExperimentSummary>;
+  next_offset: number | null;
+};
+
+export type ExperimentListQuery = {
+  limit?: number;
+  offset?: number;
+  mine?: boolean;
+};
+
+export type ExperimentSummary = {
+  id: string;
+  name: string;
+  description: string;
+  arms: number;
+  suites: number;
+  studies: number;
+  runs: Record<string, number>;
+  complete: boolean;
+  created_by: number | null;
+  created_by_agent?: string | null;
+  created_at: string;
+};
+
+export type ExperimentTable = {
+  experiment_id: string;
+  metric: string;
+  baseline: string;
+  arms: Array<string>;
+  suites: Array<SuiteRef>;
+  cells: Array<TableCell>;
+  overall: Array<TableCell>;
+  comparisons: Array<ArmComparison>;
+  complete: boolean;
+  metrics: Array<string>;
+};
+
+export type ExperimentTableQuery = {
+  metric?: string;
+  baseline?: string | null;
+};
+
+export type ExperimentView = {
+  id: string;
+  name: string;
+  description: string;
+  arms: number;
+  suites: number;
+  studies: number;
+  runs: Record<string, number>;
+  complete: boolean;
+  created_by: number | null;
+  created_by_agent?: string | null;
+  created_at: string;
+  arm_list: Array<ExperimentArm>;
+  suite_ids: Array<string>;
+  grid: Record<string, Array<unknown>>;
+  repeat_over: Array<string>;
+  cells: Array<ExperimentCell>;
+};
+
+export type ExportedRun = {
+  arm: string;
+  design: string;
+  settings: Record<string, unknown>;
+  repeat: Record<string, unknown>;
+  suite_id: string;
+  study_id: string;
+  run_id: string;
+  dataset_id: string;
+  dataset_name: string;
+  dataset_points: number;
+  design_fingerprint: string;
+  engine?: Record<string, string>;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  metrics: Record<string, number | null>;
+};
+
 export type Fault = {
   kind: "step" | "drift" | "gain" | "noise" | "spike" | "freeze" | "gap" | "out_of_range";
   series_id: string;
@@ -281,6 +413,7 @@ export type LabelOutcome = {
   delay_seconds: number | null;
   results?: number;
   chance?: number | null;
+  alarm_share_before?: number | null;
   alarm_share_inside?: number | null;
   alarm_share_after?: number | null;
 };
@@ -747,6 +880,12 @@ export type SeriesShape = {
   high: Array<number | null>;
 };
 
+export type Spread = {
+  mean: number | null;
+  sd: number | null;
+  repeats: number;
+};
+
 export type StepSample = {
   sequence: number;
   timestamp: string;
@@ -891,6 +1030,11 @@ export type SuiteListQuery = {
   mine?: boolean;
 };
 
+export type SuiteRef = {
+  id: string;
+  name: string;
+};
+
 export type SuiteSummary = {
   id: string;
   name: string;
@@ -918,6 +1062,13 @@ export type SuiteView = {
   items: Array<SuiteDataset>;
   leaderboard: Array<StudySummary>;
   unfinished: Array<StudySummary>;
+};
+
+export type TableCell = {
+  arm: string;
+  suite_id: string;
+  value: Spread;
+  pending: number;
 };
 
 export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, benchmarkImport: 20, comparedRuns: 6, suiteDatasets: 100 } as const;

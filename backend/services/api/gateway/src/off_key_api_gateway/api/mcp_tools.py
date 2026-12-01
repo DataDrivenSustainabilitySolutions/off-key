@@ -1193,6 +1193,7 @@ class Mine(Args):
     proposal_id: str | None = None
     study_id: str | None = None
     suite_id: str | None = None
+    experiment_id: str | None = None
 
 
 @tool(Nothing)
@@ -1221,25 +1222,24 @@ async def list_my_tests(api: Api, args: Nothing):
 
 @tool(Mine, deletes=True)
 async def delete_mine(api: Api, args: Mine):
-    """Delete one thing your key made: a test or study, cancelled first if it
-    runs; a dataset with only your tests on it; a suite with only your
+    """Delete one thing your key made: a test, study or experiment, cancelled
+    first if it runs; a dataset with only your tests on it; a suite with only your
     studies; or a proposal once withdrawn or declined. A test a proposal or
     monitor names as evidence stays."""
     named = _sent(args)
     if len(named) != 1:
         raise ApiRefusal(
-            422, "Name one of run_id, dataset_id, study_id, suite_id or proposal_id"
+            422,
+            "Name one of run_id, dataset_id, study_id, suite_id, experiment_id "
+            "or proposal_id",
         )
-    if args.study_id is not None:
+    if args.experiment_id is not None:
+        await _delete_experiment(api, args.experiment_id)
+    elif args.study_id is not None:
         await _study_ended(api, args.study_id)
         await api.delete(f"/v1/dojo/studies/{_segment(args.study_id)}")
     elif args.suite_id is not None:
-        studies = await api.get(
-            "/v1/dojo/studies", {"suite_id": args.suite_id, "limit": 100}
-        )
-        for item in studies["items"]:
-            await _study_ended(api, item["id"])
-        await api.delete(f"/v1/dojo/suites/{_segment(args.suite_id)}")
+        await _delete_suite(api, args.suite_id)
     elif args.proposal_id is not None:
         await api.delete(f"/v1/pipeline-proposals/{_segment(args.proposal_id)}")
     elif args.dataset_id is not None:
@@ -1255,6 +1255,21 @@ async def delete_mine(api: Api, args: Mine):
         await _ended(api, await api.get(path))
         await api.delete(path)
     return {"deleted": named}
+
+
+async def _delete_experiment(api: Api, experiment_id: str) -> None:
+    path = f"/v1/dojo/experiments/{_segment(experiment_id)}"
+    for cell in (await api.get(path))["cells"]:
+        if cell["study_id"] is not None:
+            await _study_ended(api, cell["study_id"])
+    await api.delete(path)
+
+
+async def _delete_suite(api: Api, suite_id: str) -> None:
+    studies = await api.get("/v1/dojo/studies", {"suite_id": suite_id, "limit": 100})
+    for item in studies["items"]:
+        await _study_ended(api, item["id"])
+    await api.delete(f"/v1/dojo/suites/{_segment(suite_id)}")
 
 
 class DatasetRef(Args):
@@ -1560,6 +1575,87 @@ async def get_study(api: Api, args: StudyRef):
             },
         )
     return answer
+
+
+class ExperimentDesign(Args):
+    name: str = Field(min_length=1, max_length=120)
+    definition: Design = Field(description=DESIGN)
+    bindings: dict[str, str] = Field(default_factory=dict)
+
+
+class ExperimentMade(Args):
+    name: str = Field(min_length=1, max_length=120)
+    designs: list[ExperimentDesign] = Field(min_length=1, max_length=20)
+    suite_ids: list[str] = Field(min_length=1, max_length=20)
+    grid: dict[str, list[Any]] = Field(
+        default_factory=dict,
+        description="Setting path (settings.<name> or nodes.<step id>.params."
+        "<name>) to the values to try, applied to every design.",
+    )
+    repeat_over: list[str] = Field(
+        default_factory=list,
+        description="Grid keys that are repeats, such as a seed: folded into "
+        "a mean and spread instead of making arms.",
+    )
+
+
+@tool(ExperimentMade, changes=True)
+async def run_experiment(api: Api, args: ExperimentMade):
+    """Run designs × grid values × suites as one study per cell; then
+    get_experiment. Every combination of the grid's other keys makes an arm
+    of each design."""
+    experiment = await api.post("/v1/dojo/experiments", _sent(args))
+    return {
+        "experiment_id": experiment["id"],
+        "arms": [item["name"] for item in experiment["arm_list"]],
+        "studies": experiment["studies"],
+    }
+
+
+class ExperimentRef(Args):
+    experiment_id: str
+    metric: str = Field(
+        default="scores.vus_pr",
+        description="Any number of a run's metrics by path; `metrics` lists them.",
+    )
+    baseline: str | None = Field(default=None, description="An arm; the first.")
+    wait_seconds: int = WAIT
+
+
+@tool(ExperimentRef)
+async def get_experiment(api: Api, args: ExperimentRef):
+    """An experiment's table on `metric`: per arm and suite the mean, spread
+    and repeats, and each arm against the baseline paired by dataset and
+    repeat with a Wilcoxon p-value. Call it again while not `complete`."""
+    path = f"/v1/dojo/experiments/{_segment(args.experiment_id)}/table"
+    query = _sent(args.model_copy(update={"wait_seconds": None}))
+    query.pop("experiment_id")
+    table = await _settled(
+        lambda: api.get(path, query), lambda item: item["complete"], args.wait_seconds
+    )
+    columns = [item["name"] for item in table["suites"]]
+
+    def cell(item: Mapping[str, Any]) -> list[Any]:
+        value = item["value"]
+        return [value["mean"], value["sd"], value["repeats"], item["pending"]]
+
+    return {
+        "metric": table["metric"],
+        "complete": table["complete"],
+        "baseline": table["baseline"],
+        "columns": [*columns, "overall"],
+        "rows": {
+            arm: [
+                *(cell(item) for item in table["cells"] if item["arm"] == arm),
+                *(cell(item) for item in table["overall"] if item["arm"] == arm),
+            ]
+            for arm in table["arms"]
+        },
+        "against_baseline": table["comparisons"],
+        "metrics": table["metrics"],
+        "note": "Each cell is [mean, sd, repeats, runs pending]. The export "
+        "route gives every run with its dataset, fingerprint and code version.",
+    }
 
 
 def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:

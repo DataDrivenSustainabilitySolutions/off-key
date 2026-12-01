@@ -1,5 +1,6 @@
 """Dojo datasets as the gateway, TACTIC, the web app and agents see them."""
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -1002,6 +1003,11 @@ class LabelOutcome(DojoModel):
         description="How likely the run's alarms outside labels, scattered at "
         "random, would hit the label: 1 - (1 - alarm_share) ^ results.",
     )
+    alarm_share_before: float | None = Field(
+        default=None,
+        description="Share of the scored results that alarm before the label, "
+        "for as long as the label lasts or back to the last one's stretch.",
+    )
     alarm_share_inside: float | None = Field(
         default=None,
         description="Share of the scored results inside the label that alarm.",
@@ -1035,8 +1041,11 @@ class AlarmRegions(DojoModel):
     """Alarm shares of scored results by where they lie against the labels."""
 
     clean: float | None = Field(
-        description="Outside every label and the stretch after it: the "
-        "false-alarm rate on normal data."
+        description="Away from every label and the stretches before and after "
+        "it: the false-alarm rate on normal data."
+    )
+    before: float | None = Field(
+        description="In the stretch before each label, as long as the label."
     )
     inside: float | None = Field(description="Inside the labels.")
     after: float | None = Field(
@@ -1748,3 +1757,246 @@ class StudyComparison(DojoModel):
         "tied differences, else the normal approximation. Null with fewer "
         "than two differences that are not zero."
     )
+
+
+# An experiment replays at most this many designs, settings and suites; every
+# arm, repeat and suite together make one study each, at most MAX_EXPERIMENT_STUDIES.
+MAX_EXPERIMENT_DESIGNS = 20
+MAX_EXPERIMENT_SUITES = 20
+MAX_EXPERIMENT_GRID_KEYS = 6
+MAX_EXPERIMENT_GRID_VALUES = 20
+MAX_EXPERIMENT_STUDIES = 200
+# A design path names a setting (`settings.<name>`) or a step's setting
+# (`nodes.<step id>.params.<name>`).
+DESIGN_PATH = (
+    r"^(settings\.[A-Za-z_][A-Za-z0-9_]*"
+    r"|nodes\.[A-Za-z][A-Za-z0-9_-]*\.params\.[A-Za-z_][A-Za-z0-9_]*)$"
+)
+
+
+class ExperimentDesign(DojoModel):
+    name: str = Field(min_length=1, max_length=120)
+    definition: PipelineDefinition
+    bindings: dict[str, str] = Field(
+        default_factory=dict,
+        max_length=MAX_DATASET_SERIES,
+        description="Input slot ids mapped to a series name, as a study takes them.",
+    )
+
+
+class ExperimentCreate(DojoModel):
+    """Replay designs over suites, varying any settings, in one request.
+
+    Every design runs with every combination of the ``grid``'s values, on every
+    suite, as one study each. A grid key is a path into the design:
+    ``settings.seed``, ``settings.learning`` or ``nodes.<step id>.params.<name>``.
+    The keys in ``repeat_over`` are repeats, not alternatives: their values are
+    folded into a spread, such as seeds of a detector. The other keys make arms
+    of their own, beside the designs.
+    """
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    designs: list[ExperimentDesign] = Field(
+        min_length=1, max_length=MAX_EXPERIMENT_DESIGNS
+    )
+    suite_ids: list[str] = Field(min_length=1, max_length=MAX_EXPERIMENT_SUITES)
+    grid: dict[str, list[Any]] = Field(
+        default_factory=dict,
+        max_length=MAX_EXPERIMENT_GRID_KEYS,
+        description="Design paths mapped to the values to try, each applied to "
+        "every design that has the path.",
+    )
+    repeat_over: list[str] = Field(
+        default_factory=list,
+        description="Grid keys whose values are repeats: the table reports their "
+        "mean and spread instead of an arm per value.",
+    )
+    alignment: RunAlignment = Field(default_factory=RunAlignment)
+
+    @model_validator(mode="after")
+    def shape(self):
+        names = [item.name for item in self.designs]
+        if len(set(names)) != len(names):
+            raise ValueError("Give every design its own name")
+        if len(set(self.suite_ids)) != len(self.suite_ids):
+            raise ValueError("Each suite may appear only once")
+        pattern = re.compile(DESIGN_PATH)
+        for key, values in self.grid.items():
+            if not pattern.match(key):
+                raise ValueError(
+                    f"{key!r} is no design path: use settings.<name> or "
+                    "nodes.<step id>.params.<name>"
+                )
+            if not 1 <= len(values) <= MAX_EXPERIMENT_GRID_VALUES:
+                raise ValueError(
+                    f"Give {key!r} 1 to {MAX_EXPERIMENT_GRID_VALUES} values"
+                )
+        unknown = sorted(set(self.repeat_over) - set(self.grid))
+        if unknown:
+            raise ValueError(f"repeat_over names keys outside the grid: {unknown}")
+        combinations = 1
+        for values in self.grid.values():
+            combinations *= len(values)
+        studies = len(self.designs) * combinations * len(self.suite_ids)
+        if studies > MAX_EXPERIMENT_STUDIES:
+            raise ValueError(
+                f"The experiment makes {studies} studies; at most "
+                f"{MAX_EXPERIMENT_STUDIES} fit"
+            )
+        return self
+
+
+class ExperimentCell(DojoModel):
+    """One arm on one suite: one study per repeat."""
+
+    arm: str
+    suite_id: str
+    repeat: dict[str, Any] = Field(
+        default_factory=dict, description="The repeat keys' values of this study."
+    )
+    study_id: str | None = Field(description="Null once the study was deleted.")
+
+
+class ExperimentArm(DojoModel):
+    name: str = Field(description="The design's name and the arm's grid values.")
+    design: str
+    settings: dict[str, Any] = Field(
+        default_factory=dict, description="The grid values that make this arm."
+    )
+
+
+class ExperimentSummary(DojoModel):
+    id: str
+    name: str
+    description: str
+    arms: int
+    suites: int
+    studies: int
+    runs: dict[str, int] = Field(description="The experiment's runs by status.")
+    complete: bool = Field(description="No run of the experiment waits or runs.")
+    created_by: int | None
+    created_by_agent: str | None = None
+    created_at: datetime
+
+
+class ExperimentView(ExperimentSummary):
+    arm_list: list[ExperimentArm]
+    suite_ids: list[str]
+    grid: dict[str, list[Any]]
+    repeat_over: list[str]
+    cells: list[ExperimentCell]
+
+
+class ExperimentListQuery(DojoModel):
+    limit: int = Field(default=25, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+    mine: bool = Field(
+        default=False,
+        description="Only what the caller made: a key's own, or the member's own.",
+    )
+
+
+class ExperimentListPage(DojoModel):
+    items: list[ExperimentSummary]
+    next_offset: int | None
+
+
+class ExperimentTableQuery(DojoModel):
+    metric: str = Field(
+        default="scores.vus_pr",
+        description="A number of a run's metrics by its path, such as "
+        "scores.vus_pr, false_alarms_per_day or alarm_regions.after. A "
+        "dataset's value is the run's; a study's is the mean over its "
+        "datasets.",
+    )
+    baseline: str | None = Field(
+        default=None, description="The arm the others are compared with; the first."
+    )
+
+
+class ExperimentExportQuery(DojoModel):
+    format: Literal["json", "csv"] = "json"
+
+
+class Spread(DojoModel):
+    mean: float | None
+    sd: float | None = Field(description="Sample standard deviation over repeats.")
+    repeats: int = Field(description="Repeats with a value.")
+
+
+class TableCell(DojoModel):
+    arm: str
+    suite_id: str
+    value: Spread
+    pending: int = Field(description="Runs still waiting, running or unscored.")
+
+
+class ArmComparison(DojoModel):
+    """An arm against the baseline, paired by suite, dataset and repeat."""
+
+    arm: str
+    compared: int
+    higher: int = Field(description="Pairs where the arm's value is higher.")
+    lower: int
+    ties: int
+    mean_delta: float | None = Field(description="Arm minus baseline.")
+    p_value: float | None = Field(
+        description="Two-sided Wilcoxon signed-rank p-value over the pairs."
+    )
+
+
+class SuiteRef(DojoModel):
+    id: str
+    name: str
+
+
+class ExperimentTable(DojoModel):
+    """Arms as rows, suites as columns, one metric in each cell."""
+
+    experiment_id: str
+    metric: str
+    baseline: str
+    arms: list[str]
+    suites: list[SuiteRef]
+    cells: list[TableCell]
+    overall: list[TableCell] = Field(
+        description="Per arm over every suite: the mean and spread of its cells."
+    )
+    comparisons: list[ArmComparison]
+    complete: bool
+    metrics: list[str] = Field(description="Every metric path the table can show.")
+
+
+class ExportedRun(DojoModel):
+    """One run of an experiment, with what pins it down."""
+
+    arm: str
+    design: str
+    settings: dict[str, Any]
+    repeat: dict[str, Any]
+    suite_id: str
+    study_id: str
+    run_id: str
+    dataset_id: str = Field(description="Datasets never change once made.")
+    dataset_name: str
+    dataset_points: int
+    design_fingerprint: str = Field(description="The compiled design's fingerprint.")
+    engine: dict[str, str] = Field(
+        default_factory=dict,
+        description="The worker's code revision and Aberrant version that "
+        "replayed the run.",
+    )
+    status: RunStatus
+    metrics: dict[str, float | None] = Field(
+        description="Every number of the run's metrics, by path."
+    )
+
+
+class ExperimentExport(DojoModel):
+    experiment_id: str
+    name: str
+    exported_at: datetime
+    grid: dict[str, list[Any]]
+    repeat_over: list[str]
+    runs: list[ExportedRun]

@@ -2,16 +2,14 @@
 complete studies ranked and two studies compared dataset by dataset."""
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from itertools import count
 
 import pytest
 import pytest_asyncio
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.db.models import (
-    Agent,
     DojoDataset,
     DojoRun,
     DojoRunResult,
@@ -22,10 +20,8 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.dojo import (
-    CsvImportQuery,
     DojoDeletion,
     FaultSuiteCreate,
-    LabelCreate,
     StudyComparisonQuery,
     StudyCreate,
     SuiteChange,
@@ -39,22 +35,23 @@ from off_key_tactic_middleware.domain import (
 )
 from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
 from off_key_tactic_middleware.services.dojo.deletions import DojoDeletions
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
 from off_key_tactic_middleware.services.dojo.suites import DojoSuites, wilcoxon
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import func, select
 
 from tests.support.dojo import create_dojo_tables
+from tests.support.dojo_studies import (
+    MINUTES,
+    T0,
+    agent_named,
+    at,
+    finish,
+    labelled,
+    one_input,
+)
 from tests.support.env import set_auth_env
 from tests.support.membership import bootstrap
-from tests.support.pipelines import chained, quick
-
-T0 = datetime(2024, 1, 1, tzinfo=UTC)
-MINUTES = 120
-
-
-def at(minutes: float) -> datetime:
-    return T0 + timedelta(minutes=minutes)
+from tests.support.pipelines import quick
 
 
 @pytest_asyncio.fixture
@@ -64,62 +61,6 @@ async def sessions(member_database, monkeypatch):
     async with engine.begin() as connection:
         await connection.run_sync(create_dojo_tables)
     return engine, factory
-
-
-async def labelled(factory, creator, name, label_at, columns="x"):
-    """A dataset of one value a minute with one label of five minutes."""
-    width = len(columns.split(","))
-    rows = "\n".join(
-        f"{at(i).isoformat()}," + ",".join([str(i % 7)] * width) for i in range(MINUTES)
-    )
-    async with factory() as session:
-        view = await DojoDatasets(session).import_csv(
-            f"time,{columns}\n{rows}\n".encode(),
-            CsvImportQuery(name=name),
-            created_by=creator,
-        )
-        await DojoLabels(session).create(
-            view.id,
-            LabelCreate(start_at=at(label_at), end_at=at(label_at + 5)),
-            created_by=creator,
-        )
-    return view
-
-
-async def finish(factory, run_id, peak_at):
-    """Let a queued run succeed with one score a minute, peaking at ``peak_at``."""
-    async with factory() as session:
-        run = await session.get(DojoRun, run_id)
-        run.status = "succeeded"
-        run.result_count = MINUTES - 10
-        run.points_read = run.points_total
-        session.add_all(
-            DojoRunResult(
-                run_id=run_id,
-                sequence=minute,
-                timestamp=at(minute),
-                phase="ready",
-                score=1.0 if peak_at <= minute <= peak_at + 5 else 0.1 + minute / 1000,
-                threshold=None,
-                alarm=peak_at <= minute <= peak_at + 5,
-            )
-            for minute in range(10, MINUTES)
-        )
-        await session.commit()
-
-
-async def agent_named(factory, name):
-    async with factory() as session:
-        agent = Agent(
-            name=name, key_hash=agent_key_digest(new_agent_key()), key_hint="abcd"
-        )
-        session.add(agent)
-        await session.commit()
-        return agent
-
-
-def one_input():
-    return chained(slots=("value",))
 
 
 @pytest.mark.asyncio

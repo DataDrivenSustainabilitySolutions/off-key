@@ -11,14 +11,16 @@ import asyncio
 import heapq
 import json
 import logging
+import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from aberrant import __version__ as aberrant_version
 from off_key_core.db.models import DojoRunResult
-from off_key_core.models.dojo_runs import STEP_SAMPLES_KEY
+from off_key_core.models.dojo_runs import ENGINE_KEY, STEP_SAMPLES_KEY
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
 from pydantic import ValidationError
@@ -34,6 +36,11 @@ logger = logging.getLogger(__name__)
 STALE_ERROR = "The Dojo worker stopped during the run"
 # A wide design previews many features per step; its samples are thinned.
 MAX_SAMPLE_BYTES = 256 * 1024
+# Which code replayed a run, so an experiment's results name what made them.
+ENGINE = {
+    "revision": os.environ.get("OFF_KEY_REVISION", "unknown"),
+    "aberrant": aberrant_version,
+}
 
 FAIL_STALE = text(
     "UPDATE dojo_runs SET status = CASE WHEN cancel_requested THEN 'cancelled' "
@@ -144,14 +151,15 @@ class _Run:
         return _json(comparison.failed) if comparison and comparison.failed else None
 
     def observed(self) -> str:
-        """The sampled steps, thinned until they fit beside the run's settings."""
+        """The code that replayed the run, and the sampled steps, thinned until
+        they fit beside the run's settings."""
         samples = self.replay.samples if self.replay else []
         while samples:
-            document = _json({STEP_SAMPLES_KEY: samples})
+            document = _json({ENGINE_KEY: ENGINE, STEP_SAMPLES_KEY: samples})
             if len(document) <= MAX_SAMPLE_BYTES:
                 return document
             samples = samples[::2] if len(samples) > 1 else []
-        return "{}"
+        return _json({ENGINE_KEY: ENGINE})
 
 
 def _json(value) -> str:

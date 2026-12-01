@@ -400,13 +400,16 @@ class DojoMetrics:
         scan = await self._scan(run.id, _intervals(labels))
         evaluation, _ = scan.evaluations[0]
         delays = _delays(evaluation)
+        shares = scan.regions.shares
         outcomes = [
             outcome.model_copy(
-                update={"alarm_share_inside": inside, "alarm_share_after": after}
+                update={
+                    "alarm_share_before": shares["before"][index],
+                    "alarm_share_inside": shares["inside"][index],
+                    "alarm_share_after": shares["after"][index],
+                }
             )
-            for outcome, inside, after in zip(
-                evaluation.labels, scan.regions.inside, scan.regions.after, strict=True
-            )
+            for index, outcome in enumerate(evaluation.labels)
         ]
         return RunMetrics(
             run_id=run.id,

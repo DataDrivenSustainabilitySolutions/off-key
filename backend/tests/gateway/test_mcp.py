@@ -52,6 +52,8 @@ WITHOUT_THE_GRANT = [
     "create_suite",
     "run_study",
     "get_study",
+    "run_experiment",
+    "get_experiment",
     "list_monitors",
     "get_monitor",
     "get_values",
@@ -76,6 +78,7 @@ class Stores:
         self.labels = AsyncMock()
         self.pending = AsyncMock()
         self.suites = AsyncMock()
+        self.experiments = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -91,6 +94,7 @@ class Stores:
             providers.get_dojo_labels: returning(self.labels),
             providers.get_dojo_pending_labels: returning(self.pending),
             providers.get_dojo_suites: returning(self.suites),
+            providers.get_dojo_experiments: returning(self.experiments),
         }
 
     def asked(self) -> list:
@@ -212,6 +216,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "propose_labels",
         "create_suite",
         "run_study",
+        "run_experiment",
         "start_monitor",
         "stop_monitor",
     }
@@ -223,9 +228,10 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     # suite and study tools raised it from 31,500 for the loop of comparing
     # candidates over many datasets, and the rationale's one-line summary,
     # which members read first, to 35,500; the fault-injection protocol's
-    # fault shapes and suite settings to 37,000.
+    # fault shapes and suite settings to 37,000; experiments over designs,
+    # settings and suites to 39,500.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 37_000
+    assert len(json.dumps(listing)) < 39_500
 
 
 def test_a_schema_says_nothing_twice():
@@ -842,7 +848,8 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
         for named in ({}, {"run_id": "run-1", "dataset_id": "d1"}):
             refused = await client.call_tool("delete_mine", named)
             assert said(refused) == (
-                "Name one of run_id, dataset_id, study_id, suite_id or proposal_id"
+                "Name one of run_id, dataset_id, study_id, suite_id, experiment_id "
+                "or proposal_id"
             )
         # What the key may not delete is refused in the API's words.
         stores.runs.get.side_effect = None
@@ -1906,3 +1913,111 @@ async def test_a_design_is_tested_on_an_uploaded_series_by_name(gateway, key, st
     assert tested["run_id"] == "run-1"
     assert stores.runs.create.await_args.args[0].bindings == {"value": "s1"}
     assert unknown.is_error and "speed" in said(unknown)
+
+
+def experiment_view(**changes) -> dict:
+    return {
+        "id": "ex1",
+        "name": "Seeds",
+        "description": "",
+        "arms": 2,
+        "suites": 1,
+        "studies": 4,
+        "runs": {"succeeded": 4},
+        "complete": True,
+        "created_by": None,
+        "created_by_agent": "Agent",
+        "created_at": THEN,
+        "arm_list": [
+            {"name": "a · settings.x=1", "design": "a", "settings": {"settings.x": 1}},
+            {"name": "a · settings.x=2", "design": "a", "settings": {"settings.x": 2}},
+        ],
+        "suite_ids": ["su1"],
+        "grid": {"settings.x": [1, 2], "settings.seed": [0, 1]},
+        "repeat_over": ["settings.seed"],
+        "cells": [
+            {"arm": "a · settings.x=1", "suite_id": "su1", "study_id": "st1"},
+            {"arm": "a · settings.x=1", "suite_id": "su1", "study_id": None},
+        ],
+    } | changes
+
+
+def experiment_table(complete: bool) -> dict:
+    def cell(arm: str, suite_id: str, mean: float) -> dict:
+        value = {"mean": mean, "sd": 0.1, "repeats": 2}
+        return {"arm": arm, "suite_id": suite_id, "value": value, "pending": 0}
+
+    arms = ["a · settings.x=1", "a · settings.x=2"]
+    return {
+        "experiment_id": "ex1",
+        "metric": "alarm_regions.after",
+        "baseline": arms[0],
+        "arms": arms,
+        "suites": [{"id": "su1", "name": "Pump faults"}],
+        "cells": [cell(arms[0], "su1", 0.2), cell(arms[1], "su1", 0.4)],
+        "overall": [cell(arms[0], "", 0.2), cell(arms[1], "", 0.4)],
+        "comparisons": [
+            {
+                "arm": arms[1],
+                "compared": 6,
+                "higher": 6,
+                "lower": 0,
+                "ties": 0,
+                "mean_delta": 0.2,
+                "p_value": 0.03125,
+            }
+        ],
+        "complete": complete,
+        "metrics": ["scores.vus_pr", "alarm_regions.after"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_an_agent_runs_an_experiment_and_reads_its_table(
+    gateway, key, stores, no_pause
+):
+    stores.experiments.create.return_value = experiment_view()
+    stores.experiments.get.return_value = experiment_view()
+    stores.suites.get_study.return_value = study_view()
+    tables = iter([experiment_table(False), experiment_table(True)])
+    stores.experiments.table.side_effect = lambda *args, **kwargs: next(tables)
+    async with connected(gateway) as client:
+        queued = said(
+            await client.call_tool(
+                "run_experiment",
+                {
+                    "name": "Seeds",
+                    "designs": [{"name": "a", "definition": starter()["definition"]}],
+                    "suite_ids": ["su1"],
+                    "grid": {"settings.x": [1, 2], "settings.seed": [0, 1]},
+                    "repeat_over": ["settings.seed"],
+                },
+            )
+        )
+        read = said(
+            await client.call_tool(
+                "get_experiment",
+                {"experiment_id": "ex1", "metric": "alarm_regions.after"},
+            )
+        )
+        deleted = said(await client.call_tool("delete_mine", {"experiment_id": "ex1"}))
+    assert queued == {
+        "experiment_id": "ex1",
+        "arms": ["a · settings.x=1", "a · settings.x=2"],
+        "studies": 4,
+    }
+    request = stores.experiments.create.await_args.args[0]
+    assert request.repeat_over == ["settings.seed"]
+    assert request.designs[0].name == "a"
+    # Read until complete, on the metric the agent named.
+    assert stores.experiments.table.await_count == 2
+    query = stores.experiments.table.await_args.args[1]
+    assert query.metric == "alarm_regions.after"
+    assert read["complete"] is True
+    assert read["columns"] == ["Pump faults", "overall"]
+    assert read["rows"]["a · settings.x=2"] == [[0.4, 0.1, 2, 0], [0.4, 0.1, 2, 0]]
+    assert read["against_baseline"][0]["p_value"] == 0.03125
+    # Deleting waits for the studies that remain, then deletes the experiment.
+    assert deleted == {"deleted": {"experiment_id": "ex1"}}
+    assert stores.suites.get_study.await_args.args[0] == "st1"
+    assert stores.experiments.remove.await_args.args[0] == "ex1"

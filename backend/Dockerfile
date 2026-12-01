@@ -127,6 +127,8 @@ RUN if [ "$SERVICE_NAME" = "off-key-forecast" ]; then install -d -o app -g app /
 
 ARG IMAGE_VERSION=dev
 ARG GIT_COMMIT=unknown
+# The Dojo worker names the revision that replayed each run.
+ENV OFF_KEY_REVISION=${GIT_COMMIT}
 
 LABEL org.opencontainers.image.source="https://github.com/DataDrivenSustainabilitySolutions/off-key" \
       org.opencontainers.image.title="${SERVICE_NAME}" \

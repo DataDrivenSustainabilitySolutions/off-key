@@ -44,13 +44,49 @@ At its edges the platform owns four contracts:
 | Data in | Datasets are frozen, read-only copies of recorded readings, uploads or public benchmarks, with labels and planted faults | Two runs on one dataset are comparable, and a finding names the data it holds on |
 | Steps | A detector, transform, measurement or learning policy learns, scores and exposes its state the way RADAR runs it: seeded, deterministic, within resource limits and checkpointable | What wins in the Dojo can run live without being rewritten |
 | Results | One results shape: a value per observation (score, boundary, alarm, learned or withheld) and metrics per labelled window | The web app draws any experiment, so a member can see and judge it |
-| Evaluation | Held-out time, repeats over seeds, and a fixed false-alarm budget | A claim that one design is better survives chance and tuning on the test data |
+| Evaluation | Not the protocol, only its integrity: data the proposer never reads, a protocol committed before the results, and a log of every attempt | A claim that one design is better survives chance and tuning on the test data |
 
-Today steps come from the catalog. Code an agent writes should climb a ladder:
-**experimental** (runs in the Dojo only, in a sandbox), **candidate** (passes
-the step contract's tests and a member's review), then **catalog** (can run in
-a live monitor). Nothing an agent writes reaches a live monitor without that
-review.
+Steps use the pipeline's primitives: an agent composes the ones that exist or
+writes new ones that fit the step structure. Today steps come from the catalog.
+Code an agent writes should climb a ladder: **experimental** (runs in the Dojo
+only, in a sandbox), **candidate** (passes the step contract's tests and a
+member's review), then **catalog** (can run in a live monitor). A new
+primitive meets a higher bar than a new composition of existing ones, and
+nothing an agent writes reaches a live monitor without that review.
+
+### Evaluation is free, its integrity is not
+
+How to judge a design depends on the problem: which faults matter, what a miss
+costs against a false alarm, how late an alarm may come. So an agent owns its
+evaluation protocol: its metrics, splits, measurements and success criteria,
+however unusual. Checks and balances come from roles rather than one fixed
+scheme: a proposer builds a design, an evaluator judges it, a red team tries to
+break the winner, and a member signs off before anything runs live.
+
+Agents in these roles share blind spots, so the platform enforces three rules
+instead of leaving them to an agent's judgement:
+
+1. **Data separation.** The evaluator holds back data the proposer can never
+   read, as an access rule. Test suites already keep where their faults lie
+   from keys.
+2. **Commit before results.** The evaluator's protocol is frozen before the
+   candidate runs.
+3. **Every attempt is logged.** An append-only record shows how many tries a
+   winner took.
+
+Planted faults are a proxy. Operator answers and confirmed incidents are the
+ground truth a protocol should reach for when a member's data has them, and a
+member's written objective (alarm budget, the faults that matter, the cost of
+a miss and a false alarm, latency) says what a protocol should measure.
+
+## General, not tailored
+
+Every Dojo feature serves a whole class of experiments, never the question at
+hand. When one study needs something, build the general tool that study is an
+instance of: a parameter grid rather than one setting to vary, any metric by
+name rather than a new column, repeats over any seed rather than one kind of
+repeat, a pluggable measurement rather than a fixed one. A study that cannot
+be expressed is a gap in the Dojo, recorded below, not a special case.
 
 ## What it can do today
 
@@ -66,35 +102,47 @@ review.
   full protocols, with practice and test seeds.
 - **Studies** run one design over every dataset of a suite; two studies compare
   dataset by dataset with a Wilcoxon signed-rank test.
+- **Experiments** run designs × setting values × suites in one request
+  (`off_key_tactic_middleware/services/dojo/experiments.py`). A grid key is any
+  setting by its path in the design; keys named as repeats, such as a seed,
+  fold into a mean and spread. The table reads any number of a run's metrics
+  by path and pairs every arm with a baseline by dataset and repeat. The
+  export pins every run to its dataset, design fingerprint and the code
+  revision and Aberrant version that replayed it. It keeps the contracts: its
+  studies are ordinary studies on frozen suites, every arm is a valid design,
+  and the results shape is the runs' own.
 - **Metrics**: detection and delay per label, false alarms per day, PR-AUC,
-  VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data,
-  inside labels and after them, and for a design with a learning policy, what it
+  VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
+  before, inside and after labels, and for a design with a learning policy, what it
   did not learn.
 - **Learning policy**: a design can choose whether its detectors learn from
   alarms (experimental), so a run can test whether a monitor learns a fault as
   normal.
-- **Agents** reach datasets, runs, suites and studies with an agent key, over
-  REST or the MCP tools (`test_design`, `get_test`, `create_suite`,
-  `run_study`, `get_study`).
+- **Agents** reach datasets, runs, suites, studies and experiments with an
+  agent key, over REST or the MCP tools (`test_design`, `get_test`,
+  `create_suite`, `run_study`, `get_study`, `run_experiment`,
+  `get_experiment`).
 
 ## What is missing
 
 In the order they are planned:
 
-1. **A designs × suites matrix**: several designs over several suites in one
-   request, repeats over seeds and fault positions with their spread, the
-   stretch before each fault, and a results table exported with the dataset
-   ids, design fingerprints and code version it came from.
-2. **Replay without the stack**: a command that replays a design over a file in
+1. **Replay without the stack**: a command that replays a design over a file in
    process, writes the full trace with read-only probes of each step's state
    (such as a MAD median or a forecaster level) and pluggable measurements, and
    handles recordings of millions of values. Coding agents and pytest can then
    run experiments without a database.
-3. **Baselines outside the catalog**: ADWIN, Page-Hinkley, and CUSUM or EWMA on
-   the raw reading, as detector steps.
-4. **Agent-written steps**: the sandbox and the step contract's tests behind
-   the experimental and candidate rungs of the ladder.
-5. **MCP gaps**: calibration comparison, study comparison, run cancel and
+2. **Agent-written steps**: the sandbox and the step contract's tests behind
+   the experimental and candidate rungs of the ladder, so an agent can bring
+   any primitive it needs, such as a comparison method the catalog lacks.
+3. **Integrity of evaluation**: the held-back data as an access rule beyond
+   test suites, protocols committed before a candidate runs, and an
+   append-only log of attempts.
+4. **Ground truth from members**: operator answers and confirmed incidents as
+   labels, and a written objective per member that protocols can read.
+5. **Experiments in the web app**: starting one there, not only through agents
+   and the API.
+6. **MCP gaps**: calibration comparison, study comparison, run cancel and
    benchmark import as tools, and dataset export to move recordings between
    stacks.
 

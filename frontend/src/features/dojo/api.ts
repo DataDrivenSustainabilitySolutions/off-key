@@ -1,6 +1,6 @@
 import { apiClient, apiUtils } from "@/lib/api-client";
 import type {
-  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, FaultSuiteCreate, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
+  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
 } from "@/types/dojo.generated";
 
 const base = "/v1/dojo";
@@ -9,6 +9,7 @@ const dataset = (id: string) => `${base}/datasets/${segment(id)}`;
 const run = (id: string) => `${base}/runs/${segment(id)}`;
 const suite = (id: string) => `${base}/suites/${segment(id)}`;
 const study = (id: string) => `${base}/studies/${segment(id)}`;
+const experiment = (id: string) => `${base}/experiments/${segment(id)}`;
 // An upload may be 100 MB; the server copies it in one transaction.
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -101,4 +102,17 @@ export const dojoApi = {
   createStudy: (request: StudyCreate) => apiUtils.post<StudyView>(`${base}/studies`, request),
   cancelStudy: (id: string) => apiUtils.post<StudyView>(`${study(id)}/cancel`),
   deleteStudy: (id: string) => apiUtils.delete<void>(study(id)),
+  // An experiment runs designs × settings × suites as studies; agents and the API start them.
+  experiments: (query: ExperimentListQuery = {}, signal?: AbortSignal) =>
+    apiUtils.get<ExperimentListPage>(`${base}/experiments`, { signal, params: query }),
+  experiment: (id: string, signal?: AbortSignal) => apiUtils.get<ExperimentView>(experiment(id), { signal }),
+  // Reading the table calculates the metrics its finished runs still lack, for a few seconds.
+  experimentTable: (id: string, query: ExperimentTableQuery, signal?: AbortSignal) =>
+    apiUtils.get<ExperimentTable>(`${experiment(id)}/table`, { signal, params: query }),
+  experimentCsv: async (id: string) => {
+    const response = await apiClient.get<Blob>(`${experiment(id)}/export`, { params: { format: "csv" }, responseType: "blob" });
+    return response.data;
+  },
+  cancelExperiment: (id: string) => apiUtils.post<ExperimentView>(`${experiment(id)}/cancel`),
+  deleteExperiment: (id: string) => apiUtils.delete<void>(experiment(id)),
 };

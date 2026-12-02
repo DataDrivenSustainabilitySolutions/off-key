@@ -291,6 +291,12 @@ def _add_step(design: _Design, edit: AddStep) -> None:
         following = PipelineEdge(source=node.id, target=link.target, order=link.order)
         link.target, link.order = node.id, 0
         design.definition.edges.append(following)
+        if edit.after is None or edit.before is None:
+            design.also.append(
+                f"{node.id} went between {link.source} and {following.target}; "
+                "for a branch beside it, add the step with neither after nor before "
+                "and connect it"
+            )
     else:
         if edit.after:
             _join(design, edit.after, node.id)
@@ -323,6 +329,11 @@ def _remove_step(design: _Design, edit: RemoveStep) -> None:
                 definition.edges.append(
                     PipelineEdge(source=source, target=edge.target, order=edge.order)
                 )
+    elif outgoing:
+        design.also.append(
+            f"{', '.join(edge.target for edge in outgoing)} lost the input "
+            f"{node.id} gave; connect what should feed it"
+        )
 
 
 def _replace_step(design: _Design, edit: ReplaceStep) -> None:
@@ -445,6 +456,10 @@ def _set_settings(design: _Design, edit: SetSettings) -> None:
         value = getattr(edit, name)
         if value is not None:
             setattr(settings, name, value)
+    if edit.calibration_window_size is not None:
+        settings.calibration_window_automatic = False
+    if edit.calibration_window_automatic is not None:
+        settings.calibration_window_automatic = edit.calibration_window_automatic
 
 
 def _note_height(text: str) -> float:

@@ -109,8 +109,10 @@ class AddStep(_Edit):
 
 
 class RemoveStep(_Edit):
-    """Remove a step with its connections. A step with one input hands that
-    input on to the steps that took its output, unless ``reconnect`` is false."""
+    """Remove a step with its connections. A step with one input whose output
+    is the same kind of data, such as a transform, hands that input on to the
+    steps that took its output, unless ``reconnect`` is false. Other steps,
+    such as a calibration, leave the steps after them unconnected."""
 
     op: Literal["remove_step"]
     id: str
@@ -185,7 +187,16 @@ class SetSettings(_Edit):
 
     op: Literal["set_settings"]
     training_window_size: int | None = Field(default=None, ge=2, le=1_000_000)
-    calibration_window_size: int | None = Field(default=None, ge=1, le=1_000_000)
+    calibration_window_size: int | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="A size set here is kept: the window stops sizing itself.",
+    )
+    calibration_window_automatic: bool | None = Field(
+        default=None,
+        description="True lets the window size itself from the alarm rate again.",
+    )
     seed: int | None = None
 
 

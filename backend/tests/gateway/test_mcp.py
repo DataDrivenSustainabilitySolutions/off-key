@@ -165,6 +165,16 @@ def starter(name: str = "adaptive_stream") -> dict:
     return found.model_dump(mode="json")
 
 
+TESTED = {
+    "scored_hours": 32.5,
+    "alarm_share": 0.04,
+    "false_alarms": 1,
+    "false_alarms_per_day": 0.74,
+    "median_delay_seconds": 600.0,
+    "faults": [],
+}
+
+
 def proposal(**fields) -> dict:
     return {
         "id": "p1",
@@ -890,6 +900,9 @@ async def test_a_design_is_proposed_and_started_only_with_the_grant(
         if key not in {"definition", "layout", "bindings"}
     }
     stores.proposals.create.return_value = proposal(replace_service_id="service-9")
+    stores.proposals.get.return_value = proposal(
+        replace_service_id="service-9", test=TESTED
+    )
     stores.proposals.list.return_value = {"items": [summary]}
     stores.proposals.withdraw.return_value = proposal(status="withdrawn")
     stores.activations.apply.return_value = activation
@@ -914,6 +927,9 @@ async def test_a_design_is_proposed_and_started_only_with_the_grant(
             )
         )
         assert (proposed["id"], proposed["replace_monitor_id"]) == ("p1", "service-9")
+        # It answers as a member opens it, with the figures of its test.
+        assert proposed["test"] == TESTED
+        assert stores.proposals.get.await_args.args == ("p1",)
         handed, author = stores.proposals.create.await_args.args
         assert author is key
         assert handed.name == "Pump vibration"

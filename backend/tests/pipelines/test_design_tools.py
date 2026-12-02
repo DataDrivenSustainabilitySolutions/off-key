@@ -744,3 +744,57 @@ def test_detectors_fitted_once_get_the_conformal_policy_back():
     policy = next(n for n in result.definition.nodes if n.kind == "policy")
     assert policy.component == "policy.martingale"
     assert "calibration" not in {i.code for i in result.report.issues}
+
+
+def test_a_calibration_window_that_is_set_stays_as_set():
+    definition, layout = drawn()
+    calibration = next(n for n in definition["nodes"] if n["kind"] == "calibration")
+    adaptive = [
+        {
+            "op": "replace_step",
+            "id": calibration["id"],
+            "component": "calibrate.split",
+            "params": {"alpha": 0.02},
+        }
+    ]
+    automatic = edited(adaptive, definition, layout).definition.settings
+    assert automatic.calibration_window_automatic
+    result = edited(
+        [*adaptive, {"op": "set_settings", "calibration_window_size": 576}],
+        definition,
+        layout,
+    )
+    settings = result.definition.settings
+    assert settings.calibration_window_size == 576 != automatic.calibration_window_size
+    assert not settings.calibration_window_automatic
+    again = edited(
+        [{"op": "set_settings", "calibration_window_automatic": True}],
+        result.definition.model_dump(mode="json"),
+        result.layout.model_dump(mode="json"),
+    ).definition.settings
+    assert again.calibration_window_automatic
+    assert again.calibration_window_size == automatic.calibration_window_size
+
+
+def test_an_edit_says_where_a_step_went_and_what_lost_its_input():
+    definition, layout = drawn()
+    calibration = next(n for n in definition["nodes"] if n["kind"] == "calibration")
+    result = edited(
+        [
+            {"op": "remove_step", "id": calibration["id"]},
+            {
+                "op": "add_step",
+                "component": "prepare.smooth",
+                "id": "smooth",
+                "after": "input",
+            },
+        ],
+        definition,
+        layout,
+    )
+    assert result.also == [
+        "policy lost the input calibrate gave; connect what should feed it",
+        "smooth went between input and detector; "
+        "for a branch beside it, add the step with neither after nor before "
+        "and connect it",
+    ]

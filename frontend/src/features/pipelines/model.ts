@@ -120,10 +120,11 @@ export function addComponent(
   anchor?: string,
   /** Settings to start from instead of the defaults, as a duplicate does. */
   initial?: PipelineNode["params"],
-  /** Keep those settings as they are, the name of a feature included, as a block's steps do. */
-  exact = false,
+  /** `exact` keeps those settings as they are, the name of a feature included, as a block's
+   * steps do; `joining` adds a detector beside the others. */
+  { exact = false, joining = false }: { exact?: boolean; joining?: boolean } = {},
 ): GraphDocument {
-  if (addBlocker(document.definition, component)) return document;
+  if (addBlocker(document.definition, component, { joining })) return document;
   const id = nextNodeId(document.definition.nodes, component.id);
   // A step that is switched off counts as what it was, so the next of its kind is numbered after it.
   const instance =
@@ -194,6 +195,8 @@ export function freePosition(document: GraphDocument, anchor?: string) {
 export function addBlocker(
   definition: PipelineDefinition,
   component: PipelineComponent,
+  /** A detector that joins the others, as a block's scorer does, up to their limit. */
+  { joining = false }: { joining?: boolean } = {},
 ): string | undefined {
   if (component.unavailable) return component.unavailable;
   if (definition.nodes.length >= PIPELINE_LIMITS.nodes)
@@ -201,7 +204,7 @@ export function addBlocker(
   if (component.kind === "detector" && detectorIds(definition).length)
     return detectorIds(definition).length >= PIPELINE_LIMITS.detectors
       ? DETECTOR_LIMIT_REACHED
-      : "Add another detector from a detector's settings.";
+      : joining ? undefined : "Add another detector from a detector's settings.";
   if (
     !isMultiInstanceKind(component.kind) &&
     definition.nodes.some((node) => node.kind === component.kind)
@@ -558,7 +561,7 @@ export function insertOnEdge(
   );
   if (!existing || insertBlocker(definition, link, component, components)) return;
   const room = roomOnLink(document, link);
-  const added = addComponent({ definition, layout: room.layout }, component, room.position, undefined, settings, true);
+  const added = addComponent({ definition, layout: room.layout }, component, room.position, undefined, settings, { exact: true });
   const id = lastNode(added);
   return {
     id,

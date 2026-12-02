@@ -359,6 +359,17 @@ offer.** **Manage templates** lists the blocks below the templates, where
 **Delete** removes one. A block is not edited: save the changed steps under
 another name and delete the old block.
 
+A block can also **score**: its last step is a detector, often **Score from a
+feature** after steps that compute the score. Agents save such blocks for steps
+they invent, each with the Dojo study that tested it, and only with one: the
+server checks that the study ran those steps in that order with those settings.
+The block then says who saved it and what its test found, such as `Saved by
+Claude. Tested: catches rising noise from ×2`. Added to a design, a scoring
+block reads what arrives where it is added and scores beside the other
+detectors, connected to the calibration step; the chain it was added at stays as
+it was. A design combines at most four detectors, blocks included. An agent
+deletes only the blocks it saved.
+
 A click chooses one step and opens its settings. To choose several, hold Shift
 and click each step, or hold Shift and drag a box over them; Ctrl or Cmd with a
 click works as well, and Ctrl/Cmd+A chooses every step. No settings open for

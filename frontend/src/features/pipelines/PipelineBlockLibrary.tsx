@@ -3,7 +3,7 @@ import { useConfirm } from "@/hooks/use-confirm";
 import { getErrorMessage } from "@/lib/errors";
 import type { PipelineBlock, PipelineComponent } from "./contracts";
 import { pipelinesApi } from "./api";
-import { blockSummary } from "./blocks";
+import { blockDetail } from "./blocks";
 
 /** The library's blocks, where one can be deleted. A step's menu in the editor saves them. */
 export function PipelineBlockLibrary({ components, canEdit }: { components: PipelineComponent[]; canEdit: boolean }) {
@@ -48,7 +48,7 @@ export function PipelineBlockLibrary({ components, canEdit }: { components: Pipe
         {blocks.map((block) => <li key={block.id}>
           <div>
             <strong>{block.name}</strong>
-            <span>{block.description || blockSummary(block.steps, components)}</span>
+            <span>{blockDetail(block, components)}</span>
           </div>
           <small>{block.steps.length === 1 ? "1 step" : `${block.steps.length} steps`}</small>
           {canEdit && <button type="button" aria-label={`Delete ${block.name}`} disabled={deleting === block.id}

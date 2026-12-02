@@ -119,6 +119,35 @@ def _label(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
 
 
+def _shown(value: Any) -> str:
+    if isinstance(value, dict):
+        rest = ", ".join(
+            f"{key} {_shown(item)}" for key, item in value.items() if key != "kind"
+        )
+        kind = value.get("kind")
+        if kind is None:
+            return rest
+        return f"{kind} ({rest})" if rest else str(kind)
+    if isinstance(value, list):
+        return "[" + ", ".join(_shown(item) for item in value) + "]"
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def arm_name(design: str, settings: dict[str, Any]) -> str:
+    """A design's name and its grid values as a reader says them: each
+    setting by its last name unless two share it, a choice by its kind."""
+    last = [key.rsplit(".", 1)[-1] for key in settings]
+    return " · ".join(
+        [
+            design,
+            *(
+                f"{short if last.count(short) == 1 else key}={_shown(value)}"
+                for (key, value), short in zip(settings.items(), last, strict=True)
+            ),
+        ]
+    )
+
+
 def _spread(values: Sequence[float]) -> Spread:
     return Spread(
         mean=mean(values) if values else None,
@@ -240,12 +269,7 @@ class DojoExperiments:
                 definition = base
                 for key, value in settings.items():
                     definition = apply_setting(definition, key, value)
-                name = " · ".join(
-                    [
-                        design.name,
-                        *(f"{key}={_label(v)}" for key, v in settings.items()),
-                    ]
-                )
+                name = arm_name(design.name, settings)
                 arms.append(
                     (
                         ExperimentArm(name=name, design=design.name, settings=settings),

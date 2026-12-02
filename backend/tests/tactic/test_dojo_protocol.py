@@ -51,14 +51,14 @@ async def sessions(member_database, monkeypatch):
     return factory
 
 
-async def history(factory, values=VALUES, *, steps=0.0):
+async def history(factory, values=VALUES, *, flat=False):
     """A value a minute: a slow daily-like wave plus a small, repeating wobble,
-    and one known problem at minute 900. With ``steps`` the values are read
-    to that resolution, so most hold still from one minute to the next."""
+    and one known problem at minute 900. A ``flat`` history holds one value,
+    so no fault sized in its noise fits."""
     creator = await bootstrap(factory)
     wave = [230 + 3 * math.sin(i / 90) + (i * 37 % 11) / 10 for i in range(values)]
-    if steps:
-        wave = [round(3 * math.sin(i / 90) / steps) * steps for i in range(values)]
+    if flat:
+        wave = [230.0] * values
     rows = "\n".join(f"{at(i).isoformat()},{value:.4f}" for i, value in enumerate(wave))
     async with factory() as session:
         view = await DojoDatasets(session).import_csv(
@@ -159,7 +159,7 @@ async def test_a_test_suite_draws_its_own_seed(sessions):
 
 @pytest.mark.asyncio
 async def test_a_key_makes_a_suite_where_some_faults_do_not_fit(sessions):
-    creator, view = await history(sessions, steps=0.5)
+    creator, view = await history(sessions, flat=True)
     async with sessions() as session:
         admin = await session.get(User, creator)
         _, key = await AgentService(session).create(AgentCreate(name="Scout"), admin)

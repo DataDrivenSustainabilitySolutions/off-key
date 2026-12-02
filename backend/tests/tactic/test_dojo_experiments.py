@@ -20,6 +20,7 @@ from off_key_tactic_middleware.services.dojo.experiments import (
     METRICS,
     DojoExperiments,
     apply_setting,
+    arm_name,
     export_csv,
 )
 from off_key_tactic_middleware.services.dojo.suites import DojoSuites
@@ -119,6 +120,26 @@ def test_every_number_of_a_runs_metrics_can_be_read_by_path():
     assert "learning.withheld_share" in METRICS
 
 
+def test_an_arm_is_named_the_way_a_reader_says_its_settings():
+    assert (
+        arm_name(
+            "Adaptive",
+            {
+                "settings.learning": {"kind": "skip_alarms", "accept_after": 12},
+                "nodes.lags.params.lags": [1, 5],
+            },
+        )
+        == "Adaptive · learning=skip_alarms (accept_after 12) · lags=[1, 5]"
+    )
+    assert arm_name("A", {"settings.learning": {"kind": "everything"}}) == (
+        "A · learning=everything"
+    )
+    # Two steps' settings of one name keep their paths apart.
+    assert arm_name(
+        "A", {"nodes.a.params.window_size": 5, "nodes.b.params.window_size": 9}
+    ) == ("A · nodes.a.params.window_size=5 · nodes.b.params.window_size=9")
+
+
 @pytest.mark.asyncio
 async def test_an_experiment_queues_a_study_per_arm_repeat_and_suite(sessions):
     _, factory = sessions
@@ -131,8 +152,8 @@ async def test_an_experiment_queues_a_study_per_arm_repeat_and_suite(sessions):
         )
     # Two windows make two arms; two seeds are repeats of each.
     assert [arm.name for arm in view.arm_list] == [
-        "mahalanobis · nodes.detector.params.window_size=5",
-        "mahalanobis · nodes.detector.params.window_size=10",
+        "mahalanobis · window_size=5",
+        "mahalanobis · window_size=10",
     ]
     assert (view.arms, view.suites, view.studies) == (2, 2, 8)
     assert view.runs == {"queued": 12} and not view.complete

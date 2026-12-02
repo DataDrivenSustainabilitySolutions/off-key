@@ -145,6 +145,27 @@ async def test_a_size_left_out_is_three_times_the_short_term_noise(sessions):
 
 
 @pytest.mark.asyncio
+async def test_a_reading_in_coarse_steps_has_noise_from_the_steps_it_takes(sessions):
+    creator = await bootstrap(sessions)
+    rows = "\n".join(f"{at(i).isoformat()},{0.5 * (i // 4)}" for i in range(60))
+    async with sessions() as session:
+        view = await DojoDatasets(session).import_csv(
+            f"time,road\n{rows}\n".encode(),
+            CsvImportQuery(name="Road"),
+            created_by=creator,
+        )
+        (road,) = view.series
+        copy = await DojoDatasets(session).inject_faults(
+            view.id,
+            DatasetWithFaults(name="Step", faults=[fault("step", road.id, 30, 40)]),
+            created_by=creator,
+        )
+    # Most values repeat, so the median change is 0; 14 of 59 changes are 0.5.
+    sigma = 0.5 * (14 / 59) ** 0.5 / 2**0.5
+    assert copy.source["faults"][0]["sigma"] == pytest.approx(sigma)
+
+
+@pytest.mark.asyncio
 async def test_faults_are_refused_where_they_could_not_be_labelled(sessions):
     creator, view = await source(sessions)
     flat, wave = (item.id for item in view.series)

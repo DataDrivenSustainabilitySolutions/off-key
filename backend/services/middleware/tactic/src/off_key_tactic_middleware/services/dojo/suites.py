@@ -78,7 +78,7 @@ from . import protocol as fault_protocol
 from .datasets import DojoDatasets
 from .faults import noise_sigma
 from .labels import dataset_labels, dataset_series
-from .metrics import DojoMetrics
+from .metrics import DojoMetrics, unusual_side
 from .owners import evidence_runs, made_by
 from .runs import ACTIVE, DojoRuns, compile_design, request_cancel
 
@@ -744,10 +744,12 @@ class DojoSuites:
             item for item in plans.values() if item
         )
         faulted = []
+        faulted_runs: list[str | None] = []
         for run in runs:
             if (plans[run.id] or {}).get("role") != "faulted":
                 continue
             for fault in (sources.get(run.dataset_id) or {}).get("faults", []):
+                faulted_runs.append(run.id if run.status == "succeeded" else None)
                 metrics = found.get(run.id)
                 outcome = None
                 if metrics is not None:
@@ -770,6 +772,27 @@ class DojoSuites:
                 for fault, _ in faulted
             ],
         )
+        clean_run = clean if clean and clean.status == "succeeded" else None
+        side = unusual_side(clean_run) if clean_run else "high"
+        signed = (
+            await self._signed_scores(clean_run.id, side, None) if clean_run else []
+        )
+        separations = [
+            fault_protocol.separation(
+                signed,
+                await self._signed_scores(
+                    run_id,
+                    side,
+                    (
+                        datetime.fromisoformat(fault["start_at"]),
+                        datetime.fromisoformat(fault["label_end"]),
+                    ),
+                ),
+            )
+            if signed and run_id
+            else None
+            for (fault, _), run_id in zip(faulted, faulted_runs, strict=True)
+        ]
         planted = [
             fault_protocol.Planted(
                 family=fault.get("family", fault["kind"]),
@@ -782,12 +805,42 @@ class DojoSuites:
                 simple_rules=bool(fault.get("simple_rules")),
                 onset_seconds=float(fault.get("onset_seconds") or 0.0),
                 sigmas=fault.get("sigmas"),
+                separation=apart,
             )
-            for (fault, outcome), confounded in zip(faulted, quiet, strict=True)
+            for (fault, outcome), confounded, apart in zip(
+                faulted, quiet, separations, strict=True
+            )
         ]
         clean_metrics = found.get(clean.id) if clean else None
         return fault_protocol.report(
-            plan, clean_metrics, clean.id if clean else None, planted
+            plan,
+            clean_metrics,
+            clean.id if clean else None,
+            planted,
+            fault_protocol.clean_scores(signed, side),
+        )
+
+    async def _signed_scores(
+        self,
+        run_id: str,
+        side: str,
+        span: tuple[datetime, datetime] | None,
+    ) -> list[float]:
+        """A run's scores, sorted and signed so that higher is more unusual,
+        within ``span`` when given."""
+        sign = 1.0 if side == "high" else -1.0
+        query = select(DojoRunResult.score).where(
+            DojoRunResult.run_id == run_id, DojoRunResult.score.is_not(None)
+        )
+        if span is not None:
+            query = query.where(
+                DojoRunResult.timestamp >= span[0], DojoRunResult.timestamp <= span[1]
+            )
+        scores = (await self.session.execute(query)).scalars().all()
+        return sorted(
+            sign * score
+            for score in scores
+            if score is not None and math.isfinite(score)
         )
 
     async def _clean_alarms(

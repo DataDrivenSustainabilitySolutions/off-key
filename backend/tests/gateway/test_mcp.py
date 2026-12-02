@@ -1748,6 +1748,7 @@ def protocol_report() -> dict:
         "low": 0.09,
         "high": 0.91,
         "simple_rules": 0,
+        "separation": 0.81234,
     }
     family = {
         "family": "step",
@@ -1765,6 +1766,7 @@ def protocol_report() -> dict:
         "median_sigmas_at_detection": None,
         "simple_rules_caught": 0,
         "caught_beyond_rules": 1,
+        "separation": 0.81234,
         "levels": [level],
     }
     return {
@@ -1790,6 +1792,14 @@ def protocol_report() -> dict:
         "caught_beyond_rules": 1,
         "sanity_missed": 0,
         "untestable": [],
+        "clean_scores": {
+            "unusual": "high",
+            "count": 4000,
+            "p50": 0.1,
+            "p90": 0.2,
+            "p99": 0.3,
+            "extreme": 0.4,
+        },
         "families": [family],
         "headline": "0.4 false alarms a day; catches sudden step from 2σ.",
     }
@@ -1875,8 +1885,12 @@ async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pau
     assert (family["family"], family["half"], family["by_level"]) == (
         "Sudden step",
         2.0,
-        [[2.0, 1, 2]],
+        [[2.0, 1, 2, 0.812]],
     )
+    # How far the score alone sets the fault apart, before any threshold, and
+    # where the clean copy's scores lie.
+    assert family["separation"] == 0.812
+    assert report["clean_scores"]["p99"] == 0.3
     # With the profile, only runs that did not succeed are listed in full,
     # and every run by its dataset, for a case to cite.
     assert studied["datasets"] == []

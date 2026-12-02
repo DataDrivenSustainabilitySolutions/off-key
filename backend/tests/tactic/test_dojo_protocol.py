@@ -255,6 +255,13 @@ async def test_a_study_is_scored_against_the_clean_copy_and_chance(sessions):
     assert step.half == 1 and step.ninety == 1
     assert [level.caught for level in step.levels] == [2, 2, 2, 2]
     assert report.headline.startswith("0 false alarms a day")
+    # The score sets every fault apart from the clean copy, before any
+    # threshold, and the clean copy's scores show where a threshold would sit.
+    assert all(family.separation == 1 for family in report.families)
+    assert step.levels[0].separation == 1
+    assert report.clean_scores is not None
+    assert report.clean_scores.unusual == "high"
+    assert report.clean_scores.extreme == report.clean_scores.p99 == 0
     # The rules are held to the same budget on the clean copy, and what the
     # design adds over them is counted.
     assert report.simple_rules_false_alarms_per_day == 0
@@ -273,11 +280,28 @@ async def test_a_study_is_scored_against_the_clean_copy_and_chance(sessions):
     # and chance explains any catch, so no adjusted rate is given.
     assert report.caught == 0
     assert all(family.adjusted_detection_rate is None for family in report.families)
+    assert all(family.separation == 0.5 for family in report.families)
     assert all(
         level.confounded == level.faults
         for family in report.families
         for level in family.levels
     )
+
+
+def test_separation_ranks_a_fault_against_the_clean_copy():
+    clean = sorted([0.0, 1.0, 2.0, 3.0])
+    assert protocol.separation(clean, [4.0, 5.0]) == 1
+    assert protocol.separation(clean, [-1.0]) == 0
+    # Ties count half: a fault that scores like the clean copy is chance.
+    assert protocol.separation(clean, clean) == 0.5
+    assert protocol.separation([], [1.0]) is None
+    # A static baseline's p-values are signed, so its quantiles come back in
+    # p-values with the most unusual, the lowest, as the extreme.
+    signed = sorted(-value for value in [0.9, 0.5, 0.2, 0.01])
+    scores = protocol.clean_scores(signed, "low")
+    assert scores is not None
+    assert scores.extreme == 0.01 and scores.p50 == 0.2
+    assert protocol.clean_scores([], "high") is None
 
 
 def test_wilson_monotone_and_crossing():

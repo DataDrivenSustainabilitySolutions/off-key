@@ -270,7 +270,7 @@ def _withholds(run: DojoRun) -> bool:
     return settings.get("learning", {}).get("kind", "everything") != "everything"
 
 
-def _unusual(run: DojoRun) -> Literal["high", "low"]:
+def unusual_side(run: DojoRun) -> Literal["high", "low"]:
     """A static baseline stores p-values: the low ones are unusual."""
     kind = result_kind(run.config["execution"]["definition"])
     return "low" if kind == "static_baseline" else "high"
@@ -459,7 +459,7 @@ class DojoMetrics:
                     self.session,
                     run.id,
                     run.config.get("series", []),
-                    unusual=_unusual(run),
+                    unusual=unusual_side(run),
                 )
             ),
             cost=_cost(run),
@@ -477,7 +477,7 @@ class DojoMetrics:
                 self.session,
                 run.id,
                 [(label.start_at, label.end_at) for label in labels],
-                unusual=_unusual(run),
+                unusual=unusual_side(run),
             )
         )
 

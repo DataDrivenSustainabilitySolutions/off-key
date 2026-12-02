@@ -48,7 +48,12 @@ OUT_OF_RANGE_RANGES = 10.0
 
 
 async def noise_sigma(session, series_id: str) -> float | None:
-    """The short-term noise of a series: a robust spread of its differences."""
+    """The short-term noise of a series: a robust spread of its differences.
+
+    A reading recorded in coarse steps repeats most of its values, so the
+    median difference is zero; its noise is then the root mean square of the
+    differences, which counts the steps it does take.
+    """
     step = (
         select(
             func.abs(
@@ -59,12 +64,19 @@ async def noise_sigma(session, series_id: str) -> float | None:
         .where(DojoPoint.series_id == series_id)
         .subquery()
     )
-    middle = await session.scalar(
-        select(func.percentile_cont(0.5).within_group(step.c.change)).where(
-            step.c.change.is_not(None)
+    middle, spread = (
+        await session.execute(
+            select(
+                func.percentile_cont(0.5).within_group(step.c.change),
+                func.sqrt(func.avg(step.c.change * step.c.change)),
+            ).where(step.c.change.is_not(None))
         )
-    )
-    return None if middle is None else float(middle) * MAD_SCALE
+    ).one()
+    if middle is None:
+        return None
+    if middle:
+        return float(middle) * MAD_SCALE
+    return float(spread) / math.sqrt(2) or None
 
 
 @dataclass(frozen=True)

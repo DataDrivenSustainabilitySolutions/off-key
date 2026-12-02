@@ -1568,6 +1568,7 @@ async def get_study(api: Api, args: StudyRef):
         answer["protocol"] = _protocol(report)
         # Every copy has one fault: the profile says more than the list.
         answer["datasets"] = [item for item in items if item["status"] != "succeeded"]
+        answer["runs"] = {item["dataset"]: item["run_id"] for item in items}
     if args.compare_with is not None:
         answer["comparison"] = await api.get(
             f"/v1/dojo/suites/{_segment(study['suite_id'])}/comparison",
@@ -1649,6 +1650,7 @@ async def get_experiment(api: Api, args: ExperimentRef):
     table = await _settled(
         lambda: api.get(path, query), lambda item: item["complete"], args.wait_seconds
     )
+    view = await api.get(experiment)
     columns = [item["name"] for item in table["suites"]]
 
     def cell(item: Mapping[str, Any]) -> list[Any]:
@@ -1669,8 +1671,18 @@ async def get_experiment(api: Api, args: ExperimentRef):
         },
         "against_baseline": table["comparisons"],
         "metrics": table["metrics"],
-        "note": "Each cell is [mean, sd, repeats, runs pending]. The export "
-        "route gives every run with its dataset, fingerprint and code version.",
+        "studies": {
+            arm["name"]: [
+                cell["study_id"]
+                for cell in view["cells"]
+                if cell["arm"] == arm["name"] and cell["study_id"]
+            ]
+            for arm in view["arm_list"]
+        },
+        "note": "Each cell is [mean, sd, repeats, runs pending]. `studies` "
+        "names each arm's studies; get_study gives their runs, which a case "
+        "cites. The export route gives every run with its dataset, "
+        "fingerprint and code version.",
         **(await _front(api, experiment, args) if args.objectives else {}),
     }
 

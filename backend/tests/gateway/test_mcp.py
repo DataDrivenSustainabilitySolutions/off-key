@@ -1845,8 +1845,10 @@ async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pau
         2.0,
         [[2.0, 1, 2]],
     )
-    # With the profile, only runs that did not succeed are listed.
+    # With the profile, only runs that did not succeed are listed in full,
+    # and every run by its dataset, for a case to cite.
     assert studied["datasets"] == []
+    assert studied["runs"] == {"Pump A": "run-1"}
     # The injected fault's place is kept from the key; a known problem is not.
     assert [item["note"] for item in dataset["labels"]] == ["known trip"]
 
@@ -2068,6 +2070,8 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
     assert read["columns"] == ["Pump faults", "overall"]
     assert read["rows"]["a · settings.x=2"] == [[0.4, 0.1, 2, 0], [0.4, 0.1, 2, 0]]
     assert read["against_baseline"][0]["p_value"] == 0.03125
+    # Each arm's studies, so a case can reach a run.
+    assert read["studies"] == {"a · settings.x=1": ["st1"], "a · settings.x=2": []}
     # Several objectives at once: the front, and what each arm breaks.
     asked = stores.experiments.front.await_args.args[1]
     assert asked.objective == ["scores.vus_pr:max", "false_alarms_per_day:min"]

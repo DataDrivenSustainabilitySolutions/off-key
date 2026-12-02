@@ -294,7 +294,8 @@ def _add_step(design: _Design, edit: AddStep) -> None:
         if edit.after is None or edit.before is None:
             design.also.append(
                 f"{node.id} went between {link.source} and {following.target}; "
-                "name both after and before to start a branch instead"
+                "for a branch beside it, add the step with neither after nor before "
+                "and connect it"
             )
     else:
         if edit.after:

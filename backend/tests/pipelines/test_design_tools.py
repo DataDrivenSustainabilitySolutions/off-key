@@ -795,5 +795,6 @@ def test_an_edit_says_where_a_step_went_and_what_lost_its_input():
     assert result.also == [
         "policy lost the input calibrate gave; connect what should feed it",
         "smooth went between input and detector; "
-        "name both after and before to start a branch instead",
+        "for a branch beside it, add the step with neither after nor before "
+        "and connect it",
     ]

@@ -406,6 +406,32 @@ def _placement(
     return Placement(cell, timeline.series_id, start, fault, _moment(times[cut_index]))
 
 
+def rule_firing(
+    values: Sequence[tuple[float, float]], sigma: float | None, window: int
+) -> list[bool]:
+    """The simple rules as a monitor runs them, one verdict per value: the
+    value lies 4σ from the median of the W values before it, it is the 10th
+    identical value in a row, or it is the first value after a silence of 5
+    typical intervals."""
+    if not values:
+        return []
+    steps = [b - a for (a, _), (b, _) in pairwise(values)]
+    typical = median(steps) if steps else 0.0
+    recent = [values[0][1]]
+    firing = [False]
+    run = 1
+    for index in range(1, len(values)):
+        value = values[index][1]
+        run = run + 1 if value == values[index - 1][1] else 1
+        far = bool(sigma) and abs(value - median(recent)) > RULE_SIGMAS * sigma
+        silent = typical > 0 and steps[index - 1] > GAP_FACTOR * typical
+        firing.append(far or run >= RULE_REPEATS or silent)
+        bisect.insort(recent, value)
+        if len(recent) > window:
+            del recent[bisect.bisect_left(recent, values[index - window][1])]
+    return firing
+
+
 def simple_rules(
     values: Sequence[tuple[float, float]],
     onset: float,
@@ -413,29 +439,15 @@ def simple_rules(
     sigma: float | None,
     window: int,
 ) -> bool:
-    """Whether trivial rules catch the fault: a value 4σ from the median of the
-    W values before it, 10 identical values in a row, or no value for 5
-    typical intervals, inside the label (or at the first value after a gap)."""
-    before = [value for moment, value in values if moment < onset][-window:]
-    during = [(moment, value) for moment, value in values if onset <= moment]
-    inside = [(moment, value) for moment, value in during if moment <= label_end]
-    if before and sigma:
-        centre = median(before)
-        if any(abs(value - centre) > RULE_SIGMAS * sigma for _, value in inside):
-            return True
-    run = 1
-    for (_, previous), (_, value) in pairwise(inside):
-        run = run + 1 if value == previous else 1
-        if run >= RULE_REPEATS:
-            return True
-    moments = [moment for moment, _ in values]
-    steps = [b - a for a, b in pairwise(moments)]
-    if steps:
-        typical = median(steps)
-        for (moment, _), step in zip(values[1:], steps, strict=False):
-            if onset <= moment <= label_end and step > GAP_FACTOR * typical:
-                return True
-    return False
+    """Whether the simple rules alarm inside the fault's label, run over the
+    values around it exactly as they run over the clean copy."""
+    return any(
+        on
+        for (moment, _), on in zip(
+            values, rule_firing(values, sigma, window), strict=True
+        )
+        if onset <= moment <= label_end
+    )
 
 
 def rule_alarms(
@@ -443,34 +455,26 @@ def rule_alarms(
     sigma: float | None,
     window: int,
     warmup: int,
+    labels: Sequence[tuple[float, float]] = (),
 ) -> tuple[float, float] | None:
-    """The simple rules run over a clean history after its warm-up, as a
-    monitor would: alarms a day and the share of values in alarm. A rule
-    that catches faults is worth only as much as its false alarms allow."""
-    if len(values) <= warmup + 1:
+    """The simple rules over a clean history after its warm-up: alarms a day
+    and the share of values in alarm, leaving out labelled problems as a
+    design's metrics do. A rule that catches faults is worth only as much as
+    its false alarms allow."""
+    firing = rule_firing(values, sigma, window)
+    kept = [
+        on
+        for (moment, _), on in list(zip(values, firing, strict=True))[warmup:]
+        if not any(start <= moment <= end for start, end in labels)
+    ]
+    if len(kept) < 2:
         return None
-    steps = [b - a for (a, _), (b, _) in pairwise(values)]
-    typical = median(steps)
-    recent = sorted(value for _, value in values[: min(window, 1)])
-    firing = []
-    run = 1
-    for index in range(1, len(values)):
-        value = values[index][1]
-        run = run + 1 if value == values[index - 1][1] else 1
-        if index >= warmup:
-            far = bool(sigma) and abs(value - median(recent)) > RULE_SIGMAS * sigma
-            silent = steps[index - 1] > GAP_FACTOR * typical
-            firing.append(far or run >= RULE_REPEATS or silent)
-        bisect.insort(recent, value)
-        if len(recent) > window:
-            del recent[bisect.bisect_left(recent, values[index - window][1])]
     onsets = sum(
-        1
-        for index, on in enumerate(firing)
-        if on and (not index or not firing[index - 1])
+        1 for index, on in enumerate(kept) if on and (not index or not kept[index - 1])
     )
-    days = (values[-1][0] - values[warmup][0]) / 86_400
-    return (onsets / days if days > 0 else 0.0, sum(firing) / len(firing))
+    typical = median(b - a for (a, _), (b, _) in pairwise(values))
+    days = len(kept) * typical / 86_400
+    return (onsets / days if days > 0 else 0.0, sum(kept) / len(kept))
 
 
 # Scoring

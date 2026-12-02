@@ -318,6 +318,14 @@ def test_simple_rules_run_on_a_clean_history_count_their_own_alarms():
     # A reading that holds still for long stretches is a repeat alarm.
     held = [(60.0 * i, float(i // 30)) for i in range(1500)]
     assert (protocol.rule_alarms(held, None, 20, 100) or (0, 0))[1] > 0.6
+    # Alarms on labelled problems are no false alarms, as for a design.
+    known = [(t, t) for i, (t, _) in enumerate(gusty) if i % 60 == 59]
+    assert protocol.rule_alarms(gusty, 0.1, 20, 100, known) == (0.0, 0.0)
+    # A fault is caught by the same rules that run over the clean copy: a
+    # slow drift the moving median follows is not caught by them.
+    drift = [(float(i), 0.1 * i) for i in range(200)]
+    assert not any(protocol.rule_firing(drift, 1.0, 20))
+    assert not protocol.simple_rules(drift, 100, 199, 1.0, 20)
     assert protocol.rule_alarms(calm[:50], 0.1, 20, 100) is None
 
 

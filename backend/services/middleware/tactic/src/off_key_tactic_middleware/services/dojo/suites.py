@@ -302,7 +302,11 @@ class DojoSuites:
         }
         rules = [
             fault_protocol.rule_alarms(
-                await self._readings(item.id), sigmas.get(item.id), window, warmup
+                await self._readings(item.id),
+                sigmas.get(item.id),
+                window,
+                warmup,
+                labels,
             )
             for item in targets
         ]

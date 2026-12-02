@@ -15,14 +15,18 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from statistics import median
 from types import FunctionType
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
 import anyio
 import httpx2
 from off_key_core.schemas.agents import AgentProfile
-from off_key_core.schemas.pipeline_tools import ComponentSearchQuery, DesignEdit
+from off_key_core.schemas.pipeline_tools import (
+    STEP_ID,
+    ComponentSearchQuery,
+    DesignEditOp,
+)
 from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
 from off_key_tactic_middleware.services.dojo.protocol import (
@@ -118,6 +122,14 @@ calibrate.split, with policy.exceedance and several in a row, goes quiet on a \
 fault that lasts. A rolling calibration needs a window that keeps a few \
 scores above the boundary, about 2 / alpha or more: with fewer, one spike \
 becomes the boundary for the whole window, so the design does not run.
+
+Your own steps: when no component scores what the reading needs, write the \
+score yourself from formula, rolling, accumulate and hold steps and end it in \
+rule.score, which takes a feature as the score; calibrate it like any \
+detector. list_blocks first: members and agents keep steps that worked as \
+blocks, and edit_design's add_block copies one in. A step of yours that the \
+protocol shows catching something is worth keeping: save_block with the study \
+that tested it puts it in every member's palette with what that study found.
 
 Pairing readings: an observation takes the latest value of every input, and \
 a value is used for 3 of its reading's usual intervals and at least 30 s. A \
@@ -565,14 +577,71 @@ async def get_design(api: Api, args: DesignRef):
     }
 
 
+class AddBlock(Args):
+    """Copy a saved block's steps in, from `after` to `before`: before a
+    step with one input it goes in front; before a calibration it scores
+    beside the detectors."""
+
+    op: Literal["add_block"]
+    block_id: str
+    id: str | None = Field(
+        default=None,
+        pattern=STEP_ID,
+        max_length=90,
+        description="Its steps become id_1, id_2, ...",
+    )
+    after: str | None = None
+    before: str | None = None
+
+
+EditOrBlock = Annotated[
+    DesignEditOp | AddBlock,
+    Field(discriminator="op"),
+]
+
+
 class Edit(Args):
     definition: Design | None = Field(
         default=None, description=DESIGN + " Left out, the design starts empty."
     )
     layout: Design | None = Field(default=None, description=LAYOUT)
-    edits: list[DesignEdit] = Field(
+    edits: list[EditOrBlock] = Field(
         min_length=1, max_length=100, description="The changes to make, in order."
     )
+
+
+async def _block_edits(api: Api, edits: list[Any]) -> list[dict[str, Any]]:
+    """The edits with each block spelled out as the steps it copies in."""
+    blocks: dict[str, Any] | None = None
+    sent: list[dict[str, Any]] = []
+    for edit in edits:
+        if not isinstance(edit, AddBlock):
+            sent.append(edit.model_dump(mode="json", exclude_unset=True))
+            continue
+        if blocks is None:
+            listed = await api.get("/v1/pipeline-blocks")
+            blocks = {item["id"]: item for item in listed["items"]}
+        block = blocks.get(edit.block_id)
+        if block is None:
+            raise ApiRefusal(422, f"There is no block {edit.block_id}; list_blocks")
+        prefix = edit.id or "block"
+        names = [f"{prefix}_{index}" for index in range(1, len(block["steps"]) + 1)]
+        for index, (name, step) in enumerate(zip(names, block["steps"], strict=True)):
+            sent.append(
+                {
+                    "op": "add_step",
+                    "component": step["component"],
+                    "id": name,
+                    "params": step["params"],
+                    **({"label": step["label"]} if step.get("label") else {}),
+                    **({"after": names[index - 1]} if index else {}),
+                }
+            )
+        if edit.after is not None:
+            sent.append({"op": "connect", "source": edit.after, "target": names[0]})
+        if edit.before is not None:
+            sent.append({"op": "connect", "source": names[-1], "target": edit.before})
+    return sent
 
 
 @tool(Edit)
@@ -581,8 +650,11 @@ async def edit_design(api: Api, args: Edit):
     is made or none, and nothing is saved: the answer holds the changed
     `definition` and `layout`, the ids the edits `added`, and a `report` with
     the issues left. A design that would not run is no error, so read
-    `report.issues` and fix them with further edits."""
-    answer = await api.post("/v1/pipelines/edit", _sent(args))
+    `report.issues` and fix them with further edits. `add_block` copies in a
+    saved block from list_blocks."""
+    body = _sent(args)
+    body["edits"] = await _block_edits(api, args.edits)
+    answer = await api.post("/v1/pipelines/edit", body)
     nodes = (answer.get("definition") or {}).get("nodes") or []
     answer["report"] = _compact(answer.get("report") or {}, nodes)
     if not any(node.get("kind") == "detector" for node in nodes):
@@ -1197,7 +1269,64 @@ async def withdraw_proposal(api: Api, args: ProposalRef):
     )
 
 
+class Blocks(Args):
+    pass
+
+
+@tool(Blocks)
+async def list_blocks(api: Api, args: Blocks):
+    """Saved blocks, steps a design copies in with `add_block`; one ending in
+    a detector is a whole scorer. Each says who saved it and what its test
+    found."""
+    listed = await api.get("/v1/pipeline-blocks")
+    return {
+        "blocks": [
+            {
+                key: item[key]
+                for key in (
+                    "id",
+                    "name",
+                    "description",
+                    "author",
+                    "evidence",
+                    "study_id",
+                    "steps",
+                )
+                if item.get(key) not in (None, "")
+            }
+            for item in listed["items"]
+        ]
+    }
+
+
+class BlockStep(Args):
+    component: str = Field(min_length=1, max_length=160)
+    params: dict[str, Any] = Field(default_factory=dict)
+    label: str | None = Field(default=None, max_length=120)
+
+
+class SaveBlock(Args):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(
+        min_length=1, max_length=2000, description="What it catches, and when."
+    )
+    steps: list[BlockStep] = Field(
+        min_length=1, max_length=16, description="In order; a detector may end it."
+    )
+    study_id: str = Field(description="A finished study that ran these steps.")
+
+
+@tool(SaveBlock, changes=True)
+async def save_block(api: Api, args: SaveBlock):
+    """Keep steps that worked as a block members add from the composer's
+    palette and agents with `add_block`: such as a score you invented with
+    formula and rolling steps ending in rule.score. It shows the headline of
+    the study that tested it."""
+    return await api.post("/v1/pipeline-blocks", _sent(args))
+
+
 class Mine(Args):
+    block_id: str | None = None
     run_id: str | None = None
     dataset_id: str | None = None
     proposal_id: str | None = None
@@ -1235,17 +1364,24 @@ async def list_my_tests(api: Api, args: Nothing):
 async def delete_mine(api: Api, args: Mine):
     """Delete one thing your key made: a test, study or experiment, cancelled
     first if it runs; a dataset with only your tests on it; a suite with only your
-    studies; an investigation nobody reviewed; or a proposal once withdrawn or
-    declined. A test a proposal, monitor or investigation cites stays."""
+    studies; an investigation nobody reviewed; a block you saved; or a proposal
+    once withdrawn or declined. A test a proposal, monitor or investigation
+    cites stays."""
     named = _sent(args)
     if len(named) != 1:
         raise ApiRefusal(
             422,
             "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
-            "investigation_id or proposal_id",
+            "investigation_id, proposal_id or block_id",
         )
-    if args.investigation_id is not None:
-        await api.delete(f"/v1/dojo/investigations/{_segment(args.investigation_id)}")
+    direct = {
+        "investigation_id": "/v1/dojo/investigations",
+        "proposal_id": "/v1/pipeline-proposals",
+        "block_id": "/v1/pipeline-blocks",
+    }
+    [(name, identifier)] = named.items()
+    if name in direct:
+        await api.delete(f"{direct[name]}/{_segment(identifier)}")
     elif args.experiment_id is not None:
         await _delete_experiment(api, args.experiment_id)
     elif args.study_id is not None:
@@ -1253,8 +1389,6 @@ async def delete_mine(api: Api, args: Mine):
         await api.delete(f"/v1/dojo/studies/{_segment(args.study_id)}")
     elif args.suite_id is not None:
         await _delete_suite(api, args.suite_id)
-    elif args.proposal_id is not None:
-        await api.delete(f"/v1/pipeline-proposals/{_segment(args.proposal_id)}")
     elif args.dataset_id is not None:
         runs = await api.get(
             "/v1/dojo/runs",

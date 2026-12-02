@@ -42,6 +42,8 @@ const components = normalizeCatalog({
     component("adaptive.only", "transform", "Online only", "online", [], { group: "normalize" }),
     component("detector:pyod_iforest", "detector", "Isolation Forest", "batch"),
     component("detector:aberrant_xstream", "detector", "xStream", "online"),
+    component("rule.score", "detector", "Score from a feature"),
+    { ...component("calibrate.split", "calibration", "Rolling split"), input_type: "scores", output_type: "p_values" },
     component("policy.quantile", "policy", "Calibrated score threshold"),
   ],
 }).components;
@@ -215,6 +217,56 @@ describe("adding a block after a step", () => {
 
   it("refuses after a step whose output a block's first step does not take", () => {
     expect(blockedBy(addBlockAfter(design(), "model", calm, components))).toBe("Does not take this step's output.");
+  });
+});
+
+/** The design with its detector calibrated. */
+const calibrated = (): GraphDocument => {
+  const document = design();
+  document.definition.nodes.push({ id: "calibrate", kind: "calibration", component: "calibrate.split", params: {} });
+  document.definition.edges.push({ source: "model", target: "calibrate", order: 0 });
+  document.layout.nodes.calibrate = { x: 1152, y: 0 };
+  return document;
+};
+const spread = {
+  ...block("Spread score", [step("prepare.smooth", { label: "Spread" }), step("rule.score")],
+    "Scores how much the reading moves within an hour."),
+  author: "Claude", author_kind: "agent" as const, study_id: "s1", evidence: "catches rising noise from x2",
+};
+
+describe("a block that scores", () => {
+  it("is calibrated beside the detectors wherever it is added", () => {
+    const beside = placed(placeBlock(calibrated(), spread, components));
+    expect(wires(beside.document)).toEqual(expect.arrayContaining([
+      "prepare_smooth_1>rule_score_1", "rule_score_1>calibrate", "model>calibrate",
+    ]));
+    // After a step or on a connection it reads what arrives there and leaves the chain as it was.
+    for (const outcome of [
+      addBlockAfter(calibrated(), "power", spread, components),
+      insertBlock(calibrated(), { source: "power", target: "scale" }, spread, components),
+    ]) {
+      const result = placed(outcome);
+      expect(wires(result.document)).toEqual(expect.arrayContaining([
+        "power>prepare_smooth_1", "prepare_smooth_1>rule_score_1", "rule_score_1>calibrate", "power>scale", "model>calibrate",
+      ]));
+      expect(node(result.document, "prepare_smooth_1").label).toBe("Spread");
+    }
+  });
+
+  it("holds its detector last only, up to the detectors a design combines", () => {
+    const inverted = block("Inverted", [step("rule.score"), step("prepare.smooth")]);
+    expect(blockedBy(placeBlock(calibrated(), inverted, components))).toBe("Holds a step this version does not offer.");
+    const full = calibrated();
+    for (let index = 1; index < PIPELINE_LIMITS.detectors; index++)
+      full.definition.nodes.push({ id: `more${index}`, kind: "detector", component: "rule.score", params: {} });
+    expect(blockedBy(placeBlock(full, spread, components)))
+      .toBe(`A design combines at most ${PIPELINE_LIMITS.detectors} detectors.`);
+  });
+
+  it("says who saved it and what its test found", () => {
+    const [choice] = blockChoices([spread], components, () => ({ blocked: "" }));
+    expect(choice!.detail).toBe("Scores how much the reading moves within an hour. Saved by Claude. "
+      + "Tested: catches rising noise from x2");
   });
 });
 

@@ -42,6 +42,8 @@ WITHOUT_THE_GRANT = [
     "propose_design",
     "list_proposals",
     "withdraw_proposal",
+    "list_blocks",
+    "save_block",
     "list_my_tests",
     "delete_mine",
     "get_dataset",
@@ -82,6 +84,7 @@ class Stores:
         self.suites = AsyncMock()
         self.experiments = AsyncMock()
         self.investigations = AsyncMock()
+        self.blocks = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -99,6 +102,7 @@ class Stores:
             providers.get_dojo_suites: returning(self.suites),
             providers.get_dojo_experiments: returning(self.experiments),
             providers.get_dojo_investigations: returning(self.investigations),
+            providers.get_pipeline_blocks: returning(self.blocks),
         }
 
     def asked(self) -> list:
@@ -226,6 +230,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "test_design",
         "propose_design",
         "withdraw_proposal",
+        "save_block",
         "delete_mine",
         "propose_labels",
         "create_suite",
@@ -245,9 +250,10 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     # which members read first, to 35,500; the fault-injection protocol's
     # fault shapes and suite settings to 37,000; experiments over designs,
     # settings and suites to 39,500; investigations, the record of a question
-    # that members review, to 42,500.
+    # that members review, to 42,500; blocks an agent saves and adds, the steps
+    # it invents, to 45,000.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 42_500
+    assert len(json.dumps(listing)) < 45_000
 
 
 def test_a_schema_says_nothing_twice():
@@ -865,8 +871,10 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
             refused = await client.call_tool("delete_mine", named)
             assert said(refused) == (
                 "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
-                "investigation_id or proposal_id"
+                "investigation_id, proposal_id or block_id"
             )
+        await client.call_tool("delete_mine", {"block_id": "b1"})
+        assert stores.blocks.remove.await_args.args == ("b1", key)
         # What the key may not delete is refused in the API's words.
         stores.runs.get.side_effect = None
         stores.runs.get.return_value = dojo_run()
@@ -2218,3 +2226,99 @@ async def test_an_agent_records_an_investigation_for_a_member_to_review(
     assert listed[0]["id"] == "in1"
     assert deleted == {"deleted": {"investigation_id": "in1"}}
     assert stores.investigations.remove.await_args.args[0] == "in1"
+
+
+SPREAD = {
+    "id": "b1",
+    "name": "Spread score",
+    "description": "Scores how much the reading moves within an hour.",
+    "steps": [
+        {
+            "component": "prepare.rolling",
+            "contract_version": 1,
+            "params": {"apply_to": ["value"], "statistic": "std", "window_size": 12},
+            "label": "Spread",
+        },
+        {"component": "rule.score", "contract_version": 1, "params": {}},
+    ],
+    "author": "Designer",
+    "author_kind": "agent",
+    "study_id": "s1",
+    "evidence": "catches rising noise from x2",
+    "created_at": THEN,
+}
+
+
+@pytest.mark.asyncio
+async def test_an_agent_saves_a_scorer_it_invented_and_adds_it_to_a_design(
+    gateway, stores, key
+):
+    stores.blocks.list.return_value = {"items": [SPREAD]}
+    stores.blocks.create.return_value = SPREAD
+    start = starter()
+    calibration = next(
+        node["id"]
+        for node in start["definition"]["nodes"]
+        if node["kind"] == "calibration"
+    )
+    async with connected(gateway) as client:
+        listed = said(await client.call_tool("list_blocks", {}))
+        assert listed["blocks"][0]["evidence"] == "catches rising noise from x2"
+        assert "created_at" not in listed["blocks"][0]
+
+        saved = said(
+            await client.call_tool(
+                "save_block",
+                {
+                    "name": "Spread score",
+                    "description": SPREAD["description"],
+                    "steps": [
+                        {key: step[key] for key in ("component", "params")}
+                        for step in SPREAD["steps"]
+                    ],
+                    "study_id": "s1",
+                },
+            )
+        )
+        assert saved["id"] == "b1"
+        change, author = stores.blocks.create.await_args.args
+        assert (change.study_id, author) == ("s1", key)
+
+        # A scoring block before the calibration scores beside the detector.
+        edited = said(
+            await client.call_tool(
+                "edit_design",
+                {
+                    "definition": start["definition"],
+                    "layout": start["layout"],
+                    "edits": [
+                        {
+                            "op": "add_block",
+                            "block_id": "b1",
+                            "id": "spread",
+                            "after": "input",
+                            "before": calibration,
+                        }
+                    ],
+                },
+            )
+        )
+        assert edited["added"] == ["spread_1", "spread_2"]
+        edges = {(e["source"], e["target"]) for e in edited["definition"]["edges"]}
+        assert {
+            ("input", "spread_1"),
+            ("spread_1", "spread_2"),
+            ("spread_2", calibration),
+        } <= edges
+        assert ("detector", calibration) in edges
+        steps = {node["id"]: node for node in edited["definition"]["nodes"]}
+        assert steps["spread_1"]["label"] == "Spread"
+
+        missing = await client.call_tool(
+            "edit_design",
+            {
+                "definition": start["definition"],
+                "edits": [{"op": "add_block", "block_id": "b9"}],
+            },
+        )
+        assert said(missing) == "There is no block b9; list_blocks"

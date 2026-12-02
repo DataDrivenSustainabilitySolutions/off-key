@@ -4,8 +4,8 @@ import type { BlockStep, PipelineBlock, PipelineComponent, PipelineDefinition, P
 import { pipelinesApi } from "./api";
 import { counterpartBefore } from "./learning";
 import {
-  addBlocker, addComponent, connectNodes, connectionIssue, EDGE_LIMIT_REACHED, insertBlocker, insertOnEdge, lastNode,
-  NODE_LIMIT_REACHED, nodeLabel, PIPELINE_LIMITS, setNodeLabel, stepTitle, type GraphDocument, type Link,
+  addBlocker, addComponent, connectNodes, connectionIssue, EDGE_LIMIT_REACHED, insertBlocker, insertOnEdge,
+  lastNode, NODE_LIMIT_REACHED, nodeLabel, PIPELINE_LIMITS, setNodeLabel, stepTitle, type GraphDocument, type Link,
 } from "./model";
 import { LOCALE } from "@/lib/locale";
 
@@ -50,20 +50,34 @@ const MISSING = "Holds a step this version does not offer.";
 const asNode = (step: BlockStep): PipelineNode =>
   ({ id: "", kind: "transform", component: step.component, contract_version: step.contract_version, params: step.params });
 
+/** What a block says of itself: its description or steps, who saved it and what its test found. */
+export function blockDetail(block: PipelineBlock, components: PipelineComponent[]) {
+  const about = block.description || blockSummary(block.steps, components);
+  const by = block.author_kind === "agent" && block.author ? ` Saved by ${block.author}.` : "";
+  const tested = block.evidence ? ` Tested: ${block.evidence}` : "";
+  return `${about}${by}${tested}`;
+}
+
 /** A block as a menu offers it: what it holds, and what adding it here gives. */
 export type BlockChoice = { block: PipelineBlock; detail: string; outcome: BlockOutcome };
 export const blockChoices = (
   blocks: PipelineBlock[], components: PipelineComponent[], add: (block: PipelineBlock) => BlockOutcome,
 ): BlockChoice[] => blocks.map((block) => ({
-  block, detail: block.description || blockSummary(block.steps, components), outcome: add(block),
+  block, detail: blockDetail(block, components), outcome: add(block),
 }));
 
-/** A block's step as the catalogue offers it now. */
-function offered(step: BlockStep, components: PipelineComponent[]): Fitted | undefined {
-  const component = components.find((item) => item.id === step.component && item.kind === "transform"
+/** A block's step as the catalogue offers it now: a step that takes features, or a detector last. */
+function offered(step: BlockStep, components: PipelineComponent[], last: boolean): Fitted | undefined {
+  const component = components.find((item) => item.id === step.component
+    && (item.kind === "transform" || (last && item.kind === "detector"))
     && (item.contract_version ?? 1) === step.contract_version);
   return component && { component, params: step.params };
 }
+
+/** A block that ends in a detector scores: the design calibrates it beside its detectors. */
+const blockScores = (block: PipelineBlock, components: PipelineComponent[]) =>
+  components.some((item) => item.id === block.steps[block.steps.length - 1]?.component && item.kind === "detector");
+
 
 /** A block has room when the design can take all its steps and their connections. */
 function roomBlocker(definition: PipelineDefinition, block: PipelineBlock, connections: number) {
@@ -86,24 +100,29 @@ export function placeBlock(
   position?: { x: number; y: number },
   anchor?: string,
 ): BlockOutcome {
-  const full = roomBlocker(document.definition, block, block.steps.length - 1);
+  const scores = blockScores(block, components);
+  const full = roomBlocker(document.definition, block, block.steps.length - (scores ? 0 : 1));
   if (full) return { blocked: full };
   let current = document;
   let first: string | undefined;
   let previous: string | undefined;
-  for (const step of block.steps) {
-    const saved = offered(step, components);
+  for (const [index, step] of block.steps.entries()) {
+    const saved = offered(step, components, index === block.steps.length - 1);
     if (!saved) return { blocked: MISSING };
-    const reason = addBlocker(current.definition, saved.component);
+    const reason = addBlocker(current.definition, saved.component, { joining: true });
     if (reason) return { blocked: reason };
     // Each step sits to the right of the one before it.
-    const added = addComponent(current, saved.component, previous ? undefined : position, previous ?? anchor, saved.params, true);
+    const added = addComponent(current, saved.component, previous ? undefined : position, previous ?? anchor, saved.params,
+      { exact: true, joining: true });
     const id = lastNode(added);
     current = titled(added, id, step);
     if (previous) current = { ...current, definition: connectNodes(current.definition, previous, id, components) };
     first ??= id;
     previous = id;
   }
+  const calibration = current.definition.nodes.find((item) => item.kind === "calibration");
+  if (scores && calibration && previous)
+    current = { ...current, definition: connectNodes(current.definition, previous, calibration.id, components) };
   return { document: current, id: first! };
 }
 
@@ -115,6 +134,8 @@ export function insertBlock(
   block: PipelineBlock,
   components: PipelineComponent[],
 ): BlockOutcome {
+  // A scorer reads what the link carries and scores beside the detectors.
+  if (blockScores(block, components)) return addBlockAfter(document, link.source, block, components);
   const full = roomBlocker(document.definition, block, block.steps.length);
   if (full) return { blocked: full };
   let current = document;
@@ -122,7 +143,7 @@ export function insertBlock(
   let source = link.source;
   for (const step of block.steps) {
     const next = { source, target: link.target };
-    const saved = offered(step, components);
+    const saved = offered(step, components, false);
     if (!saved) return { blocked: MISSING };
     const reason = insertBlocker(current.definition, next, saved.component, components);
     const other = reason ? counterpartBefore(current.definition, link.target, asNode(step), components) : undefined;
@@ -145,7 +166,7 @@ export function addBlockAfter(
   components: PipelineComponent[],
 ): BlockOutcome {
   const outgoing = document.definition.edges.filter((edge) => edge.source === nodeId);
-  if (outgoing.length === 1) {
+  if (outgoing.length === 1 && !blockScores(block, components)) {
     const inserted = insertBlock(document, outgoing[0]!, block, components);
     if (!blockedBy(inserted)) return inserted;
   }

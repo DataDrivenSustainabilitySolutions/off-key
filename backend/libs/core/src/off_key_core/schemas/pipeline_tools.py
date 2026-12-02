@@ -218,7 +218,7 @@ class RemoveNote(_Edit):
     id: str
 
 
-DesignEdit = Annotated[
+DesignEditOp = (
     AddStep
     | RemoveStep
     | ReplaceStep
@@ -230,7 +230,11 @@ DesignEdit = Annotated[
     | RemoveInput
     | SetSettings
     | AddNote
-    | RemoveNote,
+    | RemoveNote
+)
+
+DesignEdit = Annotated[
+    DesignEditOp,
     Field(discriminator="op"),
 ]
 

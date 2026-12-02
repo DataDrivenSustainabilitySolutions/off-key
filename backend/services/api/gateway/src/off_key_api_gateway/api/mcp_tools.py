@@ -25,6 +25,11 @@ from off_key_core.schemas.agents import AgentProfile
 from off_key_core.schemas.pipeline_tools import ComponentSearchQuery, DesignEdit
 from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
+from off_key_tactic_middleware.services.dojo.protocol import (
+    GAP_FACTOR,
+    RULE_REPEATS,
+    RULE_SIGMAS,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 INSTRUCTIONS = """\
@@ -1143,6 +1148,8 @@ async def propose_design(api: Api, args: Proposal):
     starts or declines it. The design must check without errors. Propose once
     it is tested, and say in the rationale's evidence what the test showed."""
     made = await api.post("/v1/pipeline-proposals", _sent(args))
+    # Read back as a member opens it: readings by name, the test's figures.
+    made = await api.get(f"/v1/pipeline-proposals/{made['id']}")
     if args.replace_monitor_id is None:
         try:
             waiting = await api.get("/v1/pipeline-proposals", {"status": "open"})
@@ -1853,8 +1860,14 @@ def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
         "note": "by_level lists [size, caught, scored]; half and ninety are "
         "the sizes caught half and nine in ten of the time, in sigmas or as a "
         "noise factor. Catches count only where the clean copy stayed quiet. "
-        "beyond_rules counts catches the simple rules miss; a design held to "
-        "the budget earns its place there, not by matching rules that are over it.",
+        f"The simple rules alarm on a value more than {RULE_SIGMAS:g} sigma "
+        "from the median of the window_values values before it, "
+        f"{RULE_REPEATS} equal values in a row, or a silence of more than "
+        f"{GAP_FACTOR} typical intervals; they catch a "
+        "fault when one fires inside its label, and simple_rules_* say how "
+        "often they fire on the clean copy. beyond_rules counts catches the "
+        "simple rules miss; a design held to the budget earns its place there, "
+        "not by matching rules that are over it.",
     }
 
 

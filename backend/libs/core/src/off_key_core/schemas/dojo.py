@@ -2204,7 +2204,9 @@ class EntryCreate(DojoModel):
     metric: str | None = Field(default=None, pattern=r"^[a-z_.]+$")
     start_at: datetime | None = None
     end_at: datetime | None = None
-    reading: CaseReading | None = None
+    reading: CaseReading | None = Field(
+        default=None, description="Only on a case: what the window shows."
+    )
     proposal_id: str | None = None
     verdict: ReviewVerdict | None = None
 
@@ -2217,7 +2219,17 @@ class EntryCreate(DojoModel):
         }
         extra = given - _ENTRY_FIELDS[self.kind]
         if extra:
-            raise ValueError(f"A {self.kind} takes no {', '.join(sorted(extra))}")
+            article = "An" if self.kind[0] in "aeiou" else "A"
+            raise ValueError(
+                f"{article} {self.kind} entry takes no {', '.join(sorted(extra))}: "
+                + "; ".join(
+                    f"{name} belongs to "
+                    + " or ".join(
+                        k for k, names in _ENTRY_FIELDS.items() if name in names
+                    )
+                    for name in sorted(extra)
+                )
+            )
         if self.kind == "evidence":
             self._evidence()
         if self.kind == "case":

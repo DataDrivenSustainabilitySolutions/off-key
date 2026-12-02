@@ -60,8 +60,15 @@ def test_a_record_reads_as_a_status():
 
 def test_each_kind_takes_its_own_fields():
     assert entry("note").kind == "note"
-    with pytest.raises(SchemaError, match="A note takes no run_id"):
+    with pytest.raises(
+        SchemaError,
+        match="A note entry takes no run_id: run_id belongs to evidence or case",
+    ):
         entry("note", run_id="r")
+    with pytest.raises(
+        SchemaError, match="An evidence entry takes no reading: reading belongs to case"
+    ):
+        entry("evidence", run_id="r", reading="supports")
     with pytest.raises(SchemaError, match="one experiment, study or run"):
         entry("evidence")
     with pytest.raises(SchemaError, match="one experiment, study or run"):
@@ -80,7 +87,7 @@ def test_each_kind_takes_its_own_fields():
         entry("case", run_id="r", start_at=at(5), end_at=at(9))
     with pytest.raises(SchemaError, match="accepts, questions or rejects"):
         entry("review")
-    with pytest.raises(SchemaError, match="A review takes no proposal_id"):
+    with pytest.raises(SchemaError, match="A review entry takes no proposal_id"):
         entry("review", verdict="accept", proposal_id="p")
 
 

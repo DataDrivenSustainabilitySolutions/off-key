@@ -1667,6 +1667,9 @@ class ProtocolFamily(DojoModel):
         "short-term noise, when first caught."
     )
     simple_rules_caught: int
+    caught_beyond_rules: int = Field(
+        description="Faults the design caught that the simple rules miss."
+    )
     levels: list[ProtocolLevel]
 
 
@@ -1705,6 +1708,22 @@ class ProtocolReport(DojoModel):
     simple_rules_caught: int = Field(
         description="Faults that trivial rules catch: a value 4σ from the "
         "recent median, 10 identical values, or a long silence."
+    )
+    simple_rules_false_alarms_per_day: float | None = Field(
+        description="Alarm onsets a day the same rules raise on the clean "
+        "copy after warm-up; null where the clean copy was not measured."
+    )
+    simple_rules_alarm_share: float | None = Field(
+        description="Share of the clean copy's values the rules alarm on."
+    )
+    simple_rules_within_budget: bool | None = Field(
+        description="The rules' own false alarms within the budget. Rules "
+        "over it catch faults by alarming often, so their catches are not a "
+        "bar a design held to the budget must clear."
+    )
+    caught_beyond_rules: int = Field(
+        description="Faults the design caught that the simple rules miss: "
+        "what it adds over them."
     )
     sanity_missed: int
     untestable: list[str] = Field(

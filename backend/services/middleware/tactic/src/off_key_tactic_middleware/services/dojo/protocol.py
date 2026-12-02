@@ -406,6 +406,32 @@ def _placement(
     return Placement(cell, timeline.series_id, start, fault, _moment(times[cut_index]))
 
 
+def rule_firing(
+    values: Sequence[tuple[float, float]], sigma: float | None, window: int
+) -> list[bool]:
+    """The simple rules as a monitor runs them, one verdict per value: the
+    value lies 4σ from the median of the W values before it, it is the 10th
+    identical value in a row, or it is the first value after a silence of 5
+    typical intervals."""
+    if not values:
+        return []
+    steps = [b - a for (a, _), (b, _) in pairwise(values)]
+    typical = median(steps) if steps else 0.0
+    recent = [values[0][1]]
+    firing = [False]
+    run = 1
+    for index in range(1, len(values)):
+        value = values[index][1]
+        run = run + 1 if value == values[index - 1][1] else 1
+        far = bool(sigma) and abs(value - median(recent)) > RULE_SIGMAS * sigma
+        silent = typical > 0 and steps[index - 1] > GAP_FACTOR * typical
+        firing.append(far or run >= RULE_REPEATS or silent)
+        bisect.insort(recent, value)
+        if len(recent) > window:
+            del recent[bisect.bisect_left(recent, values[index - window][1])]
+    return firing
+
+
 def simple_rules(
     values: Sequence[tuple[float, float]],
     onset: float,
@@ -413,29 +439,42 @@ def simple_rules(
     sigma: float | None,
     window: int,
 ) -> bool:
-    """Whether trivial rules catch the fault: a value 4σ from the median of the
-    W values before it, 10 identical values in a row, or no value for 5
-    typical intervals, inside the label (or at the first value after a gap)."""
-    before = [value for moment, value in values if moment < onset][-window:]
-    during = [(moment, value) for moment, value in values if onset <= moment]
-    inside = [(moment, value) for moment, value in during if moment <= label_end]
-    if before and sigma:
-        centre = median(before)
-        if any(abs(value - centre) > RULE_SIGMAS * sigma for _, value in inside):
-            return True
-    run = 1
-    for (_, previous), (_, value) in pairwise(inside):
-        run = run + 1 if value == previous else 1
-        if run >= RULE_REPEATS:
-            return True
-    moments = [moment for moment, _ in values]
-    steps = [b - a for a, b in pairwise(moments)]
-    if steps:
-        typical = median(steps)
-        for (moment, _), step in zip(values[1:], steps, strict=False):
-            if onset <= moment <= label_end and step > GAP_FACTOR * typical:
-                return True
-    return False
+    """Whether the simple rules alarm inside the fault's label, run over the
+    values around it exactly as they run over the clean copy."""
+    return any(
+        on
+        for (moment, _), on in zip(
+            values, rule_firing(values, sigma, window), strict=True
+        )
+        if onset <= moment <= label_end
+    )
+
+
+def rule_alarms(
+    values: Sequence[tuple[float, float]],
+    sigma: float | None,
+    window: int,
+    warmup: int,
+    labels: Sequence[tuple[float, float]] = (),
+) -> tuple[float, float] | None:
+    """The simple rules over a clean history after its warm-up: alarms a day
+    and the share of values in alarm, leaving out labelled problems as a
+    design's metrics do. A rule that catches faults is worth only as much as
+    its false alarms allow."""
+    firing = rule_firing(values, sigma, window)
+    kept = [
+        on
+        for (moment, _), on in list(zip(values, firing, strict=True))[warmup:]
+        if not any(start <= moment <= end for start, end in labels)
+    ]
+    if len(kept) < 2:
+        return None
+    onsets = sum(
+        1 for index, on in enumerate(kept) if on and (not index or not kept[index - 1])
+    )
+    typical = median(b - a for (a, _), (b, _) in pairwise(values))
+    days = len(kept) * typical / 86_400
+    return (onsets / days if days > 0 else 0.0, sum(kept) / len(kept))
 
 
 # Scoring
@@ -526,6 +565,9 @@ def report(
         for item in profiles
         if item.adjusted_detection_rate is not None and not item.sanity
     ]
+    rules = protocol.get("simple_rules_clean") or {}
+    rules_per_day = rules.get("false_alarms_per_day")
+    rules_share = rules.get("alarm_share")
     sanity = [item for item in planted if item.sanity]
     sanity_missed = sum(
         1 for item in sanity if item.outcome and item.outcome.outcome == "missed"
@@ -549,6 +591,14 @@ def report(
         faults=len(planted),
         caught=sum(1 for item in planted if _caught(item)),
         simple_rules_caught=sum(1 for item in planted if item.simple_rules),
+        simple_rules_false_alarms_per_day=rules_per_day,
+        simple_rules_alarm_share=rules_share,
+        simple_rules_within_budget=(
+            None
+            if rules_per_day is None or rules_share is None
+            else rules_per_day <= BUDGET_PER_DAY and rules_share <= BUDGET_SHARE
+        ),
+        caught_beyond_rules=sum(item.caught_beyond_rules for item in profiles),
         sanity_missed=sanity_missed,
         untestable=protocol.get("untestable", []),
         families=profiles,
@@ -612,9 +662,10 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
         if share is not None
         else 0.0
     )
+    # Below one fault's worth of room, chance alone explains the catches.
     adjusted = None
-    if share is not None and len(scored) - chance > 1e-9:
-        adjusted = (caught - chance) / (len(scored) - chance)
+    if share is not None and len(scored) - chance >= 1:
+        adjusted = max(-1.0, (caught - chance) / (len(scored) - chance))
     half = ninety = None
     sized = [
         item for item in levels if item.level is not None and item.rate is not None
@@ -655,6 +706,9 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
         median_delay_seconds=median(delays) if delays else None,
         median_sigmas_at_detection=median(reached) if reached else None,
         simple_rules_caught=sum(1 for item in items if item.simple_rules),
+        caught_beyond_rules=sum(
+            1 for item in scored if _caught(item) and not item.simple_rules
+        ),
         levels=levels,
     )
 
@@ -704,7 +758,16 @@ def headline(report: ProtocolReport) -> str:
         parts.append("catches " + ", ".join(caught))
     if missed:
         parts.append("does not catch " + ", ".join(missed))
-    parts.append(f"simple rules catch {report.simple_rules_caught} of {report.faults}")
+    if report.caught_beyond_rules:
+        parts.append(f"catches {report.caught_beyond_rules} the simple rules miss")
+    rules = f"simple rules catch {report.simple_rules_caught} of {report.faults}"
+    if report.simple_rules_within_budget is not None:
+        verdict = "within" if report.simple_rules_within_budget else "over"
+        rules += (
+            f" at {report.simple_rules_false_alarms_per_day or 0:.2g} false alarms "
+            f"a day on the clean copy, {verdict} the budget"
+        )
+    parts.append(rules)
     if report.sanity_missed:
         parts.append(f"misses {report.sanity_missed} impossible values, a bug")
     if report.untestable:

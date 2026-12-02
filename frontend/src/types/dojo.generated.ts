@@ -690,6 +690,7 @@ export type ProtocolFamily = {
   median_delay_seconds: number | null;
   median_sigmas_at_detection: number | null;
   simple_rules_caught: number;
+  caught_beyond_rules: number;
   levels: Array<ProtocolLevel>;
 };
 
@@ -722,6 +723,10 @@ export type ProtocolReport = {
   faults: number;
   caught: number;
   simple_rules_caught: number;
+  simple_rules_false_alarms_per_day: number | null;
+  simple_rules_alarm_share: number | null;
+  simple_rules_within_budget: boolean | null;
+  caught_beyond_rules: number;
   sanity_missed: number;
   untestable: Array<string>;
   families: Array<ProtocolFamily>;

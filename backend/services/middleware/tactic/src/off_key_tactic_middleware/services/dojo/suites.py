@@ -300,6 +300,22 @@ class DojoSuites:
                 "share": fault_protocol.BUDGET_SHARE,
             },
         }
+        rules = [
+            fault_protocol.rule_alarms(
+                await self._readings(item.id),
+                sigmas.get(item.id),
+                window,
+                warmup,
+                labels,
+            )
+            for item in targets
+        ]
+        measured = [item for item in rules if item is not None]
+        if measured:
+            plan["simple_rules_clean"] = {
+                "false_alarms_per_day": sum(per_day for per_day, _ in measured),
+                "alarm_share": max(share for _, share in measured),
+            }
         made: list[str] = []
         try:
             for placement in placements:
@@ -383,6 +399,16 @@ class DojoSuites:
                 )
             ).all()
         )
+
+    async def _readings(self, series_id: str) -> list[tuple[float, float]]:
+        rows = await self.session.execute(
+            select(
+                sql_cast(extract("epoch", DojoPoint.timestamp), Float), DojoPoint.value
+            )
+            .where(DojoPoint.series_id == series_id)
+            .order_by(DojoPoint.timestamp)
+        )
+        return [(float(moment), float(value)) for moment, value in rows.all()]
 
     async def _values_hash(self, dataset_id: str) -> str | None:
         """A fingerprint of the source's values, so a manifest can be checked."""

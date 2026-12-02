@@ -1824,12 +1824,18 @@ def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
         },
         "adjusted_detection_rate": report["adjusted_detection_rate"],
         "simple_rules_caught": f"{report['simple_rules_caught']} of {report['faults']}",
+        "simple_rules_false_alarms_per_day": report[
+            "simple_rules_false_alarms_per_day"
+        ],
+        "simple_rules_within_budget": report["simple_rules_within_budget"],
+        "caught_beyond_rules": report["caught_beyond_rules"],
         "families": [
             {
                 "family": item["title"],
                 **{key: item[key] for key in keys},
                 "measure": item["measure"],
                 "simple_rules": item["simple_rules_caught"],
+                "beyond_rules": item["caught_beyond_rules"],
                 "median_delay_seconds": item["median_delay_seconds"],
                 **(
                     {"sigmas_at_detection": item["median_sigmas_at_detection"]}
@@ -1846,7 +1852,9 @@ def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
         **({"untestable": report["untestable"]} if report["untestable"] else {}),
         "note": "by_level lists [size, caught, scored]; half and ninety are "
         "the sizes caught half and nine in ten of the time, in sigmas or as a "
-        "noise factor. Catches count only where the clean copy stayed quiet.",
+        "noise factor. Catches count only where the clean copy stayed quiet. "
+        "beyond_rules counts catches the simple rules miss; a design held to "
+        "the budget earns its place there, not by matching rules that are over it.",
     }
 
 

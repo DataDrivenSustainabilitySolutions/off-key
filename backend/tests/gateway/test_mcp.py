@@ -1740,6 +1740,7 @@ def protocol_report() -> dict:
         "median_delay_seconds": 60.0,
         "median_sigmas_at_detection": None,
         "simple_rules_caught": 0,
+        "caught_beyond_rules": 1,
         "levels": [level],
     }
     return {
@@ -1759,6 +1760,10 @@ def protocol_report() -> dict:
         "faults": 2,
         "caught": 1,
         "simple_rules_caught": 0,
+        "simple_rules_false_alarms_per_day": 9.7,
+        "simple_rules_alarm_share": 0.23,
+        "simple_rules_within_budget": False,
+        "caught_beyond_rules": 1,
         "sanity_missed": 0,
         "untestable": [],
         "families": [family],
@@ -1839,6 +1844,9 @@ async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pau
     report = studied["protocol"]
     assert report["headline"].startswith("0.4 false alarms a day")
     assert report["within_budget"] is True
+    # The rules are judged by the same budget, and what the design adds counts.
+    assert report["simple_rules_within_budget"] is False
+    assert report["caught_beyond_rules"] == 1
     (family,) = report["families"]
     assert (family["family"], family["half"], family["by_level"]) == (
         "Sudden step",

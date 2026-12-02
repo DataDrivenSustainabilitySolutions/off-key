@@ -51,6 +51,9 @@ APPLIED_CHECKSUMS = {
     "014_dojo_investigations.sql": (
         "7b5601bd6f6555b286749f53ac9e7f0daf0b5d4d4d0f260ec1779a5a7adcaa2e"
     ),
+    "015_block_authors.sql": (
+        "f6423264dcc825f660fa1bf25271318979f7d696467555e58953f5304ede17c5"
+    ),
 }
 
 

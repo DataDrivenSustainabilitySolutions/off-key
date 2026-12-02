@@ -418,34 +418,43 @@ async def list_pipeline_blocks(
     return await blocks.list()
 
 
-@blocks_router.post("", response_model=PipelineBlockView, status_code=201)
+@blocks_router.post(
+    "",
+    response_model=PipelineBlockView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
 @write_limit
 async def create_pipeline_block(
     request: Request,
     change: PipelineBlockCreate,
+    caller: User | Agent = Depends(current_caller),
     blocks: PipelineBlocks = Depends(get_pipeline_blocks),
 ):
-    """Save a chain of steps as a block. Needs `manage_monitors`.
+    """Save a chain of steps as a block. Needs `manage_monitors`, or a key.
 
-    `steps` are in order, each feeding the next; a block holds only steps that
-    take features and give features. Answers 409 for a name that is taken or
-    once the library holds 100 blocks.
+    `steps` are in order, each feeding the next; a block holds steps that
+    take features and give features, and may end in a detector, so that it
+    scores. A key passes `study_id`, a finished Dojo study whose design ran
+    these steps; the block keeps what the study found. Answers 409 for a name
+    that is taken or once the library holds 100 blocks.
     """
-    return await invoke(blocks.create(change))
+    return await invoke(blocks.create(change, caller))
 
 
-@blocks_router.delete("/{block_id}", status_code=204)
+@blocks_router.delete("/{block_id}", status_code=204, openapi_extra=OPEN_TO_AGENTS)
 @write_limit
 async def delete_pipeline_block(
     request: Request,
     block_id: str,
+    caller: User | Agent = Depends(current_caller),
     blocks: PipelineBlocks = Depends(get_pipeline_blocks),
 ):
-    """Delete a block. Needs `manage_monitors`.
+    """Delete a block. Needs `manage_monitors`; a key deletes the blocks it saved.
 
     Designs that copied its steps keep them.
     """
-    await blocks.remove(block_id)
+    await blocks.remove(block_id, caller)
     return Response(status_code=204)
 
 

@@ -114,8 +114,6 @@ async def test_a_key_is_refused_wherever_a_route_is_not_open_to_it(
         ("PUT", "/pipelines/example/draft"),
         ("POST", "/pipelines/example/revisions"),
         ("POST", "/pipeline-activations"),
-        ("POST", "/pipeline-blocks"),
-        ("DELETE", "/pipeline-blocks/example"),
         ("POST", "/forecast-models/downloads"),
         ("POST", "/alarms"),
         ("DELETE", "/alarms/example"),

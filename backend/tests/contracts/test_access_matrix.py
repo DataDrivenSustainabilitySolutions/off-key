@@ -285,6 +285,8 @@ GATEWAY_AGENT_ACCESS = {
         "GET /v1/monitors/{monitor_id}/pipeline/timeline",
         "GET /v1/pipeline-activations/{activation_id}",
         "GET /v1/pipeline-blocks",
+        "POST /v1/pipeline-blocks",
+        "DELETE /v1/pipeline-blocks/{block_id}",
         "GET /v1/pipeline-proposals",
         "POST /v1/pipeline-proposals",
         "GET /v1/pipeline-proposals/{proposal_id}",
@@ -397,7 +399,9 @@ def test_a_key_changes_nothing_it_did_not_make():
     wait for a member's review, and it deletes only its own suites, studies and
     experiments,
     one at a time or in one deletion. It adds to any investigation but concludes
-    and deletes only its own, deletes none a member reviewed, and reviews none."""
+    and deletes only its own, deletes none a member reviewed, and reviews none.
+    It saves blocks with the study that tested them and deletes only its own
+    (test_pipeline_blocks)."""
     writes = {
         route
         for routes in GATEWAY_AGENT_ACCESS.values()
@@ -436,6 +440,8 @@ def test_a_key_changes_nothing_it_did_not_make():
         "POST /v1/pipeline-activations/{activation_id}/cancel",
         "POST /v1/pipeline-proposals",
         "POST /v1/pipeline-proposals/{proposal_id}/withdraw",
+        "POST /v1/pipeline-blocks",
+        "DELETE /v1/pipeline-blocks/{block_id}",
     }
 
 

@@ -1634,6 +1634,14 @@ class ProtocolLevel(DojoModel):
     low: float | None = Field(description="Lower end of the 95% Wilson interval.")
     high: float | None = Field(description="Upper end of the 95% Wilson interval.")
     simple_rules: int = Field(description="Faults the simple rules catch.")
+    separation: float | None = Field(
+        default=None,
+        description="How well the score alone tells a fault from the clean "
+        "copy, before any threshold or calibration: the chance that a score "
+        "inside the fault is more unusual than one drawn from the clean copy. "
+        "0.5 is no better than chance, 1 always more unusual. The median over "
+        "the faults.",
+    )
 
 
 class ProtocolFamily(DojoModel):
@@ -1643,8 +1651,8 @@ class ProtocolFamily(DojoModel):
     title: str
     measure: Literal["sigmas", "factor", "values", "none"]
     sanity: bool = Field(
-        description="Impossible values every design should catch; a miss is "
-        "a bug in the design."
+        description="Impossible values a general monitor should catch; a "
+        "general design that misses them lacks limits."
     )
     faults: int
     scored: int
@@ -1670,7 +1678,30 @@ class ProtocolFamily(DojoModel):
     caught_beyond_rules: int = Field(
         description="Faults the design caught that the simple rules miss."
     )
+    separation: float | None = Field(
+        default=None,
+        description="How well the score alone tells a fault from the clean "
+        "copy, before any threshold or calibration: the chance that a score "
+        "inside the fault is more unusual than one drawn from the clean copy. "
+        "0.5 is no better than chance, 1 always more unusual. The median over "
+        "the faults.",
+    )
     levels: list[ProtocolLevel]
+
+
+class CleanScores(DojoModel):
+    """The score on the clean copy once the design scores: where a threshold
+    would start raising false alarms."""
+
+    unusual: Literal["high", "low"] = Field(
+        description="Which way is unusual: a static baseline scores p-values, "
+        "low the more unusual; other designs score high the more unusual."
+    )
+    count: int
+    p50: float
+    p90: float
+    p99: float
+    extreme: float = Field(description="The most unusual score on the clean copy.")
 
 
 class ProtocolReport(DojoModel):
@@ -1728,6 +1759,11 @@ class ProtocolReport(DojoModel):
     sanity_missed: int
     untestable: list[str] = Field(
         description="Grid cells that did not fit the history, by cell id."
+    )
+    clean_scores: CleanScores | None = Field(
+        default=None,
+        description="The score's spread on the clean copy; null until the "
+        "clean run is scored.",
     )
     families: list[ProtocolFamily]
     headline: str = Field(description="One sentence for a proposal.")

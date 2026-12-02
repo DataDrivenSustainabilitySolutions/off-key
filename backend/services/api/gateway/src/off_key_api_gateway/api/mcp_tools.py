@@ -127,9 +127,16 @@ Your own steps: when no component scores what the reading needs, write the \
 score yourself from formula, rolling, accumulate and hold steps and end it in \
 rule.score, which takes a feature as the score; calibrate it like any \
 detector. list_blocks first: members and agents keep steps that worked as \
-blocks, and edit_design's add_block copies one in. A step of yours that the \
-protocol shows catching something is worth keeping: save_block with the study \
-that tested it puts it in every member's palette with what that study found.
+blocks, and edit_design's add_block copies one in. Explore an idea on the \
+platform, not by downloading values: put the candidate feature into \
+rule.score, run_study it on a practice protocol suite, and read each \
+family's `separation` and the `clean_scores` in get_study. Separation tells \
+whether the feature sets a fault apart at all, before any threshold; \
+clean_scores, where a threshold would start raising false alarms. \
+run_experiment varies the feature's settings across arms in one go. A step of \
+yours that the protocol shows catching something is worth keeping: \
+save_block with the study that tested it puts it in every member's palette \
+with what that study found.
 
 Pairing readings: an observation takes the latest value of every input, and \
 a value is used for 3 of its reading's usual intervals and at least 30 s. A \
@@ -1959,6 +1966,10 @@ async def get_investigation(api: Api, args: InvestigationRef):
     }
 
 
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
+
+
 def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
     """A protocol study as an agent reads it: the budget, then each family."""
     keys = ("caught", "scored", "half", "ninety", "adjusted_detection_rate")
@@ -1986,20 +1997,32 @@ def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
                 "simple_rules": item["simple_rules_caught"],
                 "beyond_rules": item["caught_beyond_rules"],
                 "median_delay_seconds": item["median_delay_seconds"],
+                "separation": _round(item.get("separation")),
                 **(
                     {"sigmas_at_detection": item["median_sigmas_at_detection"]}
                     if item["median_sigmas_at_detection"] is not None
                     else {}
                 ),
                 "by_level": [
-                    [level["level"], level["caught"], level["scored"]]
+                    [
+                        level["level"],
+                        level["caught"],
+                        level["scored"],
+                        _round(level.get("separation")),
+                    ]
                     for level in item["levels"]
                 ],
             }
             for item in report["families"]
         ],
+        "clean_scores": report.get("clean_scores"),
         **({"untestable": report["untestable"]} if report["untestable"] else {}),
-        "note": "by_level lists [size, caught, scored]; half and ninety are "
+        "note": "by_level lists [size, caught, scored, separation]; separation "
+        "is the chance that a score inside the fault is more unusual than one "
+        "of the clean copy, before any threshold: 0.5 is chance, 1 complete. "
+        "A family with a high separation and few catches needs a better "
+        "threshold or calibration, not a better score; clean_scores shows "
+        "where the clean copy's scores lie. half and ninety are "
         "the sizes caught half and nine in ten of the time, in sigmas or as a "
         "noise factor. Catches count only where the clean copy stayed quiet. "
         f"The simple rules alarm on a value more than {RULE_SIGMAS:g} sigma "

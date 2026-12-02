@@ -144,7 +144,13 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   noise, each written as a label; fault suites by seed or by the screening and
   full protocols, with practice and test seeds.
 - **Studies** run one design over every dataset of a suite; two studies compare
-  dataset by dataset with a Wilcoxon signed-rank test.
+  dataset by dataset with a Wilcoxon signed-rank test. On a protocol suite the
+  study also says, per fault family and size, how well the score alone sets a
+  fault apart from the clean copy before any threshold (`separation`, the
+  AUROC of the fault's scores against the clean copy's), and where the clean
+  copy's scores lie (`clean_scores`). An agent explores a feature this way:
+  it ends the feature in `rule.score` and runs a study, without downloading
+  values.
 - **Experiments** run designs × setting values × suites in one request
   (`off_key_tactic_middleware/services/dojo/experiments.py`). A grid key is any
   setting by its path in the design; keys named as repeats, such as a seed,

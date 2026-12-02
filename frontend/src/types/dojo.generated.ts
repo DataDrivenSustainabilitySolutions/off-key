@@ -82,6 +82,15 @@ export type BenchmarkSeriesView = {
   dataset_id?: string | null;
 };
 
+export type CleanScores = {
+  unusual: "high" | "low";
+  count: number;
+  p50: number;
+  p90: number;
+  p99: number;
+  extreme: number;
+};
+
 export type Comparison = {
   dataset_id: string;
   labels: Array<LabelView>;
@@ -691,6 +700,7 @@ export type ProtocolFamily = {
   median_sigmas_at_detection: number | null;
   simple_rules_caught: number;
   caught_beyond_rules: number;
+  separation?: number | null;
   levels: Array<ProtocolLevel>;
 };
 
@@ -704,6 +714,7 @@ export type ProtocolLevel = {
   low: number | null;
   high: number | null;
   simple_rules: number;
+  separation?: number | null;
 };
 
 export type ProtocolReport = {
@@ -729,6 +740,7 @@ export type ProtocolReport = {
   caught_beyond_rules: number;
   sanity_missed: number;
   untestable: Array<string>;
+  clean_scores?: CleanScores | null;
   families: Array<ProtocolFamily>;
   headline: string;
 };

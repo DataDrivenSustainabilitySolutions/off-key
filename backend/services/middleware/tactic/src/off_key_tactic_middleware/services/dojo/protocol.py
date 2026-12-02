@@ -32,6 +32,7 @@ from statistics import median
 from typing import Literal
 
 from off_key_core.schemas.dojo import (
+    CleanScores,
     Fault,
     FaultKind,
     FaultProtocol,
@@ -77,7 +78,7 @@ class Family:
     recovery: FaultRecovery = "sudden"
     stuck: float | None = None
     common: bool = False
-    # A sanity fault every design should catch; a miss is a bug, not a limit.
+    # A sanity fault a general design should catch with limits.
     sanity: bool = False
 
 
@@ -543,6 +544,47 @@ class Planted:
     simple_rules: bool
     onset_seconds: float
     sigmas: float | None
+    separation: float | None = None
+
+
+def separation(clean: Sequence[float], inside: Sequence[float]) -> float | None:
+    """The chance that a score inside a fault is more unusual than one of the
+    clean copy, ties counting half: the AUROC of the fault against the clean
+    copy. Both are signed so that higher is more unusual; ``clean`` sorted."""
+    if not clean or not inside:
+        return None
+    total = 0.0
+    for score in inside:
+        below = bisect.bisect_left(clean, score)
+        ties = bisect.bisect_right(clean, score) - below
+        total += below + ties / 2
+    return total / (len(clean) * len(inside))
+
+
+def clean_scores(
+    signed: Sequence[float], unusual: Literal["high", "low"]
+) -> CleanScores | None:
+    """Quantiles of the clean copy's signed scores, back in the run's units."""
+    if not signed:
+        return None
+    sign = 1.0 if unusual == "high" else -1.0
+
+    def at(share: float) -> float:
+        return sign * signed[min(len(signed) - 1, int(share * len(signed)))]
+
+    return CleanScores(
+        unusual=unusual,
+        count=len(signed),
+        p50=at(0.5),
+        p90=at(0.9),
+        p99=at(0.99),
+        extreme=sign * signed[-1],
+    )
+
+
+def _median_separation(items: Sequence[Planted]) -> float | None:
+    found = [item.separation for item in items if item.separation is not None]
+    return median(found) if found else None
 
 
 def report(
@@ -550,6 +592,7 @@ def report(
     clean: RunMetrics | None,
     clean_run_id: str | None,
     planted: Sequence[Planted],
+    scores: CleanScores | None = None,
 ) -> ProtocolReport:
     share = clean.alarm_share if clean else None
     per_day = clean.false_alarms_per_day if clean else None
@@ -601,6 +644,7 @@ def report(
         caught_beyond_rules=sum(item.caught_beyond_rules for item in profiles),
         sanity_missed=sanity_missed,
         untestable=protocol.get("untestable", []),
+        clean_scores=scores,
         families=profiles,
         headline="",
     )
@@ -648,6 +692,7 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
                 low=interval[0] if interval else None,
                 high=interval[1] if interval else None,
                 simple_rules=sum(1 for item in group if item.simple_rules),
+                separation=_median_separation(group),
             )
         )
     scored = _scored(items)
@@ -709,6 +754,7 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
         caught_beyond_rules=sum(
             1 for item in scored if _caught(item) and not item.simple_rules
         ),
+        separation=_median_separation(items),
         levels=levels,
     )
 
@@ -769,7 +815,10 @@ def headline(report: ProtocolReport) -> str:
         )
     parts.append(rules)
     if report.sanity_missed:
-        parts.append(f"misses {report.sanity_missed} impossible values, a bug")
+        parts.append(
+            f"misses {report.sanity_missed} impossible values: it needs limits "
+            "beside it to monitor alone"
+        )
     if report.untestable:
         parts.append(f"{len(report.untestable)} faults did not fit the history")
     text = "; ".join(parts)

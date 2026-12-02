@@ -420,6 +420,7 @@ export type PipelineBlockCreate = {
   name: string;
   description?: string;
   steps: Array<PipelineBlockStep>;
+  study_id?: string | null;
 };
 
 export type PipelineBlockList = {
@@ -438,6 +439,10 @@ export type PipelineBlockView = {
   name: string;
   description: string;
   steps: Array<PipelineBlockStep>;
+  author?: string | null;
+  author_kind?: "member" | "agent" | null;
+  study_id?: string | null;
+  evidence?: string | null;
   created_at: string;
 };
 

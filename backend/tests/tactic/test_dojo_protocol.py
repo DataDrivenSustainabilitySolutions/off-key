@@ -255,14 +255,24 @@ async def test_a_study_is_scored_against_the_clean_copy_and_chance(sessions):
     assert step.half == 1 and step.ninety == 1
     assert [level.caught for level in step.levels] == [2, 2, 2, 2]
     assert report.headline.startswith("0 false alarms a day")
-    assert "simple rules catch" in report.headline
+    # The rules are held to the same budget on the clean copy, and what the
+    # design adds over them is counted.
+    assert report.simple_rules_false_alarms_per_day == 0
+    assert report.simple_rules_within_budget is True
+    assert report.caught_beyond_rules == 48 - report.simple_rules_caught > 0
+    assert "the simple rules miss" in report.headline
+    assert "0 false alarms a day on the clean copy, within the budget" in (
+        report.headline
+    )
     # An alarm that never stops catches every fault and earns nothing for it.
     always = await studied(sessions, suite, creator, lambda minute, labels: True)
     report = always.protocol
     assert report is not None and report.within_budget is False
     assert report.alarm_share == 1
-    # The clean copy alarms over every fault's span too: all are confounded.
+    # The clean copy alarms over every fault's span too: all are confounded,
+    # and chance explains any catch, so no adjusted rate is given.
     assert report.caught == 0
+    assert all(family.adjusted_detection_rate is None for family in report.families)
     assert all(
         level.confounded == level.faults
         for family in report.families
@@ -295,6 +305,20 @@ def test_simple_rules_see_large_jumps_repeats_and_silences():
     assert protocol.simple_rules(stuck, 40, 52, None, 20)
     silent = [(t, v) for t, v in calm if not 40 <= t < 50]
     assert protocol.simple_rules(silent, 40, 50, None, 20)
+
+
+def test_simple_rules_run_on_a_clean_history_count_their_own_alarms():
+    calm = [(60.0 * i, 10 + (i % 3) / 10) for i in range(1500)]
+    assert protocol.rule_alarms(calm, 0.1, 20, 100) == (0.0, 0.0)
+    # Gusts 5σ above the recent median, once an hour: 24 alarms a day.
+    gusty = [(t, v + (0.5 if i % 60 == 59 else 0)) for i, (t, v) in enumerate(calm)]
+    per_day, share = protocol.rule_alarms(gusty, 0.1, 20, 100) or (0, 0)
+    assert per_day == pytest.approx(24, rel=0.05)
+    assert share == pytest.approx(1 / 60, rel=0.05)
+    # A reading that holds still for long stretches is a repeat alarm.
+    held = [(60.0 * i, float(i // 30)) for i in range(1500)]
+    assert (protocol.rule_alarms(held, None, 20, 100) or (0, 0))[1] > 0.6
+    assert protocol.rule_alarms(calm[:50], 0.1, 20, 100) is None
 
 
 @pytest.mark.asyncio

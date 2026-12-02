@@ -456,10 +456,15 @@ live. Nothing in it claims readings, starts monitors or writes to Reporting.
    design against a false-alarm budget on the clean copy (1 alarm a day and
    1% of the time in alarm). Then, per fault type, it shows how many faults
    were caught, the size at which half and nine in ten are caught, catches
-   beyond what the alarm rate would hit by chance, and how many simple rules
-   already catch. A fault counts as caught only where the clean copy stayed
-   quiet, so an alarm that never stops earns nothing. Missing a fault type is
-   a fair result.
+   beyond what the alarm rate would hit by chance, how many simple rules
+   already catch, and how many the design catches that the rules miss. A fault
+   counts as caught only where the clean copy stayed quiet, so an alarm that
+   never stops earns nothing. Missing a fault type is a fair result.
+
+   The simple rules are held to the same budget: they run over the clean copy
+   too, and the panel says how often they would alarm there. Rules that catch
+   many faults by alarming several times a day are no bar for a design that
+   stays within the budget.
 
 8. **Experiments** run several designs over several suites at once, with
    settings varied and repeated over seeds. Agents start them with

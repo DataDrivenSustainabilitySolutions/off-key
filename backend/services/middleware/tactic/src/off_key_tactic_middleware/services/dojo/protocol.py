@@ -438,6 +438,41 @@ def simple_rules(
     return False
 
 
+def rule_alarms(
+    values: Sequence[tuple[float, float]],
+    sigma: float | None,
+    window: int,
+    warmup: int,
+) -> tuple[float, float] | None:
+    """The simple rules run over a clean history after its warm-up, as a
+    monitor would: alarms a day and the share of values in alarm. A rule
+    that catches faults is worth only as much as its false alarms allow."""
+    if len(values) <= warmup + 1:
+        return None
+    steps = [b - a for (a, _), (b, _) in pairwise(values)]
+    typical = median(steps)
+    recent = sorted(value for _, value in values[: min(window, 1)])
+    firing = []
+    run = 1
+    for index in range(1, len(values)):
+        value = values[index][1]
+        run = run + 1 if value == values[index - 1][1] else 1
+        if index >= warmup:
+            far = bool(sigma) and abs(value - median(recent)) > RULE_SIGMAS * sigma
+            silent = steps[index - 1] > GAP_FACTOR * typical
+            firing.append(far or run >= RULE_REPEATS or silent)
+        bisect.insort(recent, value)
+        if len(recent) > window:
+            del recent[bisect.bisect_left(recent, values[index - window][1])]
+    onsets = sum(
+        1
+        for index, on in enumerate(firing)
+        if on and (not index or not firing[index - 1])
+    )
+    days = (values[-1][0] - values[warmup][0]) / 86_400
+    return (onsets / days if days > 0 else 0.0, sum(firing) / len(firing))
+
+
 # Scoring
 
 
@@ -526,6 +561,9 @@ def report(
         for item in profiles
         if item.adjusted_detection_rate is not None and not item.sanity
     ]
+    rules = protocol.get("simple_rules_clean") or {}
+    rules_per_day = rules.get("false_alarms_per_day")
+    rules_share = rules.get("alarm_share")
     sanity = [item for item in planted if item.sanity]
     sanity_missed = sum(
         1 for item in sanity if item.outcome and item.outcome.outcome == "missed"
@@ -549,6 +587,14 @@ def report(
         faults=len(planted),
         caught=sum(1 for item in planted if _caught(item)),
         simple_rules_caught=sum(1 for item in planted if item.simple_rules),
+        simple_rules_false_alarms_per_day=rules_per_day,
+        simple_rules_alarm_share=rules_share,
+        simple_rules_within_budget=(
+            None
+            if rules_per_day is None or rules_share is None
+            else rules_per_day <= BUDGET_PER_DAY and rules_share <= BUDGET_SHARE
+        ),
+        caught_beyond_rules=sum(item.caught_beyond_rules for item in profiles),
         sanity_missed=sanity_missed,
         untestable=protocol.get("untestable", []),
         families=profiles,
@@ -612,9 +658,10 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
         if share is not None
         else 0.0
     )
+    # Below one fault's worth of room, chance alone explains the catches.
     adjusted = None
-    if share is not None and len(scored) - chance > 1e-9:
-        adjusted = (caught - chance) / (len(scored) - chance)
+    if share is not None and len(scored) - chance >= 1:
+        adjusted = max(-1.0, (caught - chance) / (len(scored) - chance))
     half = ninety = None
     sized = [
         item for item in levels if item.level is not None and item.rate is not None
@@ -655,6 +702,9 @@ def _family(items: Sequence[Planted], share: float | None) -> ProtocolFamily:
         median_delay_seconds=median(delays) if delays else None,
         median_sigmas_at_detection=median(reached) if reached else None,
         simple_rules_caught=sum(1 for item in items if item.simple_rules),
+        caught_beyond_rules=sum(
+            1 for item in scored if _caught(item) and not item.simple_rules
+        ),
         levels=levels,
     )
 
@@ -704,7 +754,16 @@ def headline(report: ProtocolReport) -> str:
         parts.append("catches " + ", ".join(caught))
     if missed:
         parts.append("does not catch " + ", ".join(missed))
-    parts.append(f"simple rules catch {report.simple_rules_caught} of {report.faults}")
+    if report.caught_beyond_rules:
+        parts.append(f"catches {report.caught_beyond_rules} the simple rules miss")
+    rules = f"simple rules catch {report.simple_rules_caught} of {report.faults}"
+    if report.simple_rules_within_budget is not None:
+        verdict = "within" if report.simple_rules_within_budget else "over"
+        rules += (
+            f" at {report.simple_rules_false_alarms_per_day or 0:.2g} false alarms "
+            f"a day on the clean copy, {verdict} the budget"
+        )
+    parts.append(rules)
     if report.sanity_missed:
         parts.append(f"misses {report.sanity_missed} impossible values, a bug")
     if report.untestable:

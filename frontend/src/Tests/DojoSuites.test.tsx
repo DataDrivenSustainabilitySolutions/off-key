@@ -5,6 +5,7 @@ import { DojoWorkspace } from "@/features/dojo/DojoWorkspace";
 import { dojoApi } from "@/features/dojo/api";
 import { ProtocolPanel } from "@/features/dojo/ProtocolPanel";
 import { FaultSuiteDialog } from "@/features/dojo/SuiteDialogs";
+import { formatRate } from "@/features/dojo/model";
 import { caughtFrom, describePValue, formatLevel, sharedSeriesNames, studyProgress } from "@/features/dojo/suites";
 import { pipelinesApi } from "@/features/pipelines/api";
 import type { DatasetSummary, DatasetView, ProtocolFamily, ProtocolReport, StudySummary, StudyTotals, SuiteView }
@@ -317,11 +318,12 @@ describe("protocol report", () => {
   const family = (fields: Partial<ProtocolFamily>): ProtocolFamily => ({ family: "step", title: "Sudden step",
     measure: "sigmas", sanity: false, faults: 8, scored: 8, caught: 5, chance_detections: 0.1, adjusted_detection_rate: 0.6,
     half: 2.1, ninety: 4.4, median_delay_seconds: 120, median_sigmas_at_detection: null, simple_rules_caught: 2,
-    levels: [level(1, 0), level(2, 1), level(4, 2), level(8, 2)], ...fields });
+    caught_beyond_rules: 3, levels: [level(1, 0), level(2, 1), level(4, 2), level(8, 2)], ...fields });
   const report: ProtocolReport = { protocol: "screening-v1", version: 1, purpose: "practice", seed: 3, warmup_values: 200,
     window_values: 40, clean_run_id: "r0", false_alarms_per_day: 0.4, alarm_share: 0.002, budget_per_day: 1,
     budget_share: 0.01, within_budget: true, adjusted_detection_rate: 0.3, faults: 16, caught: 5, simple_rules_caught: 2,
-    sanity_missed: 0, untestable: [], headline: "0.4 false alarms a day; catches sudden step from 2.1σ.",
+    simple_rules_false_alarms_per_day: 9.7, simple_rules_alarm_share: 0.23, simple_rules_within_budget: false,
+    caught_beyond_rules: 3, sanity_missed: 0, untestable: [], headline: "0.4 false alarms a day; catches sudden step from 2.1σ.",
     families: [family({}), family({ family: "noise", title: "Rising noise", measure: "factor", half: null, ninety: null,
       caught: 0, levels: [level(2, 0), level(4, 0), level(8, 0)] })] };
 
@@ -333,6 +335,11 @@ describe("protocol report", () => {
     expect(within(rows[1]!).getByText("from 2.1σ")).toBeTruthy();
     expect(within(rows[1]!).getByText("4.4σ")).toBeTruthy();
     expect(within(rows[2]!).getByText("not up to ×8")).toBeTruthy();
+    // The rules are judged by the same budget, and what the design adds is shown.
+    expect(screen.getByText("Simple rules", { selector: "dt" }).nextElementSibling?.textContent).toBe("catch 2 of 16 faults on their own, at 9.7 "
+      + `false alarms a day and ${formatRate(0.23)} of the time in alarm on the clean copy, over the budget.`);
+    expect(screen.getByText("Beyond the rules", { selector: "dt" }).nextElementSibling?.textContent).toBe(
+      "3 of the faults this design caught the simple rules miss.");
   });
 
   it("formats sizes as the family measures them", () => {

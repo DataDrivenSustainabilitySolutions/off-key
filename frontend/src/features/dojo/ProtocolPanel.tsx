@@ -16,13 +16,18 @@ export function ProtocolPanel({ report }: { report: ProtocolReport }) {
         day and {formatRate(report.budget_share)}.</dd></div>
       <div><dt>Beyond chance</dt><dd>{formatRate(report.adjusted_detection_rate)} of faults, each family weighted
         equally. An alarm that never stops scores 0.</dd></div>
-      <div><dt>Simple rules</dt><dd>catch {report.simple_rules_caught} of {report.faults} faults on their own.</dd></div>
+      <div><dt>Simple rules</dt><dd>catch {report.simple_rules_caught} of {report.faults} faults on their own
+        {report.simple_rules_within_budget != null && <>, at {formatPerDay(report.simple_rules_false_alarms_per_day)} false
+        alarms a day and {formatRate(report.simple_rules_alarm_share)} of the time in alarm on the clean
+        copy, {report.simple_rules_within_budget ? "within" : "over"} the budget</>}.</dd></div>
+      <div><dt>Beyond the rules</dt><dd>{report.caught_beyond_rules} of the faults this design caught the simple rules
+        miss.</dd></div>
       {report.untestable.length > 0 && <div><dt>Did not fit</dt><dd>{report.untestable.length} faults had no room in this
         history.</dd></div>}
     </dl>
     <div className="dj-table-scroll"><table className="dj-table" aria-label="Detection profile">
       <thead><tr><th>Fault</th><th>Caught</th><th>Half caught</th><th>Nine in ten</th><th>Beyond chance</th>
-        <th>Simple rules</th><th>Median delay</th><th>By size</th></tr></thead>
+        <th>Simple rules</th><th>Beyond the rules</th><th>Median delay</th><th>By size</th></tr></thead>
       <tbody>{report.families.map(family => <tr key={family.family} className={family.sanity ? "dj-protocol-sanity" : undefined}>
         <td>{family.title}{family.sanity && <small>Every design should catch these</small>}</td>
         <td>{family.caught} of {family.scored}</td>
@@ -30,6 +35,7 @@ export function ProtocolPanel({ report }: { report: ProtocolReport }) {
         <td>{family.measure === "sigmas" || family.measure === "factor" ? formatLevel(family, family.ninety) : "–"}</td>
         <td>{formatRate(family.adjusted_detection_rate)}</td>
         <td>{family.simple_rules_caught} of {family.faults}</td>
+        <td>{family.caught_beyond_rules}</td>
         <td>{formatDuration(family.median_delay_seconds)}
           {family.median_sigmas_at_detection != null && <small>at {formatLevel(family, family.median_sigmas_at_detection)}</small>}</td>
         <td>{family.levels.filter(item => item.level != null).map(item =>

@@ -110,7 +110,10 @@ nothing.
 A rule (a 0/1 flag from prepare.condition, scored by rule.score) alarms on \
 policy.threshold: connect the detector straight to it, with no calibration \
 step, and set value 1, so every 1 alarms from the first observation. A rule \
-learns nothing, so the design has no warm-up. A rolling calibration such as \
+learns nothing, so the design has no warm-up. A design has one policy, so \
+rules next to a learning detector share its calibration: use \
+calibrate.fixed_split with policy.quantile at quantile 1.0, which keeps a \
+lasting rule flag alarming. A rolling calibration such as \
 calibrate.split, with policy.exceedance and several in a row, goes quiet on a \
 fault that lasts. A rolling calibration needs a window that keeps a few \
 scores above the boundary, about 2 / alpha or more: with fewer, one spike \
@@ -1686,7 +1689,10 @@ async def get_experiment(api: Api, args: ExperimentRef):
             ]
             for arm in view["arm_list"]
         },
-        "note": "Each cell is [mean, sd, repeats, runs pending]. `studies` "
+        "note": "Each cell is [mean, sd, repeats, runs pending], a mean over "
+        "every run of the arm, fault copies alike: false alarms there count "
+        "outside each copy's fault, so the budget is read from get_study's "
+        "protocol, on the clean copy alone. `studies` "
         "names each arm's studies; get_study gives their runs, which a case "
         "cites. The export route gives every run with its dataset, "
         "fingerprint and code version.",
@@ -1727,7 +1733,9 @@ class Entry(Args):
     window: list[datetime] = Field(
         default_factory=list, max_length=2, description="A case: start, end."
     )
-    reading: Literal["supports", "contradicts", "unclear"] | None = None
+    reading: Literal["supports", "contradicts", "unclear"] | None = Field(
+        default=None, description="Only on a case: what its window shows."
+    )
 
     def sent(self) -> dict[str, Any]:
         kind, _, cited = self.cites.partition(":")

@@ -84,3 +84,13 @@ def test_a_step_that_carries_time_quiets_it(step):
 )
 def test_a_detector_that_reads_the_past_needs_no_step(detector):
     assert timeless(design("adaptive_stream", detector)) == []
+
+
+def test_a_forest_that_joins_observations_into_shingles_reads_time():
+    forest = design("adaptive_stream", "detector:aberrant_random_cut_forest")
+    assert timeless(forest)
+    model = next(node for node in forest.nodes if node.kind == "detector")
+    model.params = {"shingle_size": 6}
+    assert timeless(forest) == []
+    model.params = {"shingle_size": 1}
+    assert timeless(forest)

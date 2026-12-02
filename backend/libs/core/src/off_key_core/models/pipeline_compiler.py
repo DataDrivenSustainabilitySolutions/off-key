@@ -529,6 +529,9 @@ def _validate_point_detectors(compilation: _Compilation) -> None:
         model = node.component.removeprefix("detector:")
         if MODEL_IDS.get(model) not in POINT_DETECTORS and model not in STATIC_MODELS:
             continue
+        shingle = node.params.get("shingle_size")
+        if isinstance(shingle, int) and shingle > 1:
+            continue
         if any(
             compilation.nodes[key].component in TEMPORAL_STEPS
             for key in _ancestors(compilation, identifier)

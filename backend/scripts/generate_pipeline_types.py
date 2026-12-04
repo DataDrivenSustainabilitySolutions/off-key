@@ -259,7 +259,11 @@ def main() -> None:
     for target, text in files.items():
         if options.check:
             if not target.exists() or target.read_text(encoding="utf-8") != text:
-                raise SystemExit(f"{target.name} is stale; regenerate it")
+                raise SystemExit(
+                    f"{target.name} is stale. It is generated from the Pydantic "
+                    "models: change the model, then run `uv run --project backend "
+                    "python backend/scripts/generate_pipeline_types.py`."
+                )
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8", newline="\n")

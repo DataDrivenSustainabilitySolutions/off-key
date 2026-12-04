@@ -63,7 +63,7 @@ export default {
           if (!allowed) {
             context.report({ node, message: `Add ${from} to eslint-layers.js before it imports other folders.` })
           } else if (!allowed.includes(to)) {
-            context.report({ node, message: `${from} may not import ${to}; see the layering in eslint-layers.js.` })
+            context.report({ node, message: `${from} may not import ${to}. Move the shared code down a layer, or extend ALLOWED in frontend/eslint-layers.js if ${from} should depend on ${to}.` })
           }
         }
         return {

@@ -1,6 +1,7 @@
 """The published docs list every page and every workflow, and stay inside docs/."""
 
 import re
+import subprocess
 import tomllib
 import unittest
 
@@ -32,7 +33,38 @@ def inventory_rows():
     return rows
 
 
+# Markdown outside docs/ that belongs in the repository. Plans, research notes,
+# patches and agent scratch files stay outside it.
+REPOSITORY_NOTES = {
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "assets/brand/README.md",
+    "infra/README.md",
+}
+
+
 class DocsTests(unittest.TestCase):
+    def test_no_notes_outside_the_docs(self):
+        tracked = subprocess.run(
+            ["git", "ls-files", "*.md", "*.patch", "*.diff"],
+            cwd=REPOSITORY,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        stray = sorted(
+            path
+            for path in tracked
+            if not path.startswith("docs/") and path not in REPOSITORY_NOTES
+        )
+        self.assertEqual(
+            stray,
+            [],
+            "Publish this under docs/ (and its nav) or keep it out of the "
+            "repository: plans, notes and patches are not committed.",
+        )
+
     def test_every_page_is_in_the_nav(self):
         config = tomllib.loads((REPOSITORY / "zensical.toml").read_text())
         nav = set(nav_pages(config["project"]["nav"]))

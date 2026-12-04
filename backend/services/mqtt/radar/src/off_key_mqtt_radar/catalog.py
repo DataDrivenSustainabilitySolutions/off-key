@@ -229,7 +229,10 @@ def main() -> None:
             target.write_text(rendered)
         elif not target.is_file() or target.read_text() != rendered:
             parser.exit(
-                1, f"RADAR catalog differs from the runtime; regenerate {name}\n"
+                1,
+                f"RADAR catalog differs from the runtime; regenerate {name} with "
+                "`uv run --project backend python -m off_key_mqtt_radar.catalog "
+                "--write`\n",
             )
 
 

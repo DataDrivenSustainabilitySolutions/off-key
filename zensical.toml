@@ -11,6 +11,7 @@ extra_css = ["assets/brand/brand.css"]
 nav = [
   { "Home" = "index.md" },
   { "Getting started" = "getting-started.md" },
+  { "How it works" = "how-it-works.md" },
   { "User guide" = [
     { "Web app" = "user-guide/web-app.md" },
     { "Monitoring" = "user-guide/monitoring.md" },

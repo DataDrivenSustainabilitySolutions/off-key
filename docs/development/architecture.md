@@ -1,6 +1,7 @@
 # Architecture overview
 
 This page describes the current production-oriented architecture in the repository.
+For the big picture first, read [How aberration works](../how-it-works.md).
 
 ## When to use this page
 
@@ -39,9 +40,9 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 | API Gateway | The route contract, membership, catalogue, monitors, live views and broker checks | Database, brokers, model catalogue | Database, monitor stops and removals | Database |
 | TACTIC worker | Source recording, pipeline activations and RADAR reconciliation | Database, brokers | Database, including RADAR workload rows | Database |
 | DB Sync | Schema bootstrap and readiness | Database | Database schema | Database availability |
-| MQTT Proxy | Selected admission, sampling and batching | Source-scoped raw EMQX topics | Numeric history, latest state, accepted EMQX topics | Catalog, internal EMQX and database |
-| EMQX | Internal monitoring message bus | Bridge publishers | MQTT streams | Broker health and authentication settings |
-| MQTT RADAR | Online anomaly detection | EMQX topics and model configuration | Monitoring evidence and anomalies | Topic stream, model initialization, database |
+| MQTT Proxy | Selected admission, sampling and batching | Source-scoped raw EMQX topics | Numeric history (the telemetry log) and latest state | Catalog, internal EMQX and database |
+| EMQX | Internal ingress bus | TACTIC's raw envelopes | The collector's subscriptions | Broker health and authentication settings |
+| MQTT RADAR | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
 | Dojo worker | Offline replay of queued Dojo runs | Dojo datasets and run configuration | Run status, progress and results | Database |
 | TimescaleDB | Relational and time-series persistence | Write-capable services | Query results | Storage and schema readiness |
 
@@ -101,7 +102,7 @@ completed monitor stops remain durable.
 
 ### 4. Evidence and anomaly flow
 
-1. RADAR consumes selected telemetry topics from EMQX.
+1. RADAR reads each monitor's readings from the telemetry log by `log_seq`.
 2. The configured strategy calculates scores, p-values where applicable, and tracker evidence.
 3. Evidence is written to `monitoring_evidence`; threshold crossings produce `anomalies` records.
 4. The frontend retrieves service state, evidence, counts, and events through the Gateway.
@@ -119,7 +120,7 @@ conditions form two chains:
 Production Swarm has no start order; the release gates on
 `infra/scripts/check_application.py` instead.
 
-API liveness says nothing about the database; TACTIC readiness says the worker reaches Docker.
+API liveness says nothing about the database; TACTIC readiness says its background services started.
 
 ## Service-to-service HTTP contracts
 
@@ -140,7 +141,7 @@ API liveness says nothing about the database; TACTIC readiness says the worker r
 | Frontend loads but has no data | API database path | API health and logs, database health |
 | Monitoring start fails | Model validation, sensor ownership, or no pool replica for the pinned image | TACTIC readiness and logs, `mqtt-radar` logs, `/v1/detectors`, active monitors |
 | Telemetry is missing | Source, proxy parsing, or database write | Source publish, proxy logs/readiness, database health |
-| Evidence is absent | RADAR workload or broker topic path | Service list, RADAR logs, EMQX stream |
+| Evidence is absent | RADAR workload or telemetry log | Service list, RADAR logs, recent telemetry rows |
 | Authentication email is missing | SMTP configuration | Mail service logs and `EMAIL_*` transport settings |
 
 ## Deployment context

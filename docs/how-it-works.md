@@ -116,8 +116,11 @@ startup order and failure modes.
 
 ## From a source to an alarm
 
-This is the main data path. Every step writes to the database before the next
-one reads, so any service can restart without losing data.
+This is the main data path. Once the collector commits a reading to the
+telemetry log, it is durable: monitors and the Dojo read it from there and can
+restart without losing it. Before that commit, TACTIC and the collector hold
+readings in bounded memory queues, so a crash there can lose the readings still
+queued.
 
 ```mermaid
 sequenceDiagram
@@ -273,7 +276,7 @@ See [Dojo as a testbed](development/dojo.md) and
 | --- | --- | --- |
 | **Member** | Email and password, bearer token | Read everything. Changes need a permission from their role: `manage_sources`, `manage_monitors`, `manage_alarms`, `use_dojo`, `manage_members`. |
 | **Administrator** | Same | Every permission, always, including ones added later. |
-| **Agent** | A key (`offkey_…`), over the API or MCP | Read, test designs in the Dojo, propose designs. Starts depend on the key: `nothing` (propose only), `shadow` (alarms recorded but muted) or `live`. Cannot stop, replace or delete monitors, or change sources, members, roles or keys. |
+| **Agent** | A key (`offkey_…`), over the API or MCP | Read, test designs in the Dojo, propose designs. Starts depend on the key: `nothing` (propose only), `shadow` (alarms recorded but muted) or `live`. May stop only a shadow monitor its own key started, with a note. Cannot stop live or other monitors, replace or delete monitors, or change sources, members, roles or keys. |
 
 New routes are closed to agent keys until someone opens them on purpose.
 

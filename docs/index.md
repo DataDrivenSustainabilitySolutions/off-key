@@ -10,6 +10,7 @@ Use this page as the entry point to choose the right runbook for your role.
 
 ## Start here
 
+- [How aberration works](how-it-works.md): the whole system on one page, with diagrams.
 - [Getting started](getting-started.md): first local run from clone to a healthy stack.
 - [Environment variables](reference/environment-variables.md): runtime configuration and validation rules.
 - [Deployment modes](operations/deployment-modes.md): local, cluster, Swarm, and external-ingress operations.

@@ -8,10 +8,10 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.dojo import CsvImportQuery, RunCreate, RunPromote
-from off_key_tactic_middleware.domain import ConflictError, NotFoundError
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.runs import DojoRuns
+from off_key_domain.services.pipelines.library import PipelineLibrary
 from sqlalchemy import select
 
 from tests.support.dojo import create_dojo_tables
@@ -96,7 +96,7 @@ async def test_promotion_needs_a_run_and_pipeline_authoring(sessions, monkeypatc
         with pytest.raises(NotFoundError):
             await DojoRuns(session).promote("missing", RunPromote(name="x"))
     monkeypatch.setattr(
-        "off_key_tactic_middleware.services.pipelines.library.require_authoring",
+        "off_key_domain.services.pipelines.library.require_authoring",
         lambda: (_ for _ in ()).throw(ConflictError("Pipeline authoring is disabled")),
     )
     async with factory() as session:

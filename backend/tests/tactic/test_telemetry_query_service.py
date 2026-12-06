@@ -4,9 +4,9 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from off_key_tactic_middleware.domain import ValidationError
-from off_key_tactic_middleware.repositories.data import TelemetryRepository
-from off_key_tactic_middleware.services.data.telemetry import TelemetryQueryService
+from off_key_domain.errors import ValidationError
+from off_key_domain.repositories.data import TelemetryRepository
+from off_key_domain.services.data.telemetry import TelemetryQueryService
 
 
 @pytest.mark.asyncio

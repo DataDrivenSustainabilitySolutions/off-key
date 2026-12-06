@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from off_key_api_gateway.providers import get_user_service
 from off_key_core.db.base import get_db_async
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     AuthenticationError,
     ConflictError,
     DomainError,
@@ -13,8 +13,8 @@ from off_key_tactic_middleware.domain import (
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.pipelines.library import PipelineLibrary
 
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.http import asgi_client

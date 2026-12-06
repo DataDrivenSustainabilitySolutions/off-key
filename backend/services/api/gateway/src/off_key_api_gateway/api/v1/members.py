@@ -4,7 +4,7 @@ from off_key_core.config.logs import logger
 from off_key_core.db.models import User
 from off_key_core.schemas.members import MemberInvitation, MemberProfile, MemberUpdate
 from off_key_core.utils.mail import send_invitation_email
-from off_key_tactic_middleware.services.accounts.members import MemberService
+from off_key_domain.services.accounts.members import MemberService
 
 from ...providers import get_member_service
 from ..access import current_member, require_permission

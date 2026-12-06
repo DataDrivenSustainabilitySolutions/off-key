@@ -25,19 +25,19 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.dojo import datasets as dataset_module
-from off_key_tactic_middleware.services.dojo.csv_import import (
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.dojo import datasets as dataset_module
+from off_key_domain.services.dojo.csv_import import (
     detect_delimiter,
     parse_timestamp,
     read_points,
 )
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.datasets import DojoDatasets
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import MetaData, func, select, text
 
@@ -517,7 +517,7 @@ async def test_routes_upload_csv_for_administrators_only(dojo_database):
 @pytest.mark.parametrize("delimiter", [",", ";", "\t", "|"])
 @pytest.mark.parametrize("position", ["header", "row", "quoted"])
 def test_csv_record_budget_precedes_field_expansion(delimiter, position):
-    from off_key_tactic_middleware.services.dojo.csv_import import MAX_RECORD_CHARS
+    from off_key_domain.services.dojo.csv_import import MAX_RECORD_CHARS
 
     dense = delimiter * (MAX_RECORD_CHARS + 1)
     body = {

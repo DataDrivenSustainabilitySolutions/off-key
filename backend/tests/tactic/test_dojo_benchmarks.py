@@ -18,15 +18,15 @@ from off_key_core.schemas.dojo import (
     DatasetWithFaults,
     Fault,
 )
-from off_key_tactic_middleware.domain import NotFoundError, ValidationError
-from off_key_tactic_middleware.services.dojo import benchmarks as service_module
-from off_key_tactic_middleware.services.dojo.benchmarks import (
+from off_key_domain.errors import NotFoundError, ValidationError
+from off_key_domain.services.dojo import benchmarks as service_module
+from off_key_domain.services.dojo.benchmarks import (
     DojoBenchmarks,
     parse_values,
 )
-from off_key_tactic_middleware.services.dojo.csv_import import LabelRuns, read_points
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import dataset_labels
+from off_key_domain.services.dojo.csv_import import LabelRuns, read_points
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import dataset_labels
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import func, select
 

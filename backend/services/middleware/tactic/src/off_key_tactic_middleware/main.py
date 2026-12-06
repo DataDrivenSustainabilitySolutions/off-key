@@ -15,15 +15,20 @@ from off_key_core.config.bootstrap import start_service
 from off_key_core.config.database import get_database_settings
 from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_session_local
-
-from .config.config import RadarWorkloadLifecycle, TacticConfig, get_tactic_settings
-from .config.system_live import get_system_live_settings
-from .services.catalogue.broker_access import BrokerRouteAccess
-from .services.catalogue.system_ingress import SystemIngress
-from .services.orchestration.radar import RadarOrchestrationService
-from .services.orchestration.radar_workloads import RadarWorkloadManager
-from .services.orchestration.reconciliation import RadarStatusReconciliationService
-from .services.pipelines.supervisor import PipelineActivationSupervisor
+from off_key_domain.config.config import (
+    RadarWorkloadLifecycle,
+    TacticConfig,
+    get_tactic_settings,
+)
+from off_key_domain.config.system_live import get_system_live_settings
+from off_key_domain.services.catalogue.broker_access import BrokerRouteAccess
+from off_key_domain.services.catalogue.system_ingress import SystemIngress
+from off_key_domain.services.orchestration.radar import RadarOrchestrationService
+from off_key_domain.services.orchestration.radar_workloads import RadarWorkloadManager
+from off_key_domain.services.orchestration.reconciliation import (
+    RadarStatusReconciliationService,
+)
+from off_key_domain.services.pipelines.supervisor import PipelineActivationSupervisor
 
 
 async def _teardown_ephemeral_radar_workloads(app: FastAPI, phase: str) -> None:
@@ -156,7 +161,7 @@ def main() -> None:
     """Main entry point for the TACTIC worker."""
     start_service(
         "tactic",
-        Path(__file__).parent / "config" / "logging.yaml",
+        Path(__file__).parent / "logging.yaml",
         [
             ("tactic", lambda: get_tactic_settings().config),
             ("database", get_database_settings),

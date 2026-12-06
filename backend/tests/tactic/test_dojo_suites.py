@@ -27,15 +27,15 @@ from off_key_core.schemas.dojo import (
     SuiteChange,
     SuiteCreate,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.deletions import DojoDeletions
-from off_key_tactic_middleware.services.dojo.suites import DojoSuites, wilcoxon
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.deletions import DojoDeletions
+from off_key_domain.services.dojo.suites import DojoSuites, wilcoxon
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import func, select
 
@@ -424,7 +424,7 @@ async def test_deleting_a_suite_or_study_keeps_exactly_its_evidence_runs(
 
 @pytest.mark.asyncio
 async def test_a_study_takes_one_place_in_the_queue(sessions, monkeypatch):
-    from off_key_tactic_middleware.services.dojo import runs as runs_module
+    from off_key_domain.services.dojo import runs as runs_module
 
     monkeypatch.setattr(runs_module, "MAX_ACTIVE_RUNS", 2)
     _, factory = sessions

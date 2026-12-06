@@ -7,7 +7,7 @@ from jose import jwt
 from off_key_api_gateway import providers
 from off_key_api_gateway.api.v1 import auth as auth_api
 from off_key_core.config.auth import get_auth_settings
-from off_key_tactic_middleware.domain import AuthenticationError
+from off_key_domain.errors import AuthenticationError
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 

@@ -12,9 +12,9 @@ from off_key_core.schemas.dojo import (
     Fault,
     LabelCreate,
 )
-from off_key_tactic_middleware.domain import ValidationError
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
+from off_key_domain.errors import ValidationError
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
 from pydantic import ValidationError as SchemaError
 
 from tests.support.dojo import create_dojo_tables

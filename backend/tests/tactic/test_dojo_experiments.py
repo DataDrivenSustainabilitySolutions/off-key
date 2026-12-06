@@ -15,15 +15,15 @@ from off_key_core.schemas.dojo import (
     ExperimentTableQuery,
     SuiteCreate,
 )
-from off_key_tactic_middleware.domain import ConflictError, ValidationError
-from off_key_tactic_middleware.services.dojo.experiments import (
+from off_key_domain.errors import ConflictError, ValidationError
+from off_key_domain.services.dojo.experiments import (
     METRICS,
     DojoExperiments,
     apply_setting,
     arm_name,
     export_csv,
 )
-from off_key_tactic_middleware.services.dojo.suites import DojoSuites
+from off_key_domain.services.dojo.suites import DojoSuites
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import select
 
@@ -254,7 +254,7 @@ async def test_the_export_names_the_engine_that_replayed_each_run(sessions):
 
 @pytest.mark.asyncio
 async def test_an_experiment_takes_one_place_in_the_queue(sessions, monkeypatch):
-    from off_key_tactic_middleware.services.dojo import runs as runs_module
+    from off_key_domain.services.dojo import runs as runs_module
 
     monkeypatch.setattr(runs_module, "MAX_ACTIVE_RUNS", 2)
     _, factory = sessions
@@ -314,7 +314,7 @@ async def test_a_key_cancels_and_deletes_only_its_own_experiment(sessions):
 
 
 def test_ranks_peel_the_front_layer_by_layer():
-    from off_key_tactic_middleware.services.dojo.experiments import _ranks
+    from off_key_domain.services.dojo.experiments import _ranks
 
     # Higher is better on both: a and b trade off, c is beaten by b, d by c.
     ranks = _ranks({"a": [3, 1], "b": [1, 3], "c": [1, 2], "d": [0, 2]})

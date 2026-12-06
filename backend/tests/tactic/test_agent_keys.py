@@ -18,8 +18,8 @@ from off_key_core.auth.agents import (
 from off_key_core.db.models import Agent, User
 from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
-from off_key_tactic_middleware.domain import ConflictError, NotFoundError
-from off_key_tactic_middleware.services.accounts.agents import AgentService
+from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.services.accounts.agents import AgentService
 from sqlalchemy import select
 
 from tests.support.env import set_auth_env

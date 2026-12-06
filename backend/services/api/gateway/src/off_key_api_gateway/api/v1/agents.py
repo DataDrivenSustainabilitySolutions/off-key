@@ -10,7 +10,7 @@ from off_key_core.schemas.agents import (
     AgentProfile,
     AgentUpdate,
 )
-from off_key_tactic_middleware.services.accounts.agents import AgentService
+from off_key_domain.services.accounts.agents import AgentService
 
 from ...providers import get_agent_service
 from ..access import current_agent, require_permission

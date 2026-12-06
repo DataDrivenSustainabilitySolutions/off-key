@@ -9,8 +9,8 @@ from off_key_core.models import (
 from off_key_core.models.adaptive import RULE_DETECTORS
 from off_key_core.models.static import STATIC_MODELS, validate_static_model_params
 from off_key_core.schemas.radar import StaticBaselineConfig
+from off_key_domain.models.catalog import validate_model_params
 from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_tactic_middleware.models.catalog import validate_model_params
 from pydantic import ValidationError
 
 

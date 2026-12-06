@@ -8,6 +8,7 @@ from off_key_core.schemas.pipelines import (
     PipelineActivationRequest,
     PipelineExecutionConfig,
 )
+from off_key_domain.services.pipelines.activation import PipelineActivations
 from off_key_mqtt_radar import database as radar_database
 from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
@@ -19,7 +20,6 @@ from off_key_mqtt_radar.runtime_checkpoint import (
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
 )
-from off_key_tactic_middleware.services.pipelines.activation import PipelineActivations
 
 from tests.support.pipeline_database import published_design
 

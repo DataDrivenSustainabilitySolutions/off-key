@@ -10,10 +10,10 @@ from off_key_core.auth.permissions import ADMIN_ROLE, MEMBER_ROLE
 from off_key_core.models.adaptive import TIMESTRAL_CHECKPOINTS
 from off_key_core.utils import forecast_client
 from off_key_core.utils.forecast_client import ForecastServiceError
+from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.services.pipelines import forecast_models
 from off_key_forecast.api import create_app
 from off_key_forecast.registry import ModelRegistry
-from off_key_tactic_middleware.domain import ConflictError, NotFoundError
-from off_key_tactic_middleware.services.pipelines import forecast_models
 from pydantic import SecretStr
 
 from tests.support.forecast_service import StandInCheckpoint

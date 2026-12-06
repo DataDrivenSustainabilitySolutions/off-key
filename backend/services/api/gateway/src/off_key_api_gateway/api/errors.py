@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request, Response
 from fastapi.routing import APIRoute
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     AuthenticationError,
     ConflictError,
     DomainError,

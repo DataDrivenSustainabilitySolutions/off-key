@@ -6,7 +6,7 @@ from off_key_core.schemas.system_collection import (
     ReadingBinding,
     SystemCollectionDefinition,
 )
-from off_key_tactic_middleware.services.orchestration.radar_queries import (
+from off_key_domain.services.orchestration.radar_queries import (
     service_summary,
 )
 

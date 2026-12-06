@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from off_key_core.db.collection_runtime import CollectionRuntimeSnapshot
 from off_key_core.schemas.system import SystemDocument
 from off_key_core.schemas.system_collection import SystemCollectionDefinition
-from off_key_tactic_middleware.services.catalogue import system as system_service
+from off_key_domain.services.catalogue import system as system_service
 
 from tests.support.gateway import gateway_app, member
 from tests.support.http import asgi_client

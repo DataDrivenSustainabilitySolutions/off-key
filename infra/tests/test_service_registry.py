@@ -6,12 +6,12 @@ the image workflow, both Compose files, dev/local/run.py and the docs follow.
 
 import json
 import re
+import tomllib
 import unittest
 
 import yaml
 from rehearsal_releases import (
     BUILDS,
-    DEPENDENCIES,
     MODEL_SERVICES,
 )
 from support import ROOT, load_script
@@ -93,30 +93,23 @@ class ServiceRegistryTests(unittest.TestCase):
                         f"off-key-{local_images[variable]}", image, variable
                     )
 
-    def test_every_build_copies_the_same_workspace_dependencies(self):
-        matrix = {}
-        for entry in workflow("docker-images.yml")["jobs"]["build-images"]["strategy"][
-            "matrix"
-        ]["include"]:
-            args = dict(
-                line.split("=", 1) for line in entry["build_args"].split("\n") if line
-            )
-            if "SERVICE_ROOT" in args:
-                matrix[args["SERVICE_ROOT"]] = args.get("SERVICE_DEPENDENCIES", "")
-        document = yaml.load(
-            (REPOSITORY / "docker-compose.yml").read_text(), Loader=ComposeLoader
-        )
-        compose = {
-            args["SERVICE_ROOT"]: args.get("SERVICE_DEPENDENCIES", "")
-            for service in document["services"].values()
-            if "SERVICE_ROOT"
-            in (args := (service.get("build") or {}).get("args") or {})
+    def test_a_service_image_builds_from_its_own_root_and_the_libraries(self):
+        """An image copies backend/libs and its service root, so a service may
+        depend on the workspace libraries but not on another service."""
+        backend = REPOSITORY / "backend"
+        libraries = {
+            tomllib.loads(path.read_text())["project"]["name"]
+            for path in backend.glob("libs/*/pyproject.toml")
         }
-        expected = {root: DEPENDENCIES.get(root, "") for root in matrix}
-        self.assertEqual(matrix, expected)
-        self.assertEqual(compose, {root: expected[root] for root in compose})
-        dockerfile = (REPOSITORY / "backend/Dockerfile").read_text()
-        self.assertIn('ARG SERVICE_DEPENDENCIES=""', dockerfile)
+        for path in backend.glob("services/*/*/pyproject.toml"):
+            sources = tomllib.loads(path.read_text()).get("tool", {})
+            workspace = {
+                name
+                for name, source in sources.get("uv", {}).get("sources", {}).items()
+                if source.get("workspace")
+            }
+            with self.subTest(service=str(path.parent.relative_to(backend))):
+                self.assertLessEqual(workspace, libraries)
 
 
 if __name__ == "__main__":

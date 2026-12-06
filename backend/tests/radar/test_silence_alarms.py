@@ -224,7 +224,7 @@ def test_a_catalogue_limit_replaces_the_learned_one_from_the_start():
 
 
 def test_activation_copies_each_bound_readings_catalogue_limit():
-    from off_key_tactic_middleware.services.pipelines.activation import (
+    from off_key_domain.services.pipelines.activation import (
         PipelineActivations,
     )
 

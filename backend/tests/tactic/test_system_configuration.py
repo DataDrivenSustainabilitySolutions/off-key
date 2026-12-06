@@ -17,8 +17,8 @@ from off_key_core.db.system import (
     SystemRevision,
 )
 from off_key_core.schemas.system import SystemChange, SystemDocument, SystemSnapshot
-from off_key_tactic_middleware.domain import ConflictError
-from off_key_tactic_middleware.services.catalogue import system as system_service
+from off_key_domain.errors import ConflictError
+from off_key_domain.services.catalogue import system as system_service
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session

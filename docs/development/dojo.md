@@ -152,7 +152,7 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   it ends the feature in `rule.score` and runs a study, without downloading
   values.
 - **Experiments** run designs × setting values × suites in one request
-  (`off_key_tactic_middleware/services/dojo/experiments.py`). A grid key is any
+  (`off_key_domain/services/dojo/experiments.py`). A grid key is any
   setting by its path in the design; keys named as repeats, such as a seed,
   fold into a mean and spread. The table reads any number of a run's metrics
   by path and pairs every arm with a baseline by dataset and repeat. The
@@ -182,7 +182,7 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   alarms (experimental), so a run can test whether a monitor learns a fault as
   normal.
 - **Investigations** keep how a question was answered
-  (`off_key_tactic_middleware/services/dojo/investigations.py`): the question
+  (`off_key_domain/services/dojo/investigations.py`): the question
   and what was known, then a record that is only ever added to. A protocol
   says what will be measured; evidence cites one experiment, study or run,
   drawn as its front or table; a case is a window of a run and whether it

@@ -21,12 +21,12 @@ from off_key_core.schemas.user import (
     UserLogin,
 )
 from off_key_core.utils.mail import send_password_reset_email
-from off_key_tactic_middleware.domain import AuthenticationError
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.accounts.remembered_sessions import (
+from off_key_domain.errors import AuthenticationError
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
-from off_key_tactic_middleware.services.accounts.users import UserService
+from off_key_domain.services.accounts.users import UserService
 from sqlalchemy.exc import SQLAlchemyError
 
 from ...providers import (

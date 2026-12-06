@@ -15,37 +15,37 @@ from off_key_core.db.workloads import RadarWorkload
 from off_key_core.schemas.collection_policy import CollectionPolicy
 from off_key_core.schemas.system import SystemChange
 from off_key_core.schemas.system_collection import SystemCollectionChange
-from off_key_mqtt_radar.admission import (
-    require_monitor_admission,
-)
-from off_key_tactic_middleware.config.system_live import SystemLiveSettings
-from off_key_tactic_middleware.domain import ConflictError
-from off_key_tactic_middleware.services.catalogue import system_collection
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.orchestration import (
+from off_key_domain.config.system_live import SystemLiveSettings
+from off_key_domain.errors import ConflictError
+from off_key_domain.services.catalogue import system_collection
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.orchestration import (
     collection_monitors,
     radar_workloads,
 )
-from off_key_tactic_middleware.services.orchestration import radar as radar_module
-from off_key_tactic_middleware.services.orchestration.radar_launch import (
+from off_key_domain.services.orchestration import radar as radar_module
+from off_key_domain.services.orchestration.radar_launch import (
     build_monitor_launch,
     build_radar_workload_labels,
 )
-from off_key_tactic_middleware.services.orchestration.radar_lifecycle import (
+from off_key_domain.services.orchestration.radar_lifecycle import (
     RadarLifecycleController,
 )
-from off_key_tactic_middleware.services.orchestration.radar_queries import (
+from off_key_domain.services.orchestration.radar_queries import (
     RadarServiceQueries,
 )
-from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+from off_key_domain.services.orchestration.radar_workloads import (
     MONITOR_MODULE,
     RadarWorkloadManager,
 )
-from off_key_tactic_middleware.services.orchestration.reconciliation import (
+from off_key_domain.services.orchestration.reconciliation import (
     RadarStatusReconciliationService,
 )
-from off_key_tactic_middleware.services.orchestration.workload_identity import (
+from off_key_domain.services.orchestration.workload_identity import (
     radar_workload_name,
+)
+from off_key_mqtt_radar.admission import (
+    require_monitor_admission,
 )
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

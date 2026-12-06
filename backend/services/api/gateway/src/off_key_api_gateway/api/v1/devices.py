@@ -20,7 +20,7 @@ from off_key_core.schemas.devices import (
 )
 from off_key_core.schemas.system import SystemStream
 from off_key_core.utils.timestamps import as_utc
-from off_key_tactic_middleware.services.data import CatalogueDataService
+from off_key_domain.services.data import CatalogueDataService
 
 from ...providers import get_catalogue_data_service
 from ..errors import DomainErrorRoute

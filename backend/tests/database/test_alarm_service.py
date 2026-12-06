@@ -8,12 +8,12 @@ from off_key_core.db.models import Anomaly
 from off_key_core.db.table_contracts import readings_key
 from off_key_core.schemas.alarms import AlarmCreate
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.data.alarms import AlarmService
+from off_key_domain.services.data.alarms import AlarmService
 from sqlalchemy.exc import IntegrityError
 
 

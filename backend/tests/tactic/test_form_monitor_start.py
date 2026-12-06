@@ -8,8 +8,8 @@ from off_key_core.schemas.radar import (
     MonitorSetup,
     PerformanceConfig,
 )
-from off_key_tactic_middleware.domain import ValidationError
-from off_key_tactic_middleware.services.pipelines import forms
+from off_key_domain.errors import ValidationError
+from off_key_domain.services.pipelines import forms
 
 
 def stream(topic, reading_id, value_type="number"):

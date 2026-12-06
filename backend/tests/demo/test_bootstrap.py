@@ -7,8 +7,8 @@ import bcrypt
 import pytest
 from off_key_core.auth.demo import DEMO_VIEWER_ROLE
 from off_key_core.demo.catalogue import FeedSelection
+from off_key_domain.errors import ConflictError
 from off_key_tactic_middleware import bootstrap_demo as setup
-from off_key_tactic_middleware.domain import ConflictError
 
 PASSWORD = "demo-only-test-password-01234567890123456789"
 

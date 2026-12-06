@@ -26,17 +26,17 @@ from off_key_core.schemas.pipelines import (
     PipelineProposalCreate,
     PipelineProposalDecision,
 )
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.domain import (
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.accounts.agents import AgentService
-from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
-from off_key_tactic_middleware.services.pipelines import proposals as proposal_service
-from off_key_tactic_middleware.services.pipelines.proposals import PipelineProposals
+from off_key_domain.services.accounts.agents import AgentService
+from off_key_domain.services.dojo.metrics import DojoMetrics
+from off_key_domain.services.pipelines import proposals as proposal_service
+from off_key_domain.services.pipelines.proposals import PipelineProposals
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import select
 

@@ -6,11 +6,11 @@ import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import Anomaly, MonitoringEvidence
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
+from off_key_domain.repositories.data import AnomalyRepository
+from off_key_domain.services.data.alarms import AlarmService
 from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.database import DatabaseWriter
 from off_key_mqtt_radar.models import AnomalyResult
-from off_key_tactic_middleware.repositories.data import AnomalyRepository
-from off_key_tactic_middleware.services.data.alarms import AlarmService
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

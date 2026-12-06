@@ -14,15 +14,15 @@ from off_key_core.schemas.pipelines import (
     PipelineBlockList,
     PipelineBlockStep,
 )
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.domain import (
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
-from off_key_tactic_middleware.domain import ValidationError as Refused
-from off_key_tactic_middleware.services.pipelines import blocks as block_library
-from off_key_tactic_middleware.services.pipelines.blocks import PipelineBlocks
+from off_key_domain.errors import ValidationError as Refused
+from off_key_domain.services.pipelines import blocks as block_library
+from off_key_domain.services.pipelines.blocks import PipelineBlocks
 from pydantic import ValidationError
 
 from tests.support.dojo_studies import agent_named

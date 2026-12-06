@@ -17,12 +17,12 @@ from off_key_core.db.run_events import (
     run_event_parameters,
 )
 from off_key_core.schemas.pipelines import MAX_TIMELINE_EVENTS
-from off_key_tactic_middleware.domain import NotFoundError
-from off_key_tactic_middleware.services.orchestration.reconciliation import (
+from off_key_domain.errors import NotFoundError
+from off_key_domain.services.orchestration.reconciliation import (
     RadarStatusReconciliationService,
 )
-from off_key_tactic_middleware.services.pipelines.activation import PipelineActivations
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.activation import PipelineActivations
+from off_key_domain.services.pipelines.library import PipelineLibrary
 from sqlalchemy import delete, func, select
 
 from tests.support.pipeline_database import published_design

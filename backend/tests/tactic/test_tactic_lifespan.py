@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
-from off_key_tactic_middleware.config import RadarWorkloadLifecycle
+from off_key_domain.config import RadarWorkloadLifecycle
 
 tactic_main = import_module("off_key_tactic_middleware.main")
 

@@ -10,13 +10,13 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_tactic_middleware.config.system_live import SystemLiveSettings
-from off_key_tactic_middleware.domain import ValidationError as DomainValidationError
-from off_key_tactic_middleware.services.catalogue import system_collection
-from off_key_tactic_middleware.services.catalogue.broker_access import (
+from off_key_domain.config.system_live import SystemLiveSettings
+from off_key_domain.errors import ValidationError as DomainValidationError
+from off_key_domain.services.catalogue import system_collection
+from off_key_domain.services.catalogue.broker_access import (
     BrokerRouteAccess,
 )
-from off_key_tactic_middleware.services.catalogue.system_live import SystemLiveService
+from off_key_domain.services.catalogue.system_live import SystemLiveService
 from pydantic import ValidationError
 
 from tests.support.system_live import FakeWorker

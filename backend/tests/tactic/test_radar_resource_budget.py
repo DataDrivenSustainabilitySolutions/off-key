@@ -6,17 +6,17 @@ import pytest
 from off_key_core.config.resource_budget import MEBIBYTE, parse_memory_bytes
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_tactic_middleware.config.config import (
+from off_key_domain.config.config import (
     PoolConfig,
     RadarDefaultsConfig,
     TacticConfig,
     TacticSettings,
     clear_tactic_settings_caches,
 )
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
+from off_key_mqtt_radar.config.config import RadarConfig
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

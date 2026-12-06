@@ -8,11 +8,11 @@ from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import AlarmDeletion, Anomaly, MonitoringEvidence
 from off_key_core.schemas.alarms import AlarmQuery, AlarmSelection
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
-from off_key_tactic_middleware.domain import NotFoundError, ValidationError
-from off_key_tactic_middleware.repositories import AnomalyRepository
-from off_key_tactic_middleware.repositories.data import clear_deleted_alarms
-from off_key_tactic_middleware.services.data.alarm_actions import AlarmActions
-from off_key_tactic_middleware.services.data.alarms import AlarmService
+from off_key_domain.errors import NotFoundError, ValidationError
+from off_key_domain.repositories import AnomalyRepository
+from off_key_domain.repositories.data import clear_deleted_alarms
+from off_key_domain.services.data.alarm_actions import AlarmActions
+from off_key_domain.services.data.alarms import AlarmService
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

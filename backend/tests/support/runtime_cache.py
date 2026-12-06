@@ -13,11 +13,11 @@ from off_key_core.config.runtime import get_runtime_settings
 from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.base import reset_db_runtime_caches
 from off_key_db_sync.config.config import get_sync_settings
+from off_key_domain.config.config import clear_tactic_settings_caches
+from off_key_domain.config.system_live import get_system_live_settings
 from off_key_mqtt_proxy.config.config import get_mqtt_settings
 from off_key_mqtt_radar.config.config import use_radar_config
 from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_tactic_middleware.config.config import clear_tactic_settings_caches
-from off_key_tactic_middleware.config.system_live import get_system_live_settings
 
 # Every cached settings getter, so a test reads the environment it set up.
 SETTINGS_GETTERS = (

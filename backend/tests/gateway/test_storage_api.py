@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_core.db.models import User
 from off_key_core.schemas.storage import RetentionPolicyStatus, StorageStatus
-from off_key_tactic_middleware.services.catalogue import system as system_service
+from off_key_domain.services.catalogue import system as system_service
 
 from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app

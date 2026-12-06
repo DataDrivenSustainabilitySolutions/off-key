@@ -5,7 +5,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from off_key_core.auth.agents import OPEN_TO_AGENTS
 from off_key_core.schemas.devices import ChartEvidence, Evidence
-from off_key_tactic_middleware.services.data import CatalogueDataService
+from off_key_domain.services.data import CatalogueDataService
 
 from ...providers import get_catalogue_data_service
 from ..errors import DomainErrorRoute

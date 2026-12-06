@@ -42,7 +42,6 @@ stack_email_environment: &email
 stack_domain_environment: &domain
   DEMO_MODE: "{{ demo_mode | default(false) | bool | lower }}"
   DEMO_VIEWER_EMAIL: "{{ demo_viewer_email | default(none) }}"
-  DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
   ENVIRONMENT: "{{ app_environment }}"
   TACTIC_RADAR_IMAGE: "{{ mqtt_radar_image }}"
   FRONTEND_BASE_URL: "{{ frontend_base_url }}"
@@ -103,6 +102,8 @@ service_environment:
     RATE_LIMIT_LOG_LEVEL: "{{ rate_limit_log_level }}"
   tactic:
     <<: [*common, *database, *auth, *email, *domain]
+    # The demo bootstrap TACTIC runs seeds the feeds' sources.
+    DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
     POSTGRES_ASYNC_POOL_SIZE: "8"
     POSTGRES_ASYNC_MAX_OVERFLOW: "0"
     POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"

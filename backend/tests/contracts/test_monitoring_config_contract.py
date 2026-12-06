@@ -7,11 +7,11 @@ import pytest
 from off_key_api_gateway.providers import get_form_monitor_starter
 from off_key_core.schemas.radar import MonitorSetup
 from off_key_core.schemas.radar_launch import MonitorLaunch
-from off_key_mqtt_radar.config.config import radar_config
-from off_key_tactic_middleware.config.config import (
+from off_key_domain.config.config import (
     TacticSettings,
 )
-from off_key_tactic_middleware.services.orchestration import radar_launch
+from off_key_domain.services.orchestration import radar_launch
+from off_key_mqtt_radar.config.config import radar_config
 
 from tests.support.form_pipeline import form_launch
 from tests.support.gateway import gateway_app, member, returning

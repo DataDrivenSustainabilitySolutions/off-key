@@ -25,9 +25,9 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionScope,
 )
 from off_key_core.schemas.system_live import SystemLiveScope, SystemLiveStart
-from off_key_tactic_middleware.services.catalogue.broker_check import BrokerCheck
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live import (
+from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live import (
     LiveSessionError,
     SystemLiveService,
 )

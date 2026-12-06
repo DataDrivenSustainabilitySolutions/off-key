@@ -84,21 +84,21 @@ from off_key_core.schemas.dojo import (
     SuiteListQuery,
     SuiteView,
 )
-from off_key_tactic_middleware.services.dojo.benchmarks import DojoBenchmarks
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.deletions import DojoDeletions
-from off_key_tactic_middleware.services.dojo.experiments import (
+from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.deletions import DojoDeletions
+from off_key_domain.services.dojo.experiments import (
     DojoExperiments,
     export_csv,
 )
-from off_key_tactic_middleware.services.dojo.investigations import (
+from off_key_domain.services.dojo.investigations import (
     DojoInvestigations,
 )
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
-from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
-from off_key_tactic_middleware.services.dojo.pending_labels import DojoPendingLabels
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
-from off_key_tactic_middleware.services.dojo.suites import DojoSuites
+from off_key_domain.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.metrics import DojoMetrics
+from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
+from off_key_domain.services.dojo.runs import DojoRuns
+from off_key_domain.services.dojo.suites import DojoSuites
 
 from ...providers import (
     get_dojo_benchmarks,

@@ -7,7 +7,7 @@ from threading import Thread
 import pytest
 from off_key_core.schemas.system import SystemConnection, SystemStream
 from off_key_core.utils.payload_decode import PayloadDecoder
-from off_key_tactic_middleware.services.catalogue.system_live_http import HttpSession
+from off_key_domain.services.catalogue.system_live_http import HttpSession
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC = importlib.util.spec_from_file_location(

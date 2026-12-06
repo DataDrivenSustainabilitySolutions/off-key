@@ -1114,12 +1114,15 @@ class DeploymentTests(unittest.TestCase):
         """Every key a first-party service receives is read by code it runs."""
         backend = ROOT.parent / "backend"
         sources = {
-            # The API serves the domain in process, so it runs the TACTIC package.
+            # The API and TACTIC both run the domain library.
             "api": [
                 backend / "services/api/gateway/src",
-                backend / "services/middleware/tactic/src",
+                backend / "libs/domain/src",
             ],
-            "tactic": [backend / "services/middleware/tactic/src"],
+            "tactic": [
+                backend / "services/middleware/tactic/src",
+                backend / "libs/domain/src",
+            ],
             "db-sync": [backend / "services/db/sync/src"],
             "dojo-worker": [backend / "services/mqtt/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],

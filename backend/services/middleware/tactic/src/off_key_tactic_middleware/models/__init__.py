@@ -1,1 +1,0 @@
-"""TACTIC Middleware Model Schemas."""

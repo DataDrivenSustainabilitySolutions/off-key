@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from off_key_tactic_middleware.services.orchestration import workload_identity
+from off_key_domain.services.orchestration import workload_identity
 
 
 @pytest.fixture

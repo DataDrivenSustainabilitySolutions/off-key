@@ -20,8 +20,8 @@ from off_key_core.db.pipelines import (
     PipelineRun,
     PipelineRunEvent,
 )
-from off_key_tactic_middleware.domain import ConflictError, NotFoundError
-from off_key_tactic_middleware.services.orchestration.ended_monitors import (
+from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.services.orchestration.ended_monitors import (
     EndedMonitors,
 )
 from sqlalchemy import func, select

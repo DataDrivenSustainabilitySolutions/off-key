@@ -3,10 +3,10 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from off_key_tactic_middleware.services.pipelines import (
+from off_key_domain.services.pipelines import (
     activation_transitions as transitions,
 )
-from off_key_tactic_middleware.services.pipelines.activation_transitions import (
+from off_key_domain.services.pipelines.activation_transitions import (
     Heartbeat,
     Transition,
 )

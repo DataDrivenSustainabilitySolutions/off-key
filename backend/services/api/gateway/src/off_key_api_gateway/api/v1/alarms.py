@@ -18,9 +18,9 @@ from off_key_core.schemas.alarms import (
     AlarmSelection,
 )
 from off_key_core.utils.mail import send_alarm_email
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.data import AlarmService
-from off_key_tactic_middleware.services.data.alarm_actions import AlarmActions
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.data import AlarmService
+from off_key_domain.services.data.alarm_actions import AlarmActions
 
 from ...providers import get_alarm_actions, get_alarm_service, get_system_service
 from ..errors import DomainErrorRoute

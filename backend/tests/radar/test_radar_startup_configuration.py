@@ -1,49 +1,84 @@
-"""RADAR configuration is loaded before construction and is fixed until restart."""
+"""A monitor runs the launch the pool writes to its standard input."""
 
+import io
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from off_key_core.config import bootstrap
+from off_key_core.schemas.radar_launch import RadarLimits
 from off_key_mqtt_radar import __main__ as entrypoint
-from off_key_mqtt_radar.config.config import clear_radar_settings_cache
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 from off_key_mqtt_radar.service import RadarService
 
-from tests.support.form_pipeline import set_pipeline_environment
+from tests.support.form_pipeline import form_monitor_launch
 
 
-@pytest.mark.asyncio
-async def test_custom_file_applies_on_startup_and_next_restart(tmp_path, monkeypatch):
-    config_file = tmp_path / "radar.env"
-    config_file.write_text("RADAR_LOG_POLL_SECONDS=1.5\n")
-    monkeypatch.setenv("RADAR_CONFIG_FILE", str(config_file))
-    monkeypatch.setenv("RADAR_LOG_POLL_SECONDS", "0.5")
-    set_pipeline_environment(monkeypatch)
+@pytest.fixture
+def quiet_bootstrap(monkeypatch):
     monkeypatch.setattr(bootstrap, "load_env", lambda: None)
     monkeypatch.setattr(bootstrap, "load_yaml_config", lambda _: None)
     monkeypatch.setattr(bootstrap, "log_startup_logging_configuration", lambda _: None)
+
+
+@pytest.mark.asyncio
+async def test_the_service_runs_the_launch_read_from_standard_input(
+    monkeypatch, quiet_bootstrap
+):
+    launch = form_monitor_launch(
+        service_id="monitor-7",
+        shadow=True,
+        silence_after_seconds={"sine": 60},
+        limits=RadarLimits(checkpoint_interval=500, db_batch_size=7),
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(launch.model_dump_json()))
     services = []
 
     def construct_service():
-        service = RadarService()
-        services.append(service)
+        services.append(RadarService())
         return SimpleNamespace(run=AsyncMock())
 
     monkeypatch.setattr(entrypoint, "get_radar_service", construct_service)
+
+    await entrypoint.main()
+
+    config = services[0].config
+    assert config.service_id == "monitor-7"
+    assert config.lifecycle_version == 1
+    assert config.shadow is True
+    assert config.silence_after_seconds == {"sine": 60}
+    assert (config.checkpoint_interval, config.db_batch_size) == (500, 7)
+    assert config.pipeline == launch.pipeline
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["DEBUG", "ERROR"])
+async def test_the_monitor_logs_at_the_level_its_launch_names(
+    monkeypatch, quiet_bootstrap, level
+):
+    launch = form_monitor_launch(limits=RadarLimits(log_level=level))
+    monkeypatch.setattr("sys.stdin", io.StringIO(launch.model_dump_json()))
+    monkeypatch.setattr(
+        entrypoint, "get_radar_service", lambda: SimpleNamespace(run=AsyncMock())
+    )
+    radar_logger = logging.getLogger(entrypoint.LOGGER)
+    previous = radar_logger.level
     try:
-        clear_radar_settings_cache()
-        clear_radar_runtime_settings_cache()
         await entrypoint.main()
-        assert services[0].config.log_poll_seconds == 1.5
-        config_file.write_text("RADAR_LOG_POLL_SECONDS=2.5\n")
-        assert services[0].config.log_poll_seconds == 1.5
-        # A new process begins with fresh settings caches.
-        clear_radar_settings_cache()
-        clear_radar_runtime_settings_cache()
-        await entrypoint.main()
-        assert services[1].config.log_poll_seconds == 2.5
-        assert services[0].config.log_poll_seconds == 1.5
+        assert radar_logger.level == logging.getLevelNamesMapping()[level]
     finally:
-        clear_radar_settings_cache()
-        clear_radar_runtime_settings_cache()
+        radar_logger.setLevel(previous)
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_launch_stops_the_service_before_it_starts(
+    monkeypatch, quiet_bootstrap
+):
+    monkeypatch.setattr("sys.stdin", io.StringIO('{"service_id": "monitor"}'))
+    construct = AsyncMock()
+    monkeypatch.setattr(entrypoint, "get_radar_service", construct)
+
+    with pytest.raises(RuntimeError, match="RADAR service configuration"):
+        await entrypoint.main()
+
+    construct.assert_not_called()

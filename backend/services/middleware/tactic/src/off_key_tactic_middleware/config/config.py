@@ -9,17 +9,16 @@ settings, and service-specific parameters.
 
 from enum import StrEnum
 from functools import cached_property, lru_cache
-from typing import Annotated, Any
+from typing import Any
 
 from off_key_core.config.resource_budget import (
     DEFAULT_RADAR_MAX_ACTIVE_MONITORS,
-    DEFAULT_RADAR_MEMORY_MB,
     MEBIBYTE,
     parse_memory_bytes,
 )
 from off_key_core.config.validation import Environment
+from off_key_core.schemas.radar_launch import LogLevel, RadarLimits
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -27,17 +26,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-
-
-def _log_level(value: str) -> str:
-    if value.upper() not in LOG_LEVELS:
-        raise ValueError(f"Log level must be one of: {list(LOG_LEVELS)}")
-    return value.upper()
-
-
-LogLevel = Annotated[str, AfterValidator(_log_level)]
 
 
 class RadarWorkloadLifecycle(StrEnum):
@@ -68,12 +56,9 @@ class PoolConfig(BaseModel):
         return parse_memory_bytes(self.memory_limit)
 
 
-class RadarDefaultsConfig(BaseModel):
-    """
-    Default configuration values for RADAR services.
-    """
+class RadarDefaultsConfig(RadarLimits):
+    """What TACTIC gives every monitor it launches, and how it reaches brokers."""
 
-    # Default MQTT Settings
     mqtt_broker_host: str = "localhost"
     mqtt_broker_port: int = Field(default=1883, ge=1, le=65535)
     mqtt_use_tls: bool = False
@@ -82,21 +67,11 @@ class RadarDefaultsConfig(BaseModel):
     mqtt_username: str = ""
     mqtt_qos: int = Field(default=0, ge=0, le=2)
 
-    # Default Performance Settings
-    memory_limit_mb: int = Field(default=DEFAULT_RADAR_MEMORY_MB, ge=128, le=16384)
-    checkpoint_interval: int = Field(default=10000, ge=100, le=100000)
-    max_queue_size: int = Field(default=256, gt=0, le=10000)
-
-    # Default Database Settings
-    db_write_enabled: bool = True
-    db_batch_size: int = Field(default=50, ge=1, le=1000)
-    db_batch_timeout: float = Field(default=2.0, ge=0.1, le=3600.0)
-
-    # Default Health Settings
-    health_check_interval: float = Field(default=30.0, ge=0.1, le=3600.0)
-    log_level: LogLevel = "INFO"
-
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    def limits(self) -> RadarLimits:
+        """The limits alone, as a launch carries them."""
+        return RadarLimits(
+            **{name: getattr(self, name) for name in RadarLimits.model_fields}
+        )
 
 
 class TacticConfig(BaseModel):

@@ -75,7 +75,11 @@ def _config(strategy="static_baseline"):
         )
     )
     return form_radar_config(
-        monitoring, ["telemetry/entity/x"], RadarConfig, checkpoint_interval=10
+        monitoring,
+        ["telemetry/entity/x"],
+        RadarConfig,
+        service_id="monitor",
+        checkpoint_interval=10,
     )
 
 
@@ -240,7 +244,6 @@ async def test_real_detector_restores_in_replacement_process(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setenv("SERVICE_ID", "monitor")
     from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 
     clear_radar_runtime_settings_cache()
@@ -331,7 +334,6 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
         )
     from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 
-    monkeypatch.setenv("SERVICE_ID", "monitor")
     clear_radar_runtime_settings_cache()
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
@@ -372,8 +374,8 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
             )
             await session.commit()
         monkeypatch.setattr(
-            "off_key_mqtt_radar.service.get_radar_settings",
-            lambda: type("Settings", (), {"config": config})(),
+            "off_key_mqtt_radar.service.get_radar_config",
+            lambda: config,
         )
         service = RadarService()
         service._checkpoint_codec = codec

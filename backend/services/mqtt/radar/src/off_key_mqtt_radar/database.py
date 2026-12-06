@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from .config.config import RadarConfig
-from .config.runtime import get_radar_checkpoint_settings, get_radar_database_settings
+from .config.runtime import get_radar_database_settings
 from .database_status import (
     FAIL_PIPELINE_RUN,
     FAIL_SERVICE_STATUS,
@@ -117,11 +117,7 @@ class DatabaseWriter:
     ):
         self.config = config
         self.managed_checkpoints = managed_checkpoints
-        self.service_id = (
-            service_id
-            if service_id is not None
-            else get_radar_checkpoint_settings().SERVICE_ID
-        )
+        self.service_id = service_id if service_id is not None else config.service_id
         self.projector = ResultProjector(self.service_id)
         self.total_rejected = 0
         # Session factory is created lazily to avoid requiring DB env vars

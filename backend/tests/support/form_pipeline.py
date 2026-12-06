@@ -8,6 +8,7 @@ from off_key_core.models.pipelines import (
 )
 from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
 from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
+from off_key_core.schemas.radar_launch import MonitorLaunch
 
 
 def form_pipeline(
@@ -121,7 +122,13 @@ def stored_run(launch: RadarStartConfig, service_id: str):
     )
 
 
-def set_pipeline_environment(monkeypatch, monitoring=None, topics=None):
-    """Give RadarSettings the pipeline TACTIC would launch."""
-    pipeline = form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"])
-    monkeypatch.setenv("RADAR_PIPELINE_CONFIG", pipeline.model_dump_json())
+def form_monitor_launch(
+    monitoring=None, topics=None, *, service_id="monitor", **fields
+) -> MonitorLaunch:
+    """The launch the pool would hand a monitor running this form pipeline."""
+    return MonitorLaunch(
+        service_id=service_id,
+        lifecycle_version=1,
+        pipeline=form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"]),
+        **fields,
+    )

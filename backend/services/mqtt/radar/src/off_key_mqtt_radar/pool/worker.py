@@ -17,12 +17,14 @@ cannot overwrite the first.
 """
 
 import asyncio
+import json
 import logging
 import os
 import signal
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -38,19 +40,29 @@ SIGKILL_EXIT_CODE = 128 + signal.SIGKILL
 MEMORY_HINT = "Killed by SIGKILL, usually for exceeding its memory limit"
 
 # A preflight job constructs a pipeline and touches nothing else, so it gets
-# only what a Python process needs: never the pool's database login or secrets.
+# only what a Python process needs and where the forecast service is (which it
+# names without connecting): never the pool's database login or secrets.
 PREFLIGHT_INHERITED = frozenset(
-    {"PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "VIRTUAL_ENV", "ENVIRONMENT"}
+    {
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "TMPDIR",
+        "VIRTUAL_ENV",
+        "ENVIRONMENT",
+        "FORECAST_API_URL",
+    }
 )
 
 
-def child_environment(kind: str, row_environment: dict) -> dict[str, str]:
+def child_environment(kind: str) -> dict[str, str]:
+    """The pool's own environment; a workload adds nothing to it."""
     inherited = os.environ.items()
     if kind == "preflight":
         inherited = ((k, v) for k, v in inherited if k in PREFLIGHT_INHERITED)
-    environment = dict(inherited)
-    environment.update({str(k): str(v) for k, v in row_environment.items()})
-    return environment
+    return dict(inherited)
 
 
 @dataclass(frozen=True)
@@ -133,7 +145,7 @@ _CLAIM = text("""
         updated_at = now()
     FROM candidate
     WHERE w.id = candidate.id
-    RETURNING w.id, w.kind, w.module, w.environment, w.memory_limit_bytes,
+    RETURNING w.id, w.kind, w.module, w.launch, w.memory_limit_bytes,
               w.restart, w.attempts, candidate.previous_state,
               candidate.previous_worker
 """).bindparams(bindparam("kinds", expanding=True))
@@ -370,16 +382,23 @@ class RadarPool:
                 )
 
     async def start(self, row) -> None:
-        environment = child_environment(row.kind, row.environment)
+        launch = row.launch if isinstance(row.launch, str) else json.dumps(row.launch)
         one_off = row.kind == "preflight"
         process = await asyncio.create_subprocess_exec(
             *self.command(row.module),
-            env=environment,
-            stdin=asyncio.subprocess.DEVNULL,
+            env=child_environment(row.kind),
+            # The child reads its launch from standard input, then nothing more.
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE if one_off else None,
             # A child gets signals from this worker only, never the terminal's.
             start_new_session=True,
         )
+        assert process.stdin is not None
+        process.stdin.write(launch.encode())
+        # A child that died at once reports through its exit code instead.
+        with suppress(BrokenPipeError, ConnectionResetError):
+            await process.stdin.drain()
+        process.stdin.close()
         child = Child(
             id=row.id,
             kind=row.kind,

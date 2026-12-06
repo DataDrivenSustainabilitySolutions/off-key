@@ -12,7 +12,6 @@ from off_key_core.utils.mqtt_topics import TopicMetadataExtractor
 from off_key_core.utils.numbers import finite_float
 from off_key_core.utils.timestamps import parse_utc_timestamp
 
-from .config.runtime import get_radar_checkpoint_settings
 from .forecast_records import normalize_issued_forecast
 from .models import (
     AnomalyResult,
@@ -228,13 +227,9 @@ class PreparedResult:
 
 
 class ResultProjector:
-    def __init__(self, service_id: str | None = None):
-        # Rows are scoped to one monitor; the worker's settings name it by default.
-        self.service_id = (
-            service_id
-            if service_id is not None
-            else get_radar_checkpoint_settings().SERVICE_ID
-        )
+    def __init__(self, service_id: str):
+        # Rows are scoped to one monitor.
+        self.service_id = service_id
         self.topic_extractor = TopicMetadataExtractor()
 
     def prepare(self, result: AnomalyResult) -> PreparedResult:

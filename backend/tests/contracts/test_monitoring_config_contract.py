@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_api_gateway.providers import get_form_monitor_starter
 from off_key_core.schemas.radar import MonitorSetup
-from off_key_mqtt_radar.config.config import RadarSettings
+from off_key_core.schemas.radar_launch import MonitorLaunch
+from off_key_mqtt_radar.config.config import radar_config
 from off_key_tactic_middleware.config.config import (
-    RadarRuntimeSettings,
     TacticSettings,
 )
-from off_key_tactic_middleware.services.orchestration import radar_environment
+from off_key_tactic_middleware.services.orchestration import radar_launch
 
 from tests.support.form_pipeline import form_launch
 from tests.support.gateway import gateway_app, member, returning
@@ -108,30 +108,16 @@ async def test_api_to_runtime_preserves_one_monitoring_config(monitoring, monkey
     config = setup.form(["telemetry/c1/L1", "telemetry/c1/L2"])
     launch = form_launch(**config.model_dump(mode="json"))
     monkeypatch.setattr(
-        radar_environment, "get_tactic_settings", lambda: TacticSettings(_env_file=None)
+        radar_launch, "get_tactic_settings", lambda: TacticSettings(_env_file=None)
     )
-    monkeypatch.setattr(
-        radar_environment,
-        "get_radar_runtime_settings",
-        lambda: RadarRuntimeSettings(
-            _env_file=None,
-            ENVIRONMENT="development",
-            POSTGRES_USER="test",
-            POSTGRES_PASSWORD="test",
-            POSTGRES_HOST="localhost",
-            POSTGRES_PORT=5432,
-            POSTGRES_DB="radar",
-            RADAR_CHECKPOINT_SECRET="monitoring-contract-test-key",
-        ),
+    monitor = radar_launch.build_monitor_launch(
+        service_id="test-service",
+        lifecycle_version=1,
+        collection_fingerprint="",
+        config=launch,
+        validate_params=False,
     )
-    environment = radar_environment.build_radar_environment(
-        service_id="test-service", config=launch, validate_params=False
-    )
-    for name in RadarSettings.model_fields:
-        monkeypatch.delenv(name, raising=False)
-    for name, value in environment.items():
-        monkeypatch.setenv(name, value)
-    runtime = RadarSettings(_env_file=None).config
+    runtime = radar_config(MonitorLaunch.model_validate_json(monitor.model_dump_json()))
 
     assert runtime.monitoring == launch.monitoring
     assert runtime.monitoring.strategy == config.monitoring.strategy
@@ -142,13 +128,3 @@ async def test_api_to_runtime_preserves_one_monitoring_config(monitoring, monkey
     assert runtime.sensor_key_strategy == "full_hierarchy"
     assert runtime.timing() == config.performance_config.timing()
     assert (runtime.hold_intervals, runtime.minimum_hold_seconds) == (4.0, 12.0)
-    assert (
-        not {
-            "RADAR_MONITORING_STRATEGY",
-            "RADAR_MODEL_TYPE",
-            "RADAR_MODEL_PARAMS",
-            "RADAR_STATIC_BASELINE_CONFIG",
-            "RADAR_ADAPTIVE_STREAM_CONFIG",
-        }
-        & environment.keys()
-    )

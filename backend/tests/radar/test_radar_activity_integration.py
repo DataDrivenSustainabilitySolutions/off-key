@@ -34,17 +34,15 @@ async def test_real_monitor_reports_stale_peer_and_total_silence_and_recovers(
         tiny_adaptive_monitoring(),
         ["telemetry/activity/a", "telemetry/activity/b"],
         RadarConfig,
+        service_id="activity-monitor",
         db_write_enabled=False,
         memory_limit_mb=2048,
         minimum_hold_seconds=0.3,
         health_check_interval=0.05,
         log_poll_seconds=0.01,
     )
-    monkeypatch.setenv("SERVICE_ID", "activity-monitor")
     clear_radar_runtime_settings_cache()
-    monkeypatch.setattr(
-        service_module, "get_radar_settings", lambda: SimpleNamespace(config=config)
-    )
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
     monitor = RadarService()
 
     async def publish(sensor, value):

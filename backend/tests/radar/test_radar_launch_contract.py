@@ -1,52 +1,36 @@
-"""Pin the TACTIC-to-RADAR environment so refactors cannot drift it.
+"""Pin the TACTIC-to-RADAR launch so refactors cannot drift it.
 
-The emitted dict is the input to ``build_radar_config_fingerprint``, which is
-persisted per service and in workload labels. Any change to a key or to its
-string formatting makes running monitors look reconfigured.
+TACTIC writes a ``MonitorLaunch`` into the workload row and RADAR validates the
+same model from its standard input. Its fingerprint is persisted per monitor and
+in workload labels, so a change to what it covers makes running monitors look
+reconfigured.
 """
 
-import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from off_key_core.schemas.radar import RadarStartConfig
-from off_key_mqtt_radar.admission import RadarAdmissionSettings
-from off_key_mqtt_radar.config.config import RadarSettings
-from off_key_mqtt_radar.config.runtime import (
-    RadarCheckpointSettings,
-    RadarDatabaseSettings,
-    RadarRuntimeFileSettings,
+from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
+from off_key_mqtt_radar.config.config import (
+    PIPELINE_HEARTBEAT_INTERVAL_CAP,
+    RadarConfig,
+    radar_config,
 )
-from off_key_mqtt_radar.forecasting import ForecastClientSettings
-from off_key_mqtt_radar.preflight import PreflightSettings
 from off_key_tactic_middleware.config.config import RadarDefaultsConfig, TacticSettings
-from off_key_tactic_middleware.services.orchestration.radar_environment import (
-    build_radar_config_fingerprint,
-    build_radar_environment,
+from off_key_tactic_middleware.services.orchestration.radar_launch import (
+    build_monitor_launch,
 )
-from pydantic import SecretStr
 
 from tests.support.form_pipeline import form_launch
 from tests.support.pipelines import minimal_static_execution
 
-MODULE = "off_key_tactic_middleware.services.orchestration.radar_environment"
-RADAR_SETTINGS = (
-    RadarSettings,
-    RadarDatabaseSettings,
-    RadarCheckpointSettings,
-    RadarRuntimeFileSettings,
-    RadarAdmissionSettings,
-    PreflightSettings,
-    ForecastClientSettings,
-)
-# TACTIC-private keys travelling in the same dict.
-NOT_READ_BY_RADAR = {"RADAR_RUNTIME_IMAGE", "RADAR_COLLECTION_FINGERPRINT"}
+MODULE = "off_key_tactic_middleware.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
-    "static": "aa2f615654d2cc7f2db415de95641b81dda154cb392b7f5b46971a191c67bacf",
+    "static": "57def2415e9767de1f81351826888b084985eb2349bf73452a03e53efa77c172",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "592cce02f8997d0b2f26f11e3b9f3b35fdc444ace6e47cd6eb7b6f0c2c3c86b7",
-    "pipeline": "51233dfc75cedcb7e5c6b2fc7b00030ab0499568f9b952d2298ddff27c19eedf",
+    "adaptive": "219bc914bcafff4ccc75c412047d2a4c52eab784f59bd14452f1762fa24ed343",
+    "pipeline": "5c2a11744038189edc5f636e1bbeffe26931a9b6be4f7eec386bdfd24eb35739",
 }
 
 
@@ -98,108 +82,87 @@ CONFIGS = {
 }
 
 
-def _environment(config, forecast_api_url=""):
+def _launch(config, *, service_id="svc-golden", lifecycle_version=1):
     settings = SimpleNamespace(
-        config=SimpleNamespace(
-            radar_defaults=RadarDefaultsConfig(), forecast_api_url=forecast_api_url
-        )
+        config=SimpleNamespace(radar_defaults=RadarDefaultsConfig())
     )
-    runtime = SimpleNamespace(
-        ENVIRONMENT="development",
-        radar_database_url="postgresql+asyncpg://radar:secret@postgres/radar",
-        RADAR_CHECKPOINT_SECRET=SecretStr("golden-checkpoint-secret"),
-    )
-    with (
-        patch(f"{MODULE}.get_tactic_settings", return_value=settings),
-        patch(f"{MODULE}.get_radar_runtime_settings", return_value=runtime),
-    ):
-        return build_radar_environment(
-            service_id="svc-golden", config=config, validate_params=False
+    with patch(f"{MODULE}.get_tactic_settings", return_value=settings):
+        return build_monitor_launch(
+            service_id=service_id,
+            lifecycle_version=lifecycle_version,
+            collection_fingerprint="collection",
+            config=config,
+            validate_params=False,
         )
 
 
 @pytest.mark.parametrize("name", CONFIGS)
-def test_every_emitted_key_is_read_by_radar(name):
-    environment = _environment(CONFIGS[name](), "http://forecast:8020")
-    assert environment["FORECAST_API_URL"] == "http://forecast:8020"
-    environment["RADAR_COLLECTION_FINGERPRINT"] = "collection"
-    environment["RADAR_LIFECYCLE_VERSION"] = "1"
-    radar_fields = set().union(*(model.model_fields for model in RADAR_SETTINGS))
+def test_radar_runs_exactly_what_tactic_launched(name):
+    config = CONFIGS[name]().model_copy(update={"shadow": True})
+    launch = _launch(config)
 
-    assert not set(environment) - radar_fields - NOT_READ_BY_RADAR
+    # The pool hands the row's JSON to the child unchanged.
+    runtime = radar_config(MonitorLaunch.model_validate_json(launch.model_dump_json()))
+
+    assert (runtime.service_id, runtime.lifecycle_version) == ("svc-golden", 1)
+    assert runtime.pipeline == config.pipeline
+    assert runtime.shadow is True
+    assert runtime.timing() == config.performance_config.timing()
+    assert runtime.sensor_key_strategy == config.performance_config.sensor_key_strategy
+    limits = RadarDefaultsConfig().limits().model_dump()
+    # Pipeline workers report at least this often, whatever the default.
+    limits["health_check_interval"] = min(
+        limits["health_check_interval"], PIPELINE_HEARTBEAT_INTERVAL_CAP
+    )
+    for name, value in limits.items():
+        assert getattr(runtime, name) == value, name
 
 
-def test_tactic_defaults_match_radar_defaults():
-    radar_fields = RadarSettings.model_fields
+def test_limits_are_declared_once():
+    """TACTIC's settings, its defaults and RADAR's runtime share one default."""
     tactic_fields = TacticSettings.model_fields
-    for name, field in RadarDefaultsConfig.model_fields.items():
-        if name.startswith("mqtt_"):
-            continue  # The collection endpoint's broker; monitors have none.
+    for name, field in RadarLimits.model_fields.items():
         assert tactic_fields[f"TACTIC_RADAR_DEFAULT_{name.upper()}"].default == (
             field.default
         ), name
-        assert radar_fields[f"RADAR_{name.upper()}"].default == field.default, name
+        assert RadarConfig.model_fields[name].default == field.default, name
+
+
+def test_a_launch_names_only_what_the_child_reads():
+    """Anything the child does not read would be a setting nobody applies."""
+    read = set(RadarConfig.model_fields) | {"kind", "performance", "limits"}
+    # TACTIC's own: which pool runs it, and what the bound readings were.
+    read |= {"runtime_image", "collection_fingerprint"}
+
+    assert not set(MonitorLaunch.model_fields) - read
+    assert not set(RadarLimits.model_fields) - set(RadarConfig.model_fields)
 
 
 @pytest.mark.parametrize("name", CONFIGS)
-def test_environment_fingerprint_is_unchanged(name):
-    environment = _environment(CONFIGS[name]())
+def test_launch_fingerprint_is_unchanged(name):
+    launch = _launch(CONFIGS[name]())
 
-    assert build_radar_config_fingerprint(environment) == GOLDEN_FINGERPRINTS[name], (
-        "The RADAR environment changed. Running monitors would look reconfigured: "
-        + json.dumps(environment, sort_keys=True, indent=1)
+    assert launch.fingerprint() == GOLDEN_FINGERPRINTS[name], (
+        "The RADAR launch changed. Running monitors would look reconfigured: "
+        + launch.model_dump_json(indent=1)
     )
 
 
 @pytest.mark.parametrize("name", CONFIGS)
-def test_the_forecast_service_address_is_not_part_of_the_fingerprint(name):
-    """A deployment that gains a forecast service does not reconfigure monitors."""
-    without = _environment(CONFIGS[name]())
-    served = _environment(CONFIGS[name](), "http://forecast:8020")
-
-    assert "FORECAST_API_URL" not in without
-    assert served == without | {"FORECAST_API_URL": "http://forecast:8020"}
-    assert build_radar_config_fingerprint(served) == GOLDEN_FINGERPRINTS[name]
-    # The token is a Swarm secret of the worker, never part of its environment.
-    assert "FORECAST_API_TOKEN" not in served
-
-
-@pytest.mark.parametrize("name", CONFIGS)
-def test_only_a_shadow_run_carries_its_flag(name, monkeypatch):
-    """Shadow runs arrived without reconfiguring the monitors that raise alarms."""
-    live = _environment(CONFIGS[name]())
-    shadow = _environment(CONFIGS[name]().model_copy(update={"shadow": True}))
-
-    assert "RADAR_SHADOW" not in live
-    assert shadow == live | {"RADAR_SHADOW": "true"}
-    # Taking a monitor live is a change of its configuration.
-    assert build_radar_config_fingerprint(shadow) != GOLDEN_FINGERPRINTS[name]
-    for environment, expected in ((live, False), (shadow, True)):
-        for key in RadarSettings.model_fields:
-            monkeypatch.delenv(key, raising=False)
-        for key, value in environment.items():
-            monkeypatch.setenv(key, value)
-        assert RadarSettings(_env_file=None).config.shadow is expected
-
-
-@pytest.mark.parametrize("name", CONFIGS)
-def test_only_a_catalogue_silence_limit_adds_its_key(name, monkeypatch):
-    """Silence limits arrived without reconfiguring monitors that set none."""
+def test_the_fingerprint_covers_behaviour_not_identity(name):
     config = CONFIGS[name]()
-    plain = _environment(config)
-    key = config.pipeline.bindings[0].input_key
-    limited = _environment(
-        config.model_copy(update={"silence_after_seconds": {key: 3600}})
+    launch = _launch(config)
+
+    assert _launch(config, service_id="other", lifecycle_version=7).fingerprint() == (
+        launch.fingerprint()
     )
-    assert "RADAR_SILENCE_AFTER" not in plain
-    assert limited == plain | {"RADAR_SILENCE_AFTER": json.dumps({key: 3600})}
-    for environment, expected in ((plain, {}), (limited, {key: 3600.0})):
-        for setting in RadarSettings.model_fields:
-            monkeypatch.delenv(setting, raising=False)
-        for setting, value in environment.items():
-            monkeypatch.setenv(setting, value)
-        loaded = RadarSettings(_env_file=None).config
-        assert loaded.silence_after_seconds == expected
+    # Taking a monitor live is a change of its configuration, and so is a
+    # catalogue silence limit.
+    shadow = _launch(config.model_copy(update={"shadow": True}))
+    key = config.pipeline.bindings[0].input_key
+    silenced = _launch(config.model_copy(update={"silence_after_seconds": {key: 60}}))
+    fingerprints = {launch.fingerprint(), shadow.fingerprint(), silenced.fingerprint()}
+    assert len(fingerprints) == 3
 
 
 def test_a_silence_limit_names_a_bound_input():

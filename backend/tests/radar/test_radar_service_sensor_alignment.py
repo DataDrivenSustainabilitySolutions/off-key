@@ -30,7 +30,7 @@ def test_radar_service_enables_alignment_for_explicit_sensor_topics(monkeypatch)
             ]
         )
     )
-    monkeypatch.setattr(service_module, "get_radar_settings", lambda: settings)
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: settings.config)
 
     radar_service = RadarService()
 
@@ -39,7 +39,7 @@ def test_radar_service_enables_alignment_for_explicit_sensor_topics(monkeypatch)
 
 def test_radar_service_disables_alignment_for_wildcard_subscription(monkeypatch):
     settings = SimpleNamespace(config=_build_radar_config(["telemetry/+/#"]))
-    monkeypatch.setattr(service_module, "get_radar_settings", lambda: settings)
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: settings.config)
 
     radar_service = RadarService()
 

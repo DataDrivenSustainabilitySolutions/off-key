@@ -2,37 +2,18 @@
 Configuration for the RADAR monitor runtime
 """
 
-from functools import lru_cache
-from pathlib import Path
+from typing import TextIO
 
-from dotenv import load_dotenv
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
-from off_key_core.config.validation import SECRETS_DIR, Environment
 from off_key_core.models.pipelines import derive_monitoring_config
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
 from off_key_core.schemas.radar import (
     MonitoringConfig,
     PerformanceConfig,
 )
-from off_key_core.utils.mqtt_topics import (
-    normalize_sensor_key_strategy,
-    normalize_static_monitoring_topics,
-)
+from off_key_core.schemas.radar_launch import MonitorLaunch
+from off_key_core.utils.mqtt_topics import normalize_static_monitoring_topics
 from pydantic import ConfigDict, Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-
-def load_configuration(custom_config_file: str | None = None):
-    """Load configuration from environment and optional custom file"""
-    # Load custom configuration file if specified
-    if custom_config_file:
-        config_path = Path(custom_config_file)
-        if config_path.exists():
-            load_dotenv(config_path, override=True)
-            return str(config_path.resolve())
-
-    return None
-
 
 # Pipeline workers report at least this often; TACTIC's activation heartbeat
 # window must stay above it.
@@ -99,6 +80,10 @@ class RadarConfig(AnomalyDetectionConfig):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    service_id: str = Field(default="default", min_length=1)
+    # The monitor row's generation; None for a run outside the pool.
+    lifecycle_version: int | None = Field(default=None, ge=1)
+
     # The accepted telemetry topics of the pipeline's bindings; each names one
     # stored stream the monitor reads from the telemetry log.
     subscription_topics: list[str] = Field(
@@ -133,123 +118,37 @@ class RadarConfig(AnomalyDetectionConfig):
         return normalize_static_monitoring_topics(value)
 
 
-class RadarSettings(BaseSettings):
-    """Environment-based settings for RADAR service"""
-
-    # Configuration Management
-    ENVIRONMENT: Environment = "development"
-
-    # Topics
-    RADAR_SUBSCRIPTION_TOPICS: str = "telemetry/charger-sim-1/sine"  # Comma-separated
-    RADAR_SENSOR_KEY_STRATEGY: str = "full_hierarchy"
-    # MonitorTiming: how long each reading's last value stays usable.
-    RADAR_HOLD_INTERVALS: float = 3.0
-    RADAR_MINIMUM_HOLD_SECONDS: float = 30.0
-    RADAR_FUTURE_TOLERANCE_SECONDS: float = 5.0
-
-    # Database
-    RADAR_DB_WRITE_ENABLED: bool = True
-    RADAR_DB_BATCH_SIZE: int = 50
-    RADAR_DB_BATCH_TIMEOUT: float = 2.0
-
-    # The bound pipeline; TACTIC also passes the strategy settings it derives.
-    RADAR_MONITORING_CONFIG: MonitoringConfig | None = None
-    RADAR_PIPELINE_CONFIG: PipelineExecutionConfig
-    # TACTIC sets it for a shadow run only: every alarm is kept back as muted.
-    RADAR_SHADOW: bool = False
-    # TACTIC sets it only when a bound reading's catalogue entry names its
-    # longest expected quiet: {input key: seconds}.
-    RADAR_SILENCE_AFTER: dict[str, float] = Field(default_factory=dict)
-
-    # Telemetry log reads
-    RADAR_LOG_POLL_SECONDS: float = Field(default=0.5, gt=0, le=30)
-    RADAR_LOG_BATCH_SIZE: int = Field(default=500, gt=0, le=10000)
-
-    # Performance
-    RADAR_MAX_QUEUE_SIZE: int = Field(default=256, gt=0, le=10000)
-    RADAR_MEMORY_LIMIT_MB: int = Field(
-        default=DEFAULT_RADAR_MEMORY_MB, ge=128, le=16384
-    )
-    RADAR_CHECKPOINT_INTERVAL: int = 10000
-
-    # Monitoring
-    RADAR_HEALTH_CHECK_INTERVAL: float = 30.0
-    RADAR_LOG_LEVEL: str = "INFO"
-
-    model_config = SettingsConfigDict(
-        case_sensitive=True,
-        extra="ignore",
-        secrets_dir=SECRETS_DIR,
+def radar_config(launch: MonitorLaunch) -> RadarConfig:
+    """The runtime configuration of one monitor launch."""
+    return RadarConfig(
+        service_id=launch.service_id,
+        lifecycle_version=launch.lifecycle_version,
+        pipeline=launch.pipeline,
+        shadow=launch.shadow,
+        silence_after_seconds=launch.silence_after_seconds,
+        **launch.performance.model_dump(),
+        **launch.limits.model_dump(),
     )
 
-    @field_validator("RADAR_SUBSCRIPTION_TOPICS")
-    @classmethod
-    def validate_topics(cls, v: str) -> str:
-        """Validate subscription topics format"""
-        if not v:
-            raise ValueError("At least one subscription topic is required")
-        return v
 
-    @field_validator("RADAR_SENSOR_KEY_STRATEGY")
-    @classmethod
-    def validate_sensor_key_strategy(cls, value: str) -> str:
-        """Validate sensor key strategy from environment."""
-        return normalize_sensor_key_strategy(value, "RADAR_SENSOR_KEY_STRATEGY")
-
-    @property
-    def config(self) -> RadarConfig:
-        """The monitor configuration these settings describe."""
-
-        # Parse topics
-        topics = normalize_static_monitoring_topics(
-            [
-                topic.strip()
-                for topic in self.RADAR_SUBSCRIPTION_TOPICS.split(",")
-                if topic.strip()
-            ]
-        )
-
-        pipeline = self.RADAR_PIPELINE_CONFIG
-        monitoring = derive_monitoring_config(pipeline.definition)
-        if self.RADAR_MONITORING_CONFIG not in (None, monitoring):
-            raise ValueError("Runtime monitoring conflicts with pipeline")
-        expected_topics = sorted(item.accepted_topic for item in pipeline.bindings)
-        if (
-            "RADAR_SUBSCRIPTION_TOPICS" in self.model_fields_set
-            and sorted(topics) != expected_topics
-        ):
-            raise ValueError("Runtime subscriptions conflict with pipeline bindings")
-        topics = expected_topics
-
-        return RadarConfig(
-            subscription_topics=topics,
-            sensor_key_strategy=self.RADAR_SENSOR_KEY_STRATEGY,
-            hold_intervals=self.RADAR_HOLD_INTERVALS,
-            minimum_hold_seconds=self.RADAR_MINIMUM_HOLD_SECONDS,
-            future_tolerance_seconds=self.RADAR_FUTURE_TOLERANCE_SECONDS,
-            db_write_enabled=self.RADAR_DB_WRITE_ENABLED,
-            db_batch_size=self.RADAR_DB_BATCH_SIZE,
-            db_batch_timeout=self.RADAR_DB_BATCH_TIMEOUT,
-            health_check_interval=self.RADAR_HEALTH_CHECK_INTERVAL,
-            log_level=self.RADAR_LOG_LEVEL,
-            memory_limit_mb=self.RADAR_MEMORY_LIMIT_MB,
-            monitoring=monitoring,
-            pipeline=pipeline,
-            shadow=self.RADAR_SHADOW,
-            silence_after_seconds=self.RADAR_SILENCE_AFTER,
-            max_queue_size=self.RADAR_MAX_QUEUE_SIZE,
-            log_poll_seconds=self.RADAR_LOG_POLL_SECONDS,
-            log_batch_size=self.RADAR_LOG_BATCH_SIZE,
-            checkpoint_interval=self.RADAR_CHECKPOINT_INTERVAL,
-        )
+_current: RadarConfig | None = None
 
 
-@lru_cache(maxsize=1)
-def get_radar_settings() -> RadarSettings:
-    """Return cached RADAR settings instance."""
-    return RadarSettings()
+def read_radar_launch(stream: TextIO) -> RadarConfig:
+    """Read this process's launch, once, from the stream the pool wrote it to."""
+    global _current
+    _current = radar_config(MonitorLaunch.model_validate_json(stream.read()))
+    return _current
 
 
-def clear_radar_settings_cache() -> None:
-    """Clear cached RADAR settings (useful for tests and config reloads)."""
-    get_radar_settings.cache_clear()
+def use_radar_config(config: RadarConfig | None) -> None:
+    """Set the configuration this process runs; tests run several in turn."""
+    global _current
+    _current = config
+
+
+def get_radar_config() -> RadarConfig:
+    """The configuration of the monitor this process runs."""
+    if _current is None:
+        raise RuntimeError("This process has not read a monitor launch")
+    return _current

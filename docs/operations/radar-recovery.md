@@ -2,8 +2,8 @@
 
 Each RADAR worker stores one signed recovery snapshot in
 `radar_runtime_checkpoints`, owned by its `services` row and deleted when that
-monitor is deleted. A worker started with `RADAR_DB_WRITE_ENABLED=false` keeps no
-snapshot and starts fresh.
+monitor is deleted. A worker whose launch sets `limits.db_write_enabled` to false
+keeps no snapshot and starts fresh.
 
 A managed snapshot contains the detector, cumulative processing counters and
 versioned coverage history. Its signature binds the service ID, monitoring and
@@ -24,8 +24,7 @@ collection worker appends each accepted reading to `telemetry`, and each row tak
 the next `log_seq` under one transaction lock, so positions become visible in
 order: once a monitor has read a position, no smaller one can still appear. The
 monitor reads the rows of its own readings after the position it last processed,
-`RADAR_LOG_BATCH_SIZE` at a time, and polls every `RADAR_LOG_POLL_SECONDS` once it
-has caught up. A failed read is retried with backoff up to 30 seconds and reports
+500 rows at a time, and polls every half second once it has caught up. A failed read is retried with backoff up to 30 seconds and reports
 the monitor unhealthy until a read succeeds. Nothing is dropped for being slow.
 
 The worker checkpoints before it reads the log, at detector phase changes, after

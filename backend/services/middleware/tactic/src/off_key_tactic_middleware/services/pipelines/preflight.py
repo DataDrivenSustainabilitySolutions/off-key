@@ -11,6 +11,7 @@ import json
 
 from off_key_core.models.pipelines import pipeline_catalog_id
 from off_key_core.schemas.pipelines import PipelineIssue
+from off_key_core.schemas.radar_launch import PreflightLaunch
 
 from ...config.config import get_tactic_settings
 from ..orchestration.radar_workloads import PREFLIGHT_MODULE, Workload
@@ -64,20 +65,14 @@ class PipelinePreflight:
 
     async def _ensure(self, activation_id, execution, image) -> Workload:
         settings = get_tactic_settings().config
-        environment = {
-            "RADAR_PIPELINE_CONFIG": execution.model_dump_json(),
-            "RADAR_MEMORY_LIMIT_MB": str(settings.radar_defaults.memory_limit_mb),
-        }
-        if settings.forecast_api_url:
-            # A pretrained forecaster step is rejected where no service is named.
-            # Preflight names it without connecting.
-            environment["FORECAST_API_URL"] = settings.forecast_api_url
         return await self.workloads.submit(
             name=preflight_workload_name(activation_id),
-            kind="preflight",
             module=PREFLIGHT_MODULE,
             runtime=image,
-            environment=environment,
+            launch=PreflightLaunch(
+                pipeline=execution,
+                memory_limit_mb=settings.radar_defaults.memory_limit_mb,
+            ),
             labels=preflight_identity_labels(activation_id),
             restart=False,
         )

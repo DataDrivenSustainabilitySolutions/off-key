@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.workloads import RadarWorkload
+from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_mqtt_radar.pool.settings import RadarPoolSettings
 from off_key_tactic_middleware.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
@@ -19,6 +20,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from tests.support.form_pipeline import form_monitor_launch, form_pipeline
 from tests.support.radar_pool import RUNTIME, eventually, running_pool
 
 
@@ -42,13 +44,18 @@ def quick_controller(monkeypatch):
     monkeypatch.setenv("TACTIC_POOL_MEMORY_LIMIT", "512m")
 
 
+def launch_of(kind, name):
+    if kind == "preflight":
+        return PreflightLaunch(pipeline=form_pipeline())
+    return form_monitor_launch(service_id=name)
+
+
 async def submit(manager, name="radar-one", *, kind="monitor", restart=True, **spec):
     return await manager.submit(
         name=name,
-        kind=kind,
         module=spec.pop("module", "off_key_mqtt_radar"),
         runtime=spec.pop("runtime", RUNTIME),
-        environment=spec.pop("environment", {"SERVICE_ID": name}),
+        launch=spec.pop("launch", None) or launch_of(kind, name),
         labels=spec.pop("labels", {"radar_service_id": name}),
         restart=restart,
     )
@@ -88,9 +95,9 @@ async def test_a_retried_submit_finds_the_row_an_earlier_attempt_made(pool_datab
     _, sessions = pool_database
     manager = RadarWorkloadManager(sessions)
     first = await submit(manager)
-    second = await submit(manager, environment={"SERVICE_ID": "other"})
+    second = await submit(manager, launch=form_monitor_launch(service_id="other"))
     assert second.id == first.id
-    assert second.environment == {"SERVICE_ID": "radar-one"}
+    assert second.launch["service_id"] == "radar-one"
 
 
 @pytest.mark.asyncio
@@ -190,27 +197,25 @@ async def test_a_one_off_job_reports_its_output_and_is_never_restarted(
 async def test_a_preflight_job_never_sees_the_pools_credentials(
     pool_database, monkeypatch
 ):
-    """Monitors inherit the replica's login; a preflight job gets only its row."""
+    """Monitors inherit the replica's login; a preflight job gets its launch and
+    where the forecast service is, never the login."""
     engine, sessions = pool_database
     manager = RadarWorkloadManager(sessions)
     monkeypatch.setenv("POSTGRES_PASSWORD", "pool-secret")
+    monkeypatch.setenv("FORECAST_API_URL", "http://forecast:8020")
     code = (
-        "import json, os; print(json.dumps({k: os.environ.get(k) for k in "
-        "('POSTGRES_PASSWORD', 'RADAR_PIPELINE_CONFIG')}))"
+        "import json, os, sys; launch = json.load(sys.stdin); "
+        "print(json.dumps({'kind': launch['kind'], **{k: os.environ.get(k) for k in "
+        "('POSTGRES_PASSWORD', 'FORECAST_API_URL')}}))"
     )
     async with running_pool(engine, code=code):
-        job = await submit(
-            manager,
-            "job",
-            kind="preflight",
-            restart=False,
-            environment={"RADAR_PIPELINE_CONFIG": "{}"},
-        )
+        job = await submit(manager, "job", kind="preflight", restart=False)
         finished = await state_of(sessions, job.id, "complete")
 
     assert json.loads(finished.output.splitlines()[-1]) == {
+        "kind": "preflight",
         "POSTGRES_PASSWORD": None,
-        "RADAR_PIPELINE_CONFIG": "{}",
+        "FORECAST_API_URL": "http://forecast:8020",
     }
 
 

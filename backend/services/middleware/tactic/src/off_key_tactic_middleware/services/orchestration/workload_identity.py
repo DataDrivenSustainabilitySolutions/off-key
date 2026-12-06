@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .radar_environment import build_radar_config_fingerprint
+from off_key_core.schemas.radar_launch import MonitorLaunch
 
 
 def radar_workload_name(service_id: str) -> str:
@@ -13,14 +13,14 @@ def preflight_workload_name(activation_id: str) -> str:
     return f"radar-preflight-{activation_id}"
 
 
-def radar_identity_labels(service_id: str, environment: dict[str, str]) -> dict:
+def radar_identity_labels(launch: MonitorLaunch) -> dict:
     """Labels that tie a RADAR workload to one persisted monitor generation."""
     return {
         "managed_by": "tactic",
         "service_type": "radar",
-        "radar_service_id": service_id,
-        "radar_lifecycle_version": environment["RADAR_LIFECYCLE_VERSION"],
-        "radar_config_fingerprint": build_radar_config_fingerprint(environment),
+        "radar_service_id": launch.service_id,
+        "radar_lifecycle_version": str(launch.lifecycle_version),
+        "radar_config_fingerprint": launch.fingerprint(),
     }
 
 

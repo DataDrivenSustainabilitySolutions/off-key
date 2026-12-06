@@ -1108,9 +1108,8 @@ constant, use the latest observation time among the readings of the aligned
 vector.
 
 Set `performance_config.hold_intervals`, `minimum_hold_seconds` and
-`future_tolerance_seconds` in the monitor API configuration; standalone workers
-expose them as `RADAR_HOLD_INTERVALS`, `RADAR_MINIMUM_HOLD_SECONDS` and
-`RADAR_FUTURE_TOLERANCE_SECONDS`. Keep source and worker clocks synchronized.
+`future_tolerance_seconds` in the monitor API configuration; the monitor's
+launch carries them to the worker. Keep source and worker clocks synchronized.
 These settings form part of the checkpoint compatibility signature; a changed
 alignment contract requires a new monitor baseline.
 

@@ -1,46 +1,43 @@
-"""
-RADAR Service Main Entry Point
+"""RADAR monitor entry point: run the monitor launch read from standard input.
 
-MQTT Real-Time Anomaly Detector for Analysis and Reporting
+The RADAR pool starts this module as a child process and writes the workload's
+launch (``MonitorLaunch`` as JSON) to its standard input.
 """
 
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
 from off_key_core.config.bootstrap import start_service
 from off_key_core.config.logs import bind_log_context, logger
 
-from .config.config import get_radar_settings, load_configuration
-from .config.runtime import (
-    get_radar_checkpoint_settings,
-    get_radar_runtime_file_settings,
-)
+from .config.config import get_radar_config, read_radar_launch
 from .service import get_radar_service
+
+LOGGER = "off_key_mqtt_radar"
+
+
+def use_launch_log_level(level: str) -> None:
+    """Log at the level the launch names, whatever the pool's default is."""
+    logging.getLogger(LOGGER).setLevel(level)
 
 
 async def main():
     """Main entry point for RADAR service"""
-    # The optional config file loads before logging, so it may set log levels.
-    config_file = start_service(
+    # The launch is validated after logging is configured, so a malformed one
+    # is reported through the structured logger.
+    start_service(
         "mqtt-radar",
         Path(__file__).parent / "config" / "logging.yaml",
-        [("radar", lambda: get_radar_settings().config)],
+        [("radar", lambda: read_radar_launch(sys.stdin))],
         context="RADAR service configuration",
-        after_env=lambda: load_configuration(
-            get_radar_runtime_file_settings().RADAR_CONFIG_FILE
-        ),
     )
-    if config_file:
-        logger.info(
-            "event=radar.config_file_loaded path=%s changes_require_restart=true",
-            config_file,
-        )
-
-    cfg = get_radar_settings().config
+    cfg = get_radar_config()
+    use_launch_log_level(cfg.log_level)
     # Every later line names its run, so one filter finds a run's whole log.
     bind_log_context(
-        service_id=get_radar_checkpoint_settings().SERVICE_ID,
+        service_id=cfg.service_id,
         run_id=cfg.pipeline.run_id,
         revision_id=cfg.pipeline.revision_id,
     )
@@ -56,7 +53,6 @@ async def main():
     )
 
     try:
-        # Get service instance and run
         radar_service = get_radar_service()
         await radar_service.run()
 

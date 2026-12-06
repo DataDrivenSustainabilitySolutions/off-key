@@ -54,6 +54,9 @@ APPLIED_CHECKSUMS = {
     "015_block_authors.sql": (
         "f6423264dcc825f660fa1bf25271318979f7d696467555e58953f5304ede17c5"
     ),
+    "016_typed_workload_launch.sql": (
+        "ac3094794e79abc0f66ed10aaf27f15979351e696f6e820d53d39fa290f18dc1"
+    ),
 }
 
 

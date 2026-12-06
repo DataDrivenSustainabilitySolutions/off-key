@@ -1,19 +1,19 @@
 """Integration-style tests for the static monitoring start contract."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from off_key_api_gateway.providers import get_form_monitor_starter
+from off_key_core.models.pipelines import derive_monitoring_config
 from off_key_core.schemas.radar import MonitorSetup
 from off_key_core.schemas.radar import (
     PerformanceConfig as GatewayPerformanceConfig,
 )
 from off_key_tactic_middleware.config.config import TacticSettings
-from off_key_tactic_middleware.services.orchestration.radar_environment import (
-    build_radar_environment,
+from off_key_tactic_middleware.services.orchestration.radar_launch import (
+    build_monitor_launch,
 )
 from off_key_tactic_middleware.services.orchestration.radar_status import (
     derive_operational_status,
@@ -184,20 +184,29 @@ def _validator(monkeypatch, validated_params=None):
         return_value=validated_params or {"n_estimators": 100, "contamination": 0.1}
     )
     monkeypatch.setattr(
-        "off_key_tactic_middleware.services.orchestration.radar_environment."
+        "off_key_tactic_middleware.services.orchestration.radar_launch."
         "validate_model_params",
         validator,
     )
     return validator
 
 
-def test_tactic_builds_static_environment(monkeypatch):
+def _launch(service_id, config):
+    return build_monitor_launch(
+        service_id=service_id,
+        lifecycle_version=1,
+        collection_fingerprint="",
+        config=config,
+        validate_params=True,
+    )
+
+
+def test_tactic_builds_static_launch(monkeypatch):
     validator = _validator(monkeypatch)
 
-    env = build_radar_environment(
-        service_id="svc-static",
-        validate_params=True,
-        config=form_launch(
+    launch = _launch(
+        "svc-static",
+        form_launch(
             container_name="radar",
             mqtt_topics=[
                 "telemetry/c1/L1",
@@ -232,14 +241,13 @@ def test_tactic_builds_static_environment(monkeypatch):
         ),
     )
 
-    static_config = json.loads(env["RADAR_MONITORING_CONFIG"])
-    assert env["RADAR_MINIMUM_HOLD_SECONDS"] == "20.0"
-    assert env["RADAR_HOLD_INTERVALS"] == "3.0"
-    assert json.loads(env["RADAR_MONITORING_CONFIG"])["strategy"] == "static_baseline"
-    assert json.loads(env["RADAR_MONITORING_CONFIG"])["model_type"] == "pyod_iforest"
-    assert "RADAR_ALIGNMENT_MODE" not in env
-    assert "RADAR_PREPROCESSING_STEPS" not in env
-    assert "RADAR_ADAPTIVE_STREAM_CONFIG" not in env
+    static_config = derive_monitoring_config(launch.pipeline.definition).model_dump(
+        mode="json"
+    )
+    assert launch.performance.minimum_hold_seconds == 20.0
+    assert launch.performance.hold_intervals == 3.0
+    assert static_config["strategy"] == "static_baseline"
+    assert static_config["model_type"] == "pyod_iforest"
     assert static_config["training_window_size"] == 120
     assert static_config["calibration_window_size"] == 30
     assert static_config["martingale_config"]["trackers"] == [
@@ -258,38 +266,29 @@ def test_tactic_builds_static_environment(monkeypatch):
     assert validator.call_args.kwargs["family"] == "static_pyod"
 
 
-def test_production_monitor_environment_carries_no_broker_settings(monkeypatch):
+def test_a_monitor_launch_carries_no_broker_settings(monkeypatch):
     _validator(monkeypatch)
     settings = TacticSettings(
         TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST="emqx-main",
         TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH=True,
     )
-    runtime = SimpleNamespace(
-        ENVIRONMENT="production",
-        radar_database_url="postgresql+asyncpg://user:pass@postgres/radar",
-    )
     config = form_launch(container_name="radar", mqtt_topics=["telemetry/c1/L1"])
-    module = "off_key_tactic_middleware.services.orchestration.radar_environment"
-    with (
-        patch(f"{module}.get_tactic_settings", return_value=settings),
-        patch(f"{module}.get_radar_runtime_settings", return_value=runtime),
-    ):
-        env = build_radar_environment(
-            service_id="svc", config=config, validate_params=True
-        )
-    assert env["ENVIRONMENT"] == "production"
+    module = "off_key_tactic_middleware.services.orchestration.radar_launch"
+    with patch(f"{module}.get_tactic_settings", return_value=settings):
+        launch = _launch("svc", config)
     # Monitors read the stored telemetry log; they never reach a broker.
-    assert env["RADAR_SUBSCRIPTION_TOPICS"] == "telemetry/c1/L1"
-    assert not [key for key in env if "MQTT" in key]
+    assert [binding.accepted_topic for binding in launch.pipeline.bindings] == [
+        "telemetry/c1/L1"
+    ]
+    assert "mqtt" not in launch.model_dump_json(exclude={"pipeline"}).lower()
 
 
-def test_tactic_builds_adaptive_environment(monkeypatch):
+def test_tactic_builds_adaptive_launch(monkeypatch):
     validator = _validator(monkeypatch, {"n_trees": 2})
 
-    env = build_radar_environment(
-        service_id="svc-dynamic",
-        validate_params=True,
-        config=form_launch(
+    launch = _launch(
+        "svc-dynamic",
+        form_launch(
             container_name="radar",
             mqtt_topics=["telemetry/charger-1/L1"],
             performance_config={},
@@ -303,9 +302,10 @@ def test_tactic_builds_adaptive_environment(monkeypatch):
         ),
     )
 
-    adaptive = json.loads(env["RADAR_MONITORING_CONFIG"])
-    assert json.loads(env["RADAR_MONITORING_CONFIG"])["strategy"] == "adaptive_stream"
-    assert "RADAR_STATIC_BASELINE_CONFIG" not in env
+    adaptive = derive_monitoring_config(launch.pipeline.definition).model_dump(
+        mode="json"
+    )
+    assert adaptive["strategy"] == "adaptive_stream"
     assert adaptive["threshold_config"] == {
         "mode": "calibrated_quantile",
         "quantile": 1.0,
@@ -314,21 +314,17 @@ def test_tactic_builds_adaptive_environment(monkeypatch):
 
 
 def test_tactic_resolves_minimal_adaptive_request(monkeypatch):
-    _validator(monkeypatch, {"n_trees": 100})
-    env = build_radar_environment(
-        service_id="svc-dynamic-default",
-        validate_params=True,
-        config=form_launch(
+    validator = _validator(monkeypatch, {"n_trees": 100})
+    _launch(
+        "svc-dynamic-default",
+        form_launch(
             container_name="radar",
             mqtt_topics=["telemetry/charger-1/L1"],
             monitoring={"strategy": "adaptive_stream"},
             performance_config={},
         ),
     )
-    assert (
-        json.loads(env["RADAR_MONITORING_CONFIG"])["model_type"]
-        == "aberrant_online_isolation_forest"
-    )
+    assert validator.call_args.args[0] == "aberrant_online_isolation_forest"
 
 
 def test_tactic_operational_status_marks_failed_from_docker_exit():

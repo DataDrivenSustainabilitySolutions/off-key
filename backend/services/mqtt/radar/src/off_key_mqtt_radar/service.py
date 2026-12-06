@@ -20,7 +20,7 @@ from typing import Any
 from off_key_core.config.logs import logger
 
 from .admission import require_monitor_admission
-from .config.config import AnomalyDetectionConfig, get_radar_settings
+from .config.config import AnomalyDetectionConfig, get_radar_config
 from .config.runtime import get_radar_checkpoint_settings
 from .coverage import CoverageTracker
 from .database import (
@@ -72,7 +72,7 @@ class RadarService:
     """
 
     def __init__(self):
-        self.config = get_radar_settings().config
+        self.config = get_radar_config()
 
         # Core components
         self.telemetry_log: TelemetryLogReader | None = None
@@ -134,12 +134,14 @@ class RadarService:
         self.shutdown_event.clear()
 
         try:
-            await require_monitor_admission()
+            await require_monitor_admission(
+                self.config.service_id, self.config.lifecycle_version
+            )
             runtime = get_radar_checkpoint_settings()
             # Checkpoints live in the database; without writes RADAR starts fresh.
             if self.config.db_write_enabled:
                 self._checkpoint_codec = RuntimeCheckpointCodec(
-                    runtime.SERVICE_ID,
+                    self.config.service_id,
                     self.config,
                     runtime.durable_checkpoint_secret_bytes,
                 )

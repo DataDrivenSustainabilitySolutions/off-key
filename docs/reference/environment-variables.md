@@ -111,8 +111,8 @@ for deployment, administrator setup and source attribution.
 ## PostgreSQL and TimescaleDB
 
 Every backend service reads these with the same rules and no code defaults; the
-defaults below come from `.env.example`. Managed RADAR workers receive the
-resulting URL as `RADAR_DATABASE_URL` from TACTIC.
+defaults below come from `.env.example`. Monitors inherit them from the RADAR
+pool; `RADAR_DATABASE_URL`, when set, replaces them for RADAR.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
@@ -179,26 +179,21 @@ TACTIC writes each monitor and preflight job as a row of `radar_workloads`; repl
 
 ## RADAR workloads
 
-TACTIC sets these on each workload row; the pool adds them to the child's environment.
+A monitor is configured by its launch, not by environment variables. TACTIC
+writes a `MonitorLaunch` (`off_key_core.schemas.radar_launch`) into the
+workload row: the monitor's identity and generation, its bound pipeline,
+timing, shadow flag, silence limits and the `TACTIC_RADAR_DEFAULT_*` limits.
+The pool hands it to the child on standard input, and the child validates it
+with the same model. A preflight job gets a `PreflightLaunch` the same way. The
+child's environment is the pool's own, so only these RADAR variables are read
+from it:
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `RADAR_SUBSCRIPTION_TOPICS` | Set by TACTIC | Accepted topics of the monitor's selected readings (wildcards are rejected); each `telemetry/<charger>/<key>` names the stored stream the monitor reads from the telemetry log |
-| `RADAR_MONITORING_CONFIG` | Set by TACTIC | Strategy settings derived from the pipeline; when supplied, they must match the graph |
-| `RADAR_PIPELINE_CONFIG` | Required | Version-1 canonical bound execution JSON, emitted by activation. Every monitor runs a pipeline; RADAR does not start without one. Limited to 96 KiB serialized. |
-| `RADAR_SHADOW` | `false` | Set by TACTIC for a monitor started in shadow, and absent otherwise. The monitor learns and scores as usual, keeps every alarm it would raise as muted evidence and raises none. |
 | `RADAR_FATAL_PERSIST_RETRY_SECONDS` | `5` | Retry interval while a quarantined managed graph waits to persist its failed-run admission fence. Must be greater than zero and at most 30 seconds. No further graph calls or checkpoint exports occur. |
-| `RADAR_MAX_QUEUE_SIZE` | `256` | Results waiting for the database. A full queue holds the log reader back; nothing is dropped. |
-| `RADAR_LOG_POLL_SECONDS` | `0.5` | How often a caught-up monitor reads the telemetry log for new rows, above 0 and at most 30. |
-| `RADAR_LOG_BATCH_SIZE` | `500` | Rows read per query; a monitor behind the log reads full batches until it catches up. |
-| `RADAR_HOLD_INTERVALS` | `3` | How many of its own learned intervals a reading's last value stays usable in an observation, from 1 to 1000. |
-| `RADAR_MINIMUM_HOLD_SECONDS` | `30` | The shortest time a reading's last value stays usable, and the limit while its interval is not known yet. |
-| `RADAR_FUTURE_TOLERANCE_SECONDS` | `5` | Maximum permitted observation time ahead of the worker clock. |
 
-The former strategy variables (`RADAR_MONITORING_STRATEGY`, `RADAR_MODEL_TYPE`,
-`RADAR_MODEL_PARAMS`, `RADAR_STATIC_BASELINE_CONFIG` and
-`RADAR_ADAPTIVE_STREAM_CONFIG`) are no longer read. Monitors do not connect to a broker
-and read no broker, rate-limit or payload-size settings.
+Monitors do not connect to a broker and read no broker, rate-limit or
+payload-size settings.
 
 ## Forecast service
 
@@ -209,7 +204,7 @@ ask the service which models it holds for the composer.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `FORECAST_API_URL` | empty (`http://forecast:8020` in production) | Where RADAR workers, preflight jobs and Dojo workers reach the service. Empty: the composer does not offer a pretrained forecaster step, and a design that holds one fails preflight with the issue `forecast_service`. Compose and Ansible give it to TACTIC as `TACTIC_FORECAST_API_URL`, which hands it to every worker and preflight job it starts. |
+| `FORECAST_API_URL` | empty (`http://forecast:8020` in production) | Where RADAR workers, preflight jobs and Dojo workers reach the service. Empty: the composer does not offer a pretrained forecaster step, and a design that holds one fails preflight with the issue `forecast_service`. Compose and Ansible set it on the RADAR pool, whose monitors and preflight jobs inherit it, and on the Dojo workers; TACTIC gets the same address as `TACTIC_FORECAST_API_URL` to offer the step. |
 | `FORECAST_API_TOKEN` | unset; a Swarm secret in production | Bearer token shared by the service and its callers. Unset on both sides only on a development machine. |
 | `FORECAST_API_TIMEOUT` | `10` | Seconds a worker waits for one answer, above 0 and at most 120. |
 | `FORECAST_API_HOST`, `FORECAST_API_PORT` | `0.0.0.0`, `8020` | Bind address and port of the service. |
@@ -277,11 +272,6 @@ See [Deployment modes](../operations/deployment-modes.md) and [Collection](../op
 
 Managed worker resource budgets, queue bounds, reservations and the monitor count
 limit are described in [RADAR deployment capacity](../operations/radar-capacity.md).
-
-`RADAR_CONFIG_FILE` optionally selects a dotenv file loaded once, before RADAR
-settings and components are constructed. File values override environment values.
-Restart the workload after changing configuration; running services do not watch
-or reload the file.
 
 ## Related pages
 

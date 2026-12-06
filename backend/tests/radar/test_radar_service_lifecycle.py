@@ -51,8 +51,8 @@ def _radar_service(monkeypatch) -> RadarService:
     )
     monkeypatch.setattr(
         radar_service_module,
-        "get_radar_settings",
-        lambda: SimpleNamespace(config=config),
+        "get_radar_config",
+        lambda: config,
     )
     return RadarService()
 

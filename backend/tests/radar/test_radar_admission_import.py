@@ -11,9 +11,10 @@ def test_admission_import_needs_only_radar_runtime_environment():
         [
             sys.executable,
             "-c",
-            "from off_key_mqtt_radar.admission import RadarAdmissionSettings; "
-            "import sys; assert 'off_key_core.db.models' not in sys.modules; "
-            "assert RadarAdmissionSettings().RADAR_LIFECYCLE_VERSION is None",
+            "import asyncio, sys; "
+            "from off_key_mqtt_radar.admission import require_monitor_admission; "
+            "assert 'off_key_core.db.models' not in sys.modules; "
+            "asyncio.run(require_monitor_admission('standalone', None))",
         ],
         env={
             key: value

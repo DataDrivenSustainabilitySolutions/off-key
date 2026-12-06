@@ -14,7 +14,7 @@ from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.base import reset_db_runtime_caches
 from off_key_db_sync.config.config import get_sync_settings
 from off_key_mqtt_proxy.config.config import get_mqtt_settings
-from off_key_mqtt_radar.config.config import get_radar_settings
+from off_key_mqtt_radar.config.config import use_radar_config
 from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 from off_key_tactic_middleware.config.config import clear_tactic_settings_caches
 from off_key_tactic_middleware.config.system_live import get_system_live_settings
@@ -29,7 +29,6 @@ SETTINGS_GETTERS = (
     get_runtime_settings,
     get_telemetry_settings,
     get_system_live_settings,
-    get_radar_settings,
     get_mqtt_settings,
     get_sync_settings,
 )
@@ -41,6 +40,7 @@ def reset_settings_caches() -> None:
         getter.cache_clear()
     clear_tactic_settings_caches()
     clear_radar_runtime_settings_cache()
+    use_radar_config(None)
 
 
 def reset_runtime_caches_for_tests() -> None:

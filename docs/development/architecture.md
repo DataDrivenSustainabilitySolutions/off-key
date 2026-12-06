@@ -134,6 +134,13 @@ API liveness says nothing about the database; TACTIC readiness says its backgrou
 | Internal checks | MQTT Proxy | `/health`, `/ready` | Collection readiness |
 | Release gate | Every service | `infra/scripts/check_application.py` | Production readiness after deployment |
 
+The frontend's types of what the API reads and answers come from the API's own
+OpenAPI document: `backend/scripts/generate_pipeline_types.py` writes
+`frontend/src/types/api.generated.ts` beside the pipeline and Dojo contracts,
+and stops when a route has no typed answer. A model that the API answers with
+marks every field it always sends as present, so the frontend does not guess
+which fields may be missing. `make check` and CI fail when the file is stale.
+
 ## Failure modes and recovery checkpoints
 
 | Symptom | Likely breakpoint | First checks |

@@ -872,7 +872,7 @@ describe("reporting", () => {
   /** Stands in for the server: it applies the reading and p-value filters. */
   const answer = (items: Alarm[], query: AlarmQuery): AlarmPage => {
     const matches = items.filter(item => (!query.reading_id || item.reading_ids.includes(query.reading_id))
-      && (query.max_p_value === undefined || item.value <= query.max_p_value));
+      && (query.max_p_value == null || item.value <= query.max_p_value));
     return {
       items: matches, next: null, unknown_reading_ids: [],
       summary: { count: matches.length, devices: new Set(matches.map(item => item.device_label)).size, latest: matches[0]?.timestamp ?? null },

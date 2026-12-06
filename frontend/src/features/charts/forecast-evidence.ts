@@ -1,4 +1,4 @@
-import type { MonitoringChartEvidence, MonitoringIssuedForecast } from "@/types/monitoring";
+import type { ChartEvidence, IssuedForecast } from "@/types/monitoring";
 import type { FutureForecastPoint } from "./forecast-future";
 import { epochMilliseconds } from "@/lib/timestamps";
 import { getPauseLimit } from "./telemetry-data";
@@ -22,7 +22,7 @@ export interface ForecastEvidenceSeries {
   lead: number | null;
   readingId?: string;
   slot: string | null;
-  issued?: MonitoringIssuedForecast | null;
+  issued?: IssuedForecast | null;
   future?: FutureForecastPoint[];
   data: Array<{ value: ForecastValue; forecastObservation?: ForecastObservation }>;
 }
@@ -36,7 +36,7 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 /** Keep each detector/target/lead separate and retain only its newest issuance.
  * Evaluated predictions stay historical; future points need explicit target times. */
 export function buildForecastEvidence(
-  rows: readonly MonitoringChartEvidence[],
+  rows: readonly ChartEvidence[],
   bindings: Readonly<Record<string, string>> = {},
 ): ForecastEvidenceSeries[] {
   const timed = rows.map(row => ({ row, time: epochMilliseconds(row.timestamp) }))

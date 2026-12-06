@@ -45,6 +45,7 @@ __all__ = [
     "AlarmStatistic",
     "AutomaticAlarmThresholdConfig",
     "AutomaticThresholdCalibrationConfig",
+    "BettingFunction",
     "FixedThresholdConfig",
     "FormMonitorConfig",
     "ManualAlarmThresholdConfig",
@@ -78,6 +79,7 @@ AlarmStatistic = Literal[
     "cusum",
     "shiryaev_roberts",
 ]
+BettingFunction = Literal["power", "simple_mixture", "simple_jumper"]
 RadarOperationalStage = Literal[
     "starting",
     "waiting_for_data",

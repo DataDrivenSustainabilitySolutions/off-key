@@ -23,8 +23,8 @@ import {
   mergeMonitoringChartEvidence,
 } from "@/lib/monitoring-chart";
 import type {
-  MartingaleTrackerResult,
-  MonitoringChartEvidence,
+  TrackerResult,
+  ChartEvidence,
 } from "@/types/monitoring";
 import { alarm, chartEvidence, trackerResult as trackerFixture } from "./support/fixtures/monitoring";
 
@@ -34,7 +34,7 @@ const evidence = (
   martingale: number | null,
   sequenceNumber = 1,
   { threshold = 100, alarm = false }: { threshold?: number; alarm?: boolean } = {},
-): MonitoringChartEvidence => chartEvidence({
+): ChartEvidence => chartEvidence({
   monitor_id: serviceId, timestamp, sequence_number: sequenceNumber, restarted_martingale: martingale, threshold, alarm,
   tracker_results: [trackerFixture({
     statistic_value: martingale, log_statistic_value: null, threshold, alarm_active: alarm, alarm_fired: alarm,
@@ -46,18 +46,18 @@ const adaptiveEvidence = (
   timestamp: string,
   score: number | null,
   threshold = 2,
-): MonitoringChartEvidence => chartEvidence({
+): ChartEvidence => chartEvidence({
   monitor_id: serviceId, timestamp, strategy: "adaptive_stream", model_type: "aberrant_online_isolation_forest",
   anomaly_score: score, threshold, alarm: score !== null && score > threshold,
 });
 
 const trackerResult = (
   trackerId: string,
-  bettingFunction: MartingaleTrackerResult["betting_function"],
-  alarmStatistic: MartingaleTrackerResult["alarm_statistic"],
+  bettingFunction: TrackerResult["betting_function"],
+  alarmStatistic: TrackerResult["alarm_statistic"],
   value: number,
   threshold: number,
-): MartingaleTrackerResult => trackerFixture({
+): TrackerResult => trackerFixture({
   tracker_id: trackerId, betting_function: bettingFunction, alarm_statistic: alarmStatistic, statistic_value: value, threshold,
 });
 
@@ -74,7 +74,7 @@ const colors: ChartThemeColors = {
 type ModelOverrides = Omit<Partial<Parameters<typeof buildTelemetryChartModel>[0]>, "telemetry"> & {
   telemetry?: TelemetryDataPoint[];
   telemetryType?: string;
-  evidence?: MonitoringChartEvidence[];
+  evidence?: ChartEvidence[];
 };
 
 const buildFixture = (overrides: ModelOverrides = {}) => {

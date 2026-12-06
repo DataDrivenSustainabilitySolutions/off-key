@@ -1,5 +1,5 @@
 import type {
-  MonitoringChartEvidence,
+  ChartEvidence,
   MonitoringEvidenceCursor,
 } from '@/types/monitoring';
 import type { Alarm } from '@/types/charger';
@@ -9,7 +9,7 @@ import { LOCALE } from "@/lib/locale";
 /** Keep alarm markers in the same monitor scope as the displayed detector result. */
 export function filterServiceAnomalies(
   anomalies: readonly Alarm[],
-  evidence: readonly MonitoringChartEvidence[],
+  evidence: readonly ChartEvidence[],
   serviceId: string | undefined,
   readingId: string,
 ): Alarm[] {
@@ -26,7 +26,7 @@ export function filterServiceAnomalies(
 }
 
 export const getEvidenceTimeForSensor = (
-  evidence: MonitoringChartEvidence,
+  evidence: ChartEvidence,
   readingId: string,
 ): number | undefined => {
   const timestamp = evidence.input_timestamps[readingId];
@@ -36,7 +36,7 @@ export const getEvidenceTimeForSensor = (
 };
 
 export const getMonitoringEvidenceCursor = (
-  evidence: MonitoringChartEvidence[]
+  evidence: ChartEvidence[]
 ): MonitoringEvidenceCursor | undefined =>
   evidence.reduce<MonitoringEvidenceCursor | undefined>((latest, item) => {
     if (epochMicroseconds(item.created) === undefined || epochMicroseconds(item.timestamp) === undefined) return latest;
@@ -61,13 +61,13 @@ export const getMonitoringEvidenceCursor = (
   }, undefined);
 
 export function mergeMonitoringChartEvidence(
-  current: MonitoringChartEvidence[],
-  incoming: MonitoringChartEvidence[],
+  current: ChartEvidence[],
+  incoming: ChartEvidence[],
   limit = 2000
-): MonitoringChartEvidence[] {
+): ChartEvidence[] {
   if (incoming.length === 0) return current;
 
-  const rows = new Map<string, MonitoringChartEvidence>();
+  const rows = new Map<string, ChartEvidence>();
   [...current, ...incoming].forEach((item) => {
     rows.set(
       `${item.timestamp}\u0000${item.monitor_id}\u0000${item.sequence_number}`,

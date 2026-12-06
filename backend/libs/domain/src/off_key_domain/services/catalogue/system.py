@@ -19,6 +19,7 @@ from off_key_core.schemas.collection_health import CollectionHealth, diagnose_co
 from off_key_core.schemas.collection_rules import SystemCollectionRuleChange
 from off_key_core.schemas.storage import StorageStatus
 from off_key_core.schemas.system import (
+    CatalogueRevision,
     SystemChange,
     SystemDocument,
     SystemRuntime,
@@ -124,16 +125,16 @@ class SystemService:
     async def require_writes(self) -> None:
         await require_application_writes(self.session)
 
-    async def revisions(self, limit: int = 50) -> list[dict]:
+    async def revisions(self, limit: int = 50) -> list[CatalogueRevision]:
         rows = await self.session.scalars(
             select(SystemRevision).order_by(SystemRevision.revision.desc()).limit(limit)
         )
         return [
-            {
-                "revision": row.revision,
-                "updated_at": row.updated_at.isoformat(),
-                "updated_by": row.updated_by,
-            }
+            CatalogueRevision(
+                revision=row.revision,
+                updated_at=row.updated_at,
+                updated_by=row.updated_by,
+            )
             for row in rows
         ]
 

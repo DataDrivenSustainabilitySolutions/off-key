@@ -1,4 +1,4 @@
-import type { MonitoringIssuedForecast } from "@/types/monitoring";
+import type { IssuedForecast } from "@/types/monitoring";
 import { epochMilliseconds } from "@/lib/timestamps";
 
 export interface FutureForecastPoint {
@@ -15,7 +15,7 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 
 /** Use persisted target times, never shift evaluated predictions into the future.
  * The latest issuance replaces older ones even when unavailable or untimed. */
-export function futureForecastPoints(issued: MonitoringIssuedForecast | null | undefined,
+export function futureForecastPoints(issued: IssuedForecast | null | undefined,
   observedThrough: number, calibratedLead: number | null): FutureForecastPoint[] {
   if (issued?.time_basis !== "estimated_cadence" || !Array.isArray(issued.points)) return [];
   const originTime = epochMilliseconds(issued.origin_time ?? "");

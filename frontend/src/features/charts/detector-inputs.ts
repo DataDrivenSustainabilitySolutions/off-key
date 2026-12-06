@@ -1,4 +1,4 @@
-import type { MonitoringChartEvidence } from "@/types/monitoring";
+import type { ChartEvidence } from "@/types/monitoring";
 import { getPauseLimit } from "./telemetry-data";
 
 /** What a forecaster step expected of a feature at one time, and the interval around it. */
@@ -32,8 +32,8 @@ export const MAX_DETECTOR_INPUT_SERIES = 8;
  * A feature a forecaster step scored also carries the forecast made for each observation.
  */
 export const buildDetectorInputSeries = (
-  rows: readonly MonitoringChartEvidence[],
-  timeOf: (row: MonitoringChartEvidence) => number | undefined,
+  rows: readonly ChartEvidence[],
+  timeOf: (row: ChartEvidence) => number | undefined,
   window?: readonly [startMs: number, endMs: number],
 ): DetectorInputSeries[] => {
   const timed = rows.flatMap((row) => {

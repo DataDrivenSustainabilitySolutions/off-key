@@ -62,7 +62,7 @@ export function SystemStructureEditor({
   const busy = useRef(false);
   const disabled = !canEdit || saving || pending;
   const update = (fields: Partial<Entity>) => {
-    setEntity((current) => ({ ...current, ...fields }));
+    setEntity((current) => ({ ...current, ...fields }) as Entity);
     setError("");
     setFailed(false);
   };
@@ -473,7 +473,7 @@ export function SystemStructureEditor({
                   step={1}
                   placeholder="Learned"
                   value={
-                    stream.max_silence_seconds === undefined
+                    stream.max_silence_seconds == null
                       ? ""
                       : Math.round(stream.max_silence_seconds / 60)
                   }

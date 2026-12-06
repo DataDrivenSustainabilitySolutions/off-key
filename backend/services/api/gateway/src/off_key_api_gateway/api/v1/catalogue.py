@@ -15,6 +15,7 @@ from off_key_core.schemas.collection_rules import (
 from off_key_core.schemas.public_names import public
 from off_key_core.schemas.storage import StorageStatus
 from off_key_core.schemas.system import (
+    CatalogueRevision,
     SystemChange,
     SystemConnectionCheck,
     SystemConnectionCheckScope,
@@ -173,7 +174,7 @@ async def save_catalogue(
     return _catalogue(snapshot, can_edit=True)
 
 
-@router.get("/revisions")
+@router.get("/revisions", response_model=list[CatalogueRevision])
 async def list_catalogue_revisions(
     user: User = Depends(current_member),
     system: SystemService = Depends(get_system_service),

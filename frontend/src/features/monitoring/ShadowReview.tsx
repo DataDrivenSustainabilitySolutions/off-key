@@ -5,7 +5,7 @@ import { API_CONFIG } from "@/lib/api-config";
 import { getErrorMessage } from "@/lib/errors";
 import { RelativeTime } from "@/components/RelativeTime";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import type { ActiveService, MonitoringChartEvidence } from "@/types/monitoring";
+import type { ActiveService, ChartEvidence } from "@/types/monitoring";
 import { useNow } from "@/hooks/use-now";
 import { DAY, mutedAlarms, shadowSince } from "@/domain/monitoring/shadowReview";
 import { LOCALE } from "@/lib/locale";
@@ -30,7 +30,7 @@ export function ShadowReview({ service, canEdit, onTakeLive, onStopped }: {
   useEffect(() => {
     if (!service.reading_ids.length) return;
     const controller = new AbortController();
-    void apiUtils.get<MonitoringChartEvidence[]>(API_CONFIG.ENDPOINTS.MONITORING.ALARMS(service.id, service.reading_ids),
+    void apiUtils.get<ChartEvidence[]>(API_CONFIG.ENDPOINTS.MONITORING.ALARMS(service.id, service.reading_ids),
       { signal: controller.signal }).then(rows => {
       if (!controller.signal.aborted) { setAlarms(mutedAlarms(rows, since)); setError(""); }
     }, reason => { if (!controller.signal.aborted) setError(getErrorMessage(reason)); });

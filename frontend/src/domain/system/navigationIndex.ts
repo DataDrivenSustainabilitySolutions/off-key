@@ -185,7 +185,7 @@ export function buildNavigationIndex(document: SystemDocument): NavigationIndex 
         addNode({
           ...emptyNode(key, "topic", segment || "(empty level)", parentKey),
           connectionId: stream.broker_id,
-          deviceId: stream.device_id,
+          deviceId: stream.device_id ?? undefined,
           topic: prefix,
         });
         topicContexts.set(key, contextKey);
@@ -219,7 +219,7 @@ export function buildNavigationIndex(document: SystemDocument): NavigationIndex 
         objectId: stream.id,
         entityKind: "stream",
         connectionId: stream.broker_id,
-        deviceId: stream.device_id,
+        deviceId: stream.device_id ?? undefined,
         topic: stream.topic,
         streamIds: [stream.id],
       });

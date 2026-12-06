@@ -1,5 +1,5 @@
 import type { Alarm } from '@/types/charger';
-import type { MonitoringChartEvidence } from '@/types/monitoring';
+import type { ChartEvidence } from '@/types/monitoring';
 import type { SystemDocument } from '@/types/system';
 import { alarmSource, detailsHref } from '@/features/workspace/reporting-scope';
 
@@ -53,7 +53,7 @@ export function compactRecency(timestamp: string, now: number) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
   return `${Math.floor(minutes / 1440)}d ago`;
 }
-export function anomalyTriggers(evidence: MonitoringChartEvidence | null) {
+export function anomalyTriggers(evidence: ChartEvidence | null) {
   if (!evidence) return [];
   if (evidence.strategy === 'adaptive_stream') return [{ name: 'Detector score',
     value: evidenceNumber(evidence.anomaly_score), threshold: evidenceNumber(evidence.threshold) }];

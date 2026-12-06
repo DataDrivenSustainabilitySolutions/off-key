@@ -6,8 +6,8 @@ import { buildMonitoringChartOption } from "@/features/charts/telemetry-chart";
 import { formatMonitoringObservationTooltip } from "@/features/charts/monitoring-tooltip";
 import { alarmText, collectMonitoringChartDetectors } from "@/features/charts/telemetry-detectors";
 import { filterServiceAnomalies } from "@/lib/monitoring-chart";
-import type { MonitoringChartEvidence } from "@/types/monitoring";
-import { alarm, trackerResult } from "./support/fixtures/monitoring";
+import type { ChartEvidence } from "@/types/monitoring";
+import { alarm, noDetail, trackerResult } from "./support/fixtures/monitoring";
 
 const first = "2026-10-21T10:00:00.000Z";
 const second = "2026-10-21T10:00:00.075Z";
@@ -22,13 +22,13 @@ const histories = new Map([
   ["temperature", [{ timestamp: first, value: 20 }, { timestamp: later, value: 999 }]],
   ["humidity", [{ timestamp: second, value: 55 }]],
 ]);
-const row: MonitoringChartEvidence = {
-  monitor_id: "forest", timestamp: second, created: later, sequence_number: 101,
+const row: ChartEvidence = {
+  ...noDetail(), monitor_id: "forest", timestamp: second, created: later, sequence_number: 101,
   reading_ids: ["temperature", "humidity"], input_timestamps: { temperature: first, humidity: second },
   strategy: "adaptive_stream", model_type: "aberrant_online_isolation_forest",
   anomaly_score: 0.61, threshold: 0.6, alarm: true, restarted_martingale: null,
 };
-const build = (evidence: MonitoringChartEvidence[] = [row], visible = inputs) => buildServiceHistoryModel({
+const build = (evidence: ChartEvidence[] = [row], visible = inputs) => buildServiceHistoryModel({
   serviceId: "forest", inputs: visible, allInputs: inputs, histories, evidence, dark: false,
 });
 const colors = { foreground: "#111", mutedForeground: "#666", border: "#ddd", popover: "#fff",
@@ -99,7 +99,7 @@ describe("joint monitoring history", () => {
     const text = formatMonitoringObservationTooltip([{ seriesName: "Joint anomaly score", data: model.secondarySeries[0]!.data[0] }],
       model.readings, String, String);
     expect(text).toContain("Alarm: muted");
-    const marks = (evidence: MonitoringChartEvidence[]) => {
+    const marks = (evidence: ChartEvidence[]) => {
       const option = buildMonitoringChartOption({ model: build(evidence).model, colors: { ...colors, alarmBoundary: "#c00" },
         timeZone: "UTC", accessibleDescription: "Joint forest", layout: "monitoring", viewport: { mode: "live" } });
       const series = (option.series as Array<{ id?: string; markPoint?: { data?: Array<{ name?: string; itemStyle?: object }> } }>)
@@ -173,7 +173,7 @@ describe("joint monitoring history", () => {
 
   it("groups consecutive alarm results into one episode that the next quiet result ends", () => {
     const at = (second: number) => `2026-10-21T10:00:${String(second).padStart(2, "0")}.000Z`;
-    const result = (second: number, alarmed: boolean): MonitoringChartEvidence => ({ ...row, timestamp: at(second), sequence_number: second,
+    const result = (second: number, alarmed: boolean): ChartEvidence => ({ ...row, timestamp: at(second), sequence_number: second,
       input_timestamps: { temperature: at(second), humidity: at(second) }, alarm: alarmed });
     // Out of order on purpose: episodes follow the reading's own input times.
     const { model } = build([result(5, true), result(1, false), result(3, true), result(2, true), result(4, false), result(6, true), result(7, false), result(8, true)]);

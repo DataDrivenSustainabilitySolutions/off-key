@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from off_key_core.schemas.collection_activity import reading_is_receiving
-from off_key_core.schemas.devices import ChartEvidence, Evidence
+from off_key_core.schemas.devices import ChartEvidence, Evidence, ForecastEvidence
 from off_key_core.schemas.system import SystemRuntime, SystemSnapshot
 from off_key_domain.errors import NotFoundError, ValidationError
 from off_key_domain.repositories.data import MonitoringEvidenceRepository
@@ -401,14 +401,10 @@ async def test_issued_forecast_survives_chart_and_full_evidence_serialization():
         limit=10,
     )
     full = await data.evidence("flow", limit=10)
-    assert (
-        ChartEvidence.model_validate(rows[0]).model_dump(mode="json")["forecasts"]
-        == forecasts
-    )
-    assert (
-        Evidence.model_validate(full[0]).model_dump(mode="json")["forecasts"]
-        == forecasts
-    )
+    expected = [ForecastEvidence.model_validate(item) for item in forecasts]
+    assert expected[0].issued is not None
+    assert ChartEvidence.model_validate(rows[0]).forecasts == expected
+    assert Evidence.model_validate(full[0]).forecasts == expected
 
 
 def repository_session():

@@ -1,3 +1,14 @@
+import type { ChartEvidence } from "./api.generated";
+export type {
+  ChartEvidence,
+  DetectorInputs,
+  DetectorResult,
+  ForecastEvidence,
+  IssuedForecast,
+  MonitorSetup,
+  TrackerResult,
+} from "./api.generated";
+
 /**
  * Types for monitoring and anomaly detection
  *
@@ -245,146 +256,8 @@ export interface AdaptiveMonitorSetup extends MonitorSetupBase {
   monitoring: AdaptiveStreamRequestConfig;
 }
 
-export type MonitorSetup = StaticMonitorSetup | AdaptiveMonitorSetup;
-
-/** One monitor observation, naming its readings by catalogue id. */
-interface MonitoringEvidence {
-  monitor_id: string;
-  timestamp: string;
-  sequence_number: number;
-  device_id: string | null;
-  /** The catalogue readings the observation covered. */
-  reading_ids: string[];
-  /** The time of each reading's value the observation scored, by reading id. */
-  input_timestamps: Record<string, string>;
-  strategy: MonitoringStrategy;
-  model_type: string | null;
-  p_value: number | null;
-  anomaly_score: number | null;
-  e_value: number | null;
-  e_value_is_infinite: boolean;
-  log_e_value: number | null;
-  restarted_martingale: number | null;
-  restarted_martingale_is_infinite: boolean;
-  log_restarted_martingale: number | null;
-  tracker_results?: MartingaleTrackerResult[];
-  /** Each detector's part when the policy combines several; empty for one detector. */
-  detector_results?: MonitoringDetectorResult[];
-  /** The features each detector scored, after every step before it; empty in older rows. */
-  detector_inputs?: MonitoringDetectorInputs[];
-  /** What each forecaster step expected of the observation; empty without one and in older rows. */
-  forecasts?: MonitoringForecast[];
-  threshold: number;
-  alarm: boolean;
-  /** The detection rule fired and a Mute alarms step held the alarm back; alarm is then false. */
-  muted?: boolean;
-}
-
-/** The features one detector scored. The id is null when the service has one detector. */
-export interface MonitoringDetectorInputs {
-  detector_id: string | null;
-  inputs: Record<string, number | null>;
-}
-
-/**
- * The forecast one forecaster step compared an observation with. The interval is the
- * calibrated one around the forecast and is null when the step has no boundary of its own.
- */
-export interface MonitoringForecast {
-  detector_id: string;
-  /** The feature the step forecasts, named as in the detector's inputs. */
-  target: string;
-  /** The input slot when the target is a raw reading, otherwise null. */
-  slot: string | null;
-  /** How many updates ahead the forecast was made. */
-  lead: number | null;
-  expected: number;
-  lower: number | null;
-  upper: number | null;
-  /** Issued after learning this observation; absent in older evidence. */
-  issued?: MonitoringIssuedForecast | null;
-}
-
-export interface MonitoringIssuedForecast {
-  issued_at: string;
-  origin_step: number;
-  origin_time: string | null;
-  time_basis: "estimated_cadence" | "unavailable";
-  step_seconds: number | null;
-  points: Array<{
-    lead: number;
-    target_step: number;
-    target_time: string | null;
-    expected: number;
-    /** Calibrated at issuance, only for the detector's configured lead. */
-    lower: number | null;
-    upper: number | null;
-  }>;
-}
-
-/** One detector's score, and its surprise against its own calibration scores. */
-export interface MonitoringDetectorResult {
-  detector_id: string;
-  score: number | null;
-  surprise: number | null;
-}
-
-interface MartingaleStatisticEvidence {
-  value: number | null;
-  is_infinite: boolean;
-  log_value: number | null;
-}
-
-export interface MartingaleTrackerResult {
-  tracker_id: string;
-  betting_function: MartingaleBettingFunction;
-  betting_parameters: Record<string, unknown>;
-  alarm_statistic: MartingaleAlarmStatistic;
-  statistic_value: number | null;
-  statistic_is_infinite: boolean;
-  log_statistic_value: number | null;
-  statistics: Partial<
-    Record<MartingaleAlarmStatistic, MartingaleStatisticEvidence>
-  >;
-  e_value: number | null;
-  e_value_is_infinite: boolean;
-  log_e_value: number | null;
-  threshold: number;
-  threshold_horizon?: number | null;
-  threshold_window_position?: number | null;
-  threshold_window_reset?: boolean;
-  alarm_fired: boolean;
-  /** The tracker crossed its threshold here and a Mute alarms step held the alarm back. */
-  alarm_muted?: boolean;
-  alarm_active: boolean;
-  alarm_count: number;
-  tested_count: number;
-}
-
-export type MonitoringChartEvidence = Pick<
-  MonitoringEvidence,
-  | 'monitor_id'
-  | 'timestamp'
-  | 'sequence_number'
-  | 'reading_ids'
-  | 'input_timestamps'
-  | 'restarted_martingale'
-  | 'tracker_results'
-  | 'detector_results'
-  | 'detector_inputs'
-  | 'forecasts'
-  | 'threshold'
-  | 'alarm'
-  | 'muted'
-> & {
-  created: string;
-  strategy?: MonitoringStrategy;
-  model_type?: string | null;
-  anomaly_score?: number | null;
-};
-
 export type MonitoringEvidenceCursor = Pick<
-  MonitoringChartEvidence,
+  ChartEvidence,
   'created' | 'timestamp' | 'monitor_id' | 'sequence_number'
 >;
 

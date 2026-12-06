@@ -322,6 +322,14 @@ class SystemChange(SystemModel):
     pause_affected_monitors: bool = False
 
 
+class CatalogueRevision(SystemModel):
+    """One saved revision of the catalogue and who saved it."""
+
+    revision: int
+    updated_at: datetime
+    updated_by: str
+
+
 class SystemRuntime(SystemModel):
     mode: Literal["configured_only", "collection"] = "configured_only"
     message: str = (

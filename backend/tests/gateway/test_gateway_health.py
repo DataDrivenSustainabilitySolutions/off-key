@@ -31,6 +31,9 @@ async def test_health_check_returns_liveness_payload(monkeypatch):
     try:
         from off_key_api_gateway.main import health_check
 
-        assert await health_check() == {"status": "healthy", "service": "api-gateway"}
+        assert (await health_check()).model_dump() == {
+            "status": "healthy",
+            "service": "api-gateway",
+        }
     finally:
         reset_runtime_caches_for_tests()

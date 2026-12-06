@@ -6,7 +6,7 @@ import { drainForward, EVIDENCE_PAGE_SIZE, TELEMETRY_PAGE_SIZE } from "@/lib/for
 import { getTelemetryCursor, getTelemetryData } from "@/lib/charger-api";
 import { getMonitoringEvidenceCursor, mergeMonitoringChartEvidence } from "@/lib/monitoring-chart";
 import { INTERVALS } from "@/lib/constants";
-import type { MonitoringChartEvidence, MonitoringEvidenceCursor } from "@/types/monitoring";
+import type { ChartEvidence, MonitoringEvidenceCursor } from "@/types/monitoring";
 import type { TelemetryCursor } from "@/types/charger";
 import type { SystemConnection } from "@/types/system";
 import { ReadingHistoryCache, readingHistoryKey } from "@/domain/readings/readingHistoryCache";
@@ -96,7 +96,7 @@ export function useServiceHistory(
     if (context.readingIds.length === 0) return;
     const [result] = await Promise.allSettled([drainForward({
       cursor: cursors.evidence,
-      fetchPage: cursor => apiUtils.get<MonitoringChartEvidence[]>(
+      fetchPage: cursor => apiUtils.get<ChartEvidence[]>(
         API_CONFIG.ENDPOINTS.MONITORING.CHART_EVIDENCE({ readingIds: context.readingIds }, cursor, serviceId),
         { signal }),
       cursorOf: getMonitoringEvidenceCursor,

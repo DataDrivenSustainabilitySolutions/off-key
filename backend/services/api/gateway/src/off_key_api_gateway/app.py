@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +31,7 @@ from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
 )
+from pydantic import BaseModel
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -222,9 +224,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Application shutdown...")
 
 
-async def health_check():
+class Health(BaseModel):
+    status: Literal["healthy"]
+    service: str
+
+
+async def health_check() -> Health:
     """Answer while the API process runs; says nothing about the database."""
-    return {"status": "healthy", "service": "api-gateway"}
+    return Health(status="healthy", service="api-gateway")
 
 
 async def deployment_in_progress(request: Request, exc: Exception) -> JSONResponse:
@@ -277,7 +284,13 @@ def build_app(
     )
 
     app.include_router(v1_router, prefix="/v1")
-    app.add_api_route("/health", health_check, methods=["GET"], tags=["health"])
+    app.add_api_route(
+        "/health",
+        health_check,
+        methods=["GET"],
+        response_model=Health,
+        tags=["health"],
+    )
     app.state.mcp = add_mcp(app)
     return app
 

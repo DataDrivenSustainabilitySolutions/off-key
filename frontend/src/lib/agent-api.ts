@@ -1,7 +1,7 @@
 import { apiUtils } from "./api-client";
+import type { AgentStarts } from "../types/api.generated";
+export type { AgentStarts } from "../types/api.generated";
 
-/** What a key may start: nothing, monitors in shadow, which raise no alarm, or live monitors. */
-export type AgentStarts = "nothing" | "shadow" | "live";
 
 /** An agent that signs in with a key in place of a password. */
 export interface Agent {

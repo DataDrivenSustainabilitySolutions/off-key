@@ -37,6 +37,13 @@ from .runtime_checkpoint import (
 from .telemetry_log import LogClock, TelemetryLogReader
 
 
+def started[T](component: T | None) -> T:
+    """A component that start() creates; using one before then is a bug."""
+    if component is None:
+        raise RuntimeError("RADAR used a component before it started")
+    return component
+
+
 @dataclass
 class RestoredRuntime:
     """Detector and processor state one start recovered, or a fresh detector."""
@@ -165,7 +172,7 @@ class RadarService:
 
             await self._setup_telemetry_log(restored.log_position)
             await self._checkpoint_if_due(force=True)
-            await self.telemetry_log.start()
+            await started(self.telemetry_log).start()
             self._checkpoint_task = asyncio.create_task(self._checkpoint_loop())
 
             # Start health monitoring with component references
@@ -293,7 +300,9 @@ class RadarService:
         restored = None
         codec = self._checkpoint_codec
         if codec is not None:
-            record = await self.database_writer.load_checkpoint(codec.service_id)
+            record = await started(self.database_writer).load_checkpoint(
+                codec.service_id
+            )
             self.recovery_status = {
                 "storage": "database",
                 "restored": record is not None,
@@ -394,14 +403,14 @@ class RadarService:
             if self.database_writer is not None:
                 self.database_writer.raise_if_fenced()
             try:
-                result = await self._detector_runtime.call(
-                    self.message_processor.process, reading
+                result = await started(self._detector_runtime).call(
+                    started(self.message_processor).process, reading
                 )
             finally:
                 # Under the processing lock, before any checkpoint: the saved
                 # position always matches the readings the state contains.
                 if reading.log_seq is not None:
-                    self.telemetry_log.record_processed(reading.log_seq)
+                    started(self.telemetry_log).record_processed(reading.log_seq)
 
             if result:
                 # Record processing time in health monitor
@@ -467,7 +476,7 @@ class RadarService:
         while not self.shutdown_event.is_set():
             try:
                 async with asyncio.timeout(settings.RADAR_CHECKPOINT_TIMEOUT_SECONDS):
-                    await self.database_writer.fail_pipeline_run(
+                    await started(self.database_writer).fail_pipeline_run(
                         str(error),
                         diagnostics=diagnostics,
                         coverage=coverage,
@@ -495,18 +504,22 @@ class RadarService:
             or isinstance(self._fatal_error, FatalExecutionError)
         ):
             return
-        self.database_writer.raise_if_fenced()
-        captured = await self._detector_runtime.call(self._freeze_checkpoint, force)
+        started(self.database_writer).raise_if_fenced()
+        captured = await started(self._detector_runtime).call(
+            self._freeze_checkpoint, force
+        )
         if captured is None:
             return
         checkpoint, processor, phase, gap = captured
         async with asyncio.timeout(
             get_radar_checkpoint_settings().RADAR_CHECKPOINT_TIMEOUT_SECONDS
         ):
-            await self.database_writer.commit_checkpoint(checkpoint)
+            await started(self.database_writer).commit_checkpoint(checkpoint)
         # All model operations are serialized under _processing_lock. The model
         # executor is idle while this durable progress marker is published.
-        self.detector.primary_service.last_checkpoint = checkpoint["processed_count"]
+        started(self.detector).primary_service.last_checkpoint = checkpoint[
+            "processed_count"
+        ]
         self._checkpoint_phase = phase
         self._checkpoint_gap = gap
         self._checkpoint_saved_monotonic = time.monotonic()
@@ -514,14 +527,14 @@ class RadarService:
         self.recovery_status.update(
             saved_processed_count=checkpoint["processed_count"],
             saved_at=checkpoint["saved_at"].isoformat(),
-            saved_log_position=self.telemetry_log.position,
+            saved_log_position=started(self.telemetry_log).position,
             input_recovery="log_replay",
         )
 
     def _freeze_checkpoint(self, force: bool):
         """Run model refresh and byte serialization on the serial model owner."""
         codec = self._checkpoint_codec
-        primary = self.detector.primary_service
+        primary = started(self.detector).primary_service
         primary.refresh_background_state()
         state = primary.export_checkpoint()
         phase = state.get("static_state", state.get("adaptive_state"))
@@ -529,7 +542,7 @@ class RadarService:
             primary.processed_count - primary.last_checkpoint
             >= self.config.checkpoint_interval
         )
-        coverage_state = self.coverage.snapshot_json()
+        coverage_state = started(self.coverage).snapshot_json()
         gap = (
             coverage_state.get("dropped_message_count", 0),
             coverage_state.get("possible_gap_count", 0),
@@ -541,7 +554,7 @@ class RadarService:
             >= runtime.RADAR_CHECKPOINT_MAX_INTERVAL_SECONDS
         ) and (
             primary.processed_count != primary.last_checkpoint
-            or self.message_processor.received_message_count
+            or started(self.message_processor).received_message_count
             != self._checkpoint_received_count
         )
         if not (
@@ -552,14 +565,16 @@ class RadarService:
             or phase != self._checkpoint_phase
         ):
             return None
-        processor = self.message_processor.export_counters()
-        checkpoint = codec.encode(
+        processor = started(self.message_processor).export_counters()
+        checkpoint = started(codec).encode(
             RuntimeCheckpoint(
                 detector=state,
                 processor=processor,
                 coverage=CoverageCheckpoint(data=coverage_state),
-                observation_watermarks=self.message_processor.export_observation_watermarks(),
-                log_position=self.telemetry_log.position,
+                observation_watermarks=started(
+                    self.message_processor
+                ).export_observation_watermarks(),
+                log_position=started(self.telemetry_log).processed_position(),
             )
         )
         return checkpoint, processor, phase, gap

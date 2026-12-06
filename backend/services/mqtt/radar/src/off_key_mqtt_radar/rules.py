@@ -53,7 +53,8 @@ class ResolvedRuleDetector:
     fingerprint: str
 
     def build(self) -> FeatureScore:
-        return FeatureScore(self.config.model.params["key"])
+        params: Mapping[str, Any] = self.config.model.params
+        return FeatureScore(params["key"])
 
 
 def resolve_rule_detector(model: Mapping[str, Any]) -> ResolvedRuleDetector:

@@ -23,6 +23,7 @@ def strategy_context_key(context: dict[str, Any] | None) -> str | None:
 
 def inference_key(context: dict[str, Any] | None) -> str | None:
     """Return the detector context key of an inference result, if it is one."""
+    context = context or {}
     key = strategy_context_key(context)
     if key is not None and context[key].get("phase") == INFERENCE_PHASES[key]:
         return key
@@ -35,6 +36,7 @@ def is_inference(context: dict[str, Any] | None) -> bool:
 
 def is_held_back(context: dict[str, Any] | None) -> bool:
     """A Gate held the observation back: processed as designed, not scored."""
+    context = context or {}
     key = strategy_context_key(context)
     return key is not None and context[key].get("phase") == HELD_BACK_PHASE
 

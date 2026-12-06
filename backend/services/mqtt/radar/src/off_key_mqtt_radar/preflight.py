@@ -19,7 +19,7 @@ from aberrant import __version__ as aberrant_version
 from aberrant.exceptions import ConfigurationError
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 from off_key_core.models.adaptive import ABERRANT_VERSION
-from off_key_core.models.pipelines import pipeline_catalog_id
+from off_key_core.models.pipelines import derive_monitoring_config, pipeline_catalog_id
 from off_key_core.schemas.pipelines import PipelineExecutionConfig, PipelineIssue
 from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_core.utils.json_budget import bounded_utf8_text
@@ -45,7 +45,11 @@ def preflight(
         )
     # ExecutionPlan rejects a fingerprint that differs from the design.
     plan = ExecutionPlan(execution)
-    config = AnomalyDetectionConfig(pipeline=execution, memory_limit_mb=memory_limit_mb)
+    config = AnomalyDetectionConfig(
+        monitoring=derive_monitoring_config(execution.definition),
+        pipeline=execution,
+        memory_limit_mb=memory_limit_mb,
+    )
     resources = estimate_resources(plan, config.memory_limit_mb)
     if plan.stage is not None:
         PrepareStage(plan)

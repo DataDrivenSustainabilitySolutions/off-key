@@ -336,7 +336,7 @@ class PrepareStage:
         for record in records:
             if record.values is not None:
                 self.updates[record.step.id] += 1
-                if record.step.timed:
+                if record.step.timed and now is not None:
                     self.times[record.step.id] = now
 
     def revert(self) -> None:
@@ -414,7 +414,7 @@ class PrepareStage:
             advanced.append(state)
             if value is None:
                 complete = False
-            elif not step.kernel.several:
+            elif not isinstance(value, tuple):
                 outputs[step.targets[index]] = value
             else:
                 # A step with several values per feature adds them side by side.

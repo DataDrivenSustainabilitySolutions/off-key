@@ -36,8 +36,8 @@ and documentation contracts). Shared fakes and fixtures live in
 
 Expected result: lint and the type check exit with status `0`, and tests
 complete without failures. The type check covers the packages listed under
-`[tool.ty.src]` in `backend/pyproject.toml`; RADAR joins once its lifecycle
-attributes are typed.
+`[tool.ty.src]` in `backend/pyproject.toml`, every backend package, apart from
+the RADAR detection engines that the single graph executor replaces.
 
 ### RADAR production integration
 

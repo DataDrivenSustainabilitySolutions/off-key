@@ -137,20 +137,22 @@ class SensorStateCache:
             entity.cadences.setdefault(sensor_type, ArrivalCadence()).add(
                 event_timestamp
             )
-            value = _extract_numeric_value(values, sensor_type)
-            if self.required_sensors and value is None:
-                return AlignmentUpdate(
-                    status="observation_rejected",
-                    rejection_reason="observation_without_value",
-                )
-            self._watermarks.setdefault(charger_id, {})[sensor_type] = event_timestamp
+            watermarks = self._watermarks.setdefault(charger_id, {})
             if not self.required_sensors:
+                watermarks[sensor_type] = event_timestamp
                 return AlignmentUpdate(
                     status="aligned",
                     features=dict(values),
                     input_timestamps={sensor_type: event_timestamp},
                     sample_timestamp=event_timestamp,
                 )
+            value = _extract_numeric_value(values, sensor_type)
+            if value is None:
+                return AlignmentUpdate(
+                    status="observation_rejected",
+                    rejection_reason="observation_without_value",
+                )
+            watermarks[sensor_type] = event_timestamp
             # A reading that reports again before the observation formed
             # replaces its value: the observation keeps waiting for the others.
             entity.readings[sensor_type] = _Reading(value, event_timestamp, received)

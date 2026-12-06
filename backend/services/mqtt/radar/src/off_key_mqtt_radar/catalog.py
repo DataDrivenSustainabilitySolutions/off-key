@@ -6,8 +6,10 @@ pin or RADAR policy. CI and container builds use ``--check`` to detect drift.
 
 import argparse
 import json
-from importlib.resources import files
+from pathlib import Path
+from typing import Any
 
+import off_key_core.models
 from aberrant import __version__
 from aberrant.catalog import (
     TRANSFORMER_CATALOG,
@@ -28,6 +30,11 @@ from off_key_core.models.adaptive import (
     UNSUPPORTED_PARAMETERS,
     forecaster_parameters,
 )
+
+
+def _json(schema: dict[str, object]) -> dict[str, Any]:
+    """A parameter schema as the JSON document it is."""
+    return schema
 
 
 def _bind(properties: dict) -> list[str]:
@@ -72,7 +79,7 @@ def _component_schema(component_id: str, definitions: dict) -> dict:
 
     Its horizon is not a setting: every forecaster forecasts as far as the lead.
     """
-    schema = get_forecaster_spec(component_id).parameter_schema()
+    schema = _json(get_forecaster_spec(component_id).parameter_schema())
     properties = schema["properties"]
     properties.pop("horizon", None)
     for name, component_ids in COMPONENT_SETTINGS.items():
@@ -123,7 +130,7 @@ def _forecaster_entry(forecaster_id: str) -> dict:
     """
     spec = get_model_spec(RESIDUAL_DETECTOR)
     forecaster = get_forecaster_spec(forecaster_id)
-    detector = spec.parameter_schema()["properties"]
+    detector = _json(spec.parameter_schema())["properties"]
     definitions: dict = {}
     schema = _component_schema(forecaster_id, definitions)
     if definitions:
@@ -168,7 +175,7 @@ def generate_catalog() -> dict:
     models = {}
     for model_type, catalog_id in MODEL_IDS.items():
         spec = get_model_spec(catalog_id)
-        schema = spec.parameter_schema()
+        schema = _json(spec.parameter_schema())
         properties = schema["properties"]
         bound_parameters = _bind(properties)
         for name in UNSUPPORTED_PARAMETERS:
@@ -221,7 +228,7 @@ def main() -> None:
         ("adaptive_catalog.json", generate_catalog),
         ("calibration_catalog.json", generate_calibration_catalog),
     ):
-        target = files("off_key_core.models").joinpath(name)
+        target = Path(off_key_core.models.__file__).parent / name
         rendered = (
             json.dumps(generate(), indent=2, sort_keys=True, allow_nan=False) + "\n"
         )

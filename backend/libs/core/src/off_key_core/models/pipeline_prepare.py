@@ -33,6 +33,7 @@ from ..schemas.pipelines import (
     AccumulateParameters,
     AggregateParameters,
     CalculateParameters,
+    ChangeMode,
     ChangeParameters,
     ConditionParameters,
     ConstantParameters,
@@ -50,6 +51,7 @@ from ..schemas.pipelines import (
     RangeParameters,
     RelationParameters,
     RollingParameters,
+    RollingStatistic,
     SetFeatureParameters,
     SmoothParameters,
     TimeParameters,
@@ -226,6 +228,10 @@ def reads_time(component: str, params: dict[str, Any]) -> bool:
     return component in ("prepare.time", "prepare.deseason")
 
 
+# One value, a value per output of a step with several, or none yet.
+Output = float | tuple[float, ...] | None
+
+
 class Kernel:
     """One feature's step. advance returns the next state and leaves the old one.
 
@@ -251,7 +257,7 @@ class Kernel:
     def initial(self) -> State:
         return ()
 
-    def advance(self, state: State, value: float) -> tuple[State, float | None]:
+    def advance(self, state: State, value: float) -> tuple[State, Output]:
         raise NotImplementedError
 
     def accepts(self, state: State) -> bool:
@@ -328,7 +334,7 @@ class Rolling(Kernel):
     RADAR runs it on aberrant.
     """
 
-    def __init__(self, size: int, statistic: str, quantile: float = 0.5):
+    def __init__(self, size: int, statistic: RollingStatistic, quantile: float = 0.5):
         self.size = size
         self.statistic = statistic
         self.quantile = quantile
@@ -543,7 +549,7 @@ class Change(Kernel):
     RADAR runs it on aberrant.
     """
 
-    def __init__(self, lag: int, mode: str):
+    def __init__(self, lag: int, mode: ChangeMode):
         self.lag = lag
         self.mode = mode
         self.lead = lag

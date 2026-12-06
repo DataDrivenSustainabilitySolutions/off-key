@@ -32,6 +32,7 @@ from ..feature_validation import TelemetryFeatureValidator
 from ..memory import MemoryManager
 from ..message_processor import MessageProcessor
 from ..models import AnomalyResult, Reading, inference_key, strategy_context_key
+from ..pipelines.diagnostics import PipelineDiagnostics
 
 SENSOR_KEY_STRATEGY = DOJO_SENSOR_KEY_STRATEGY
 # A run keeps the steps of this many observations at least, and fewer than
@@ -131,9 +132,11 @@ class Replay:
     ) -> ReplayResult | None:
         """Replay one point. A detector failure raises FatalExecutionError."""
         self._clock.now = timestamp
-        sampled = self._diagnostics is not None and self.sequence + 1 >= self._sample_at
-        if sampled:
-            self._diagnostics.sample_next()
+        diagnostics = (
+            self._diagnostics if self.sequence + 1 >= self._sample_at else None
+        )
+        if diagnostics is not None:
+            diagnostics.sample_next()
         reading = Reading(
             reading_id=reading_id,
             value=value,
@@ -153,14 +156,14 @@ class Replay:
                 self._waiting[status] += 1
             return None
         row = self._row(result)
-        if sampled:
-            self._sample(row)
+        if diagnostics is not None:
+            self._sample(diagnostics, row)
         return row
 
-    def _sample(self, row: ReplayResult) -> None:
+    def _sample(self, diagnostics: PipelineDiagnostics, row: ReplayResult) -> None:
         """Keep the steps of this result. A sample never fails a replay."""
         try:
-            observation = self._diagnostics.snapshot()["observation"]
+            observation = diagnostics.snapshot()["observation"]
             if observation is None:
                 return
             passes = observation["passes"]

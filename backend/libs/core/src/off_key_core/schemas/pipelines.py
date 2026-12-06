@@ -56,6 +56,26 @@ MAX_PIPELINE_EXECUTION_BYTES = 96 * 1024
 # Detectors that can feed one policy, and how the policy combines them.
 MAX_DETECTORS = 4
 FusionMode = Literal["max", "mean"]
+ChangeMode = Literal["difference", "percent", "lag"]
+RollingStatistic = Literal[
+    "mean",
+    "median",
+    "min",
+    "max",
+    "std",
+    "range",
+    "sum",
+    "quantile",
+    "iqr",
+    "mad",
+    "slope",
+    "zscore",
+    "robust_zscore",
+    "rank",
+    "rms",
+    "skewness",
+    "kurtosis",
+]
 # A block is a short chain of steps; the library lists every block at once.
 MAX_BLOCKS = 100
 # Proposals waiting for a decision at one time, and how many a listing holds.
@@ -1890,7 +1910,7 @@ class ChangeParameters(PrepareScopeParameters):
             "step's output as new features."
         ),
     )
-    mode: Literal["difference", "percent", "lag"] = Field(
+    mode: ChangeMode = Field(
         default="difference",
         description=(
             "Difference x(t) - x(t - lag), percent change against x(t - lag), or "
@@ -2125,25 +2145,7 @@ class RollingParameters(PrepareScopeParameters):
             "step's output as new features."
         ),
     )
-    statistic: Literal[
-        "mean",
-        "median",
-        "min",
-        "max",
-        "std",
-        "range",
-        "sum",
-        "quantile",
-        "iqr",
-        "mad",
-        "slope",
-        "zscore",
-        "robust_zscore",
-        "rank",
-        "rms",
-        "skewness",
-        "kurtosis",
-    ] = Field(
+    statistic: RollingStatistic = Field(
         default="mean",
         description=(
             "Statistic of the window. std uses n - 1; iqr is the interquartile "

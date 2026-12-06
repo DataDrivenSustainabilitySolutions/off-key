@@ -82,8 +82,8 @@ def _transformer(description: Kernel) -> Transformer | None:
             )
         case described.Change(mode="lag"):
             return Lags(lags=[description.lag])
-        case described.Change():
-            return Difference(lag=description.lag, kind=description.mode)
+        case described.Change(mode="difference" | "percent" as kind):
+            return Difference(lag=description.lag, kind=kind)
         case described.Lags():
             return Lags(lags=list(description.lags))
     return None

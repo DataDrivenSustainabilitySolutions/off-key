@@ -1,38 +1,65 @@
-"""Tests for RADAR MessageProcessor feature normalization and alignment."""
+"""The processor turns a monitor's bound readings into observations."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import MonitorTiming
+from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
 from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import AnomalyResult, MQTTMessage
+from off_key_mqtt_radar.models import AnomalyResult, Reading
 
 
-def _build_processor(
-    required_sensors=None,
-    sensor_key_strategy: str = "full_hierarchy",
-    **alignment,
-) -> MessageProcessor:
+def bound(*keys: str) -> list[BoundInput]:
+    return [
+        BoundInput(
+            slot_id=f"slot-{key}",
+            reading_id=f"reading-{key}",
+            entity_id="charger-1",
+            accepted_topic=f"telemetry/charger-1/{key}",
+            input_key=key,
+        )
+        for key in keys
+    ]
+
+
+def _build_processor(keys=(), **alignment) -> MessageProcessor:
     return MessageProcessor(
         detector=MagicMock(),
-        feature_validator=MagicMock(),
+        feature_validator=TelemetryFeatureValidator(),
         memory_manager=MagicMock(),
-        required_sensors=required_sensors,
-        sensor_key_strategy=sensor_key_strategy,
+        inputs=bound(*keys),
         **alignment,
     )
 
 
+def reading(key: str, value, at: datetime | None = None, **fields) -> Reading:
+    at = at or datetime.now(UTC)
+    return Reading(
+        reading_id=f"reading-{key}",
+        value=value,
+        received_at=at,
+        received_monotonic=at.timestamp(),
+        **fields,
+    )
+
+
+def test_the_required_readings_are_the_bound_input_keys():
+    assert _build_processor(("voltage", "current")).required_sensors == {
+        "voltage",
+        "current",
+    }
+
+
 def test_align_features_passes_a_single_value_through_without_required_readings():
-    processor = _build_processor(required_sensors=set())
+    processor = _build_processor()
     timestamp = datetime.now(UTC).timestamp()
 
     features, alignment = processor._align_features(
         charger_id="charger-1",
         sensor_type="voltage",
-        data={"value": 230.5, "quality": 1.0},
+        data={"voltage": 230.5},
         sample_timestamp=timestamp,
     )
 
@@ -40,19 +67,6 @@ def test_align_features_passes_a_single_value_through_without_required_readings(
     assert alignment["alignment_status"] == "aligned"
     assert alignment["aligned_vector"] is False
     assert alignment["input_timestamps"] == {"voltage": timestamp}
-
-
-def test_align_features_uses_sensor_key_when_present():
-    processor = _build_processor(required_sensors=set())
-
-    features, alignment = processor._align_features(
-        charger_id="charger-1",
-        sensor_type="current",
-        data={"current": 18.2, "other": 3.0},
-    )
-
-    assert features == {"current": 18.2}
-    assert alignment["aligned_vector"] is False
 
 
 class Clock:
@@ -65,7 +79,7 @@ class Clock:
 
 def _aligning(sensors, clock, **timing):
     return _build_processor(
-        required_sensors=set(sensors),
+        tuple(sorted(sensors)),
         timing=MonitorTiming(**timing),
         clock=clock,
         monotonic=clock,
@@ -77,7 +91,7 @@ def test_align_features_forms_an_observation_from_every_reading():
     processor = _aligning({"voltage", "current"}, clock)
 
     features, alignment = processor._align_features(
-        "charger-1", "voltage", {"value": 230.5}, sample_timestamp=100.0
+        "charger-1", "voltage", {"voltage": 230.5}, sample_timestamp=100.0
     )
     assert features is None
     assert alignment["alignment_status"] == "missing_reading"
@@ -85,7 +99,7 @@ def test_align_features_forms_an_observation_from_every_reading():
 
     clock.now = 101.0
     features, alignment = processor._align_features(
-        "charger-1", "current", {"value": 18.2}, sample_timestamp=101.0
+        "charger-1", "current", {"current": 18.2}, sample_timestamp=101.0
     )
     assert features == {"voltage": 230.5, "current": 18.2}
     assert alignment["alignment_status"] == "aligned"
@@ -100,15 +114,15 @@ def test_a_slow_reading_is_held_and_named_in_the_context():
     processor = _aligning({"fast", "slow"}, clock)
     for at in range(100, 230, 10):
         clock.now = at
-        processor._align_features("c", "fast", {"value": at}, sample_timestamp=at)
+        processor._align_features("c", "fast", {"fast": at}, sample_timestamp=at)
         if at % 60 == 40:
             clock.now = at + 1
             processor._align_features(
-                "c", "slow", {"value": at + 1}, sample_timestamp=at + 1
+                "c", "slow", {"slow": at + 1}, sample_timestamp=at + 1
             )
     clock.now = 230
     features, alignment = processor._align_features(
-        "c", "fast", {"value": 230}, sample_timestamp=230
+        "c", "fast", {"fast": 230}, sample_timestamp=230
     )
     assert features == {"fast": 230, "slow": 221}
     assert alignment["held_sensors"] == ["slow"]
@@ -122,14 +136,14 @@ def test_a_reading_that_stops_drops_observations_and_counts_them():
     processor.coverage = MagicMock()
     for at in range(100, 190, 10):
         clock.now = at
-        processor._align_features("c", "fast", {"value": at}, sample_timestamp=at)
+        processor._align_features("c", "fast", {"fast": at}, sample_timestamp=at)
         if at in (100, 120):
             processor._align_features(
-                "c", "slow", {"value": at + 1}, sample_timestamp=at + 1
+                "c", "slow", {"slow": at + 1}, sample_timestamp=at + 1
             )
     clock.now = 190
     features, alignment = processor._align_features(
-        "c", "fast", {"value": 190}, sample_timestamp=190
+        "c", "fast", {"fast": 190}, sample_timestamp=190
     )
     assert features is None
     assert alignment["alignment_status"] == "stale_reading"
@@ -138,112 +152,27 @@ def test_a_reading_that_stops_drops_observations_and_counts_them():
     assert processor.stale_after_seconds() == {"fast": 30.0, "slow": 60.0}
 
 
-@pytest.mark.parametrize(
-    ("sensor_type", "data", "expected"),
-    [
-        pytest.param(
-            "TopLevelPart/SubMetricA",
-            {"value": 12.5, "quality": 1.0},
-            {"TopLevelPart/SubMetricA": 12.5},
-            id="keeps-full-hierarchy-key",
-        ),
-        pytest.param(
-            "voltage",
-            {"other_metric": 7.25, "another_metric": 9.5},
-            {"voltage": 7.25},
-            id="falls-back-to-first-value",
-        ),
-    ],
-)
-def test_align_features_names_the_feature_by_its_sensor(sensor_type, data, expected):
-    processor = _build_processor(required_sensors=set())
+@pytest.mark.parametrize("value", [None, float("nan"), float("inf")])
+def test_a_reading_without_a_finite_value_is_counted_and_dropped(value):
+    processor = _build_processor(("voltage",))
+    processor.coverage = MagicMock()
 
-    features, _ = processor._align_features(
-        charger_id="charger-1", sensor_type=sensor_type, data=data
-    )
+    assert processor.process(reading("voltage", value)) is None
 
-    assert features == expected
+    processor.coverage.record_drop.assert_called_once_with("invalid_features")
+    processor.detector.process.assert_not_called()
 
 
-def test_align_features_rejects_a_reading_without_a_value():
-    processor = _build_processor(required_sensors={"voltage"})
+def test_a_reading_the_monitor_does_not_bind_is_dropped():
+    processor = _build_processor(("voltage",))
+    processor.coverage = MagicMock()
 
-    features, alignment = processor._align_features(
-        charger_id="charger-1",
-        sensor_type="voltage",
-        data={},
-    )
+    assert processor.process(reading("current", 1.0)) is None
 
-    assert features is None
-    assert alignment["rejection_reason"] == "observation_without_value"
+    processor.coverage.record_drop.assert_called_once_with("invalid_features")
 
 
-def test_normalize_sensor_reading_returns_none_for_none_data():
-    assert MessageProcessor._normalize_sensor_reading("voltage", None) is None
-
-
-def test_message_processor_normalizes_sensor_key_strategy():
-    processor = _build_processor(sensor_key_strategy="TOP_LEVEL")
-    assert processor.sensor_key_strategy == "top_level"
-
-
-def test_message_processor_rejects_invalid_sensor_key_strategy():
-    with pytest.raises(ValueError, match="sensor_key_strategy must be one of"):
-        _build_processor(sensor_key_strategy="invalid")
-
-
-def test_detect_anomaly_uses_canonical_sample_timestamp():
-    detector = MagicMock()
-    detector.process.return_value = AnomalyResult(
-        anomaly_score=0.9,
-        is_anomaly=True,
-        severity="high",
-        timestamp=datetime.now(UTC),
-        model_info={},
-        raw_data={"sine": 1.0, "cosine": 0.0},
-        topic="telemetry/1/sine",
-        charger_id="1",
-        context={},
-    )
-    feature_validator = MagicMock()
-    memory_manager = MagicMock()
-    processor = MessageProcessor(
-        detector=detector,
-        feature_validator=feature_validator,
-        memory_manager=memory_manager,
-    )
-    message = MQTTMessage(
-        topic="telemetry/1/sine",
-        payload=b'{"value": 1.0}',
-        qos=0,
-        retain=False,
-    )
-    sample_ts = 1_800_000_000.0
-    result = processor._detect_anomaly(
-        features={"sine": 1.0, "cosine": 0.0},
-        message=message,
-        charger_id="1",
-        alignment_context={
-            "aligned_vector": True,
-            "alignment_status": "aligned",
-            "sample_timestamp": sample_ts,
-            "input_timestamps": {
-                "sine": sample_ts - 1,
-                "cosine": sample_ts,
-            },
-            "sensor_ages": {"sine": 0.1, "cosine": 0.1},
-        },
-    )
-
-    assert result.timestamp == datetime.fromtimestamp(sample_ts, tz=UTC)
-    assert (
-        result.context["canonical_sample_timestamp"]
-        == datetime.fromtimestamp(sample_ts, tz=UTC).isoformat()
-    )
-
-
-@pytest.mark.asyncio
-async def test_process_message_aligns_evidence_to_payload_event_timestamp():
+def _scoring(raw_data):
     detector = MagicMock()
     detector.process.return_value = AnomalyResult(
         anomaly_score=0.1,
@@ -251,50 +180,46 @@ async def test_process_message_aligns_evidence_to_payload_event_timestamp():
         severity="low",
         timestamp=datetime.now(UTC),
         model_info={},
-        raw_data={"voltage": 230.0},
-        topic="telemetry/1/voltage",
-        charger_id="1",
+        raw_data=raw_data,
+        topic="telemetry/charger-1/voltage",
+        charger_id="charger-1",
         context={},
     )
-    feature_validator = MagicMock()
-    feature_validator.validate_and_sanitize.return_value = {"value": 230.0}
     memory_manager = MagicMock()
     memory_manager.should_cleanup.return_value = False
-    processor = MessageProcessor(
+    return MessageProcessor(
         detector=detector,
-        feature_validator=feature_validator,
+        feature_validator=TelemetryFeatureValidator(),
         memory_manager=memory_manager,
-    )
-    event_time = datetime.now(UTC) - timedelta(seconds=5)
-    message = MQTTMessage(
-        topic="telemetry/1/voltage",
-        payload=json.dumps(
-            {"value": 230.0, "timestamp": event_time.isoformat()}
-        ).encode(),
-        timestamp=datetime.now(UTC),
+        inputs=bound("voltage"),
     )
 
-    result = processor.process_message_sync(message)
+
+def test_a_reading_is_scored_at_the_time_it_was_received():
+    processor = _scoring({"voltage": 230.0})
+    received = datetime.now(UTC) - timedelta(seconds=5)
+
+    result = processor.process(reading("voltage", 230.0, received))
 
     assert result is not None
-    assert result.timestamp == event_time
-    assert result.context["canonical_sample_timestamp"] == event_time.isoformat()
+    assert result.timestamp == received
+    assert result.context["canonical_sample_timestamp"] == received.isoformat()
     assert result.context["alignment"]["input_timestamps"] == {
-        "voltage": event_time.timestamp()
+        "voltage": received.timestamp()
     }
+    processor.detector.process.assert_called_once_with(
+        {"voltage": 230.0},
+        topic="telemetry/charger-1/voltage",
+        charger_id="charger-1",
+        timestamp=received.timestamp(),
+    )
 
 
 def test_the_last_reading_of_a_log_read_requests_a_diagnostic_sample():
-    detector = MagicMock()
-    processor = _build_processor(required_sensors=set())
-    processor.detector = detector
-    diagnostics = detector.primary_service.diagnostics
+    processor = _scoring({"voltage": 1.0})
+    diagnostics = processor.detector.primary_service.diagnostics
 
-    processor.process_message_sync(
-        MQTTMessage(topic="telemetry/1/voltage", payload=b'{"value": 1.0}')
-    )
+    processor.process(reading("voltage", 1.0))
     diagnostics.sample_next.assert_not_called()
-    processor.process_message_sync(
-        MQTTMessage(topic="telemetry/1/voltage", payload=b'{"value": 2.0}', sample=True)
-    )
+    processor.process(reading("voltage", 2.0, sample=True))
     diagnostics.sample_next.assert_called_once_with()

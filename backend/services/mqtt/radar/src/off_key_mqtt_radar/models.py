@@ -4,7 +4,6 @@ Database models for MQTT RADAR service.
 Results, messages and health snapshots exchanged between RADAR components.
 """
 
-import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -61,16 +60,15 @@ class AnomalyResult:
         return self.is_anomaly or is_inference(self.context)
 
 
-@dataclass
-class MQTTMessage:
-    """Data class for MQTT messages"""
+@dataclass(frozen=True)
+class Reading:
+    """One value of a bound reading, as the telemetry log hands it over."""
 
-    topic: str
-    payload: bytes
-    qos: int = 0
-    retain: bool = False
-    timestamp: datetime | None = None
-    received_monotonic: float | None = None
+    reading_id: str
+    value: float | None
+    received_at: datetime
+    # The monitor's clock when the reading was received.
+    received_monotonic: float
     # The reading's telemetry log position, when it came from the log.
     log_seq: int | None = None
     # Its step refreshes the diagnostic observation however recently the last
@@ -78,13 +76,6 @@ class MQTTMessage:
     # of the log's tail, so a burst never leaves the observation on its first
     # step.
     sample: bool = False
-
-    def get_json_payload(self) -> dict[str, Any]:
-        """Parse payload as JSON"""
-        try:
-            return json.loads(self.payload.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as error:
-            raise ValueError(f"Invalid JSON payload: {error}") from error
 
 
 @dataclass

@@ -14,9 +14,8 @@ clocks follow the wall clock, so a silent reading still goes stale.
 """
 
 import asyncio
-import json
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from datetime import UTC
 from typing import Any
@@ -26,7 +25,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .coverage import CoverageTracker
-from .models import MQTTMessage
+from .models import Reading
 
 _READ = text("""
     SELECT log_seq, reading_id, timestamp, value
@@ -68,7 +67,7 @@ class TelemetryLogReader:
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
-        topics: Mapping[str, str],
+        readings: Iterable[str],
         *,
         clock: LogClock,
         coverage: CoverageTracker | None = None,
@@ -76,9 +75,8 @@ class TelemetryLogReader:
         batch_size: int = 500,
     ) -> None:
         self.session_factory = session_factory
-        # Each reading's accepted topic, which the detectors still key by.
-        self.topics = dict(topics)
-        if not self.topics:
+        self.readings = sorted(set(readings))
+        if not self.readings:
             raise ValueError("A monitor reads at least one reading")
         self.clock = clock
         self.coverage = coverage if coverage is not None else CoverageTracker()
@@ -90,7 +88,7 @@ class TelemetryLogReader:
         # under the same lock its checkpoints take, so a checkpoint always
         # holds the position of exactly the readings its state contains.
         self.position: int | None = None
-        self.handler: Callable[[MQTTMessage], Awaitable[None]] | None = None
+        self.handler: Callable[[Reading], Awaitable[None]] | None = None
         self.message_count = 0
         self.error_count = 0
         self.caught_up = False
@@ -99,9 +97,7 @@ class TelemetryLogReader:
         self._shutdown = asyncio.Event()
         self._task: asyncio.Task | None = None
 
-    def set_message_handler(
-        self, handler: Callable[[MQTTMessage], Awaitable[None]]
-    ) -> None:
+    def set_handler(self, handler: Callable[[Reading], Awaitable[None]]) -> None:
         self.handler = handler
 
     async def place(self, position: int | None) -> None:
@@ -109,21 +105,21 @@ class TelemetryLogReader:
         if position is None:
             async with self.session_factory() as session:
                 position = (
-                    await session.scalar(_HEAD, {"readings": sorted(self.topics)})
+                    await session.scalar(_HEAD, {"readings": self.readings})
                 ) or 0
         self.cursor = self.position = position
 
     async def start(self) -> None:
         """Read from the placed position until stopped."""
         if self.handler is None:
-            raise RuntimeError("Set a message handler before reading the log")
+            raise RuntimeError("Set a handler before reading the log")
         if self.cursor is None:
             raise RuntimeError("Place the reader before reading the log")
         self._shutdown.clear()
         self._task = asyncio.create_task(self._run())
         logger.info(
             "event=radar.log_reader_started readings=%d position=%d",
-            len(self.topics),
+            len(self.readings),
             self.position,
         )
 
@@ -173,7 +169,7 @@ class TelemetryLogReader:
             result = await session.execute(
                 _READ,
                 {
-                    "readings": sorted(self.topics),
+                    "readings": self.readings,
                     "position": self.cursor,
                     "limit": self.batch_size,
                 },
@@ -184,17 +180,15 @@ class TelemetryLogReader:
         received = row.timestamp.astimezone(UTC)
         self.clock.advance(received.timestamp())
         self.coverage.record_received()
-        message = MQTTMessage(
-            topic=self.topics[row.reading_id],
-            payload=json.dumps(
-                {"value": row.value, "timestamp": received.isoformat()}
-            ).encode(),
-            timestamp=received,
+        reading = Reading(
+            reading_id=row.reading_id,
+            value=row.value,
+            received_at=received,
             received_monotonic=self.clock(),
             log_seq=row.log_seq,
             sample=sample,
         )
-        await self.handler(message)
+        await self.handler(reading)
         self.cursor = row.log_seq
         self.message_count += 1
 

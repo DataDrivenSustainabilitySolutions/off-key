@@ -214,7 +214,7 @@ def test_preflight_and_sizing_build_both_kinds_of_detector():
 def test_a_dojo_replay_runs_both_kinds_of_detector_end_to_end():
     from datetime import UTC, datetime
 
-    from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
+    from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
     from off_key_core.models.pipelines import compile_pipeline
     from off_key_core.schemas.dojo import RunAlignment
     from off_key_mqtt_radar.dojo.replay import Replay, detection_config
@@ -238,7 +238,7 @@ def test_a_dojo_replay_runs_both_kinds_of_detector_end_to_end():
             values = (40.0, 40.0) if index == TRAINING + CALIBRATION + 20 else None
             for slot in range(2):
                 value = values[slot] if values else wave(index)[list(wave(index))[slot]]
-                row = run.step(series_topic(slot), start + 60 * index, value)
+                row = run.step(f"series-{slot}", start + 60 * index, value)
                 if row is not None:
                     rows.append(row)
     finally:

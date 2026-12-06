@@ -99,20 +99,20 @@ async def test_radar_service_stop_cleans_up_partially_started_components(
 
 
 @pytest.mark.asyncio
-async def test_cancelled_message_handler_finishes_processing_before_reraising(
+async def test_a_cancelled_reading_handler_finishes_processing_before_reraising(
     monkeypatch,
 ):
-    """Shutdown must not interrupt a message between model update and evidence."""
+    """Shutdown must not interrupt a reading between model update and evidence."""
     radar_service = _radar_service(monkeypatch)
     started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
-    async def process(message):
+    async def process(reading):
         started.set()
         await release.wait()
         finished.set()
 
-    radar_service._process_one_message = process
-    handler = asyncio.create_task(radar_service._handle_log_message(object()))
+    radar_service._process_one_reading = process
+    handler = asyncio.create_task(radar_service._handle_reading(object()))
     await started.wait()
 
     handler.cancel()
@@ -367,13 +367,13 @@ async def test_failed_execution_stops_health_publication_without_errors(
 
 
 @pytest.mark.asyncio
-async def test_messages_after_a_fatal_error_are_dropped_unprocessed(monkeypatch):
+async def test_readings_after_a_fatal_error_are_dropped_unprocessed(monkeypatch):
     radar_service = _radar_service(monkeypatch)
     process = AsyncMock()
-    monkeypatch.setattr(radar_service, "_process_locked_message", process)
+    monkeypatch.setattr(radar_service, "_process_locked_reading", process)
 
-    await radar_service._handle_log_message(SimpleNamespace(topic="t"))
+    await radar_service._handle_reading(SimpleNamespace(reading_id="r"))
     radar_service._fatal_error = FatalExecutionError("fenced")
-    await radar_service._handle_log_message(SimpleNamespace(topic="t"))
+    await radar_service._handle_reading(SimpleNamespace(reading_id="r"))
 
     process.assert_awaited_once()

@@ -21,7 +21,6 @@ from off_key_core.models.dojo_runs import (
     BoundSeries,
     bind_dataset,
     calibration_comparison,
-    series_topic,
 )
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline
@@ -91,7 +90,7 @@ def test_default_design_seed_reproduces_adaptive_scores():
             for index in range(250):
                 for slot in range(3):
                     row = run.step(
-                        series_topic(slot), START.timestamp() + index, wave(index, slot)
+                        f"series-{slot}", START.timestamp() + index, wave(index, slot)
                     )
                     if row is not None and row.score is not None:
                         rows.append((row.score, row.alarm))
@@ -112,7 +111,7 @@ def test_years_old_minute_data_is_scored_like_live_input(strategy):
     for index in range(400):
         stamp = (START + timedelta(minutes=index)).timestamp()
         for slot in range(3):
-            row = run.step(series_topic(slot), stamp, wave(index, slot))
+            row = run.step(f"series-{slot}", stamp, wave(index, slot))
             if row is not None:
                 rows.append(row)
     run.close()
@@ -132,7 +131,7 @@ def test_a_replay_keeps_what_a_few_observations_looked_like_at_every_step(strate
     for index in range(400):
         for slot in range(3):
             row = run.step(
-                series_topic(slot), START.timestamp() + index * 60, wave(index, slot)
+                f"series-{slot}", START.timestamp() + index * 60, wave(index, slot)
             )
             if row is not None:
                 rows[row.sequence] = (index, row)
@@ -193,7 +192,7 @@ def test_static_baseline_discards_nothing_while_it_fits():
     for index in range(300):
         stamp = (START + timedelta(minutes=index)).timestamp()
         for slot in range(3):
-            row = run.step(series_topic(slot), stamp, wave(index, slot))
+            row = run.step(f"series-{slot}", stamp, wave(index, slot))
             if row is not None:
                 phases.append(row.phase)
     run.close()
@@ -208,7 +207,7 @@ def test_readings_at_their_own_moments_form_one_observation_a_minute():
         stamp = (START + timedelta(minutes=index)).timestamp()
         for slot in range(3):
             # Each reading is 20 s after the previous one.
-            row = run.step(series_topic(slot), stamp + 20 * slot, wave(index, slot))
+            row = run.step(f"series-{slot}", stamp + 20 * slot, wave(index, slot))
             if row is not None:
                 rows.append(row)
     run.close()
@@ -229,7 +228,7 @@ def test_a_reading_that_stops_drops_observations_once_its_value_is_too_old():
             # The third reading stops after ten minutes.
             if slot == 2 and index >= 10:
                 continue
-            row = run.step(series_topic(slot), stamp + slot, wave(index, slot))
+            row = run.step(f"series-{slot}", stamp + slot, wave(index, slot))
             if row is not None:
                 rows.append(row)
     run.close()
@@ -252,7 +251,7 @@ def test_a_held_reading_keeps_pairing_after_it_stops_changing():
             # The third reading is sent only while it changes, for ten minutes.
             if slot == 2 and index >= 10:
                 continue
-            row = run.step(series_topic(slot), stamp + slot, wave(index, slot))
+            row = run.step(f"series-{slot}", stamp + slot, wave(index, slot))
             if row is not None:
                 rows.append(row)
     run.close()
@@ -686,7 +685,7 @@ def shifted(learning):
         for index in range(300):
             for slot in range(3):
                 value = wave(index, slot) + (8 if 200 <= index < 260 else 0)
-                row = run.step(series_topic(slot), START.timestamp() + index, value)
+                row = run.step(f"series-{slot}", START.timestamp() + index, value)
                 if row is not None:
                     rows.append(row)
     finally:

@@ -1,14 +1,5 @@
-"""
-Main RADAR Service Orchestrator
-
-Coordinates MQTT subscription, anomaly detection, and database persistence
-with comprehensive monitoring and health checks.
-
-Refactored to use extracted components:
-- MessageProcessor: Handles MQTT message processing
-- HealthMonitor: Handles health checks and metrics
-- TopicParser: Handles topic parsing utilities
-"""
+"""One RADAR monitor: read its readings from the telemetry log, score them,
+store the evidence and checkpoint, and report health."""
 
 import asyncio
 import signal
@@ -36,7 +27,7 @@ from .feature_validation import TelemetryFeatureValidator
 from .health_monitor import HealthMonitor
 from .memory import MemoryManager
 from .message_processor import MessageProcessor
-from .models import MQTTMessage
+from .models import Reading
 from .runtime_checkpoint import (
     CoverageCheckpoint,
     ProcessorCheckpoint,
@@ -44,7 +35,6 @@ from .runtime_checkpoint import (
     RuntimeCheckpointCodec,
 )
 from .telemetry_log import LogClock, TelemetryLogReader
-from .topic_parser import TopicParser
 
 
 @dataclass
@@ -116,12 +106,6 @@ class RadarService:
         # Logging context
         self._log_context = {"service": "radar", "component": "main"}
 
-        # Every observation uses the latest value of each of these readings.
-        self.required_sensors = TopicParser.derive_required_sensors(
-            self.config.subscription_topics,
-            sensor_key_strategy=self.config.sensor_key_strategy,
-        )
-
         logger.info("Initialized RADAR service orchestrator")
 
     async def start(self):
@@ -162,10 +146,9 @@ class RadarService:
                 detector=self.detector,
                 feature_validator=self.feature_validator,
                 memory_manager=self.memory_manager,
-                required_sensors=self.required_sensors,
+                inputs=self.config.pipeline.bindings,
                 timing=self.config.timing(),
                 held=self.config.pipeline.held_seconds,
-                sensor_key_strategy=self.config.sensor_key_strategy,
                 coverage=self.coverage,
                 clock=self.log_clock,
                 monotonic=self.log_clock,
@@ -352,7 +335,9 @@ class RadarService:
             "Observations use the latest value of every reading",
             extra={
                 **self._log_context,
-                "required_sensors": sorted(self.required_sensors),
+                "required_sensors": sorted(
+                    binding.input_key for binding in self.config.pipeline.bindings
+                ),
                 "timing": self.config.timing().model_dump(mode="json"),
             },
         )
@@ -373,35 +358,32 @@ class RadarService:
         """Place the reader at the restored position, or the newest row."""
         self.telemetry_log = TelemetryLogReader(
             get_radar_async_session_factory(),
-            {
-                binding.reading_id: binding.accepted_topic
-                for binding in self.config.pipeline.bindings
-            },
+            [binding.reading_id for binding in self.config.pipeline.bindings],
             clock=self.log_clock,
             coverage=self.coverage,
             poll_seconds=self.config.log_poll_seconds,
             batch_size=self.config.log_batch_size,
         )
-        self.telemetry_log.set_message_handler(self._handle_log_message)
+        self.telemetry_log.set_handler(self._handle_reading)
         await self.telemetry_log.place(position)
 
-    async def _handle_log_message(self, message: MQTTMessage):
+    async def _handle_reading(self, reading: Reading):
         """Process one logged reading under the processing lock."""
         # Shutdown must not cancel between model advancement and evidence enqueue.
-        operation = asyncio.create_task(self._process_one_message(message))
+        operation = asyncio.create_task(self._process_one_reading(reading))
         try:
             await asyncio.shield(operation)
         except asyncio.CancelledError:
             await operation
             raise
 
-    async def _process_one_message(self, message: MQTTMessage):
+    async def _process_one_reading(self, reading: Reading):
         async with self._processing_lock:
             if self._fatal_error is not None:
                 return
-            await self._process_locked_message(message)
+            await self._process_locked_reading(reading)
 
-    async def _process_locked_message(self, message: MQTTMessage):
+    async def _process_locked_reading(self, reading: Reading):
         start_time = time.time()
 
         try:
@@ -409,13 +391,13 @@ class RadarService:
                 self.database_writer.raise_if_fenced()
             try:
                 result = await self._detector_runtime.call(
-                    self.message_processor.process_message_sync, message
+                    self.message_processor.process, reading
                 )
             finally:
                 # Under the processing lock, before any checkpoint: the saved
                 # position always matches the readings the state contains.
-                if message.log_seq is not None:
-                    self.telemetry_log.record_processed(message.log_seq)
+                if reading.log_seq is not None:
+                    self.telemetry_log.record_processed(reading.log_seq)
 
             if result:
                 # Record processing time in health monitor
@@ -430,8 +412,8 @@ class RadarService:
             await self._fail_execution(error)
         except Exception as e:
             logger.error(
-                "event=radar.message_processing_failed topic=%s error=%s",
-                message.topic,
+                "event=radar.message_processing_failed reading_id=%s error=%s",
+                reading.reading_id,
                 e,
                 exc_info=True,
             )

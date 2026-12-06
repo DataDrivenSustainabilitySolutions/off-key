@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 import pytest
 from aberrant.calibration import ScoreCalibrator
-from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
+from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline, derive_monitoring_config
 from off_key_core.schemas.dojo import RunAlignment
@@ -405,7 +405,7 @@ def test_a_dojo_replay_runs_an_adapting_calibration_step_end_to_end(detectors):
                 if index == LEARNED + 20:
                     values = [40.0, 40.0]
                 for slot, value in enumerate(values):
-                    row = run.step(series_topic(slot), start + 60 * index, value)
+                    row = run.step(f"series-{slot}", start + 60 * index, value)
                     if row is not None:
                         rows.append(row)
         finally:

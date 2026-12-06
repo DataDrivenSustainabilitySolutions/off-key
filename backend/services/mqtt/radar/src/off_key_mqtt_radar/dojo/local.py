@@ -33,7 +33,7 @@ import json
 import logging
 import math
 import sys
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -228,16 +228,14 @@ def _seconds(text: str) -> float:
 
 
 def read_points(
-    rows: Iterable[Sequence[str]], columns: Sequence[str], topics: dict[str, str]
+    rows: Iterable[Sequence[str]], columns: Sequence[str], bound: Collection[str]
 ) -> Iterator[tuple[str, float, float]]:
-    """Each bound value of a CSV body as (topic, seconds, value), in order.
+    """Each bound value of a CSV body as (column, seconds, value), in order.
 
     An empty cell is a gap; a row before its predecessor is refused.
     """
     last = -math.inf
-    positions = [
-        (index, topics[name]) for index, name in enumerate(columns) if name in topics
-    ]
+    positions = [(index, name) for index, name in enumerate(columns) if name in bound]
     for number, row in enumerate(rows, start=2):
         if not row:
             continue
@@ -245,10 +243,10 @@ def read_points(
         if stamp < last:
             raise ValueError(f"Row {number} is earlier than the row before it")
         last = stamp
-        for index, topic in positions:
+        for index, name in positions:
             cell = row[index + 1].strip() if index + 1 < len(row) else ""
             if cell:
-                yield topic, stamp, float(cell)
+                yield name, stamp, float(cell)
 
 
 @dataclass
@@ -301,7 +299,6 @@ def replay_csv(
         },
         run_id="local",
     )
-    topics = {chosen[item.slot_id]: item.accepted_topic for item in execution.bindings}
     replay = Replay(
         detection_config(execution, alignment or RunAlignment(), memory_limit_mb)
     )
@@ -313,9 +310,10 @@ def replay_csv(
         if trace is not None:
             writer = csv.DictWriter(trace, fieldnames=[*TRACE_COLUMNS, *probes])
             writer.writeheader()
-        for topic, stamp, value in read_points(reader, columns, topics):
+        bound = {item.reading_id for item in execution.bindings}
+        for reading_id, stamp, value in read_points(reader, columns, bound):
             run.points += 1
-            result = replay.step(topic, stamp, value)
+            result = replay.step(reading_id, stamp, value)
             if result is None:
                 continue
             row = _row(result) | reads.read()

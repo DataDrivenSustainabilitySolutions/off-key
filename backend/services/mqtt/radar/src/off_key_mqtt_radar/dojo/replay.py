@@ -10,7 +10,6 @@ A replay also keeps what a few observations looked like at every step: the
 values that went in and came out, as the live diagnostics preview them.
 """
 
-import json
 import os
 from collections import Counter
 from dataclasses import dataclass
@@ -32,8 +31,7 @@ from ..detector_services import detector_service_class
 from ..feature_validation import TelemetryFeatureValidator
 from ..memory import MemoryManager
 from ..message_processor import MessageProcessor
-from ..models import AnomalyResult, MQTTMessage, inference_key, strategy_context_key
-from ..topic_parser import TopicParser
+from ..models import AnomalyResult, Reading, inference_key, strategy_context_key
 
 SENSOR_KEY_STRATEGY = DOJO_SENSOR_KEY_STRATEGY
 # A run keeps the steps of this many observations at least, and fewer than
@@ -95,9 +93,6 @@ class Replay:
     ) -> None:
         """`comparison` is the run's ``calibration_comparison``, if it has one."""
         self._clock = _ReplayClock()
-        required = TopicParser.derive_required_sensors(
-            config.subscription_topics, sensor_key_strategy=SENSOR_KEY_STRATEGY
-        )
         service_cls = detector_service_class(config)
         service = service_cls(config)
         self.comparison: CalibrationComparison | None = None
@@ -116,10 +111,9 @@ class Replay:
             detector=self.detector,
             feature_validator=TelemetryFeatureValidator(),
             memory_manager=MemoryManager(max_memory_mb=config.memory_limit_mb),
-            required_sensors=required,
+            inputs=config.pipeline.bindings,
             timing=config.timing(),
             held=config.pipeline.held_seconds,
-            sensor_key_strategy=SENSOR_KEY_STRATEGY,
             coverage=self.coverage,
             clock=self._clock,
             monotonic=self._clock,
@@ -132,19 +126,21 @@ class Replay:
         self._sample_every = 1
         self._sample_at = 1
 
-    def step(self, topic: str, timestamp: float, value: float) -> ReplayResult | None:
+    def step(
+        self, reading_id: str, timestamp: float, value: float
+    ) -> ReplayResult | None:
         """Replay one point. A detector failure raises FatalExecutionError."""
         self._clock.now = timestamp
         sampled = self._diagnostics is not None and self.sequence + 1 >= self._sample_at
         if sampled:
             self._diagnostics.sample_next()
-        message = MQTTMessage(
-            topic=topic,
-            payload=json.dumps({"value": value, "timestamp": timestamp}).encode(),
-            timestamp=datetime.fromtimestamp(timestamp, UTC),
+        reading = Reading(
+            reading_id=reading_id,
+            value=value,
+            received_at=datetime.fromtimestamp(timestamp, UTC),
             received_monotonic=timestamp,
         )
-        result = self.processor.process_message_sync(message)
+        result = self.processor.process(reading)
         self.detector.primary_service.wait_for_background()
         if result is None:
             status = self.processor.last_alignment_status

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 import pytest
-from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
+from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipeline_combine import combined_columns, row_step
 from off_key_core.models.pipeline_prepare import (
     PrepareFailure,
@@ -527,7 +527,7 @@ def test_primitives_replay_historical_data_without_filtering_observations(strate
     try:
         for index in range(40):
             for position, value in enumerate(reading(index).values()):
-                row = run.step(series_topic(position), start + index, value)
+                row = run.step(f"series-{position}", start + index, value)
                 if row is not None:
                     rows.append(row)
         assert len(rows) == 40

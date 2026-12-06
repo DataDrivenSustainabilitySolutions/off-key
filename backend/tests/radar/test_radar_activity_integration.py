@@ -14,7 +14,7 @@ from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 from off_key_mqtt_radar.database import DatabaseWriter
 from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.models import AnomalyResult, MQTTMessage
+from off_key_mqtt_radar.models import AnomalyResult, Reading
 from off_key_mqtt_radar.service import RadarService
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -166,7 +166,15 @@ async def test_blocked_evidence_commit_keeps_reporting_health_on_second_connecti
         },
     )
     tracker = ActivityTracker({"a"})
-    tracker.record_input("a", MQTTMessage(topic="telemetry/entity/a", payload=b"{}"))
+    tracker.record_input(
+        "a",
+        Reading(
+            reading_id="a",
+            value=1.0,
+            received_at=datetime.now(UTC),
+            received_monotonic=time.monotonic(),
+        ),
+    )
     tracker.record_result(result)
     health = HealthMonitor()
     health.started_monotonic = time.monotonic()

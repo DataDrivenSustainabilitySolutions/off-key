@@ -21,6 +21,7 @@ from off_key_core.schemas.pipelines import (
     PipelinePublish,
 )
 from off_key_core.schemas.radar import RadarStartConfig
+from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_tactic_middleware.config.config import clear_tactic_settings_caches
 from off_key_tactic_middleware.services.orchestration import radar_workloads
 from off_key_tactic_middleware.services.orchestration.radar import (
@@ -36,6 +37,7 @@ from off_key_tactic_middleware.services.pipelines.preflight_cleanup import (
     PreflightOrphans,
 )
 
+from tests.support.form_pipeline import form_pipeline
 from tests.support.mqtt import mqtt_broker
 from tests.support.radar_pool import RUNTIME, running_pool
 
@@ -140,10 +142,9 @@ async def test_preflight_cancellation_preserves_a_foreign_name_collision(
     # Application cancellation must not remove it just because the name matches.
     foreign = await workloads.submit(
         name=f"radar-preflight-{activation.id}",
-        kind="preflight",
         module="foreign.job",
         runtime=NOWHERE,
-        environment={},
+        launch=PreflightLaunch(pipeline=form_pipeline(), memory_limit_mb=256),
         labels={"managed_by": "foreign-fixture"},
         restart=False,
     )

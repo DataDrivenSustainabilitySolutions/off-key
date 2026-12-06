@@ -1386,9 +1386,9 @@ a design's learned steps share, or none. Routing uses it; the compiler does not.
 `derive_monitoring_config` follows the policy: the martingale gives static
 baseline settings, the score threshold adaptive stream settings named after the
 first detector that learns continuously. RADAR picks its service the same way
-(`detector_services.detector_service_class`): a threshold run with a detector
-fitted once runs `MixedDetectionService`. It is the adaptive service with a
-`BatchBranches` beside its Aberrant graphs. While the online detectors warm up,
+(`detector_services.detector_service_class`): every run except a martingale
+one runs `AdaptiveStreamDetectionService`, which keeps a `BatchBranches` for its
+detectors fitted once beside its Aberrant graphs. While the online detectors warm up,
 the others buffer the latest training window; during calibration the online
 detectors score and learn while the others buffer the calibration window. Then
 the run is `fitting`: the detectors fitted once and the steps they read
@@ -1541,9 +1541,9 @@ column over (`placeCalibration`). RADAR reports calibration under the policy, so
 the run view shows the policy's state and diagnostics on the calibration card
 too.
 
-`BoundaryDetectionService` runs every design with such a step: detectors fitted
-once, detectors that learn every observation, or both. It is the mixed service
-with a `ScoreBoundary` (`boundary.py`) where that one freezes a threshold.
+A design with such a step runs on the same service, with detectors fitted
+once, detectors that learn every observation, or both. Its `ScoreBoundary`
+(`boundary.py`) takes the place of the frozen threshold.
 Warm-up, the calibration window and the background fit are the same. The
 calibration window's scores then seed the boundary, and each scored observation
 is judged against the boundary issued for it and then learned by the detectors,

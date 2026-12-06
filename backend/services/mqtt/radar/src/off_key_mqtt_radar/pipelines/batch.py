@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
+from collections import Counter, deque
 from time import perf_counter_ns
+from typing import Any
 
 import numpy as np
 from off_key_core.models.pipeline_scope import is_scoped, step_scope
 
 from ..execution_errors import FatalExecutionError
 from .plan import ExecutionPlan
+from .pyod import calibrated_detector, node_detector
 from .steps import batch_component
 
 
@@ -283,3 +285,104 @@ class FusedStaticPipeline:
                 )
             self.observer.detectors(self.last_detectors)
         return np.asarray([p_value], dtype=float)
+
+
+def fit_batch_branches(
+    plan: ExecutionPlan,
+    detector_ids: list[str],
+    training: list[list[float]],
+    calibration: list[list[float]],
+    seed: int | None,
+):
+    """Fit the steps and detectors that learn once; give their calibration scores."""
+    graph = BatchFeatureGraph(plan, detector_ids)
+    trained = graph.fit_transform_all(np.asarray(training, dtype=float))
+    calibrated = graph.transform_all(np.asarray(calibration, dtype=float))
+    detectors, columns = {}, {}
+    for identifier in detector_ids:
+        source = plan.detector_inputs[identifier]
+        try:
+            detector = calibrated_detector(
+                node_detector(plan.nodes[identifier], seed),
+                trained[source],
+                calibrated[source],
+                seed,
+            )
+            scores = np.asarray(detector.calibration_set, dtype=float).reshape(-1)
+        except Exception as error:
+            raise FatalExecutionError(str(error), node_id=identifier) from error
+        if scores.shape != (len(calibration),) or not np.isfinite(scores).all():
+            raise FatalExecutionError(
+                f"Detector {identifier} gave no finite score for every "
+                "calibration observation",
+                node_id=identifier,
+            )
+        detectors[identifier] = detector
+        columns[identifier] = scores
+    return graph, detectors, columns
+
+
+class BatchBranches:
+    """The detectors fitted once, the steps they read, and their buffers."""
+
+    def __init__(
+        self,
+        plan: ExecutionPlan,
+        detector_ids: list[str],
+        training_size: int,
+    ) -> None:
+        self.plan = plan
+        self.detector_ids = list(detector_ids)
+        # If the online detectors need longer to warm up, the latest window
+        # is what the others fit on.
+        self.training: deque[list[float]] = deque(maxlen=training_size)
+        self.calibration: list[list[float]] = []
+        self.graph: BatchFeatureGraph | None = None
+        self.detectors: dict[str, Any] | None = None
+        self.last_features: dict[str, dict[str, float]] = {}
+
+    def __getstate__(self):
+        return {**self.__dict__, "last_features": {}}
+
+    @property
+    def fitted(self) -> bool:
+        """Nothing is left to fit: the detectors are fitted, or there are none."""
+        return self.detectors is not None or not self.detector_ids
+
+    def vector(self, data: dict[str, float]) -> list[float]:
+        return [float(data[key]) for key in self.plan.input_columns]
+
+    def publish(self, graph: BatchFeatureGraph, detectors: dict[str, Any]) -> None:
+        self.graph, self.detectors = graph, detectors
+        self.training.clear()
+        self.calibration = []
+
+    def scores(self, data: dict[str, float], observer=None) -> dict[str, float]:
+        """Each frozen detector's score; scoring only reads fitted state."""
+        if self.graph is None or self.detectors is None:
+            raise RuntimeError("Detectors fitted once have not been fitted")
+        matrix = np.asarray([self.vector(data)], dtype=float)
+        outputs = self.graph.transform_all(matrix, observer=observer)
+        scores, features = {}, {}
+        for identifier, detector in self.detectors.items():
+            row = outputs[self.plan.detector_inputs[identifier]]
+            features[identifier] = dict(
+                zip(self.plan.detector_features(identifier), row[0], strict=True)
+            )
+            started = perf_counter_ns()
+            score = float(np.asarray(detector.score_samples(row), dtype=float)[0])
+            if not np.isfinite(score):
+                raise NonFiniteFeatures(
+                    f"Detector {identifier} returned a non-finite score",
+                    node_id=identifier,
+                )
+            if observer is not None:
+                observer.record(
+                    identifier,
+                    features[identifier],
+                    score,
+                    elapsed_ns=perf_counter_ns() - started,
+                )
+            scores[identifier] = score
+        self.last_features = features
+        return scores

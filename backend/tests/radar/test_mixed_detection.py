@@ -11,9 +11,11 @@ import pytest
 from off_key_core.models.pipelines import derive_monitoring_config, validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamState
+from off_key_mqtt_radar.adaptive_detector import (
+    AdaptiveStreamDetectionService,
+    AdaptiveStreamState,
+)
 from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.mixed_detector import MixedDetectionService
 from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
 from off_key_mqtt_radar.pipelines.resources import estimate_resources
 from off_key_mqtt_radar.preflight import preflight
@@ -120,7 +122,7 @@ def test_detectors_that_learn_differently_compile_into_a_threshold_run():
     monitoring = derive_monitoring_config(definition)
     assert isinstance(monitoring, AdaptiveStreamConfig)
     assert monitoring.model_type == "aberrant_moving_mad"
-    assert detector_service_class(bound(definition)) is MixedDetectionService
+    assert detector_service_class(bound(definition)) is AdaptiveStreamDetectionService
 
 
 def test_the_martingale_still_refuses_a_detector_that_keeps_learning():
@@ -130,7 +132,7 @@ def test_the_martingale_still_refuses_a_detector_that_keeps_learning():
 
 
 def test_both_detectors_learn_calibrate_and_alarm_together():
-    service = MixedDetectionService(bound(mixed_definition()))
+    service = AdaptiveStreamDetectionService(bound(mixed_definition()))
     try:
         results = feed(service, 0, TRAINING + CALIBRATION + 40)
         phases = [item.context["adaptive_stream"]["phase"] for item in results]
@@ -158,7 +160,7 @@ def test_both_detectors_learn_calibrate_and_alarm_together():
 
 
 def test_the_run_reports_fitting_while_the_fit_is_pending():
-    service = MixedDetectionService(bound(mixed_definition()))
+    service = AdaptiveStreamDetectionService(bound(mixed_definition()))
     try:
         for index in range(TRAINING + CALIBRATION):
             service.process_data_point(wave(index))
@@ -174,12 +176,12 @@ def test_the_run_reports_fitting_while_the_fit_is_pending():
 @pytest.mark.parametrize("stop", [TRAINING + CALIBRATION, TRAINING + CALIBRATION + 5])
 def test_a_checkpoint_continues_exactly_where_it_left_off(stop):
     config = bound(mixed_definition())
-    original = MixedDetectionService(config)
+    original = AdaptiveStreamDetectionService(config)
     try:
         for index in range(stop):
             original.process_data_point(wave(index))
         # A checkpoint taken while fitting refits after the restore.
-        restored = MixedDetectionService.from_checkpoint_data(
+        restored = AdaptiveStreamDetectionService.from_checkpoint_data(
             pickle.loads(pickle.dumps(original.export_checkpoint())), config
         )
         try:

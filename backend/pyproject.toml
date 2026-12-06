@@ -138,11 +138,10 @@ include = [
     "services/mqtt/proxy/src",
     "services/mqtt/radar/src",
 ]
-# The four detection engines give way to one graph executor, typed from the start.
+# The two remaining detection engines give way to one graph executor, typed from the start.
 exclude = [
     "services/mqtt/radar/src/off_key_mqtt_radar/adaptive_detector.py",
     "services/mqtt/radar/src/off_key_mqtt_radar/detector.py",
-    "services/mqtt/radar/src/off_key_mqtt_radar/mixed_detector.py",
 ]
 
 [tool.ty.rules]

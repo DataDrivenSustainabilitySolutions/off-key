@@ -11,7 +11,6 @@ from off_key_core.models.pipeline_prepare import stage_split
 from off_key_core.models.pipelines import compile_pipeline, validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition, PipelineRuntimeState
 from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.calibration_comparison import CalibrationComparison
 from off_key_mqtt_radar.detector import StaticConformalDetectionService
 from off_key_mqtt_radar.detector_services import detector_service_class
@@ -333,8 +332,8 @@ def test_a_threshold_run_scores_a_muted_observation_and_raises_no_alarm(others):
 
 def test_an_adapting_boundary_learns_a_muted_score_and_raises_no_alarm():
     config = bound(rule_definition(mute=MUTE, **BOUNDARY))
-    service = BoundaryDetectionService(config)
-    reference = BoundaryDetectionService(bound(rule_definition(**BOUNDARY)))
+    service = AdaptiveStreamDetectionService(config)
+    reference = AdaptiveStreamDetectionService(bound(rule_definition(**BOUNDARY)))
     values = [(math.sin(index / 5), 0) for index in range(CALIBRATION)]
     values += [(0.5, 0), (51, 1), (90, 0), (0.5, 1)]
 
@@ -353,7 +352,7 @@ def test_an_adapting_boundary_learns_a_muted_score_and_raises_no_alarm():
     assert (service.anomaly_count, reference.anomaly_count) == (1, 2)
     # The checkpoint keeps the stage's count; the boundary came back as it was.
     checkpoint = pickle.loads(pickle.dumps(service.export_checkpoint()))
-    restored = BoundaryDetectionService.from_checkpoint_data(checkpoint, config)
+    restored = AdaptiveStreamDetectionService.from_checkpoint_data(checkpoint, config)
     assert restored.get_pipeline_state()["preparation"]["muted"] == 2
     assert outcome(restored.process_data_point(reading(200, 1))) == MUTED
 

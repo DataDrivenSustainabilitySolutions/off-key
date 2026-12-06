@@ -1,7 +1,14 @@
-"""Aberrant-backed score-then-learn adaptive pipeline runs: readiness-aware
-feature graphs that warm transforms without contaminating the model or its
-calibration."""
+"""Threshold and boundary runs of the compiled pipeline graph.
 
+Detectors that learn continuously warm up, then score and learn every
+observation. Detectors fitted once buffer the training and calibration windows
+and fit after them, while the others keep learning. They meet at the policy:
+a fixed split freezes a threshold on the calibration window, a calibration
+step that keeps adapting seeds its boundary there and moves it with every
+scored observation.
+"""
+
+import concurrent.futures
 import hashlib
 import json
 import logging
@@ -23,8 +30,13 @@ from aberrant.compose import (
 )
 from off_key_core.models import ABERRANT_VERSION
 from off_key_core.schemas.pipeline_versions import RULE_DETECTOR
-from off_key_core.schemas.radar import AdaptiveStreamConfig, FixedThresholdConfig
+from off_key_core.schemas.radar import (
+    AdaptiveStreamConfig,
+    FixedThresholdConfig,
+    StaticBaselineConfig,
+)
 
+from .boundary import Judgement, ScoreBoundary, adapts
 from .calibration_comparison import CalibrationComparison
 from .config.config import AnomalyDetectionConfig
 from .execution_errors import FatalExecutionError, ObservationRejected
@@ -35,6 +47,7 @@ from .learning_gate import LearningGate
 from .memory import process_rss_mb
 from .models import AnomalyResult, inference_key
 from .pipelines.adapters import adaptive_graph, resolved_detector_config
+from .pipelines.batch import BatchBranches, NonFiniteFeatures, fit_batch_branches
 from .pipelines.execution import PipelineExecutionMixin
 from .pipelines.prepare import Withheld
 
@@ -49,16 +62,22 @@ class AdaptiveStreamState(Enum):
 
 
 class AdaptiveStreamDetectionService(PipelineExecutionMixin):
-    """Online detector with bounded warm-up and frozen score calibration."""
+    """Detectors of any kind under a threshold or an adapting boundary."""
 
-    # The run settings this service reads its windows and model name from.
-    _monitoring_settings: tuple[type, ...] = (AdaptiveStreamConfig,)
+    # A boundary run of detectors fitted once takes its windows from the
+    # static settings.
+    _monitoring_settings: tuple[type, ...] = (
+        AdaptiveStreamConfig,
+        StaticBaselineConfig,
+    )
 
     def __init__(
         self,
         config: AnomalyDetectionConfig,
         checkpoint: dict[str, Any] | None = None,
     ) -> None:
+        self._fit_executor: concurrent.futures.ThreadPoolExecutor | None = None
+        self._fit_future: concurrent.futures.Future | None = None
         self._init_pipeline_execution(config)
         if not self._runs(self.plan):
             raise ValueError("Adaptive execution requires an adaptive pipeline")
@@ -75,7 +94,9 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self._forecast_timeline = ForecastTimeline()
         self.config = config
         adaptive_config = config.monitoring
-        if not isinstance(adaptive_config, self._monitoring_settings):
+        if not isinstance(adaptive_config, self._monitoring_settings) or (
+            isinstance(adaptive_config, StaticBaselineConfig) and not adapts(self.plan)
+        ):
             raise ValueError("adaptive_stream_config is required")
         self.adaptive_config = adaptive_config
         if aberrant_version != ABERRANT_VERSION:
@@ -144,6 +165,12 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         self.anomaly_count = 0
         self.last_checkpoint = 0
         self.learning_gate = self._learning_gate()
+        self.batch = BatchBranches(
+            self.plan,
+            self.plan.batch_ids(),
+            self.adaptive_config.training_window_size,
+        )
+        self.boundary = ScoreBoundary(self.plan) if adapts(self.plan) else None
         if self.state == AdaptiveStreamState.CALIBRATING:
             self._calibrate_or_fix()
 
@@ -159,14 +186,19 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     def _fixed_threshold(self) -> float | None:
         """The threshold the design sets, when it has no calibration step."""
-        # Boundary runs carry a static baseline config, with no threshold step.
-        config = getattr(self.adaptive_config, "threshold_config", None)
-        return config.value if isinstance(config, FixedThresholdConfig) else None
+        config = self.adaptive_config
+        if not isinstance(config, AdaptiveStreamConfig):
+            return None
+        threshold = config.threshold_config
+        return threshold.value if isinstance(threshold, FixedThresholdConfig) else None
 
     def _quantile(self) -> float:
-        config = self.adaptive_config.threshold_config
-        assert config.mode == "calibrated_quantile"
-        return config.quantile
+        config = self.adaptive_config
+        if not isinstance(config, AdaptiveStreamConfig):
+            raise RuntimeError("A boundary run freezes no quantile")
+        threshold = config.threshold_config
+        assert threshold.mode == "calibrated_quantile"
+        return threshold.quantile
 
     def _calibrate_or_fix(self) -> None:
         """Calibrate next, or, with a threshold the design sets, score at once."""
@@ -183,6 +215,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         if checkpoint.get("schema_signature") != self.schema_signature:
             raise ValueError("Adaptive graph checkpoint configuration is incompatible")
         self.state = AdaptiveStreamState(checkpoint["adaptive_state"])
+        self._restore_policy(checkpoint)
         self.feature_keys = list(checkpoint["feature_keys"])
         if checkpoint.get("detector_fingerprint") != self.detector_fingerprint:
             raise ValueError(
@@ -227,6 +260,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
             raise ValueError("Failed adaptive executions cannot be restored")
         self._restore_prepare(checkpoint)
         self._resume_detectors(checkpoint)
+        if self.state == AdaptiveStreamState.FITTING:
+            self._submit_fit()
 
     def _resume_detectors(self, checkpoint: dict[str, Any]) -> None:
         if not self.plan.fused:
@@ -237,8 +272,30 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
             graph.observer = self._observer(identifier)
         self._restore_fusion(checkpoint)
 
+    def _restore_policy(self, checkpoint: dict[str, Any]) -> None:
+        """The detectors fitted once and the calibration step, as checkpointed."""
+        batch = checkpoint.get("batch")
+        if not isinstance(batch, BatchBranches) or batch.detector_ids != (
+            self.plan.batch_ids()
+        ):
+            raise ValueError("Checkpoint is missing the detectors fitted once")
+        if self.state == AdaptiveStreamState.OPERATIONAL and not batch.fitted:
+            raise ValueError("Operational checkpoint has unfitted detectors")
+        self.batch = batch
+        self.boundary = None
+        if adapts(self.plan):
+            boundary = checkpoint.get("boundary")
+            if not isinstance(boundary, ScoreBoundary) or (
+                boundary.settings != ScoreBoundary(self.plan).settings
+            ):
+                raise ValueError("Checkpoint is missing its calibration step")
+            if self.state == AdaptiveStreamState.OPERATIONAL and not boundary.started:
+                raise ValueError("Operational checkpoint has no calibrated boundary")
+            self.boundary = boundary
+
     def _restore_fusion(self, checkpoint: dict[str, Any]) -> None:
-        if self.state == AdaptiveStreamState.OPERATIONAL:
+        # A boundary comes back as it was; nothing is frozen again.
+        if self.boundary is None and self.state == AdaptiveStreamState.OPERATIONAL:
             # The calibration scores give the same frozen threshold again.
             self._freeze_fusion()
             if self.threshold != checkpoint.get("threshold"):
@@ -311,10 +368,13 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     @staticmethod
     def _runs(plan) -> bool:
-        return plan.execution.definition.lane == "adaptive_stream"
+        mixed = bool(plan.batch_ids()) and bool(plan.streaming_ids())
+        return (
+            plan.execution.definition.lane == "adaptive_stream" or adapts(plan) or mixed
+        )
 
     def _online_ids(self) -> list[str]:
-        return list(self.plan.detector_ids)
+        return self.plan.streaming_ids()
 
     def _learns_nothing(self) -> bool:
         """Whether every detector of the run follows a rule."""
@@ -423,6 +483,12 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         charger_id: str | None,
         started: float,
     ) -> AnomalyResult:
+        self._publish_fit()
+        if self.state == AdaptiveStreamState.FITTING:
+            # The online detectors keep learning while the others fit.
+            self._learn(data)
+            self.processed_count += 1
+            return self._result(data, 0.0, False, "fitting", topic, charger_id, started)
         if self.state == AdaptiveStreamState.WARMUP:
             return self._process_warmup(data, topic, charger_id, started)
         if self.state == AdaptiveStreamState.CALIBRATING:
@@ -456,6 +522,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                 self.warmup_count,
                 self.processed_count,
             )
+        if self.batch.detector_ids:
+            self.batch.training.append(self.batch.vector(data))
         return self._result(data, 0.0, False, "warmup", topic, charger_id, started)
 
     def _process_calibration(
@@ -465,6 +533,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         charger_id: str | None,
         started: float,
     ) -> AnomalyResult:
+        if self.boundary is not None:
+            return self._calibrate_boundary(data, topic, charger_id, started)
         if self.plan.fused:
             return self._calibrate_fused(data, topic, charger_id, started)
         score = self._score(data)
@@ -498,6 +568,8 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         charger_id: str | None,
         started: float,
     ) -> AnomalyResult:
+        if self.boundary is not None:
+            return self._judge(self.boundary, data, topic, charger_id, started)
         if self.threshold is None:
             raise RuntimeError("Adaptive threshold is not initialized")
         if self.plan.fused:
@@ -528,6 +600,87 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         return self._result(
             data, score, is_anomaly, "operational", topic, charger_id, started
         )
+
+    def _calibrate_boundary(
+        self,
+        data: dict[str, float],
+        topic: str | None,
+        charger_id: str | None,
+        started: float,
+    ) -> AnomalyResult:
+        """Keep every detector's score, or the observation for a detector that
+        is fitted after the window; the boundary starts from them all."""
+        scores = self._streaming_scores(data)
+        self._learn(data)
+        self._keep_calibration(data)
+        self.calibration_scores.append(scores)
+        self.calibration_count += 1
+        self.processed_count += 1
+        if self.calibration_count >= self.adaptive_config.calibration_window_size:
+            self._finish_calibration()
+        return self._result(data, 0.0, False, "calibration", topic, charger_id, started)
+
+    def _judge(
+        self,
+        boundary: ScoreBoundary,
+        data: dict[str, float],
+        topic: str | None,
+        charger_id: str | None,
+        started: float,
+    ) -> AnomalyResult:
+        judgement = boundary.judge(self._detector_scores(data))
+        # One detector's raw score meets the boundary; ranks have no such band.
+        self._expect(judgement.threshold if judgement.surprises is None else None)
+        self._learn_scored(data, judgement.exceeded)
+        # Only an observation every detector took in moves the boundary.
+        boundary.learn(judgement)
+        self._issue(boundary.next_threshold() if judgement.surprises is None else None)
+        self._compare(list(judgement.scores))
+        self.threshold = judgement.threshold
+        self.operational_count += 1
+        self.processed_count += 1
+        alarm = self._raised(judgement.alarm)
+        if alarm:
+            self.anomaly_count += 1
+            self.severity_scale = max(abs(self.threshold), boundary.spread())
+        self._report_detectors(judgement)
+        return self._result(
+            data, judgement.value, alarm, "operational", topic, charger_id, started
+        )
+
+    def _streaming_scores(self, data: dict[str, float]) -> list[float]:
+        """The scores of the detectors that learn here, in their order."""
+        if self.plan.fused:
+            return self._scores(data)
+        return [] if self.pipeline is None else [self._score(data)]
+
+    def _detector_scores(self, data: dict[str, float]) -> list[float]:
+        """Every detector's score, in the run's order."""
+        if self.plan.fused:
+            return self._fused_scores(data)
+        if self.pipeline is not None:
+            return [self._score(data)]
+        self._begin_pass("score")
+        identifier = self.plan.detector_id
+        score = self._batch_scores(data)[identifier]
+        self._scored_features = self.batch.last_features[identifier]
+        return [score]
+
+    def _report_detectors(self, judgement: Judgement) -> None:
+        if judgement.surprises is None:
+            return
+        # A surprise is shown as a share; how far a score is above its window
+        # is in the combined value.
+        self._detector_results = [
+            {"detector_id": identifier, "score": score, "surprise": min(surprise, 1.0)}
+            for identifier, score, surprise in zip(
+                self.plan.detector_ids,
+                judgement.scores,
+                judgement.surprises,
+                strict=True,
+            )
+        ]
+        self._diagnose(self.diagnostics.detectors, self._detector_results)
 
     def _start_comparison(self, calibration: list[list[float]]) -> None:
         """Give a replay's other calibration methods the calibration window,
@@ -640,7 +793,28 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     def _fused_scores(self, data: dict[str, float]) -> list[float]:
         """Every detector's score, in the order the calibration scores keep."""
-        return self._scores(data)
+        online = dict(zip(self.online_ids, self._scores(data), strict=True))
+        fitted = self._batch_scores(data)
+        self._scored_features = {
+            **(self._scored_features or {}),
+            **self.batch.last_features,
+        }
+        return [
+            online[identifier] if identifier in online else fitted[identifier]
+            for identifier in self.plan.detector_ids
+        ]
+
+    def _batch_scores(self, data: dict[str, float]) -> dict[str, float]:
+        """The score of each detector fitted once; a failure skips the observation."""
+        if not self.batch.detector_ids:
+            return {}
+        try:
+            return self.batch.scores(data, self.diagnostics)
+        except NonFiniteFeatures as error:
+            # Scoring only read fitted state, so the observation is skipped.
+            self._skip(
+                error.node_id or self.batch.detector_ids[0], "non_finite", str(error)
+            )
 
     def _learn_fused(self, data: dict[str, float]) -> None:
         """Every detector learns the observation, after every one has scored it.
@@ -700,10 +874,21 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         return self._result(data, 0.0, False, "calibration", topic, charger_id, started)
 
     def _keep_calibration(self, data: dict[str, float]) -> None:
-        """Hold a calibration observation beyond the scores; nothing to hold here."""
+        """The detectors fitted once keep the observation to fit on."""
+        if self.batch.detector_ids:
+            self.batch.calibration.append(self.batch.vector(data))
 
     def _finish_calibration(self) -> None:
-        """Freeze the threshold once the calibration window is full."""
+        """Freeze the policy once the calibration window is full, after fitting
+        the detectors that learn once."""
+        if self.batch.detector_ids:
+            self.state = AdaptiveStreamState.FITTING
+            self._submit_fit()
+            self.logger.info(
+                "event=radar.mixed_fitting_started calibration_count=%s",
+                self.calibration_count,
+            )
+            return
         self._freeze_fusion()
         self.state = AdaptiveStreamState.OPERATIONAL
         self._log_calibrated()
@@ -719,7 +904,16 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     def _freeze_fusion(self) -> None:
         """The threshold: the policy's quantile of the calibration observations'
-        combined surprises, each against the other calibration scores."""
+        combined surprises, each against the other calibration scores. A boundary
+        is seeded with the calibration window instead."""
+        if self.boundary is not None:
+            self._start_comparison(self.calibration_scores)
+            self.boundary.start(self.calibration_scores)
+            # The boundary keeps what it needs of them.
+            self.calibration_scores = []
+            self.threshold = self.boundary.next_threshold()
+            self.severity_scale = max(abs(self.threshold), self.boundary.spread())
+            return
         self._start_comparison(self.calibration_scores)
         self.fusion = RankFusion(self.calibration_scores, self.plan.fusion)
         self.threshold_count = threshold_count(self.fusion, self._quantile())
@@ -913,14 +1107,78 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                 "training_error": self.training_error,
                 "schema_signature": self.schema_signature,
                 "aberrant_version": aberrant_version,
+                "batch": self.batch,
+                "boundary": self.boundary,
             }
         )
 
+    def _submit_fit(self) -> None:
+        if self._fit_executor is None:
+            self._fit_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self._fit_future = self._fit_executor.submit(
+            fit_batch_branches,
+            self.plan,
+            list(self.batch.detector_ids),
+            list(self.batch.training),
+            list(self.batch.calibration),
+            self.plan.compiled.definition.settings.seed,
+        )
+
+    def _publish_fit(self) -> None:
+        """Freeze the policy once the detectors that learn once are fitted."""
+        future = self._fit_future
+        if (
+            self.state != AdaptiveStreamState.FITTING
+            or future is None
+            or not future.done()
+        ):
+            return
+        self._fit_future = None
+        try:
+            graph, detectors, columns = future.result()
+        except Exception as error:
+            self._execution_failed = True
+            self.state = AdaptiveStreamState.FAILED
+            self.training_error = str(error)
+            identifier = self._failure_node(error, self.batch.detector_ids[0])
+            self._diagnose(self.diagnostics.fail, identifier, error)
+            raise FatalExecutionError(str(error), node_id=identifier) from error
+        online = {
+            identifier: [row[index] for row in self.calibration_scores]
+            for index, identifier in enumerate(self.online_ids)
+        }
+        self.calibration_scores = [
+            [
+                float(online[identifier][row])
+                if identifier in online
+                else float(columns[identifier][row])
+                for identifier in self.plan.detector_ids
+            ]
+            for row in range(self.calibration_count)
+        ]
+        self.batch.publish(graph, detectors)
+        self._freeze_fusion()
+        self.state = AdaptiveStreamState.OPERATIONAL
+        self._diagnose(self._publish_fit_readiness)
+        self._log_calibrated()
+
+    def _publish_fit_readiness(self) -> None:
+        if self.batch.graph is None:
+            return
+        for node in self.batch.graph.nodes:
+            self.diagnostics.nodes[node.id].update(state="ready", ready=True)
+        for identifier in self.batch.detector_ids:
+            self.diagnostics.nodes[identifier].update(state="ready", ready=True)
+
     def refresh_background_state(self) -> None:
-        """Adaptive models train inline and have no background state."""
+        """Publish a finished fit without waiting for the next observation."""
+        self._publish_fit()
 
     def wait_for_background(self) -> None:
-        """Adaptive models train inline; there is nothing to wait for."""
+        """Block until the fit ends, so a replay discards no observation."""
+        future = self._fit_future
+        if future is not None:
+            concurrent.futures.wait([future])
 
     def get_pipeline_state(self) -> dict[str, Any]:
         snapshot = self.diagnostics.snapshot()
@@ -943,11 +1201,29 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                 "ready": waiting.readiness.ready,
                 "reason": waiting.readiness.reason,
             }
+        if self.batch.detector_ids:
+            snapshot["batch_training"] = {
+                "state": self.state.value,
+                "training_samples": len(self.batch.training),
+                "calibration_samples": len(self.batch.calibration),
+                "frozen": self.batch.fitted,
+            }
         snapshot.update(self._preparation())
         return snapshot
 
     def get_model_info(self) -> dict[str, Any]:
+        calibration = (
+            {}
+            if self.boundary is None
+            else {
+                "calibration": {
+                    **self.boundary.settings,
+                    "exceedances_in_a_row": self.boundary.run,
+                }
+            }
+        )
         return {
+            **calibration,
             "strategy": "adaptive_stream",
             "state": self.state.value,
             "model_type": self.adaptive_config.model_type,
@@ -976,4 +1252,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
         }
 
     def shutdown(self) -> None:
-        """Adaptive models hold no background resources."""
+        if self._fit_future is not None and not self._fit_future.done():
+            self._fit_future.cancel()
+        if self._fit_executor is not None:
+            self._fit_executor.shutdown(wait=False, cancel_futures=True)

@@ -22,11 +22,9 @@ from off_key_mqtt_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.detector_services import detector_service_class
 from off_key_mqtt_radar.dojo.replay import Replay, detection_config
 from off_key_mqtt_radar.execution_errors import ObservationRejected
-from off_key_mqtt_radar.mixed_detector import MixedDetectionService
 from off_key_mqtt_radar.preflight import preflight
 
 from tests.support import forecast_service
@@ -133,9 +131,9 @@ def feed(service, start, stop):
 SHAPES = [
     ((), FIXED, AdaptiveStreamDetectionService),
     (("mad",), FIXED, AdaptiveStreamDetectionService),
-    (("knn",), FIXED, MixedDetectionService),
-    ((), ADAPTING, BoundaryDetectionService),
-    (("knn", "mad"), ADAPTING, BoundaryDetectionService),
+    (("knn",), FIXED, AdaptiveStreamDetectionService),
+    ((), ADAPTING, AdaptiveStreamDetectionService),
+    (("knn", "mad"), ADAPTING, AdaptiveStreamDetectionService),
 ]
 
 

@@ -19,9 +19,11 @@ from off_key_core.models.pipelines import compile_pipeline, derive_monitoring_co
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamState
+from off_key_mqtt_radar.adaptive_detector import (
+    AdaptiveStreamDetectionService,
+    AdaptiveStreamState,
+)
 from off_key_mqtt_radar.boundary import ScoreBoundary
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.detector_services import detector_service_class
 from off_key_mqtt_radar.dojo.replay import Replay, detection_config
 from off_key_mqtt_radar.fusion import RankFusion, RollingRanks
@@ -78,12 +80,12 @@ def test_any_detectors_run_under_an_adapting_boundary(detectors, settings, model
     monitoring = derive_monitoring_config(definition)
     assert isinstance(monitoring, settings)
     assert monitoring.model_type == model_type
-    assert detector_service_class(bound(definition)) is BoundaryDetectionService
+    assert detector_service_class(bound(definition)) is AdaptiveStreamDetectionService
 
 
 @pytest.mark.parametrize("detectors", SHAPES)
 def test_the_run_learns_calibrates_and_alarms_on_a_spike(detectors):
-    service = BoundaryDetectionService(bound(boundary_definition(detectors)))
+    service = AdaptiveStreamDetectionService(bound(boundary_definition(detectors)))
     try:
         results = feed(service, 0, LEARNED + 40)
         phases = [item.context["adaptive_stream"]["phase"] for item in results]
@@ -119,7 +121,7 @@ def test_the_run_learns_calibrates_and_alarms_on_a_spike(detectors):
 
 def test_the_boundary_follows_the_scores_where_a_fixed_split_stays():
     """A lasting shift raises the scores; the boundary catches up with them."""
-    service = BoundaryDetectionService(
+    service = AdaptiveStreamDetectionService(
         bound(boundary_definition(("knn",), calibration="calibrate.split"))
     )
     try:
@@ -143,7 +145,7 @@ def test_every_method_runs_and_holds_its_alarms_near_the_target(method):
     definition = boundary_definition(
         ("mad",), calibration=f"calibrate.{method}", calibration_window=60
     )
-    service = BoundaryDetectionService(bound(definition))
+    service = AdaptiveStreamDetectionService(bound(definition))
     try:
         results = feed(service, 0, TRAINING + 60 + 400)[TRAINING + 60 :]
         thresholds = [item.context["adaptive_stream"]["threshold"] for item in results]
@@ -159,7 +161,7 @@ def test_the_rule_waits_for_exceedances_in_a_row():
     definition = boundary_definition(
         ("knn",), policy_params={"consecutive": 3}, calibration_window=30
     )
-    service = BoundaryDetectionService(bound(definition))
+    service = AdaptiveStreamDetectionService(bound(definition))
     try:
         feed(service, 0, TRAINING + 30 + 20)
         while service.boundary.run:
@@ -183,7 +185,7 @@ def test_the_rule_waits_for_exceedances_in_a_row():
 
 
 def test_an_observation_a_detector_skips_does_not_move_the_boundary():
-    service = BoundaryDetectionService(bound(boundary_definition(("knn", "mad"))))
+    service = AdaptiveStreamDetectionService(bound(boundary_definition(("knn", "mad"))))
     try:
         feed(service, 0, LEARNED + 5)
         key, run = service.boundary.key, service.boundary.run
@@ -200,12 +202,12 @@ def test_an_observation_a_detector_skips_does_not_move_the_boundary():
 @pytest.mark.parametrize("stop", [TRAINING + 5, LEARNED, LEARNED + 7])
 def test_a_checkpoint_continues_exactly_where_it_left_off(detectors, stop):
     config = bound(boundary_definition(detectors))
-    original = BoundaryDetectionService(config)
+    original = AdaptiveStreamDetectionService(config)
     try:
         for index in range(stop):
             original.process_data_point(wave(index))
         # A checkpoint taken while fitting refits after the restore.
-        restored = BoundaryDetectionService.from_checkpoint_data(
+        restored = AdaptiveStreamDetectionService.from_checkpoint_data(
             pickle.loads(pickle.dumps(original.export_checkpoint())), config
         )
         try:
@@ -221,19 +223,19 @@ def test_a_checkpoint_continues_exactly_where_it_left_off(detectors, stop):
 
 
 def test_a_checkpoint_of_another_calibration_step_is_refused():
-    original = BoundaryDetectionService(bound(boundary_definition(("mad",))))
+    original = AdaptiveStreamDetectionService(bound(boundary_definition(("mad",))))
     for index in range(LEARNED + 3):
         original.process_data_point(wave(index))
     checkpoint = pickle.loads(pickle.dumps(original.export_checkpoint()))
     other = bound(boundary_definition(("mad",), params={"alpha": 0.2}))
 
     with pytest.raises(ValueError, match="incompatible"):
-        BoundaryDetectionService.from_checkpoint_data(checkpoint, other)
-    checkpoint["schema_signature"] = BoundaryDetectionService._build_schema_signature(
-        other
+        AdaptiveStreamDetectionService.from_checkpoint_data(checkpoint, other)
+    checkpoint["schema_signature"] = (
+        AdaptiveStreamDetectionService._build_schema_signature(other)
     )
     with pytest.raises(ValueError, match="calibration step"):
-        BoundaryDetectionService.from_checkpoint_data(checkpoint, other)
+        AdaptiveStreamDetectionService.from_checkpoint_data(checkpoint, other)
 
 
 def test_ranks_roll_with_each_detectors_latest_scores():
@@ -282,7 +284,9 @@ def test_a_boundary_at_the_top_rank_still_sees_a_larger_spike():
         for edge in design["edges"]
         if edge["source"] != "scale_b"
     ]
-    service = BoundaryDetectionService(bound(PipelineDefinition.model_validate(design)))
+    service = AdaptiveStreamDetectionService(
+        bound(PipelineDefinition.model_validate(design))
+    )
     try:
         feed(service, 0, TRAINING + window + 20)
         boundary = service.boundary
@@ -369,7 +373,7 @@ def test_preflight_sizing_and_health_cover_the_boundary():
         > estimate_resources(fixed, 512).fusion_state_bytes
     )
     assert preflight(bound(boundary_definition(("knn",))).pipeline)["ok"]
-    service = BoundaryDetectionService(bound(boundary_definition(("knn",))))
+    service = AdaptiveStreamDetectionService(bound(boundary_definition(("knn",))))
     try:
         feed(service, 0, 3)
         stage, _, progress = HealthMonitor._running_stage(service.get_model_info())
@@ -427,7 +431,9 @@ def test_a_dojo_replay_runs_an_adapting_calibration_step_end_to_end(detectors):
 def test_skipping_alarms_withholds_crossing_scores_under_a_boundary():
     data = boundary_definition(("mad",)).model_dump(mode="json")
     data["settings"]["learning"] = {"kind": "skip_alarms"}
-    service = BoundaryDetectionService(bound(PipelineDefinition.model_validate(data)))
+    service = AdaptiveStreamDetectionService(
+        bound(PipelineDefinition.model_validate(data))
+    )
     feed(service, 0, LEARNED + 40)
     shifted = [
         service.process_data_point(reading(math.sin(index / 5) + 9, 0))

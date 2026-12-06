@@ -12,7 +12,6 @@ import pytest
 from off_key_core.models.pipeline_catalog import pipeline_catalog
 from off_key_core.models.pipelines import validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.detector_services import detector_service_class
 from off_key_mqtt_radar.result_records import ResultProjector
 
@@ -71,7 +70,7 @@ def test_a_result_carries_what_was_expected_and_the_calibrated_band(calibration,
     definition = design(calibration=calibration, score=score)
     service, results, spike = run(definition)
 
-    assert isinstance(service, BoundaryDetectionService) == (
+    assert (getattr(service, "boundary", None) is not None) == (
         calibration == "calibrate.aci"
     )
     # Nothing is expected of an observation that is not scored against a boundary.

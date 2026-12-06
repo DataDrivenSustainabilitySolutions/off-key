@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 import pytest
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
 from off_key_mqtt_radar.detector import StaticConformalDetectionService
 from off_key_mqtt_radar.result_records import ResultProjector
@@ -84,8 +83,8 @@ def test_a_threshold_run_in_shadow_scores_alike_and_keeps_every_alarm_back():
 
 def test_an_adapting_boundary_in_shadow_goes_live_with_what_it_learned():
     live = bound(rule_definition(**BOUNDARY))
-    service = BoundaryDetectionService(in_shadow(live))
-    reference = BoundaryDetectionService(live)
+    service = AdaptiveStreamDetectionService(in_shadow(live))
+    reference = AdaptiveStreamDetectionService(live)
     values = [math.sin(index / 5) for index in range(CALIBRATION)] + [0.5, 51, 90, 0.5]
 
     results = [service.process_data_point(reading(a, 0)) for a in values]
@@ -110,7 +109,9 @@ def test_an_adapting_boundary_in_shadow_goes_live_with_what_it_learned():
     # same checkpoint raises alarms under a live configuration.
     checkpoint = pickle.dumps(service.export_checkpoint())
     still, gone_live = (
-        BoundaryDetectionService.from_checkpoint_data(pickle.loads(checkpoint), config)
+        AdaptiveStreamDetectionService.from_checkpoint_data(
+            pickle.loads(checkpoint), config
+        )
         for config in (in_shadow(live), live)
     )
     assert outcome(still.process_data_point(reading(200, 0))) == KEPT_BACK

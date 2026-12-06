@@ -23,9 +23,7 @@ from off_key_mqtt_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.boundary_detector import BoundaryDetectionService
 from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.mixed_detector import MixedDetectionService
 from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
 from off_key_mqtt_radar.pipelines.resources import estimate_resources
 from off_key_mqtt_radar.preflight import preflight
@@ -253,8 +251,8 @@ def test_a_hard_limit_alarms_while_its_flag_is_set():
     ("others", "settings", "service_class"),
     [
         (("mad",), {}, AdaptiveStreamDetectionService),
-        (("knn",), {}, MixedDetectionService),
-        (("knn", "mad"), BOUNDARY, BoundaryDetectionService),
+        (("knn",), {}, AdaptiveStreamDetectionService),
+        (("knn", "mad"), BOUNDARY, AdaptiveStreamDetectionService),
     ],
 )
 def test_a_rule_runs_beside_detectors_that_learn(others, settings, service_class):
@@ -282,8 +280,8 @@ def test_a_rule_runs_beside_detectors_that_learn(others, settings, service_class
 
 def test_a_rule_under_an_adapting_boundary_starts_at_once():
     config = bound(rule_definition(**BOUNDARY))
-    assert detector_service_class(config) is BoundaryDetectionService
-    service = BoundaryDetectionService(config)
+    assert detector_service_class(config) is AdaptiveStreamDetectionService
+    service = AdaptiveStreamDetectionService(config)
     try:
         results = feed(service, 0, CALIBRATION + 40)
 
@@ -302,8 +300,8 @@ def test_a_rule_under_an_adapting_boundary_starts_at_once():
     [
         ((), {}, AdaptiveStreamDetectionService),
         (("mad",), {}, AdaptiveStreamDetectionService),
-        (("knn",), {}, MixedDetectionService),
-        ((), BOUNDARY, BoundaryDetectionService),
+        (("knn",), {}, AdaptiveStreamDetectionService),
+        ((), BOUNDARY, AdaptiveStreamDetectionService),
     ],
 )
 @pytest.mark.parametrize("stop", [5, CALIBRATION, TRAINING + CALIBRATION + 3])

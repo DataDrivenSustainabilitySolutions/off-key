@@ -54,9 +54,9 @@ def test_issued_trajectory_survives_runtime_timing_and_storage(calibration, smoo
         ]
         assert all(point["lower"] is None for point in issued["points"][:-1])
         threshold = (
-            service.boundary.next_threshold()
-            if hasattr(service, "boundary")
-            else service.threshold
+            service.threshold
+            if service.boundary is None
+            else service.boundary.next_threshold()
         )
         last = issued["points"][-1]
         assert (last["lower"], last["upper"]) == interval(

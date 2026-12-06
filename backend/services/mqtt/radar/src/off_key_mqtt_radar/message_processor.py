@@ -206,7 +206,7 @@ class MessageProcessor:
             **receipt,
         )
         if update.status == "observation_rejected":
-            self._record_coverage_drop(update.rejection_reason)
+            self._record_coverage_drop(update.rejection_reason or update.status)
             return None, {
                 "alignment_status": update.status,
                 "rejection_reason": update.rejection_reason,

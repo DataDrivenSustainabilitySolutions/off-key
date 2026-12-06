@@ -375,6 +375,8 @@ class DojoWorker:
                     HEARTBEAT, {"id": run.id, "worker": self.options.worker_id}
                 )
             ).first()
+        if row is None:
+            raise RunStopped
         del run.pending[:written]
         return bool(row.cancel_requested)
 

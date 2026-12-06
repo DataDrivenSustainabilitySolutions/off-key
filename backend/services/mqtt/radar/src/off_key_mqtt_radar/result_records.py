@@ -23,6 +23,13 @@ VALUE_TYPES = {
 }
 
 
+def _strategy(result: AnomalyResult) -> str:
+    strategy = strategy_context_key(result.context)
+    if strategy is None:
+        raise ValueError("Result carries no detector context")
+    return strategy
+
+
 def _nonnegative_int(value: Any) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         return 0
@@ -238,16 +245,14 @@ class ResultProjector:
     def _derive_anomaly_type(result: AnomalyResult) -> str:
         """Map detector output to stored anomaly semantics."""
         alignment_context = (result.context or {}).get("alignment", {})
-        strategy = strategy_context_key(result.context)
+        strategy = _strategy(result)
         if strategy == "static_conformal":
             if bool(alignment_context.get("aligned_vector")):
                 return "ml_conformal_static_multivariate"
             return "ml_conformal_static_univariate"
-        if strategy == "adaptive_stream":
-            if bool(alignment_context.get("aligned_vector")):
-                return "ml_adaptive_stream_multivariate"
-            return "ml_adaptive_stream_univariate"
-        raise ValueError("Result carries no detector context")
+        if bool(alignment_context.get("aligned_vector")):
+            return "ml_adaptive_stream_multivariate"
+        return "ml_adaptive_stream_univariate"
 
     @staticmethod
     def _derive_anomaly_value(result: AnomalyResult) -> float:
@@ -271,7 +276,7 @@ class ResultProjector:
                 "reading_ids": list(result.readings),
                 "anomaly_type": self._derive_anomaly_type(result),
                 "anomaly_value": self._derive_anomaly_value(result),
-                "value_type": VALUE_TYPES[strategy_context_key(result.context)],
+                "value_type": VALUE_TYPES[_strategy(result)],
             }
             for result in results
         ]
@@ -288,7 +293,7 @@ class ResultProjector:
             context_key = inference_key(result.context)
             if context_key is None:
                 continue
-            context = result.context[context_key]
+            context = (result.context or {})[context_key]
             is_static = context_key == "static_conformal"
             is_adaptive = not is_static
             p_value = context.get("p_value")

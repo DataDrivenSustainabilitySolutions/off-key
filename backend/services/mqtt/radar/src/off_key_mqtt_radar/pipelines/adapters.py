@@ -1,15 +1,33 @@
 """Compile feature nodes into public, standalone Aberrant components."""
 
-from aberrant.catalog import DetectorConfig, ResolvedDetectorConfig
+from typing import Protocol
+
+from aberrant.base import ModelProtocol
+from aberrant.catalog import DetectorConfig, ModelCapabilities
 from aberrant.compose import INPUT, GraphNode, GraphPipeline, MergeNode
 
 from .components import Prepared, online_component
 from .plan import ExecutionPlan
 
 
+class ResolvedDetector(Protocol):
+    """A detector step resolved from its settings, ready to build."""
+
+    @property
+    def config(self) -> DetectorConfig: ...
+
+    @property
+    def capabilities(self) -> ModelCapabilities: ...
+
+    @property
+    def fingerprint(self) -> str: ...
+
+    def build(self) -> ModelProtocol: ...
+
+
 def resolved_detector_config(
     plan: ExecutionPlan, detector_id: str | None = None
-) -> ResolvedDetectorConfig:
+) -> ResolvedDetector:
     from off_key_core.models.adaptive import (
         ADAPTIVE_MODELS_BY_TYPE,
         PRETRAINED_FORECASTERS,
@@ -54,7 +72,7 @@ def resolved_detector_config(
 def adaptive_graph(
     plan: ExecutionPlan,
     observer=None,
-    config: ResolvedDetectorConfig | None = None,
+    config: ResolvedDetector | None = None,
     detector_id: str | None = None,
 ):
     """One detector's Aberrant graph with every learned step it reads.

@@ -44,7 +44,7 @@ class PipelineDiagnostics:
             if edge.target in detectors
         }
         self.model_input = self.model_inputs[self.model_id]
-        self.nodes = {
+        self.nodes: dict[str, dict[str, Any]] = {
             node.id: dict(
                 state="waiting",
                 learn_count=0,

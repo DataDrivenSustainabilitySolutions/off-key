@@ -20,6 +20,7 @@ class PipelineExecutionMixin:
     _shadow: bool
     _execution_failed: bool
     _alarm_muted: bool
+    processed_count: int
 
     def _init_pipeline_execution(self, config) -> None:
         self.plan = ExecutionPlan(config.pipeline)

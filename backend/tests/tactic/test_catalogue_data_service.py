@@ -1,5 +1,4 @@
-"""Devices, measurements and evidence are addressed by catalogue id, and the
-recorded identity behind them never leaves TACTIC."""
+"""Devices, measurements and evidence are addressed by catalogue id."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -17,16 +16,14 @@ from off_key_tactic_middleware.services.data.catalogue_data import (
 from pydantic import ValidationError as SchemaError
 
 NOW = datetime(2026, 11, 6, 12, tzinfo=UTC)
-PUMP = "entity-pump"
-BROKER = "entity-broker"
 
 
 def snapshot() -> SystemSnapshot:
     readings = [
-        ("flow", "pump", PUMP, "key-flow"),
-        ("pressure", "pump", PUMP, "key-pressure"),
-        ("outside", None, BROKER, "key-outside"),
-        ("spare", "idle", None, None),
+        ("flow", "pump"),
+        ("pressure", "pump"),
+        ("outside", None),
+        ("spare", "idle"),
     ]
     return SystemSnapshot.model_validate(
         {
@@ -46,16 +43,10 @@ def snapshot() -> SystemSnapshot:
                         "device_id": device,
                         "topic": f"site/{reading}",
                     }
-                    for reading, device, _, _ in readings
+                    for reading, device in readings
                 ],
             },
-            "runtime": {
-                "bindings": {
-                    reading: {"entity_id": entity, "telemetry_key": key}
-                    for reading, _, entity, key in readings
-                    if entity is not None
-                }
-            },
+            "runtime": {"bindings": {"flow": {}}},
         }
     )
 
@@ -72,9 +63,8 @@ def evidence(sequence_number: int, **overrides):
         "service_id": "monitor-1",
         "timestamp": NOW,
         "sequence_number": sequence_number,
-        "charger_id": PUMP,
-        "sensor_set": ["key-flow", "key-gone"],
-        "input_timestamps": {"key-flow": NOW.isoformat(), "key-gone": NOW.isoformat()},
+        "reading_ids": ["flow", "gone"],
+        "input_timestamps": {"flow": NOW.isoformat(), "gone": NOW.isoformat()},
         "strategy": "static_baseline",
         "model_type": None,
         "p_value": 0.2,
@@ -267,7 +257,7 @@ async def test_chart_evidence_of_a_device_covers_its_readings_by_catalogue_id():
     )
 
     data._evidence.list_chart.assert_awaited_once_with(
-        scope={PUMP: frozenset({"key-flow", "key-pressure"})},
+        scope=frozenset({"flow", "pressure"}),
         service_id="monitor-1",
         after_created=NOW,
         after_timestamp=NOW,
@@ -312,11 +302,14 @@ async def test_chart_evidence_of_readings_and_its_scope_rules():
 
     await data.chart_evidence(device_id=None, stream_ids=["outside", "flow"], **page)
     assert data._evidence.list_chart.await_args.kwargs["scope"] == {
-        BROKER: frozenset({"key-outside"}),
-        PUMP: frozenset({"key-flow"}),
+        "outside",
+        "flow",
     }
-    # A device whose readings do not record yet has no evidence.
-    assert await data.chart_evidence(device_id="idle", stream_ids=None, **page) == []
+    await data.chart_evidence(device_id="idle", stream_ids=None, **page)
+    assert data._evidence.list_chart.await_args.kwargs["scope"] == {"spare"}
+    # An unknown reading is not found rather than silently empty.
+    with pytest.raises(NotFoundError, match="Reading"):
+        await data.chart_evidence(device_id=None, stream_ids=["missing"], **page)
     for scope in (
         {"device_id": None, "stream_ids": None},
         {"device_id": None, "stream_ids": []},
@@ -334,7 +327,7 @@ async def test_reading_evidence_is_oldest_first_with_its_device():
     rows = await data.evidence("flow", limit=50)
 
     data._evidence.list_by_scope.assert_awaited_once_with(
-        scope={PUMP: frozenset({"key-flow"})}, limit=50
+        scope=frozenset({"flow"}), limit=50
     )
     assert [row["sequence_number"] for row in rows] == [1, 2]
     # An alarm a Mute alarms step held back is kept beside the alarm itself.
@@ -462,7 +455,7 @@ async def test_monitor_and_reading_filters_are_applied_before_the_page_limit():
     session = repository_session()
 
     await MonitoringEvidenceRepository(session).list_chart(
-        scope={"charger-1": frozenset({"key-b", "key-a"})},
+        scope=frozenset({"b", "a"}),
         service_id="chosen-monitor",
         after_created=None,
         after_timestamp=None,
@@ -476,5 +469,4 @@ async def test_monitor_and_reading_filters_are_applied_before_the_page_limit():
     assert "?|" in str(compiled)
     values = list(compiled.params.values())
     assert "chosen-monitor" in values
-    assert "charger-1" in values
-    assert {"key-a", "key-b"} <= set(values)
+    assert {"a", "b"} <= set(values)

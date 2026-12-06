@@ -66,6 +66,9 @@ class MessageProcessor:
         self.memory_manager = memory_manager
         self.coverage = coverage
         self.inputs = {item.reading_id: item for item in inputs}
+        self._reading_ids = {
+            item.input_key: item.reading_id for item in self.inputs.values()
+        }
         self.required_sensors = {item.input_key for item in self.inputs.values()}
         # Activity ages inputs on the same clock that judges observations.
         self.activity = ActivityTracker(self.required_sensors, clock=monotonic)
@@ -116,9 +119,7 @@ class MessageProcessor:
             )
             self.last_alignment_status = alignment_context.get("alignment_status")
             if self.last_alignment_status != "observation_rejected":
-                self.activity.record_input(
-                    binding.input_key, reading, binding.entity_id
-                )
+                self.activity.record_input(binding.input_key, reading)
             if aligned_features is None:
                 return None
 
@@ -254,6 +255,10 @@ class MessageProcessor:
             charger_id=binding.entity_id,
             timestamp=sample_timestamp,
         )
+        result.readings = {
+            self._reading_ids[key]: datetime.fromtimestamp(at, tz=UTC)
+            for key, at in input_timestamps.items()
+        }
         result.context = result.context or {}
         result.context["alignment"] = alignment_context
         result.context["sensor_ages"] = alignment_context["sensor_ages"]

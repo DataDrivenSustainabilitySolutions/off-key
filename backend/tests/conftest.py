@@ -47,16 +47,18 @@ def sample_anomaly_result():
     """Create a sample anomaly result."""
     from off_key_mqtt_radar.models import AnomalyResult
 
+    timestamp = datetime.now(UTC)
     return AnomalyResult(
         anomaly_score=0.85,
         is_anomaly=True,
         severity="high",
-        timestamp=datetime.now(UTC),
+        timestamp=timestamp,
         model_info={"model_type": "isolation_forest"},
         raw_data={"cpu_usage": 95.5},
         topic="telemetry/charger-001/cpu",
         charger_id="charger-001",
         context={"static_conformal": {"phase": "ready", "p_value": 0.01}},
+        readings={"cpu": timestamp},
     )
 
 

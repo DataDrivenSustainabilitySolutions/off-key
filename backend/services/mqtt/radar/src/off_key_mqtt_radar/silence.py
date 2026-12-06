@@ -12,6 +12,7 @@ expected quiet uses that instead, from the start. It raises again only after it
 has sent a value and gone quiet anew.
 """
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -37,7 +38,13 @@ def silence_limit(
 class SilenceAlarms:
     """Remember which readings have raised for their current silence."""
 
-    def __init__(self, configured: dict[str, float] | None = None) -> None:
+    def __init__(
+        self,
+        reading_ids: Mapping[str, str],
+        configured: dict[str, float] | None = None,
+    ) -> None:
+        # The catalogue reading behind each input key.
+        self._reading_ids = dict(reading_ids)
         self._raised: set[str] = set()
         # Seconds of quiet set for a reading, which replace the learned limit.
         self._configured = dict(configured or {})
@@ -55,7 +62,6 @@ class SilenceAlarms:
             return []
         now = now or datetime.now(UTC)
         ages = snapshot.get("sensor_ages_seconds") or {}
-        chargers = snapshot.get("sensor_chargers") or {}
         heard = snapshot.get("sensor_heard_seconds") or {}
         longest = snapshot.get("sensor_longest_gap_seconds") or {}
         budget = max(activity.stale_after_seconds.values(), default=0.0)
@@ -72,15 +78,13 @@ class SilenceAlarms:
         self._raised &= silent.keys()
         return [
             {
-                "charger_id": chargers.get(sensor) or "unknown",
                 # When the reading crossed its limit, not when it was noticed.
                 "timestamp": now - timedelta(seconds=age - limit),
-                "telemetry_type": sensor,
                 "service_id": service_id,
+                "reading_ids": [self._reading_ids[sensor]],
                 "anomaly_type": SILENCE_ALARM_TYPE,
                 "anomaly_value": round(age, 1),
                 "value_type": SILENCE_VALUE_TYPE,
-                "sensor_set": [sensor],
             }
             for sensor, (age, limit) in sorted(silent.items())
             if sensor not in self._raised
@@ -88,4 +92,5 @@ class SilenceAlarms:
 
     def raised(self, rows: list[dict[str, Any]]) -> None:
         """Mark the readings of stored rows as raised for this silence."""
-        self._raised |= {row["telemetry_type"] for row in rows}
+        sensors = {reading_id: key for key, reading_id in self._reading_ids.items()}
+        self._raised |= {sensors[row["reading_ids"][0]] for row in rows}

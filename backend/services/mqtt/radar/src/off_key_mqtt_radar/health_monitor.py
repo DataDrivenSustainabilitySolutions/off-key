@@ -7,7 +7,7 @@ Monitors service health and provides metrics collection.
 import asyncio
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
@@ -43,6 +43,7 @@ class HealthMonitor:
         health_check_interval: float = 30.0,
         max_processing_times: int = 1000,
         silence_after_seconds: dict[str, float] | None = None,
+        reading_ids: Mapping[str, str] | None = None,
     ):
         """
         Initialize health monitor.
@@ -50,6 +51,8 @@ class HealthMonitor:
         Args:
             health_check_interval: Seconds between health checks
             max_processing_times: Max processing times to track
+            silence_after_seconds: Configured silence limits by input key
+            reading_ids: The catalogue reading behind each input key
         """
         self.health_check_interval = health_check_interval
         self.processing_times: deque[float] = deque(maxlen=max_processing_times)
@@ -70,7 +73,7 @@ class HealthMonitor:
         self._publication_suspended = False
 
         self.run_events = RunEventRecorder()
-        self.silence = SilenceAlarms(silence_after_seconds)
+        self.silence = SilenceAlarms(reading_ids or {}, silence_after_seconds)
         self._activity: RadarActivityStatus | None = None
         self._activity_snapshot: dict[str, Any] | None = None
         self._started_at_utc: datetime | None = None

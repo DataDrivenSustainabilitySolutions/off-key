@@ -60,6 +60,9 @@ APPLIED_CHECKSUMS = {
     "017_reading_identity.sql": (
         "bdb14b504afcf57d0d4d63128b2a2a3494d0a19835d72e700a3e6f94119ae9a4"
     ),
+    "018_alarm_readings.sql": (
+        "cedb6f8066195b74078242dbde9ac350d646831aa2b34f1859f9b89d39ae6b5a"
+    ),
 }
 
 

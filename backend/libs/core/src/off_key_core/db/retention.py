@@ -20,8 +20,6 @@ ANOMALY_RETENTION_SCHEDULE = "1 hour"
 STORAGE_CAP_PROC = "off_key_storage_cap"
 STORAGE_CAP_SCHEDULE = "15 minutes"
 
-# anomaly_identity references anomalies, which blocks drop_chunks, so anomaly
-# retention deletes rows and lets the foreign key cascade.
 _PROCEDURES = (
     f"""
     CREATE OR REPLACE PROCEDURE public.{ANOMALY_RETENTION_PROC}(

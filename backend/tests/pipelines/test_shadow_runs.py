@@ -2,6 +2,7 @@
 
 import math
 import pickle
+from datetime import UTC, datetime
 
 import pytest
 from off_key_core.schemas.pipelines import PipelineDefinition
@@ -152,13 +153,10 @@ def test_the_evidence_of_a_shadow_run_keeps_its_alarms_and_stores_no_anomaly():
     live = bound(rule_definition(expression=LIMIT, calibration_window=3))
     service = AdaptiveStreamDetectionService(in_shadow(live))
     results = [service.process_data_point(reading(a, 0)) for a in (1, 2, 3, 9)]
-    stamp = "2026-08-06T10:00:00Z"
+    stamp = datetime(2026, 8, 6, 10, tzinfo=UTC)
     for item in results:
-        item.context["alignment"] = {
-            "aligned_vector": True,
-            "required_sensors": list(KEYS.values()),
-            "input_timestamps": dict.fromkeys(KEYS.values(), stamp),
-        }
+        item.context["alignment"] = {"aligned_vector": True}
+        item.readings = dict.fromkeys(KEYS.values(), stamp)
 
     kept = ResultProjector(service_id="monitor").prepare(results[-1])
 

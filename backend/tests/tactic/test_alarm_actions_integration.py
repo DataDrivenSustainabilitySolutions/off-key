@@ -5,14 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_asyncio
 from off_key_core.db.migrate import apply_migrations
-from off_key_core.db.models import (
-    AlarmDeletion,
-    Anomaly,
-    AnomalyIdentity,
-    MonitoringEvidence,
-)
+from off_key_core.db.models import AlarmDeletion, Anomaly, MonitoringEvidence
 from off_key_core.schemas.alarms import AlarmQuery, AlarmSelection
-from off_key_core.schemas.system import SystemDocument, SystemRuntime, SystemSnapshot
+from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from off_key_tactic_middleware.domain import NotFoundError, ValidationError
 from off_key_tactic_middleware.repositories import AnomalyRepository
 from off_key_tactic_middleware.repositories.data import clear_deleted_alarms
@@ -38,26 +33,19 @@ CATALOGUE = SystemSnapshot(
             for key in ("temperature", "pressure")
         ],
     ),
-    runtime=SystemRuntime(
-        bindings={
-            key: {"entity_id": "busy", "telemetry_key": key}
-            for key in ("temperature", "pressure")
-        }
-    ),
 )
 
 
-def anomaly(time, key="temperature", **overrides):
+def anomaly(alarm_id, time, *reading_ids, **overrides):
     return Anomaly(
         **{
-            "charger_id": "busy",
+            "alarm_id": alarm_id,
             "timestamp": time,
-            "telemetry_type": key,
             "service_id": "monitor-a",
+            "reading_ids": list(reading_ids or ["temperature"]),
             "anomaly_type": "ml_conformal_static_univariate",
             "anomaly_value": 0.0001,
             "value_type": "conformal_pvalue",
-            "sensor_set": None,
             **overrides,
         }
     )
@@ -73,25 +61,29 @@ async def actions_db(disposable_database):
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     at = datetime.now(UTC) - timedelta(hours=1)
     async with sessions.begin() as session:
-        session.add_all([anomaly(at - timedelta(seconds=n)) for n in range(501)])
+        session.add_all(
+            [anomaly(f"temperature-{n}", at - timedelta(seconds=n)) for n in range(501)]
+        )
         session.add_all(
             [
-                anomaly(at, "pressure", anomaly_value=0.02),
+                anomaly("pressure", at, "pressure", anomaly_value=0.02),
                 anomaly(
+                    "joint",
                     at,
-                    "__multivariate__",
-                    sensor_set=["temperature", "pressure"],
+                    "temperature",
+                    "pressure",
                     anomaly_type="ml_conformal_static_multivariate",
                 ),
                 anomaly(
+                    "adaptive",
                     at,
                     service_id="adaptive",
                     anomaly_value=0.00001,
                     value_type="anomaly_score",
                     anomaly_type="ml_adaptive_stream_univariate",
                 ),
-                anomaly(at, charger_id="quiet"),
-                anomaly(at, charger_id="removed"),
+                anomaly("quiet", at, "quiet"),
+                anomaly("removed", at, "removed"),
             ]
         )
     try:
@@ -105,14 +97,7 @@ async def test_bulk_delete_freezes_all_pages_and_retries_without_widening(action
     sessions, at = actions_db
     async with sessions() as session:
         actions = AlarmActions(session)
-        excluded = await session.scalar(
-            select(AnomalyIdentity.anomaly_id).where(
-                AnomalyIdentity.charger_id == "busy",
-                AnomalyIdentity.timestamp == at,
-                AnomalyIdentity.telemetry_type == "temperature",
-                AnomalyIdentity.service_id == "monitor-a",
-            )
-        )
+        excluded = "temperature-0"
         preview = await actions.preview(
             AlarmSelection(
                 query=AlarmQuery(
@@ -136,19 +121,13 @@ async def test_bulk_delete_freezes_all_pages_and_retries_without_widening(action
         # A concurrent deletion changes the actual count. A late/backdated
         # arrival satisfies the original filters but was not reviewed.
         await session.execute(
-            delete(Anomaly).where(
-                Anomaly.charger_id == "busy",
-                Anomaly.timestamp == at - timedelta(seconds=1),
-            )
+            delete(Anomaly).where(Anomaly.alarm_id == "temperature-1")
         )
-        session.add(anomaly(at + timedelta(minutes=1)))
+        session.add(anomaly("late", at + timedelta(minutes=1)))
         await session.commit()
         assert await actions.delete(preview.token) == 500
         assert await actions.delete(preview.token) == 500
         assert await session.scalar(select(func.count()).select_from(Anomaly)) == 6
-        assert (
-            await session.scalar(select(func.count()).select_from(AnomalyIdentity)) == 6
-        )
         assert (await actions.detail(excluded, CATALOGUE)).alarm.alarm_id == excluded
         # Explicit IDs deduplicate, and missing IDs do not widen the selection.
         explicit = await actions.preview(
@@ -200,30 +179,22 @@ async def test_deletion_preserves_empty_scopes_filters_and_expiry(actions_db):
 
 
 @pytest.mark.asyncio
-async def test_event_detail_uses_exact_monitor_time_and_device_evidence(actions_db):
+async def test_event_detail_uses_the_exact_monitor_and_time_of_evidence(actions_db):
     sessions, at = actions_db
     async with sessions() as session:
-        event_id = await session.scalar(
-            select(AnomalyIdentity.anomaly_id).where(
-                AnomalyIdentity.charger_id == "busy",
-                AnomalyIdentity.timestamp == at,
-                AnomalyIdentity.telemetry_type == "__multivariate__",
-            )
-        )
-        for sequence, time, monitor, device, alarm in [
-            (1, at, "monitor-a", "busy", True),
-            (2, at + timedelta(seconds=1), "monitor-a", "busy", True),
-            (3, at, "other-monitor", "busy", True),
-            (4, at, "monitor-a", "quiet", True),
-            (5, at, "monitor-a", "busy", False),
+        event_id = "joint"
+        for sequence, time, monitor, alarm in [
+            (1, at, "monitor-a", True),
+            (2, at + timedelta(seconds=1), "monitor-a", True),
+            (3, at, "other-monitor", True),
+            (5, at, "monitor-a", False),
         ]:
             session.add(
                 MonitoringEvidence(
                     service_id=monitor,
                     timestamp=time,
                     sequence_number=sequence,
-                    charger_id=device,
-                    sensor_set=["temperature", "pressure"],
+                    reading_ids=["temperature", "pressure"],
                     input_timestamps={
                         "temperature": at.isoformat(),
                         "pressure": (at - timedelta(seconds=2)).isoformat(),
@@ -246,13 +217,12 @@ async def test_event_detail_uses_exact_monitor_time_and_device_evidence(actions_
         assert (await actions.detail(event_id, CATALOGUE)).evidence is None
 
 
-def evidence(time, sequence, *, monitor="monitor-a", device="busy", alarm=True):
+def evidence(time, sequence, *, monitor="monitor-a", alarm=True):
     return MonitoringEvidence(
         service_id=monitor,
         timestamp=time,
         sequence_number=sequence,
-        charger_id=device,
-        sensor_set=["temperature"],
+        reading_ids=["temperature"],
         input_timestamps={"temperature": time.isoformat()},
         strategy="static_baseline",
         p_value=0.0001,
@@ -261,26 +231,13 @@ def evidence(time, sequence, *, monitor="monitor-a", device="busy", alarm=True):
     )
 
 
-async def alarmed(session) -> set[tuple[str, str, datetime]]:
+async def alarmed(session) -> set[tuple[str, datetime]]:
     rows = await session.execute(
-        select(
-            MonitoringEvidence.service_id,
-            MonitoringEvidence.charger_id,
-            MonitoringEvidence.timestamp,
-        ).where(MonitoringEvidence.alarm.is_(True))
-    )
-    return {tuple(row) for row in rows}
-
-
-async def alarm_id(session, time, key, *, monitor="monitor-a", device="busy"):
-    return await session.scalar(
-        select(AnomalyIdentity.anomaly_id).where(
-            AnomalyIdentity.charger_id == device,
-            AnomalyIdentity.timestamp == time,
-            AnomalyIdentity.telemetry_type == key,
-            AnomalyIdentity.service_id == monitor,
+        select(MonitoringEvidence.service_id, MonitoringEvidence.timestamp).where(
+            MonitoringEvidence.alarm.is_(True)
         )
     )
+    return {tuple(row) for row in rows}
 
 
 @pytest.mark.asyncio
@@ -295,61 +252,45 @@ async def test_deleting_an_alarm_clears_its_monitor_result_once_none_remains(
                 evidence(at, 1),
                 evidence(earlier, 2),
                 evidence(at, 3, monitor="adaptive"),
-                evidence(at, 4, device="quiet"),
             ]
         )
         await session.commit()
         written = await session.scalar(select(func.max(MonitoringEvidence.created)))
         actions = AlarmActions(session)
 
-        # Two of the three alarms at `at` remain, so the result still alarms.
+        # Four more alarms of monitor-a at `at` remain, so its result still alarms.
         preview = await actions.preview(
-            AlarmSelection(alarm_ids=[await alarm_id(session, at, "temperature")]),
-            CATALOGUE,
+            AlarmSelection(alarm_ids=["temperature-0"]), CATALOGUE
         )
         assert await actions.delete(preview.token) == 1
-        assert ("monitor-a", "busy", at) in await alarmed(session)
+        assert ("monitor-a", at) in await alarmed(session)
 
         preview = await actions.preview(
-            AlarmSelection(
-                alarm_ids=[
-                    await alarm_id(session, at, "pressure"),
-                    await alarm_id(session, at, "__multivariate__"),
-                    await alarm_id(session, earlier, "temperature"),
-                ]
-            ),
+            AlarmSelection(alarm_ids=["pressure", "joint", "temperature-1"]),
             CATALOGUE,
         )
         assert await actions.delete(preview.token) == 3
-        assert await alarmed(session) == {
-            ("adaptive", "busy", at),
-            ("monitor-a", "quiet", at),
-        }
+        assert await alarmed(session) == {("monitor-a", at), ("adaptive", at)}
 
-        await AlarmService(session, AnomalyRepository(session)).delete_alarm(
-            alarm_id=await alarm_id(session, at, "temperature", device="quiet")
-        )
-        assert await alarmed(session) == {("adaptive", "busy", at)}
+        service = AlarmService(session, AnomalyRepository(session))
+        await service.delete_alarm(alarm_id="quiet")
+        assert ("monitor-a", at) in await alarmed(session)
+        await service.delete_alarm(alarm_id="removed")
+        assert await alarmed(session) == {("adaptive", at)}
 
         # Open charts read forward from the newest cursor they saw, so a cleared
         # result moves past it.
         moved = await session.execute(
-            select(
-                MonitoringEvidence.service_id,
-                MonitoringEvidence.charger_id,
-                MonitoringEvidence.timestamp,
-            ).where(MonitoringEvidence.created > written)
+            select(MonitoringEvidence.service_id, MonitoringEvidence.timestamp).where(
+                MonitoringEvidence.created > written
+            )
         )
-        assert set(moved.tuples()) == {
-            ("monitor-a", "busy", at),
-            ("monitor-a", "busy", earlier),
-            ("monitor-a", "quiet", at),
-        }
+        assert set(moved.tuples()) == {("monitor-a", at), ("monitor-a", earlier)}
 
 
 @pytest.mark.asyncio
 async def test_clearing_results_binds_each_key_column_once(actions_db):
     sessions, at = actions_db
-    removed = [("monitor-a", "busy", at - timedelta(seconds=n)) for n in range(11_000)]
+    removed = [("monitor-a", at - timedelta(seconds=n)) for n in range(11_000)]
     async with sessions() as session:
         await clear_deleted_alarms(session, removed)

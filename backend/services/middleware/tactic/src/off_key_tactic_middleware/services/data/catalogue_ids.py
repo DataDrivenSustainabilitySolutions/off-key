@@ -1,43 +1,24 @@
-"""Translate catalogue devices and readings to recorded identities and back.
+"""Look up catalogue devices and readings by id.
 
-Measurements are stored by reading id. Evidence is stored by entity and
-reading key: a reading of a device records under that device's entity, a
-reading without a device under its broker's.
+Measurements, evidence and alarms are all stored by catalogue reading id.
 """
 
-from collections.abc import Iterable, Mapping
-from typing import Any
+from collections.abc import Iterable
 
 from off_key_core.schemas.system import SystemDevice, SystemSnapshot, SystemStream
 
 from ...domain import NotFoundError
 
-RecordedScope = dict[str, frozenset[str]]
-
 
 class CatalogueIds:
     def __init__(self, snapshot: SystemSnapshot):
         document = snapshot.document
-        bindings: Mapping[str, Mapping[str, Any]] = snapshot.runtime.bindings
         self._streams = {stream.id: stream for stream in document.streams}
         self._devices = {device.id: device for device in document.devices}
-        self._recorded = {
-            stream_id: (binding["entity_id"], binding["telemetry_key"])
-            for stream_id, binding in bindings.items()
-            if stream_id in self._streams
-        }
-        self._readings = {pair: stream_id for stream_id, pair in self._recorded.items()}
 
     def stream(self, stream_id: str) -> SystemStream:
         try:
             return self._streams[stream_id]
-        except KeyError:
-            raise NotFoundError("Reading not found") from None
-
-    def recorded(self, stream_id: str) -> tuple[str, str]:
-        """The entity and key a catalogue reading records under."""
-        try:
-            return self._recorded[stream_id]
         except KeyError:
             raise NotFoundError("Reading not found") from None
 
@@ -56,28 +37,19 @@ class CatalogueIds:
             stream for stream in self._streams.values() if stream.device_id == device_id
         ]
 
-    def scope(self, stream_ids: Iterable[str]) -> RecordedScope:
-        """Recorded keys of these readings, by entity."""
-        keys: dict[str, set[str]] = {}
-        for stream_id in stream_ids:
-            entity, key = self.recorded(stream_id)
-            keys.setdefault(entity, set()).add(key)
-        return {entity: frozenset(found) for entity, found in keys.items()}
+    def scope(self, stream_ids: Iterable[str]) -> frozenset[str]:
+        """These readings; 404 when the catalogue lacks one."""
+        return frozenset(self.stream(stream_id).id for stream_id in stream_ids)
 
-    def device_scope(self, device_id: str) -> RecordedScope:
-        """Recorded keys of every reading of a device that records yet."""
-        return self.scope(
-            stream.id
-            for stream in self.device_streams(device_id)
-            if stream.id in self._recorded
-        )
+    def device_scope(self, device_id: str) -> frozenset[str]:
+        """Every reading of a device."""
+        return frozenset(stream.id for stream in self.device_streams(device_id))
 
-    def stream_ids(self, entity: str, keys: Iterable[str]) -> list[str]:
-        """The catalogue readings behind recorded keys; unknown keys are left out."""
-        found = (self._readings.get((entity, key)) for key in keys)
-        return [stream_id for stream_id in found if stream_id is not None]
+    def known(self, stream_ids: Iterable[str]) -> list[str]:
+        """The readings the catalogue still has, in order."""
+        return [stream_id for stream_id in stream_ids if stream_id in self._streams]
 
     def device_id(self, stream_ids: Iterable[str]) -> str | None:
-        for stream_id in stream_ids:
+        for stream_id in self.known(stream_ids):
             return self._streams[stream_id].device_id
         return None

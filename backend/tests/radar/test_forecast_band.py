@@ -6,6 +6,7 @@ interval: a value outside it is above the boundary.
 """
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 from off_key_core.models.pipeline_catalog import pipeline_catalog
@@ -132,16 +133,8 @@ def evidence(result):
         result,
         topic="charger/CP-7/live-telemetry/a",
         charger_id="CP-7",
-        context={
-            **result.context,
-            "alignment": {
-                "aligned_vector": True,
-                "required_sensors": list(KEYS.values()),
-                "input_timestamps": dict.fromkeys(
-                    KEYS.values(), "2026-11-10T10:00:00Z"
-                ),
-            },
-        },
+        context={**result.context, "alignment": {"aligned_vector": True}},
+        readings=dict.fromkeys(KEYS.values(), datetime(2026, 11, 10, 10, tzinfo=UTC)),
     )
     (record,) = ResultProjector("forecasts")._build_evidence_records([monitored])
     return record

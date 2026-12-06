@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from off_key_core.db.base import get_async_engine, get_db_async, reset_db_runtime_caches
 from off_key_core.db.migrate import apply_migrations
-from off_key_core.schemas.system import SystemDocument, SystemRuntime, SystemSnapshot
+from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from off_key_tactic_middleware.services.catalogue.system import SystemService
 from sqlalchemy import event
 
@@ -37,13 +37,6 @@ CATALOGUE = SystemSnapshot(
             }
         ],
     ),
-    runtime=SystemRuntime(
-        bindings={
-            "temperature": {"entity_id": "busy", "telemetry_key": "temperature"},
-            "pressure": {"entity_id": "busy", "telemetry_key": "pressure"},
-            "quiet-temperature": {"entity_id": "quiet", "telemetry_key": "temperature"},
-        }
-    ),
 )
 
 
@@ -55,28 +48,29 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
         apply_migrations(connection)
         connection.exec_driver_sql("""
             INSERT INTO anomalies
-                (charger_id, timestamp, telemetry_type, anomaly_type, anomaly_value)
-            SELECT entity, now() - age * interval '1 second', 'temperature',
-                   'test alarm', age
-            FROM (VALUES ('busy', 501), ('quiet', 1), ('removed', 1))
-                 AS inputs(entity, n)
+                (alarm_id, timestamp, reading_ids, anomaly_type, anomaly_value)
+            SELECT gen_random_uuid()::text, now() - age * interval '1 second',
+                   jsonb_build_array(reading), 'test alarm', age
+            FROM (VALUES ('temperature', 501), ('quiet-temperature', 1),
+                         ('removed', 1))
+                 AS inputs(reading, n)
             CROSS JOIN LATERAL generate_series(1, n) AS age;
             -- A day old: older than every row above, but inside the 14-day
             -- retention window, so the database's retention job cannot delete
             -- them while the test runs.
             INSERT INTO anomalies
-                (charger_id, timestamp, telemetry_type, service_id, anomaly_type,
-                 anomaly_value, value_type, sensor_set)
+                (alarm_id, timestamp, service_id, reading_ids, anomaly_type,
+                 anomaly_value, value_type)
             VALUES
-                ('busy', now() - interval '1 day', '__multivariate__', 'monitor-b',
-                 'ml_conformal_static_x', 0.0005, 'conformal_pvalue',
-                 '["temperature", "pressure"]'),
-                ('busy', now() - interval '1 day' + interval '1 second',
-                 '__multivariate__', 'monitor-c',
-                 'ml_tailprob_x', 0.002, 'tail_pvalue', NULL),
-                ('busy', now() - interval '1 day' + interval '2 seconds', 'pressure',
-                 'monitor-a',
-                 'ml_conformal_static_x', 0.02, 'conformal_pvalue', 'null');
+                ('b', now() - interval '1 day', 'monitor-b',
+                 '["temperature", "pressure"]',
+                 'ml_conformal_static_x', 0.0005, 'conformal_pvalue'),
+                -- One of its readings is gone from the catalogue.
+                ('c', now() - interval '1 day' + interval '1 second', 'monitor-c',
+                 '["pressure", "gone"]', 'ml_tailprob_x', 0.002, 'tail_pvalue'),
+                ('a', now() - interval '1 day' + interval '2 seconds', 'monitor-a',
+                 '["pressure"]',
+                 'ml_conformal_static_x', 0.02, 'conformal_pvalue');
         """)
 
     url = disposable_database.url
@@ -145,7 +139,6 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
             assert (seen[0]["device_id"], seen[0]["device_label"]) == ("line", "Line 1")
             assert seen[0]["reading_labels"] == {"temperature": "Temperature"}
 
-            # The whole entity also takes the multivariate alarm without a set.
             whole = await query(reading_ids=line, limit=1)
             assert whole["summary"] == {
                 "count": 504,
@@ -155,7 +148,7 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
             assert [
                 (item["reading_id"], item["label"], item["count"])
                 for item in whole["readings"]
-            ] == [("pressure", "Pressure", 2), ("temperature", "Temperature", 502)]
+            ] == [("pressure", "Pressure", 3), ("temperature", "Temperature", 502)]
             assert {item["device_id"] for item in whole["readings"]} == {"line"}
 
             narrowed = {
@@ -169,7 +162,7 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
                 result = await query(reading_ids=line, **body)
                 counts[name] = result["summary"]["count"]
                 assert result["readings"] == whole["readings"]
-            assert counts == {"p-value": 1, "monitor": 1, "reading": 2, "time": 501}
+            assert counts == {"p-value": 1, "monitor": 1, "reading": 3, "time": 501}
 
             unknown = await query(reading_ids=["gone"])
             assert unknown["items"] == [] and unknown["unknown_reading_ids"] == ["gone"]
@@ -180,8 +173,9 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
             selects.clear()
             everything = await query(limit=1)
             assert len(selects) == 3
-            assert everything["summary"]["devices"] == 3
-            # The alarms of an entity the catalogue no longer has name no device.
+            # The device, and the broker of the reading without one.
+            assert everything["summary"]["devices"] == 2
+            # The alarms of a reading the catalogue no longer has name no device.
             removed = await client.get("/v1/alarms", params={"limit": 1000})
             assert removed.status_code == 200, removed.text
             orphans = [
@@ -194,7 +188,10 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
                 "/v1/alarms",
                 params={"device_id": "line", "monitor_id": "monitor-c"},
             )
-            assert [item["monitor_id"] for item in device.json()] == ["monitor-c"]
+            assert [
+                (item["monitor_id"], item["reading_ids"], item["multivariate"])
+                for item in device.json()
+            ] == [("monitor-c", ["pressure"], True)]
             assert everything["summary"]["count"] == 506
     finally:
         await engine.dispose()

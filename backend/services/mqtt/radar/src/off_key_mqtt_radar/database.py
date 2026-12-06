@@ -36,7 +36,6 @@ from .database_status import (
 from .models import AnomalyResult
 from .result_records import PreparedResult, ResultProjector
 from .tables import (
-    ANOMALY_IDENTITY_TABLE,
     ANOMALY_TABLE,
     MONITORING_EVIDENCE_TABLE,
     RUNTIME_CHECKPOINT_TABLE,
@@ -53,14 +52,10 @@ class CheckpointOwnershipLost(RuntimeError):
     """Another managed worker has advanced this service's durable snapshot."""
 
 
-IDENTITY_KEYS = ("charger_id", "timestamp", "telemetry_type", "service_id")
-
-
 def _rows(prepared: list[PreparedResult]):
-    """Flatten prepared results into anomaly, identity and evidence rows."""
+    """Flatten prepared results into anomaly and evidence rows."""
     return (
         [row for item in prepared for row in item.anomalies],
-        [row for item in prepared for row in item.identities],
         [row for item in prepared for row in item.evidence],
     )
 
@@ -418,7 +413,7 @@ class DatabaseWriter:
                     for result in pending
                     if result.should_persist
                 ]
-                anomalies, identities, evidence = _rows(prepared)
+                anomalies, evidence = _rows(prepared)
                 async with self._checkpoint_token_lock:
                     self._pending_checkpoint_signature = checkpoint["signature"]
                 async with self._session() as session:
@@ -426,7 +421,7 @@ class DatabaseWriter:
                     # covers evidence too, so a replacement cannot overtake an
                     # old transaction that is still committing a batch.
                     await self._replace_checkpoint(session, checkpoint)
-                    await self._write_rows(session, anomalies, identities, evidence)
+                    await self._write_rows(session, anomalies, evidence)
                     await session.commit()
                 async with self._checkpoint_token_lock:
                     self._checkpoint_signature = checkpoint["signature"]
@@ -472,11 +467,7 @@ class DatabaseWriter:
                 if silences and self.config.shadow:
                     silences = []
                 if silences and stored and published:
-                    await self._execute_upsert(
-                        session,
-                        silences,
-                        [{key: row[key] for key in IDENTITY_KEYS} for row in silences],
-                    )
+                    await self._execute_upsert(session, silences)
                 stored = stored and (not silences or published)
                 await session.commit()
                 if silences and stored:
@@ -640,7 +631,6 @@ class DatabaseWriter:
         self,
         session: AsyncSession,
         anomaly_records: list[dict[str, Any]],
-        identity_records: list[dict[str, Any]],
     ) -> None:
         if not anomaly_records:
             return
@@ -649,15 +639,9 @@ class DatabaseWriter:
         # Scope idempotency to one monitor, including simultaneous vector alarms.
         stmt = pg_insert(ANOMALY_TABLE).values(anomaly_records)
         stmt = stmt.on_conflict_do_nothing(
-            index_elements=["charger_id", "timestamp", "telemetry_type", "service_id"]
+            index_elements=["service_id", "timestamp", "reading_ids"]
         )
         await session.execute(stmt)
-
-        identity_stmt = pg_insert(ANOMALY_IDENTITY_TABLE).values(identity_records)
-        identity_stmt = identity_stmt.on_conflict_do_nothing(
-            index_elements=["charger_id", "timestamp", "telemetry_type", "service_id"]
-        )
-        await session.execute(identity_stmt)
 
     async def _execute_evidence_upsert(
         self,
@@ -706,7 +690,7 @@ class DatabaseWriter:
             return
 
         persistence_candidates = [item.result for item in prepared]
-        anomaly_records, identity_records, evidence_records = _rows(prepared)
+        anomaly_records, evidence_records = _rows(prepared)
         batch_size = len(batch_snapshot)
         anomaly_count = len(anomaly_records)
 
@@ -714,9 +698,7 @@ class DatabaseWriter:
             if anomaly_records or evidence_records:
                 async with self._session() as session:
                     await self._assert_checkpoint_ownership(session)
-                    await self._write_rows(
-                        session, anomaly_records, identity_records, evidence_records
-                    )
+                    await self._write_rows(session, anomaly_records, evidence_records)
                     await session.commit()
 
                     # Every flush; DEBUG keeps INFO to lifecycle facts.
@@ -834,7 +816,7 @@ class DatabaseWriter:
         # Process in chunks of 10
         while pending_index < len(batch_snapshot):
             retry_batch = batch_snapshot[pending_index : pending_index + 10]
-            anomaly_rows, identity_records, evidence_records = _rows(
+            anomaly_rows, evidence_records = _rows(
                 prepared[pending_index : pending_index + 10]
             )
             retry_delay = base_delay
@@ -846,9 +828,7 @@ class DatabaseWriter:
 
                     async with self._session() as session:
                         await self._assert_checkpoint_ownership(session)
-                        await self._write_rows(
-                            session, anomaly_rows, identity_records, evidence_records
-                        )
+                        await self._write_rows(session, anomaly_rows, evidence_records)
                         await session.commit()
 
                         self._record_commit(retry_batch, anomaly_rows, evidence_records)
@@ -892,8 +872,8 @@ class DatabaseWriter:
     def _session(self) -> AsyncSession:
         return self._factory()()
 
-    async def _write_rows(self, session, anomalies, identities, evidence) -> None:
-        await self._execute_upsert(session, anomalies, identities)
+    async def _write_rows(self, session, anomalies, evidence) -> None:
+        await self._execute_upsert(session, anomalies)
         await self._execute_evidence_upsert(session, evidence)
 
     def _record_commit(self, results, anomalies, evidence) -> None:

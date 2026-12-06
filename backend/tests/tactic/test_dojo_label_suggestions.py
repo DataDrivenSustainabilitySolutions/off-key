@@ -10,7 +10,6 @@ from off_key_core.db.models import (
     Telemetry,
     User,
 )
-from off_key_core.schemas.alarms import MULTIVARIATE_TELEMETRY_TYPE
 from off_key_core.schemas.dojo import (
     CsvImportQuery,
     DatasetFromHistory,
@@ -104,15 +103,13 @@ async def sessions(member_database, monkeypatch):
     return factory, bindings
 
 
-def alarm(binding, minute, *, monitor="", key=None, sensors=None):
+def alarm(*reading_ids, minute, monitor=""):
     return Anomaly(
-        charger_id=binding.entity_id,
         timestamp=at(minute),
-        telemetry_type=key or binding.telemetry_key,
         service_id=monitor,
+        reading_ids=list(reading_ids),
         anomaly_type="score",
         anomaly_value=0.9,
-        sensor_set=sensors,
     )
 
 
@@ -128,33 +125,24 @@ async def copied(factory):
 
 @pytest.mark.asyncio
 async def test_recorded_alarms_on_the_copied_readings_become_episodes(sessions):
-    factory, bindings = sessions
-    temperature, humidity = bindings["temperature-1"], bindings["humidity-1"]
-    both = [temperature.telemetry_key, humidity.telemetry_key]
+    factory, _ = sessions
+    temperature = "temperature-1"
     view = await copied(factory)
     async with factory() as session:
         session.add_all(
             [
                 # Before the dataset's first value.
-                alarm(temperature, -10, monitor="m1"),
+                alarm(temperature, minute=-10, monitor="m1"),
                 # One episode of two monitors, eight minutes apart.
-                alarm(temperature, 5, monitor="m1"),
-                alarm(temperature, 13, monitor="m2"),
+                alarm(temperature, minute=5, monitor="m1"),
+                alarm(temperature, minute=13, monitor="m2"),
                 # A multivariate alarm that used the copied reading.
-                alarm(
-                    temperature,
-                    30,
-                    monitor="m3",
-                    key=MULTIVARIATE_TELEMETRY_TYPE,
-                    sensors=both,
-                ),
-                # Other readings, and a multivariate alarm that cannot say
-                # which readings it used while humidity was left out.
-                alarm(humidity, 40, monitor="m1"),
-                alarm(bindings["temperature-2"], 41, monitor="m1"),
-                alarm(temperature, 45, key=MULTIVARIATE_TELEMETRY_TYPE),
+                alarm(temperature, "humidity-1", minute=30, monitor="m3"),
+                # Other readings.
+                alarm("humidity-1", minute=40, monitor="m1"),
+                alarm("temperature-2", minute=41, monitor="m1"),
                 # A manual alarm on the dataset's last value.
-                alarm(temperature, 59),
+                alarm(temperature, minute=59),
             ]
         )
         await session.commit()
@@ -178,11 +166,11 @@ async def test_recorded_alarms_on_the_copied_readings_become_episodes(sessions):
 
 @pytest.mark.asyncio
 async def test_suggestions_are_bounded_and_skip_uploads(sessions, monkeypatch):
-    factory, bindings = sessions
+    factory, _ = sessions
     view = await copied(factory)
     async with factory() as session:
         session.add_all(
-            alarm(bindings["temperature-1"], minute, monitor="m1")
+            alarm("temperature-1", minute=minute, monitor="m1")
             for minute in range(0, 60, 20)
         )
         await session.commit()
@@ -211,10 +199,10 @@ async def test_suggestions_are_bounded_and_skip_uploads(sessions, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_route_suggests_labels_to_members_who_may_use_the_dojo(sessions):
-    factory, bindings = sessions
+    factory, _ = sessions
     view = await copied(factory)
     async with factory() as session:
-        session.add(alarm(bindings["temperature-1"], 5, monitor="m1"))
+        session.add(alarm("temperature-1", minute=5, monitor="m1"))
         await session.commit()
     creator = await bootstrap(factory)
     async with factory() as session:

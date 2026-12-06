@@ -12,8 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .devices import ChartEvidence
 
-# How storage marks an alarm a monitor raised over several readings together.
-MULTIVARIATE_TELEMETRY_TYPE = "__multivariate__"
 PROBABILITY_VALUE_TYPES = ("tail_pvalue", "conformal_pvalue")
 MAX_ALARM_READINGS = 200
 
@@ -46,10 +44,7 @@ class Alarm(BaseModel):
     reading_labels: dict[str, str] = Field(
         description="Catalogue name of each of `reading_ids`."
     )
-    multivariate: bool = Field(
-        description="Raised by a monitor over several readings together. An "
-        "empty `reading_ids` then means the monitor did not record which ones."
-    )
+    multivariate: bool = Field(description="About several readings together.")
     alarm_type: str
     value: float
     value_type: str | None = Field(

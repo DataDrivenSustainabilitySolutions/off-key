@@ -62,11 +62,8 @@ def test_issued_trajectory_survives_runtime_timing_and_storage(calibration, smoo
         assert (last["lower"], last["upper"]) == interval(
             current, 3, threshold, service.pipeline.model.score
         )
-        result.context["alignment"] = {
-            "aligned_vector": True,
-            "required_sensors": list(KEYS.values()),
-            "input_timestamps": times,
-        }
+        result.context["alignment"] = {"aligned_vector": True}
+        result.readings = times
         (record,) = projector._build_evidence_records([result])
         assert record["forecasts"][0]["issued"] == issued
         observed = result.processed_features["a"]

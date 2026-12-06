@@ -79,7 +79,6 @@ from .system import SystemConfiguration as SystemConfiguration
 from .system import SystemRevision as SystemRevision
 from .table_contracts import (
     anomalies_table,
-    anomaly_identity_table,
     monitoring_evidence_table,
     radar_runtime_checkpoints_table,
 )
@@ -356,7 +355,3 @@ event.listen(
         "if_not_exists => true);"
     ),
 )
-
-
-class AnomalyIdentity(Base):
-    __table__ = anomaly_identity_table(Base.metadata)

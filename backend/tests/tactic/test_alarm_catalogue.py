@@ -1,4 +1,4 @@
-"""Alarms translate catalogue readings to recorded identities and back."""
+"""Alarms name catalogue readings, their device or broker, and their labels."""
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
@@ -6,19 +6,11 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_core.db.models import Anomaly
 from off_key_core.schemas.alarms import AlarmCreate, AlarmQuery
-from off_key_core.schemas.system import SystemDocument, SystemRuntime, SystemSnapshot
+from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from off_key_tactic_middleware.domain import NotFoundError, ValidationError
-from off_key_tactic_middleware.services.data.alarm_catalogue import (
-    AlarmCatalogue,
-    reading_scope,
-)
+from off_key_tactic_middleware.services.data.alarm_catalogue import AlarmCatalogue
 from off_key_tactic_middleware.services.data.alarms import AlarmService
 
-BINDINGS = {
-    "line-temperature": {"entity_id": "line", "telemetry_key": "temperature"},
-    "line-pressure": {"entity_id": "line", "telemetry_key": "pressure"},
-    "hall-temperature": {"entity_id": "hall", "telemetry_key": "temperature"},
-}
 CATALOGUE = SystemSnapshot(
     revision=1,
     storage_origin="saved",
@@ -48,7 +40,6 @@ CATALOGUE = SystemSnapshot(
             },
         ],
     ),
-    runtime=SystemRuntime(bindings=BINDINGS),
 )
 NOW = datetime(2026, 11, 6, 12, tzinfo=UTC)
 
@@ -56,34 +47,29 @@ NOW = datetime(2026, 11, 6, 12, tzinfo=UTC)
 def stored(**fields) -> Anomaly:
     return Anomaly(
         **{
-            "charger_id": "line",
+            "alarm_id": "a1",
             "timestamp": NOW,
-            "telemetry_type": "temperature",
             "service_id": "",
+            "reading_ids": ["line-temperature"],
             "anomaly_type": "spike",
             "anomaly_value": 3.0,
             "value_type": "zscore",
-            "sensor_set": None,
         }
         | fields
     )
 
 
-def test_an_entity_is_whole_only_when_every_reading_is_chosen():
-    scope, unknown = reading_scope(
-        BINDINGS, ["line-temperature", "hall-temperature", "gone"]
+def test_a_scope_holds_the_known_readings_and_reports_the_rest():
+    scope, unknown = AlarmCatalogue(CATALOGUE).scope(
+        ["line-temperature", "hall-temperature", "gone"]
     )
-    assert scope.pairs == {("line", "temperature"), ("hall", "temperature")}
-    assert scope.whole_entities == {"hall"}
-    assert scope.entities == {"line", "hall"}
+    assert scope == {"line-temperature", "hall-temperature"}
     assert unknown == ["gone"]
 
 
 def test_a_device_scope_takes_every_reading_and_rejects_an_unknown_device():
     names = AlarmCatalogue(CATALOGUE)
-    scope = names.device_scope("line")
-    assert scope.pairs == {("line", "temperature"), ("line", "pressure")}
-    assert scope.whole_entities == {"line"}
+    assert names.device_scope("line") == {"line-temperature", "line-pressure"}
     with pytest.raises(NotFoundError):
         names.device_scope("gone")
 
@@ -91,10 +77,8 @@ def test_a_device_scope_takes_every_reading_and_rejects_an_unknown_device():
 def test_alarms_name_the_device_or_broker_and_leave_out_removed_readings():
     names = AlarmCatalogue(CATALOGUE)
     alarm = names.alarm(
-        "a1",
         stored(
-            telemetry_type="__multivariate__",
-            sensor_set=["pressure", "gone", "temperature"],
+            reading_ids=["line-pressure", "gone", "line-temperature"],
             service_id="m1",
         ),
     )
@@ -113,10 +97,10 @@ def test_alarms_name_the_device_or_broker_and_leave_out_removed_readings():
         "value_type": "zscore",
         "monitor_id": "m1",
     }
-    broker = names.alarm("a2", stored(charger_id="hall"))
+    broker = names.alarm(stored(reading_ids=["hall-temperature"]))
     assert (broker.device_id, broker.device_label) == (None, "Plant MQTT")
     assert broker.reading_ids == ["hall-temperature"]
-    removed = names.alarm("a3", stored(charger_id="removed"))
+    removed = names.alarm(stored(reading_ids=["removed"]))
     assert (removed.device_id, removed.device_label, removed.reading_ids) == (
         None,
         None,
@@ -127,19 +111,18 @@ def test_alarms_name_the_device_or_broker_and_leave_out_removed_readings():
 
 def test_a_new_alarm_names_readings_of_one_device():
     names = AlarmCatalogue(CATALOGUE)
-    assert names.recorded(["line-pressure", "line-temperature"]) == (
-        "line",
-        ["pressure", "temperature"],
-    )
+    assert names.checked(["line-pressure", "line-temperature", "line-pressure"]) == [
+        "line-pressure",
+        "line-temperature",
+    ]
     with pytest.raises(ValidationError):
-        names.recorded(["line-pressure", "hall-temperature"])
+        names.checked(["line-pressure", "hall-temperature"])
     with pytest.raises(NotFoundError):
-        names.recorded(["gone"])
+        names.checked(["gone"])
 
 
 async def test_a_new_alarm_over_several_readings_is_multivariate():
     repository = AsyncMock()
-    repository.add.return_value = "a1"
     service = AlarmService(AsyncMock(), repository)
     alarm = await service.create_alarm(
         AlarmCreate(
@@ -151,28 +134,21 @@ async def test_a_new_alarm_over_several_readings_is_multivariate():
         CATALOGUE,
     )
     row = repository.add.await_args.args[0]
-    assert (row.charger_id, row.telemetry_type, row.sensor_set) == (
-        "line",
-        "__multivariate__",
-        ["temperature", "pressure"],
-    )
+    assert row.reading_ids == ["line-temperature", "line-pressure"]
     assert (row.service_id, row.value_type) == ("", "tail_pvalue")
     assert alarm.reading_ids == ["line-temperature", "line-pressure"]
     assert alarm.multivariate and alarm.device_id == "line"
 
-    await service.create_alarm(
+    single = await service.create_alarm(
         AlarmCreate(
             reading_ids=["hall-temperature"], timestamp=NOW, alarm_type="x", value=2
         ),
         CATALOGUE,
     )
     row = repository.add.await_args.args[0]
-    assert (row.charger_id, row.telemetry_type, row.sensor_set) == (
-        "hall",
-        "temperature",
-        None,
-    )
+    assert row.reading_ids == ["hall-temperature"]
     assert row.value_type == "zscore"
+    assert not single.multivariate
 
 
 async def test_an_empty_or_unknown_scope_answers_without_reading_alarms():

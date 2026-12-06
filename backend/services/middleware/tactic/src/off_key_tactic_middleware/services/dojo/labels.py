@@ -10,10 +10,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.maintenance import require_application_writes
 from off_key_core.db.models import DojoDataset, DojoLabel, DojoSeries
-from off_key_core.schemas.alarms import MULTIVARIATE_TELEMETRY_TYPE
 from off_key_core.schemas.dojo import (
     MAX_DATASET_LABELS,
     MAX_LABEL_SUGGESTIONS,
@@ -31,7 +29,6 @@ from sqlalchemy import func, select
 from ...domain import ConflictError, NotFoundError, ValidationError
 from ...repositories import AnomalyRepository
 from ...repositories.anomaly_filters import AnomalyFilters
-from ..data.alarm_catalogue import reading_scope
 
 # A label needs an end after its start; a lone alarm gets this much.
 LONE_ALARM = timedelta(seconds=1)
@@ -137,8 +134,8 @@ class DojoLabels:
     ) -> LabelSuggestionList:
         """Alarms live monitors recorded on the dataset's readings, as episodes.
 
-        Only series copied from recorded readings have a reading to look up,
-        and only while the catalogue still collects it; an upload has none.
+        Only series copied from recorded readings have a reading to look up;
+        an upload has none.
         """
         dataset = await dataset_row(self.session, dataset_id)
         none = LabelSuggestionList(items=[], truncated=False)
@@ -156,18 +153,9 @@ class DojoLabels:
         )
         if not reading_ids or dataset.start_at is None or dataset.end_at is None:
             return none
-        bindings = {
-            reading_id: binding.model_dump()
-            for reading_id, binding in (
-                await read_collection_runtime(self.session)
-            ).catalog.bindings.items()
-        }
-        scope, _ = reading_scope(bindings, reading_ids)
-        if not scope.pairs:
-            return none
         rows = await AnomalyRepository(self.session).timeline(
             AnomalyFilters(
-                scope=scope,
+                scope=frozenset(reading_ids),
                 since=dataset.start_at,
                 # The dataset's last value is inside its span.
                 until=dataset.end_at + timedelta(microseconds=1),
@@ -175,14 +163,9 @@ class DojoLabels:
             limit=MAX_SUGGESTION_ALARMS + 1,
         )
         truncated = len(rows) > MAX_SUGGESTION_ALARMS
-        recorded = {
-            (bindings[item]["entity_id"], bindings[item]["telemetry_key"]): item
-            for item in reading_ids
-            if item in bindings
-        }
         gap = timedelta(seconds=query.gap_seconds)
         episodes: list[_Episode] = []
-        for timestamp, monitor, entity, key, sensor_set in rows[:MAX_SUGGESTION_ALARMS]:
+        for timestamp, monitor, alarm_readings in rows[:MAX_SUGGESTION_ALARMS]:
             if not episodes or timestamp - episodes[-1].end > gap:
                 if len(episodes) == MAX_LABEL_SUGGESTIONS:
                     truncated = True
@@ -192,14 +175,8 @@ class DojoLabels:
             episode.end = timestamp
             episode.count += 1
             episode.monitors[monitor] = None
-            keys = sensor_set if isinstance(sensor_set, list) and sensor_set else None
-            for (owner, recorded_key), reading_id in recorded.items():
-                if owner == entity and (
-                    recorded_key in keys
-                    if keys
-                    else key in (recorded_key, MULTIVARIATE_TELEMETRY_TYPE)
-                ):
-                    episode.readings[reading_id] = None
+            for reading_id in alarm_readings:
+                episode.readings[reading_id] = None
         return LabelSuggestionList(
             items=[item.suggestion(reading_ids) for item in episodes],
             truncated=truncated,

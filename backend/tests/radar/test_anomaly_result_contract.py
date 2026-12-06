@@ -63,7 +63,7 @@ def test_every_consumer_agrees_on_inference(context, strategy, inference):
         with pytest.raises(ValueError, match="no detector context"):
             ResultProjector("monitor")._build_records([result])
     else:
-        (record,), _ = ResultProjector("monitor")._build_records([result])
+        (record,) = ResultProjector("monitor")._build_records([result])
         assert record["value_type"] == VALUE_TYPES[strategy]
 
 

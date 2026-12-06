@@ -1,19 +1,17 @@
 """SQLAlchemy repositories for TACTIC data-service use cases."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Literal
 
 from off_key_core.db.models import (
     Anomaly,
-    AnomalyIdentity,
     MemberFavorite,
     MonitoringEvidence,
     Telemetry,
     User,
 )
 from off_key_core.schemas.alarms import (
-    MULTIVARIATE_TELEMETRY_TYPE,
     PROBABILITY_VALUE_TYPES,
     AlarmCursor,
 )
@@ -24,13 +22,11 @@ from sqlalchemy import (
     DateTime,
     Text,
     and_,
-    case,
     delete,
     distinct,
     false,
     func,
     literal,
-    not_,
     or_,
     select,
     true,
@@ -41,18 +37,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, array, insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .anomaly_filters import AnomalyFilters, ReadingScope
+from .anomaly_filters import AnomalyFilters
 
-# An anomaly row and its public identity share this natural key.
-ANOMALY_IDENTITY_JOIN = and_(
-    Anomaly.charger_id == AnomalyIdentity.charger_id,
-    Anomaly.timestamp == AnomalyIdentity.timestamp,
-    Anomaly.telemetry_type == AnomalyIdentity.telemetry_type,
-    Anomaly.service_id == AnomalyIdentity.service_id,
-)
-
-
-AlarmKey = tuple[str, str, datetime]
+AlarmKey = tuple[str, datetime]
 
 
 async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -> None:
@@ -60,22 +47,20 @@ async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -
 
     Charts draw a monitor's alarm spans from its results, so a deleted alarm
     would otherwise stay red there. `removed` holds the deleted alarms'
-    (monitor, entity, time).
+    (monitor, time).
     """
     keys = sorted({key for key in removed if key[0]})
     if not keys:
         return
-    services, entities, times = (list(column) for column in zip(*keys, strict=True))
+    services, times = (list(column) for column in zip(*keys, strict=True))
     deleted = select(
         func.unnest(literal(services, ARRAY(Text))).label("service_id"),
-        func.unnest(literal(entities, ARRAY(Text))).label("charger_id"),
         func.unnest(literal(times, ARRAY(DateTime(timezone=True)))).label("timestamp"),
     ).subquery()
     remaining = (
         select(1)
         .where(
             Anomaly.service_id == MonitoringEvidence.service_id,
-            Anomaly.charger_id == MonitoringEvidence.charger_id,
             Anomaly.timestamp == MonitoringEvidence.timestamp,
         )
         .exists()
@@ -85,7 +70,6 @@ async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -
         .where(
             MonitoringEvidence.alarm.is_(True),
             MonitoringEvidence.service_id == deleted.c.service_id,
-            MonitoringEvidence.charger_id == deleted.c.charger_id,
             MonitoringEvidence.timestamp == deleted.c.timestamp,
             ~remaining,
         )
@@ -94,54 +78,17 @@ async def clear_deleted_alarms(session: AsyncSession, removed: list[AlarmKey]) -
     )
 
 
-def _has_sensor_set() -> ColumnElement[bool]:
-    # Rows written before sensor sets, and manual alarms, store SQL or JSON null.
-    return (
-        case(
-            (
-                func.json_typeof(Anomaly.sensor_set) == "array",
-                func.json_array_length(Anomaly.sensor_set),
-            ),
-            else_=0,
-        )
-        > 0
-    )
-
-
-def _reading_keys():
-    """The readings an alarm is about: its sensor set, else its telemetry type."""
-    return func.json_array_elements_text(
-        case(
-            (_has_sensor_set(), Anomaly.sensor_set),
-            else_=func.json_build_array(Anomaly.telemetry_type),
-        )
-    ).table_valued("value")
-
-
-def _in_scope(scope: ReadingScope) -> ColumnElement[bool]:
-    keys = _reading_keys()
-    touches = (
-        select(true())
-        .select_from(keys)
-        .where(tuple_(Anomaly.charger_id, keys.c.value).in_(sorted(scope.pairs)))
-        .exists()
-    )
-    if scope.whole_entities:
-        touches = or_(
-            touches,
-            and_(
-                Anomaly.telemetry_type == MULTIVARIATE_TELEMETRY_TYPE,
-                not_(_has_sensor_set()),
-                Anomaly.charger_id.in_(sorted(scope.whole_entities)),
-            ),
-        )
-    # The plain entity test lets the charger_id index narrow the scan first.
-    return and_(Anomaly.charger_id.in_(sorted(scope.entities)), touches)
+def touches_readings(column, reading_ids: Iterable[str]) -> ColumnElement[bool]:
+    """Rows whose reading ids include at least one of these."""
+    chosen = sorted(set(reading_ids))
+    if not chosen:
+        return false()
+    return column.op("?|")(array(chosen, type_=Text))
 
 
 def matching_anomalies(filters: AnomalyFilters) -> list[ColumnElement[bool]]:
     conditions = [
-        _in_scope(scope)
+        touches_readings(Anomaly.reading_ids, scope)
         for scope in (filters.scope, filters.reading)
         if scope is not None
     ]
@@ -351,78 +298,78 @@ class AnomalyRepository:
         *,
         before: AlarmCursor | None,
         limit: int,
-    ) -> list[tuple[str, Anomaly]]:
+    ) -> list[Anomaly]:
         """Matching alarms, newest first, after a cursor."""
         query = (
-            select(AnomalyIdentity.anomaly_id, Anomaly)
-            .select_from(Anomaly)
-            .join(AnomalyIdentity, ANOMALY_IDENTITY_JOIN)
+            select(Anomaly)
             .where(*matching_anomalies(filters))
-            .order_by(Anomaly.timestamp.desc(), AnomalyIdentity.anomaly_id.desc())
+            .order_by(Anomaly.timestamp.desc(), Anomaly.alarm_id.desc())
             .limit(limit)
         )
         if before is not None:
             query = query.where(
-                tuple_(Anomaly.timestamp, AnomalyIdentity.anomaly_id)
+                tuple_(Anomaly.timestamp, Anomaly.alarm_id)
                 < tuple_(before.timestamp, before.alarm_id)
             )
-        result = await self._session.execute(query)
-        return [(anomaly_id, anomaly) for anomaly_id, anomaly in result.all()]
+        return list((await self._session.scalars(query)).all())
 
     async def summarize(
-        self, filters: AnomalyFilters
+        self, filters: AnomalyFilters, owners: Mapping[str, str]
     ) -> tuple[int, int, datetime | None]:
-        """Count, distinct entities and newest time of every matching alarm."""
-        result = await self._session.execute(
-            select(
-                func.count(),
-                func.count(distinct(Anomaly.charger_id)),
-                func.max(Anomaly.timestamp),
-            )
+        """Count, distinct owners and newest time of every matching alarm.
+
+        `owners` names the device, or the broker, behind each reading; readings
+        it lacks count toward no owner.
+        """
+        readings = _alarm_readings()
+        owned = select(
+            func.unnest(literal(list(owners), ARRAY(Text))).label("reading_id"),
+            func.unnest(literal(list(owners.values()), ARRAY(Text))).label("owner"),
+        ).subquery()
+        distinct_owners = (
+            select(func.count(distinct(owned.c.owner)))
             .select_from(Anomaly)
-            .join(AnomalyIdentity, ANOMALY_IDENTITY_JOIN)
+            .join(readings, true())
+            .join(owned, owned.c.reading_id == readings.c.value)
             .where(*matching_anomalies(filters))
+            .correlate(None)
+            .scalar_subquery()
         )
-        count, entities, latest = result.one()
-        return count, entities, latest
+        result = await self._session.execute(
+            select(func.count(), distinct_owners, func.max(Anomaly.timestamp)).where(
+                *matching_anomalies(filters)
+            )
+        )
+        count, owner_count, latest = result.one()
+        return count, owner_count, latest
 
     async def reading_counts(
-        self, scope: ReadingScope | None
-    ) -> list[tuple[str, str, int]]:
-        """Alarms per recorded reading in a scope, multivariate rows per sensor."""
-        keys = _reading_keys()
+        self, scope: frozenset[str] | None
+    ) -> list[tuple[str, int]]:
+        """Alarms per reading in a scope, multivariate rows once per reading."""
+        readings = _alarm_readings()
         result = await self._session.execute(
-            select(Anomaly.charger_id, keys.c.value, func.count())
+            select(readings.c.value, func.count())
             .select_from(Anomaly)
-            .join(AnomalyIdentity, ANOMALY_IDENTITY_JOIN)
-            .join(keys, true())
-            .where(
-                keys.c.value != MULTIVARIATE_TELEMETRY_TYPE,
-                *matching_anomalies(AnomalyFilters(scope=scope)),
-            )
-            .group_by(Anomaly.charger_id, keys.c.value)
+            .join(readings, true())
+            .where(*matching_anomalies(AnomalyFilters(scope=scope)))
+            .group_by(readings.c.value)
         )
-        return [(entity, key, count) for entity, key, count in result.all()]
+        return [(reading_id, count) for reading_id, count in result.all()]
 
     async def timeline(
         self, filters: AnomalyFilters, *, limit: int
-    ) -> list[tuple[datetime, str, str, str, object]]:
+    ) -> list[tuple[datetime, str, list[str]]]:
         """Matching alarms oldest first: when, by which monitor, about what."""
         result = await self._session.execute(
-            select(
-                Anomaly.timestamp,
-                Anomaly.service_id,
-                Anomaly.charger_id,
-                Anomaly.telemetry_type,
-                Anomaly.sensor_set,
-            )
+            select(Anomaly.timestamp, Anomaly.service_id, Anomaly.reading_ids)
             .where(*matching_anomalies(filters))
             .order_by(Anomaly.timestamp, Anomaly.service_id)
             .limit(limit)
         )
         return [
-            (timestamp, monitor, entity, key, sensor_set)
-            for timestamp, monitor, entity, key, sensor_set in result.all()
+            (timestamp, monitor, list(reading_ids))
+            for timestamp, monitor, reading_ids in result.all()
         ]
 
     async def count_since(self, *, since: datetime | None = None) -> int:
@@ -432,54 +379,22 @@ class AnomalyRepository:
         result = await self._session.execute(query)
         return result.scalar_one()
 
-    async def add(self, anomaly: Anomaly) -> str:
+    async def add(self, anomaly: Anomaly) -> None:
         self._session.add(anomaly)
         await self._session.flush()
-        identity_result = await self._session.execute(
-            select(AnomalyIdentity.anomaly_id).where(
-                AnomalyIdentity.charger_id == anomaly.charger_id,
-                AnomalyIdentity.timestamp == anomaly.timestamp,
-                AnomalyIdentity.telemetry_type == anomaly.telemetry_type,
-                AnomalyIdentity.service_id == anomaly.service_id,
-            )
-        )
-        return str(identity_result.scalar_one())
 
-    async def get_by_anomaly_id(
-        self,
-        *,
-        anomaly_id: str,
-    ) -> tuple[str, Anomaly] | None:
-        result = await self._session.execute(
-            select(AnomalyIdentity.anomaly_id, Anomaly)
-            .join(Anomaly, ANOMALY_IDENTITY_JOIN)
-            .where(AnomalyIdentity.anomaly_id == anomaly_id)
+    async def get(self, alarm_id: str) -> Anomaly | None:
+        return await self._session.scalar(
+            select(Anomaly).where(Anomaly.alarm_id == alarm_id)
         )
-        row = result.first()
-        if row is None:
-            return None
-        return row[0], row[1]
 
     async def delete(self, anomaly: Anomaly) -> None:
         await self._session.delete(anomaly)
 
 
-# Recorded keys by entity; None stands for every key of that entity.
-EvidenceScope = Mapping[str, frozenset[str] | None]
-
-
-def _evidence_scope(scope: EvidenceScope) -> ColumnElement[bool]:
-    """Evidence of these entities that covers at least one of their keys."""
-    clauses = [
-        MonitoringEvidence.charger_id == entity
-        if keys is None
-        else and_(
-            MonitoringEvidence.charger_id == entity,
-            MonitoringEvidence.sensor_set.op("?|")(array(sorted(keys), type_=Text)),
-        )
-        for entity, keys in scope.items()
-    ]
-    return or_(*clauses) if clauses else false()
+def _alarm_readings():
+    """Each reading id of an alarm row, one per row."""
+    return func.jsonb_array_elements_text(Anomaly.reading_ids).table_valued("value")
 
 
 class MonitoringEvidenceRepository:
@@ -489,11 +404,11 @@ class MonitoringEvidenceRepository:
         self._session = session
 
     async def list_by_scope(
-        self, *, scope: EvidenceScope, limit: int
+        self, *, scope: Iterable[str], limit: int
     ) -> list[MonitoringEvidence]:
         query = (
             select(MonitoringEvidence)
-            .where(_evidence_scope(scope))
+            .where(touches_readings(MonitoringEvidence.reading_ids, scope))
             .order_by(MonitoringEvidence.timestamp.desc())
             .limit(limit)
         )
@@ -503,7 +418,7 @@ class MonitoringEvidenceRepository:
     async def list_chart(
         self,
         *,
-        scope: EvidenceScope,
+        scope: Iterable[str],
         after_created: datetime | None,
         after_timestamp: datetime | None,
         after_service_id: str | None,
@@ -517,7 +432,6 @@ class MonitoringEvidenceRepository:
                 str,
                 datetime,
                 int,
-                str,
                 list[str],
                 dict[str, str],
                 str,
@@ -539,8 +453,7 @@ class MonitoringEvidenceRepository:
             MonitoringEvidence.service_id,
             MonitoringEvidence.timestamp,
             MonitoringEvidence.sequence_number,
-            MonitoringEvidence.charger_id,
-            MonitoringEvidence.sensor_set,
+            MonitoringEvidence.reading_ids,
             MonitoringEvidence.input_timestamps,
             MonitoringEvidence.strategy,
             MonitoringEvidence.model_type,
@@ -554,7 +467,7 @@ class MonitoringEvidenceRepository:
             MonitoringEvidence.alarm,
             MonitoringEvidence.muted,
             MonitoringEvidence.created,
-        ).where(_evidence_scope(scope))
+        ).where(touches_readings(MonitoringEvidence.reading_ids, scope))
 
         if service_id is not None:
             query = query.where(MonitoringEvidence.service_id == service_id)

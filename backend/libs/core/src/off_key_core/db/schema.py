@@ -84,31 +84,4 @@ def bootstrap_schema(connection: Connection) -> None:
             ),
             {"id": role, "name": name},
         )
-    connection.execute(
-        text(
-            """
-            CREATE OR REPLACE FUNCTION off_key_sync_anomaly_identity()
-            RETURNS TRIGGER AS $$
-            BEGIN
-                INSERT INTO anomaly_identity
-                    (charger_id, timestamp, telemetry_type, service_id)
-                VALUES
-                    (NEW.charger_id, NEW.timestamp, NEW.telemetry_type, NEW.service_id)
-                ON CONFLICT (charger_id, timestamp, telemetry_type, service_id)
-                    DO NOTHING;
-                RETURN NEW;
-            END;
-            $$ LANGUAGE plpgsql;
-            """
-        )
-    )
-    connection.execute(
-        text(
-            """
-            CREATE OR REPLACE TRIGGER trg_anomaly_identity_sync
-            AFTER INSERT ON anomalies FOR EACH ROW
-            EXECUTE FUNCTION off_key_sync_anomaly_identity();
-            """
-        )
-    )
     reconcile_retention_policies(connection)

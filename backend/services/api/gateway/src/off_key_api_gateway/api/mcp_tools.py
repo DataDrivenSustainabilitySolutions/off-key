@@ -9,7 +9,6 @@ does so only to spare the agent what it already holds.
 import inspect
 import math
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -886,12 +885,6 @@ def _fault(item: InjectedFault, series: dict) -> dict[str, Any]:
     }
 
 
-def _hidden(dataset: Mapping[str, Any]) -> bool:
-    """A test suite's copy: where its faults lie is kept from keys."""
-    plan = (dataset.get("source") or {}).get("protocol") or {}
-    return plan.get("purpose") == "test"
-
-
 WARM_UP_WINDOWS = ("training_window_size", "calibration_window_size")
 
 
@@ -993,38 +986,21 @@ async def get_test(api: Api, args: TestRef):
     }:
         answer["stats_meaning"] = meanings
     if run["status"] == "succeeded":
-        metrics = await api.get(f"{path}/metrics")
-        hidden = _hidden(
-            await api.get(f"/v1/dojo/datasets/{_segment(run['dataset_id'])}")
-        )
-        if hidden:
-            metrics = {**metrics, "labels": []}
+        report = await api.get(f"{path}/report")
+        if report["labels_hidden"]:
             answer["note_on_labels"] = (
                 "This copy belongs to a test suite: where its faults lie is "
                 "kept from keys, so its labels and which alarms were false "
                 "are left out. get_study reports the suite as a whole."
             )
         metrics = answer["metrics"] = _results_are(
-            _renamed(metrics, {"alarm_count": ALARMING})
+            _renamed(report["metrics"], {"alarm_count": ALARMING})
         )
         answer["alarms"] = {"count": 0, "listed": [], "complete": True}
         if metrics.get("scored_from") is None:
             answer["note"] = _unscored(run)
         elif run.get("alarm_count"):
-            with suppress(ApiRefusal):
-                alarmed = await _alarmed(api, path)
-                answer["alarms"], around = _episodes(*alarmed, metrics)
-                with suppress(ApiRefusal):
-                    answer["alarms"]["excerpts"] = {
-                        "columns": ["time", "score", "threshold", "alarm"],
-                        "around": [
-                            {
-                                "start": item["start"],
-                                "rows": await _excerpt(api, path, item),
-                            }
-                            for item in around
-                        ],
-                    }
+            answer["alarms"] = _alarms(report["alarms"])
             if not metrics.get("labels_total"):
                 answer["note"] = (
                     "The dataset has no labels, so false_alarms counts every "
@@ -1035,9 +1011,6 @@ async def get_test(api: Api, args: TestRef):
     return answer
 
 
-ALARM_RESULTS = 2000
-# Pages of alarmed results read to count the alarms: 50,000 results.
-ALARM_PAGES = 25
 ALARMS_LISTED = 20
 # Several results in a row make one alarm, so the count of results says so.
 ALARMING = "alarming_results"
@@ -1104,83 +1077,45 @@ def _public(episode: dict[str, Any]) -> dict[str, Any]:
 SEQUENCES = {"first", "last"}
 
 
-async def _alarmed(api: Api, path: str) -> tuple[list[dict], bool]:
-    """Every alarmed result of a run, page by page, and whether that is all."""
-    results: list[dict] = []
-    after = None
-    for _ in range(ALARM_PAGES):
-        query: dict[str, Any] = {"alarm": "true", "limit": ALARM_RESULTS}
-        if after is not None:
-            query["after"] = after
-        page = await api.get(f"{path}/results", query)
-        results.extend(page.get("items", []))
-        after = page.get("next_after")
-        if after is None:
-            return results, True
-    return results, False
-
-
-def _labelled(episode: dict[str, Any], labels: list[dict[str, Any]]) -> bool:
-    """Whether an alarm overlaps a label of the dataset, such as an injected
-    fault, rather than being a false alarm."""
-    return any(
-        item.get("start_at") is not None
-        and item.get("end_at") is not None
-        and parse_utc_timestamp(episode["start"]) <= parse_utc_timestamp(item["end_at"])
-        and parse_utc_timestamp(item["start_at"]) <= parse_utc_timestamp(episode["end"])
-        for item in labels
-    )
-
-
-def _episodes(
-    results: list[dict], complete: bool, metrics: dict[str, Any] | None = None
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The alarms of a test as an agent reads them, false alarms first when
-    the dataset has labels, and the first few with the sequences they span,
-    to read around."""
-    metrics = metrics or {}
-    episodes = _runs(results, "sequence", "timestamp")
-    labels = metrics.get("labels") or []
-    if labels:
-        for item in episodes:
-            item["false_alarm"] = not _labelled(item, labels)
-        # Stable: in time order within each kind.
-        episodes.sort(key=lambda item: not item["false_alarm"])
+def _alarms(report: dict[str, Any]) -> dict[str, Any]:
+    """The report's alarms as an agent reads them."""
+    listed = report["listed"]
     answer: dict[str, Any] = {
-        "count": len(episodes),
-        "listed": [_public(item) for item in episodes[:ALARMS_LISTED]],
-        "complete": complete,
+        "count": report["count"],
+        "listed": [
+            {key: item[key] for key in ("start", "end", "results")}
+            | (
+                {}
+                if item["false_alarm"] is None
+                else {"false_alarm": item["false_alarm"]}
+            )
+            for item in listed
+        ],
+        "complete": report["complete"],
+        "excerpts": {
+            "columns": ["time", "score", "threshold", "alarm"],
+            "around": [
+                {
+                    "start": item["start"],
+                    "rows": [
+                        [row["timestamp"], row["score"], row["threshold"], row["alarm"]]
+                        for row in item["results"]
+                    ],
+                }
+                for item in report["excerpts"]
+            ],
+        },
     }
-    if seconds := metrics.get("evaluated_seconds"):
-        answer["per_day"] = round(len(episodes) * 86400 / seconds, 2)
-    if len(episodes) > ALARMS_LISTED:
-        answer["note"] = f"The first {ALARMS_LISTED} of {len(episodes)} are listed."
-    if not complete:
+    if report["per_day"] is not None:
+        answer["per_day"] = report["per_day"]
+    if report["count"] > len(listed):
+        answer["note"] = f"The first {len(listed)} of {report['count']} are listed."
+    if not report["complete"]:
         answer["note"] = (
-            f"Over {len(results)} results alarmed; the alarms are counted in "
-            "those only, so there are more."
+            f"Over {report['count']} separate alarms; only those are counted, "
+            "so there are more."
         )
-    return answer, episodes[:EXCERPTS]
-
-
-EXCERPTS = 5
-AROUND = 6
-EXCERPT_RESULTS = 60
-
-
-async def _excerpt(api: Api, path: str, episode: dict[str, Any]) -> list[list]:
-    """The results from a few before an alarm to a few after it, as rows of
-    time, score, threshold and alarm."""
-    first = max(episode["first"] - AROUND, 0)
-    span = episode["last"] + AROUND - first + 1
-    query: dict[str, Any] = {"limit": min(span, EXCERPT_RESULTS)}
-    if first > 0:
-        query["after"] = first - 1
-    page = await api.get(f"{path}/results", query)
-    return [
-        [item["timestamp"], item["score"], item["threshold"], item["alarm"]]
-        for item in page.get("items", [])
-    ]
+    return answer
 
 
 def _unscored(run: dict) -> str:
@@ -1444,12 +1379,6 @@ async def get_dataset(api: Api, args: DatasetRef):
     dataset = await api.get(path)
     keys = ("id", "start_at", "end_at", "note", "rule")
     labels = (await api.get(f"{path}/labels"))["items"]
-    if _hidden(dataset):
-        labels = [
-            item
-            for item in labels
-            if not (item.get("note") or "").startswith("Injected")
-        ]
     return {
         "id": dataset["id"],
         "name": dataset["name"],

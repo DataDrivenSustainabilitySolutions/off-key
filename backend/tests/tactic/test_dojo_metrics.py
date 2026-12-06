@@ -1,4 +1,5 @@
-"""Dojo labels and event metrics: labels as events, alarms scored against them."""
+"""Dojo labels, event metrics and the test report: labels as events, alarms
+scored against them, and what each caller may see of them."""
 
 import asyncio
 import math
@@ -10,6 +11,8 @@ import pytest
 import pytest_asyncio
 from off_key_core.db.locks import DOJO_METRICS_LOCK
 from off_key_core.db.models import (
+    Agent,
+    DojoDataset,
     DojoLabel,
     DojoRun,
     DojoRunResult,
@@ -41,11 +44,13 @@ from off_key_domain.services.dojo.metrics import (
     Interval,
     evaluate,
 )
+from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import func, select, text
 
 from tests.support.dojo import create_dojo_tables
+from tests.support.dojo_studies import agent_named
 from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app
 from tests.support.http import asgi_client
@@ -1140,3 +1145,106 @@ def test_a_runs_cost_is_its_replay_time_and_pace():
     assert (
         metrics_module._cost(SimpleNamespace(started_at=None, finished_at=None)) is None
     )
+
+
+# --- the test report ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_report_counts_alarms_false_ones_first_with_results_around(
+    sessions,
+):
+    _, factory = sessions
+    creator, view = await dataset(factory)
+    run_id = await finished_run(factory, view, alarm_minutes={20, 21, 22, 35, 36, 80})
+    async with factory() as session:
+        await DojoLabels(session).create(view.id, label(30, 40), created_by=creator)
+        member = await session.get(User, creator)
+        report = await DojoReports(session).run(run_id, member)
+    alarms = report.alarms
+    assert not report.labels_hidden
+    assert (alarms.count, alarms.complete) == (3, True)
+    # The two alarms outside the label come first, in time order.
+    assert [
+        (item.start, item.end, item.results, item.false_alarm) for item in alarms.listed
+    ] == [
+        (at(20), at(22), 3, True),
+        (at(80), at(80), 1, True),
+        (at(35), at(36), 2, False),
+    ]
+    assert alarms.per_day == round(3 * 86400 / report.metrics.evaluated_seconds, 2)
+    # Six results either side of the first alarm, read in order.
+    first = alarms.excerpts[0]
+    assert first.start == at(20)
+    assert [item.timestamp for item in first.results] == [
+        at(minute) for minute in range(14, 29)
+    ]
+    assert [item.alarm for item in first.results].count(True) == 3
+
+
+async def suite_copy(factory):
+    """A dataset as a test suite leaves it: one injected fault as a label,
+    and one label the source had."""
+    creator, view = await dataset(factory)
+    async with factory() as session:
+        labels = DojoLabels(session)
+        known = await labels.create(view.id, label(60, 70), created_by=creator)
+        fault = await labels.create(
+            view.id, label(30, 40, "Injected step"), created_by=creator
+        )
+        row = await session.get(DojoDataset, view.id)
+        row.source = {
+            **row.source,
+            "protocol": {"purpose": "test", "role": "faulted"},
+            "faults": [{"label_id": fault.id, "start_at": at(30).isoformat()}],
+        }
+        await session.commit()
+    return creator, view, known, fault
+
+
+@pytest.mark.asyncio
+async def test_a_test_suite_keeps_where_its_faults_lie_from_keys(sessions):
+    _, factory = sessions
+    creator, view, known, fault = await suite_copy(factory)
+    run_id = await finished_run(factory, view, alarm_minutes={35, 80})
+    key = await agent_named(factory, "Designer")
+    async with factory() as session:
+        member = await session.get(User, creator)
+        held = await session.get(Agent, key.id)
+
+    async def read(caller):
+        base = f"/v1/dojo/datasets/{view.id}"
+        async with asgi_client(gateway_app(caller, sessions=factory)) as client:
+            return {
+                name: (await client.get(path, params=params)).json()
+                for name, path, params in (
+                    ("dataset", base, None),
+                    ("labels", f"{base}/labels", None),
+                    ("metrics", f"/v1/dojo/runs/{run_id}/metrics", None),
+                    ("comparison", f"{base}/comparison", {"run_ids": [run_id]}),
+                    ("report", f"/v1/dojo/runs/{run_id}/report", None),
+                )
+            }
+
+    seen = await read(member)
+    assert {item["id"] for item in seen["labels"]["items"]} == {known.id, fault.id}
+    assert seen["dataset"]["source"]["faults"]
+    assert len(seen["metrics"]["labels"]) == 2
+    assert seen["report"]["labels_hidden"] is False
+    assert [item["false_alarm"] for item in seen["report"]["alarms"]["listed"]] == [
+        True,
+        False,
+    ]
+
+    hidden = await read(held)
+    # The source's own label stays; the injected one and where it lies go.
+    assert [item["id"] for item in hidden["labels"]["items"]] == [known.id]
+    assert "faults" not in hidden["dataset"]["source"]
+    assert hidden["metrics"]["labels"] == []
+    assert hidden["comparison"]["labels"] == []
+    assert hidden["comparison"]["runs"][0]["labels"] == []
+    report = hidden["report"]
+    assert report["labels_hidden"] is True and report["metrics"]["labels"] == []
+    # The same alarms, none called false.
+    assert report["alarms"]["count"] == seen["report"]["alarms"]["count"] == 2
+    assert [item["false_alarm"] for item in report["alarms"]["listed"]] == [None, None]

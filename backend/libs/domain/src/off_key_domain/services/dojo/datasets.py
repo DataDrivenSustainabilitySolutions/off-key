@@ -56,7 +56,7 @@ from sqlalchemy.exc import IntegrityError
 from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from .csv_import import LabelRuns, read_points
 from .faults import kept, plan_faults, written_value
-from .labels import dataset_labels, dataset_row, dataset_series
+from .labels import dataset_labels, dataset_row, dataset_series, labels_hidden
 from .owners import made_by, require_no_evidence
 
 COPY_BATCH = 20_000
@@ -150,12 +150,17 @@ class DojoDatasets:
             items=items, next_offset=query.offset + query.limit if more else None
         )
 
-    async def get(self, dataset_id: str) -> DatasetView:
+    async def get(
+        self, dataset_id: str, caller: User | Agent | None = None
+    ) -> DatasetView:
         row = await dataset_row(self.session, dataset_id)
         series = await dataset_series(self.session, row.id)
+        source = row.source
+        if labels_hidden(row, caller):
+            source = {key: value for key, value in source.items() if key != "faults"}
         return DatasetView(
             **self._summary(row, len(series)).model_dump(),
-            source=row.source,
+            source=source,
             series=[
                 DatasetSeriesView.model_validate(
                     {key: getattr(item, key) for key in DatasetSeriesView.model_fields}

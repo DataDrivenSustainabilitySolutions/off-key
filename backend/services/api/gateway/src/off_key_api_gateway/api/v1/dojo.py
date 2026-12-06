@@ -67,6 +67,7 @@ from off_key_core.schemas.dojo import (
     RunOutlineQuery,
     RunPromote,
     RunPromotion,
+    RunReport,
     RunResultsPage,
     RunResultsQuery,
     RunSteps,
@@ -97,6 +98,7 @@ from off_key_domain.services.dojo.investigations import (
 from off_key_domain.services.dojo.labels import DojoLabels
 from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
+from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
 from off_key_domain.services.dojo.suites import DojoSuites
 
@@ -109,6 +111,7 @@ from ...providers import (
     get_dojo_labels,
     get_dojo_metrics,
     get_dojo_pending_labels,
+    get_dojo_reports,
     get_dojo_runs,
     get_dojo_suites,
 )
@@ -302,10 +305,12 @@ async def inject_dojo_faults(
 async def get_dojo_dataset(
     request: Request,
     dataset_id: str,
+    caller: User | Agent = Depends(use_dojo),
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
-    """One dataset with its series, their units and time spans."""
-    return await datasets.get(dataset_id)
+    """One dataset with its series, their units and time spans. A copy made
+    by a test suite keeps where its faults lie from keys."""
+    return await datasets.get(dataset_id, caller)
 
 
 @router.patch("/datasets/{dataset_id}", response_model=DatasetView)
@@ -420,11 +425,13 @@ async def profile_dojo_series(
 async def list_dojo_labels(
     request: Request,
     dataset_id: str,
+    caller: User | Agent = Depends(use_dojo),
     labels: DojoLabels = Depends(get_dojo_labels),
 ):
     """The dataset's labels, each a time interval with a known problem,
-    ordered by start."""
-    return await labels.list(dataset_id)
+    ordered by start. A copy made by a test suite keeps the labels of its
+    faults from keys."""
+    return await labels.list(dataset_id, caller)
 
 
 @router.get(
@@ -622,6 +629,7 @@ async def compare_dojo_runs(
     request: Request,
     dataset_id: str,
     query: Annotated[ComparisonQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
     metrics: DojoMetrics = Depends(get_dojo_metrics),
 ):
     """Up to six finished runs of the dataset, scored against its labels.
@@ -631,7 +639,7 @@ async def compare_dojo_runs(
     `GET /v1/dojo/runs/{run_id}/metrics`, and `labels` lists the intervals
     they were scored against.
     """
-    return await metrics.compare(dataset_id, query)
+    return await metrics.compare(dataset_id, query, caller)
 
 
 @router.get("/runs", response_model=RunListPage, openapi_extra=OPEN_TO_AGENTS)
@@ -756,6 +764,7 @@ async def delete_dojo_run(
 async def get_dojo_run_metrics(
     request: Request,
     run_id: str,
+    caller: User | Agent = Depends(use_dojo),
     metrics: DojoMetrics = Depends(get_dojo_metrics),
 ):
     """Event metrics of a finished run against its dataset's current labels.
@@ -768,7 +777,29 @@ async def get_dojo_run_metrics(
     and `false_alarms_per_day` divides them by the scored time outside the
     labels. Only a run with status `succeeded` has metrics.
     """
-    return await metrics.run(run_id)
+    return await metrics.run(run_id, caller)
+
+
+@router.get(
+    "/runs/{run_id}/report", response_model=RunReport, openapi_extra=OPEN_TO_AGENTS
+)
+@read_limit
+async def get_dojo_run_report(
+    request: Request,
+    run_id: str,
+    caller: User | Agent = Depends(use_dojo),
+    reports: DojoReports = Depends(get_dojo_reports),
+):
+    """What a finished run found: its metrics, its separate alarms (several
+    alarmed results in a row make one) with how many per day, and the
+    results around the first few.
+
+    With labels, each alarm says whether it was false, and false alarms are
+    listed first. A copy made by a test suite keeps where its faults lie from
+    keys: their report leaves the labels out. Only a run with status
+    `succeeded` has a report.
+    """
+    return await reports.run(run_id, caller)
 
 
 @router.get(
@@ -1053,6 +1084,7 @@ async def create_dojo_study(
 async def get_dojo_study(
     request: Request,
     study_id: str,
+    caller: User | Agent = Depends(use_dojo),
     suites: DojoSuites = Depends(get_dojo_suites),
 ):
     """A study with each dataset's run and metrics.
@@ -1061,7 +1093,7 @@ async def get_dojo_study(
     `metrics_pending` counts those still to come, so read it again until it
     is 0.
     """
-    return await suites.get_study(study_id, calculate=True)
+    return await suites.get_study(study_id, calculate=True, caller=caller)
 
 
 @router.post(

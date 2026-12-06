@@ -199,6 +199,15 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   investigations with an agent key, over REST or the MCP tools
   (`test_design`, `get_test`, `create_suite`, `run_study`, `get_study`,
   `run_experiment`, `get_experiment`, `investigate`, `get_investigation`).
+- **Test report**: `GET /dojo/runs/{run_id}/report` is what a finished run
+  found, in one answer: its metrics, its separate alarms (alarmed results in a
+  row make one, the same episodes the diagnostics count), false alarms first,
+  how many a day, and the results around the first few
+  (`off_key_domain/services/dojo/report.py`). `get_test` only formats it, so
+  REST and MCP give one caller the same answer. A copy made by a test suite
+  keeps where its faults lie from keys: the labels, dataset, metrics,
+  comparison, study and report routes leave the injected labels out for a key
+  and give them to a member.
 
 ## What is missing
 

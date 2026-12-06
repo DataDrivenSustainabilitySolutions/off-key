@@ -90,13 +90,14 @@ FROM placed
 # Alarm episodes, runs of consecutive alarmed results, numbered in order.
 _EPISODES = """
 WITH numbered AS (
-    SELECT timestamp, alarm, row_number() OVER (ORDER BY sequence) AS n
+    SELECT sequence, timestamp, alarm, row_number() OVER (ORDER BY sequence) AS n
     FROM dojo_run_results WHERE run_id = :run_id
 ), episodes AS (
     SELECT min(n) AS first, max(n) AS last,
+        min(sequence) AS first_sequence, max(sequence) AS last_sequence,
         min(timestamp) AS start_at, max(timestamp) AS end_at
     FROM (
-        SELECT n, timestamp, n - row_number() OVER (ORDER BY n) AS island
+        SELECT n, sequence, timestamp, n - row_number() OVER (ORDER BY n) AS island
         FROM numbered WHERE alarm
     ) AS alarmed GROUP BY island
 )
@@ -111,6 +112,13 @@ SELECT count(*) FILTER (WHERE first - previous - 1 <= :gap) FROM (
 )
 EPISODE_SPANS = text(
     _EPISODES + "SELECT start_at, end_at FROM episodes ORDER BY first LIMIT :limit"
+)
+ALARM_EPISODES = text(
+    _EPISODES
+    + """
+SELECT start_at, end_at, last - first + 1, first_sequence, last_sequence
+FROM episodes ORDER BY first LIMIT :limit
+"""
 )
 COMMONEST_SCORE = text(
     """

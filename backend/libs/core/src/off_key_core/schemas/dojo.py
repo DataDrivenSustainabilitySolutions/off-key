@@ -1252,6 +1252,56 @@ class RunMetrics(DojoModel):
     labels: list[LabelOutcome] = Field(max_length=MAX_DATASET_LABELS)
 
 
+class ReportAlarm(DojoModel):
+    """One alarm: alarmed results in a row, from its first to its last."""
+
+    start: datetime
+    end: datetime
+    results: int = Field(description="Alarmed results it holds.")
+    first_sequence: int
+    last_sequence: int
+    false_alarm: bool | None = Field(
+        description="Whether it overlaps no label of the dataset; null when "
+        "the dataset has no labels or the caller may not see them."
+    )
+
+
+class AlarmExcerpt(DojoModel):
+    """The results from a few before an alarm to a few after it."""
+
+    start: datetime
+    results: list[RunResult]
+
+
+class ReportAlarms(DojoModel):
+    count: int = Field(description="Separate alarms, several results to one.")
+    per_day: float | None = Field(
+        description="Alarms per 24 hours of the metrics' evaluated time."
+    )
+    complete: bool = Field(
+        description="False when the run alarmed more often than one report counts."
+    )
+    listed: list[ReportAlarm] = Field(
+        description="The first alarms, false alarms first when labels are shown."
+    )
+    excerpts: list[AlarmExcerpt] = Field(
+        description="The results around the first listed alarms."
+    )
+
+
+class RunReport(DojoModel):
+    """What a finished test found, as the caller may see it.
+
+    A copy made by a test suite keeps where its faults lie from keys: their
+    report leaves the labels out and calls no alarm false.
+    """
+
+    run_id: str
+    labels_hidden: bool
+    metrics: RunMetrics
+    alarms: ReportAlarms
+
+
 class MethodMetrics(DojoModel):
     """One calibration method on the detector scores of one run."""
 

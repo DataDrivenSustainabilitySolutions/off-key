@@ -119,10 +119,8 @@ def _observe(detector, value):
     result = detector.process_data_point(
         {"x": float(value)}, topic="telemetry/entity/x", charger_id="entity"
     )
-    result.context["alignment"] = {
-        "aligned_vector": False,
-        "input_timestamps": {"x": result.timestamp.isoformat()},
-    }
+    result.context["alignment"] = {"aligned_vector": False}
+    result.readings = {"x": result.timestamp}
     return result
 
 

@@ -159,11 +159,9 @@ async def test_blocked_evidence_commit_keeps_reporting_health_on_second_connecti
                 "tested_count": 1,
                 "threshold": 100.0,
             },
-            "alignment": {
-                "required_sensors": ["a"],
-                "input_timestamps": {"a": timestamp.isoformat()},
-            },
+            "alignment": {"aligned_vector": False},
         },
+        readings={"a": timestamp},
     )
     tracker = ActivityTracker({"a"})
     tracker.record_input(

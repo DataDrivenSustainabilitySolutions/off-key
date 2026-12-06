@@ -3,6 +3,7 @@ from off_key_core.auth.permissions import Permission
 from off_key_core.config.logs import logger
 from off_key_core.db.models import User
 from off_key_core.schemas.members import MemberInvitation, MemberProfile, MemberUpdate
+from off_key_core.schemas.user import Notice
 from off_key_core.utils.mail import send_invitation_email
 from off_key_domain.services.accounts.members import MemberService
 
@@ -30,7 +31,7 @@ async def list_members(service: MemberService = Depends(get_member_service)):
     return await service.list_members()
 
 
-@invitations_router.post("")
+@invitations_router.post("", response_model=Notice)
 async def create_invitation(
     invitation: MemberInvitation,
     actor: User = Depends(manage_members),

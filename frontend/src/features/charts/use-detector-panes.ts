@@ -1,14 +1,14 @@
 import { useMemo } from "react";
 import { getEvidenceTimeForSensor } from "@/lib/monitoring-chart";
 import { collectTelemetryChartDetectors } from "./telemetry-detectors";
-import type { ActiveService, MonitoringChartEvidence } from "@/types/monitoring";
+import type { ActiveService, ChartEvidence } from "@/types/monitoring";
 import { isScoring } from "@/lib/monitoring-services";
 import { useDetectorSelection } from "./use-detector-selection";
 
 type Options = {
   telemetryType: string;
   /** Evidence already narrowed to the chart's service. */
-  evidence: readonly MonitoringChartEvidence[];
+  evidence: readonly ChartEvidence[];
   telemetryTimes: readonly number[];
   /** Observation times that count as awaiting a score once newer than the last one. */
   pendingCandidateTimes: readonly number[];

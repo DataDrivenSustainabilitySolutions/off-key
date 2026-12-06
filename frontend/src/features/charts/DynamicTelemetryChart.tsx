@@ -41,13 +41,13 @@ import {
   type ChartNavigationState,
 } from "./telemetry-chart";
 import type { Alarm, TelemetryTypeData } from "@/types/charger";
-import type { ActiveService, MonitoringChartEvidence } from "@/types/monitoring";
+import type { ActiveService, ChartEvidence } from "@/types/monitoring";
 import { getLocalTimeZone } from "@/lib/locale";
 
 interface DynamicTelemetryChartProps {
   telemetryData: TelemetryTypeData;
   anomalies?: Alarm[];
-  evidence?: MonitoringChartEvidence[];
+  evidence?: ChartEvidence[];
   monitoringService?: ActiveService;
   /** A recorded event window has no live subscription to resume. */
   historical?: boolean;

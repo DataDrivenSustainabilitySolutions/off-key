@@ -1,4 +1,6 @@
-export type Permission = "manage_sources" | "manage_monitors" | "manage_alarms" | "use_dojo" | "manage_members";
+import type { Permission } from "../types/api.generated";
+export type { Permission, PermissionInfo } from "../types/api.generated";
+
 
 export interface Member {
   id: number;
@@ -10,11 +12,6 @@ export interface Member {
   is_active: boolean;
   is_verified: boolean;
   created_at: string;
-}
-
-export interface PermissionInfo {
-  id: Permission;
-  description: string;
 }
 
 export interface Role {

@@ -1,70 +1,8 @@
 import type { CollectionPolicy } from "./collection";
+import type { CollectionRule, SystemDocument } from "./api.generated";
+export type { CollectionRule, SystemConnection, SystemConnectionCheck, SystemDevice, SystemDocument, SystemGroup, SystemStream } from "./api.generated";
 
-export type SystemConnection = {
-  id: string;
-  label: string;
-  /** An MQTT broker pushes messages; an HTTP API is polled with GET requests. */
-  protocol: "mqtt" | "http";
-  host: string;
-  port: number;
-  transport: "tcp" | "websocket";
-  tls: boolean;
-  websocket_path?: string;
-  credential_ref?: string;
-};
 
-export type SystemDevice = {
-  id: string;
-  label: string;
-  broker_id?: string;
-  parent_id?: string;
-  kind: string;
-};
-
-export type SystemStream = {
-  id: string;
-  label: string;
-  broker_id: string;
-  device_id?: string;
-  /** The MQTT topic, or the request path with any query on an HTTP source. */
-  topic: string;
-  payload_pointer?: string;
-  /** HTTP only: where a reply says when its value was measured. */
-  timestamp_pointer?: string;
-  value_type: "number" | "boolean" | "text" | "identifier";
-  unit?: string;
-  category: string;
-  policy?: CollectionPolicy;
-  /** Quiet seconds after which a monitor raises a silence alarm; unset, it learns them. */
-  max_silence_seconds?: number;
-};
-
-export type SystemGroup = {
-  id: string;
-  label: string;
-  member_ids: string[];
-};
-
-/** Declarative configuration only. Passwords and runtime readings are excluded. */
-export type SystemDocument = {
-  format: "aberration-system";
-  schema_version: 1;
-  label: string;
-  default_policy: CollectionPolicy;
-  brokers: SystemConnection[];
-  devices: SystemDevice[];
-  readings: SystemStream[];
-  groups: SystemGroup[];
-};
-
-/** One on-demand MQTT CONNECT or HTTP GET to a saved source; nothing is stored. */
-export type SystemConnectionCheck = {
-  broker_id: string;
-  status: "reachable" | "auth_rejected" | "refused" | "tls_error" | "unreachable" | "timeout" | "blocked";
-  message: string | null;
-  latency_ms: number | null;
-  checked_at: string;
-};
 export type SystemEntityKind = "connection" | "device" | "stream" | "group";
 export type SystemRuntime = {
   mode: "configured_only" | "collection";
@@ -112,7 +50,6 @@ export type SystemSnapshot = {
 };
 
 export type RuleScope = { kind: "broker" | "topic" | "reading"; broker_id: string; topic_prefix?: string | null; reading_id?: string | null };
-export type CollectionRule = { scope: RuleScope; policy: CollectionPolicy | null; include_future_readings: boolean; admitted_before: number };
 export type RuleEdit =
   | { scope: RuleScope; operation: "set"; policy: CollectionPolicy; include_future_readings?: boolean }
   | { scope: RuleScope; operation: "inherit" }

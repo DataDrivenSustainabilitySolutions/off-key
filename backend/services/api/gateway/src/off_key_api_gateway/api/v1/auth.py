@@ -17,7 +17,9 @@ from off_key_core.config.logs import log_security_event, logger, redact_email
 from off_key_core.schemas.members import AcceptInvitation, PasswordReset
 from off_key_core.schemas.sessions import RememberedSessionToken
 from off_key_core.schemas.user import (
+    AccessToken,
     ForgotPasswordRequest,
+    Notice,
     UserLogin,
 )
 from off_key_core.utils.mail import send_password_reset_email
@@ -160,7 +162,7 @@ def auth_limit_key(request: Request) -> str:
     return hashlib.sha256(request.state.auth_identity.encode()).hexdigest()
 
 
-@router.post("/accept-invitation")
+@router.post("/accept-invitation", response_model=Notice)
 @limiter.limit("10/minute", key_func=auth_limit_key)
 @auth_client_limit
 async def accept_invitation(
@@ -173,7 +175,7 @@ async def accept_invitation(
     return {"message": "Account activated. You can now sign in."}
 
 
-@router.post("/login")
+@router.post("/login", response_model=AccessToken, response_model_exclude_none=True)
 @limiter.limit("10/minute", key_func=auth_limit_key)
 @auth_client_limit
 async def login(
@@ -232,7 +234,12 @@ async def login(
     return result
 
 
-@router.post("/refresh", dependencies=[Depends(session_request)])
+@router.post(
+    "/refresh",
+    response_model=AccessToken,
+    response_model_exclude_none=True,
+    dependencies=[Depends(session_request)],
+)
 @limiter.limit("60/minute")
 async def refresh_session(
     request: Request,
@@ -265,7 +272,7 @@ async def refresh_session(
     return denied
 
 
-@router.post("/logout", dependencies=[Depends(session_request)])
+@router.post("/logout", response_model=Notice, dependencies=[Depends(session_request)])
 @limiter.limit("60/minute")
 async def logout(
     request: Request,
@@ -300,7 +307,7 @@ async def deliver_password_reset(email: str, token: str) -> None:
         logger.error("event=password_reset_delivery_failed")
 
 
-@router.post("/password-reset")
+@router.post("/password-reset", response_model=Notice)
 @limiter.limit("5/minute", key_func=auth_limit_key)
 @auth_client_limit
 async def request_password_reset(
@@ -322,7 +329,7 @@ async def request_password_reset(
     }
 
 
-@router.post("/password-reset/confirm")
+@router.post("/password-reset/confirm", response_model=Notice)
 @limiter.limit("10/minute", key_func=auth_limit_key)
 @auth_client_limit
 async def confirm_password_reset(

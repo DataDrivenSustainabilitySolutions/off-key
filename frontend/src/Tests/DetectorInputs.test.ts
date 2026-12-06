@@ -6,17 +6,17 @@ import { buildMonitoringChartOption, buildTelemetryChartModel, buildTelemetryCha
 import { collectTelemetryChartDetectors } from "@/features/charts/telemetry-detectors";
 import { buildServiceHistoryModel } from "@/features/monitoring/historyModel";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
-import type { MonitoringChartEvidence, MonitoringDetectorInputs, MonitoringForecast } from "@/types/monitoring";
+import type { ChartEvidence, DetectorInputs, ForecastEvidence } from "@/types/monitoring";
 import { chartEvidence, trackerResult } from "./support/fixtures/monitoring";
 
 const start = Date.parse("2026-11-03T08:00:00Z");
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
-const row = (seconds: number, inputs: MonitoringDetectorInputs[] | undefined, sequence = seconds): MonitoringChartEvidence =>
+const row = (seconds: number, inputs: DetectorInputs[] | undefined, sequence = seconds): ChartEvidence =>
   chartEvidence({ monitor_id: "phases", timestamp: at(seconds), sequence_number: sequence, reading_ids: ["L1"],
     strategy: "static_baseline", tracker_results: [trackerResult()], detector_inputs: inputs });
-const flat = (l1: number | null, l2: number | null): MonitoringDetectorInputs[] =>
+const flat = (l1: number | null, l2: number | null): DetectorInputs[] =>
   [{ detector_id: null, inputs: { L1_dev: l1, L2_dev: l2 } }];
-const time = (row: MonitoringChartEvidence) => Date.parse(row.timestamp);
+const time = (row: ChartEvidence) => Date.parse(row.timestamp);
 const colors = { foreground: "#111", mutedForeground: "#666", border: "#ddd", popover: "#fff",
   popoverForeground: "#111", muted: "#eee", primary: "#3a7e72" };
 
@@ -39,7 +39,7 @@ describe("detector inputs", () => {
   });
 
   it("names each combined detector's features and skips rows written before inputs were stored", () => {
-    const fused: MonitoringDetectorInputs[] = [
+    const fused: DetectorInputs[] = [
       { detector_id: "pca", inputs: { L1_dev: 0.01 } }, { detector_id: "forest", inputs: { L1_dev: 0.03 } }];
     const series = buildDetectorInputSeries([row(0, undefined), row(1, []), row(2, fused)], time);
     expect(series.map(line => line.name)).toEqual(["pca · L1_dev", "forest · L1_dev"]);
@@ -121,10 +121,10 @@ describe("detector inputs", () => {
 });
 
 describe("forecasts of a forecaster step", () => {
-  const load = (value: number): MonitoringDetectorInputs[] => [{ detector_id: null, inputs: { load: value } }];
-  const expected = (value: number, lower: number | null = null, upper: number | null = null): MonitoringForecast =>
+  const load = (value: number): DetectorInputs[] => [{ detector_id: null, inputs: { load: value } }];
+  const expected = (value: number, lower: number | null = null, upper: number | null = null): ForecastEvidence =>
     ({ detector_id: "timestral", target: "load", slot: null, lead: 1, expected: value, lower, upper });
-  const forecast = (seconds: number, value: number, forecasts: MonitoringForecast[] = []) =>
+  const forecast = (seconds: number, value: number, forecasts: ForecastEvidence[] = []) =>
     ({ ...row(seconds, load(value)), forecasts });
 
   it("puts each forecast on the line of the feature it was made for", () => {
@@ -136,7 +136,7 @@ describe("forecasts of a forecaster step", () => {
   });
 
   it("finds the line by detector when several score the same feature, and skips what it cannot place", () => {
-    const inputs: MonitoringDetectorInputs[] = [
+    const inputs: DetectorInputs[] = [
       { detector_id: "timestral", inputs: { load: 10 } }, { detector_id: "forest", inputs: { load: 10 } }];
     const rows = [{ ...row(0, inputs), forecasts: [expected(9), { ...expected(3), target: "other" },
       { ...expected(Number.NaN), detector_id: "forest" }] }];

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EChart } from "@/features/charts/EChart";
 import { ThemeProvider } from "@/components/theme-provider";
-import type { ActiveService, MonitoringChartEvidence, MartingaleTrackerResult } from "@/types/monitoring";
+import type { ActiveService, ChartEvidence, TrackerResult } from "@/types/monitoring";
 import { formatTelemetryEventTime } from "@/features/charts/telemetry-events";
 
 const chartMock = vi.hoisted(() => ({
@@ -34,7 +34,7 @@ vi.mock("@/features/charts/EChart", () => ({
 }));
 
 import { DynamicTelemetryChart } from "@/features/charts/DynamicTelemetryChart";
-import { alarm, chartEvidence, trackerResult } from "./support/fixtures/monitoring";
+import { alarm, chartEvidence, noDetail, trackerResult } from "./support/fixtures/monitoring";
 
 let intersectionCallback: IntersectionObserverCallback | undefined;
 
@@ -116,14 +116,14 @@ const operationalService: ActiveService = {
   },
 };
 
-const scoreEvidence = (timestamp: string, sequenceNumber: number): MonitoringChartEvidence => chartEvidence({
+const scoreEvidence = (timestamp: string, sequenceNumber: number): ChartEvidence => chartEvidence({
   monitor_id: operationalService.id, timestamp, sequence_number: sequenceNumber, reading_ids: ["voltage"],
   input_timestamps: { voltage: timestamp }, strategy: "adaptive_stream", anomaly_score: sequenceNumber, threshold: 5,
 });
 
-const staticTracker = (id: string, value = 2): MartingaleTrackerResult => trackerResult({ tracker_id: id, statistic_value: value });
+const staticTracker = (id: string, value = 2): TrackerResult => trackerResult({ tracker_id: id, statistic_value: value });
 
-const staticEvidence = (timestamp: string, trackerIds: string[]): MonitoringChartEvidence => ({
+const staticEvidence = (timestamp: string, trackerIds: string[]): ChartEvidence => ({
   ...scoreEvidence(timestamp, 1), strategy: "static_baseline", restarted_martingale: 1,
   tracker_results: trackerIds.map((id) => staticTracker(id)),
 });
@@ -386,6 +386,7 @@ describe("DynamicTelemetryChart", () => {
           telemetryData={multiPaneTelemetry}
           evidence={[
             {
+              ...noDetail(),
               monitor_id: "service-static",
               timestamp: "2026-07-27T10:00:00Z",
               sequence_number: 1,
@@ -399,6 +400,7 @@ describe("DynamicTelemetryChart", () => {
               created: "2026-07-27T10:00:00Z",
             },
             {
+              ...noDetail(),
               monitor_id: "service-adaptive",
               timestamp: "2026-07-27T10:02:00Z",
               sequence_number: 1,
@@ -436,7 +438,7 @@ describe("DynamicTelemetryChart", () => {
   it("focuses the primary tracker and preserves an explicit selection across polling and range changes", async () => {
     const firstTime = "2026-07-27T10:00:00Z";
     const lastTime = "2026-07-27T10:02:00Z";
-    const rows: MonitoringChartEvidence[] = [
+    const rows: ChartEvidence[] = [
       { ...scoreEvidence(firstTime, 1), strategy: "static_baseline", restarted_martingale: 1,
         tracker_results: [staticTracker("secondary", 2), staticTracker("primary", 1)] },
       { ...scoreEvidence(lastTime, 2), strategy: "static_baseline", restarted_martingale: 3,
@@ -468,7 +470,7 @@ describe("DynamicTelemetryChart", () => {
     const firstTime = "2026-07-27T10:00:00Z";
     const lastTime = "2026-07-27T10:02:00Z";
     const selectedId = "martingale:service-adaptive:secondary";
-    const view = (rows: MonitoringChartEvidence[]) => (
+    const view = (rows: ChartEvidence[]) => (
       <ThemeProvider defaultTheme="light">
         <DynamicTelemetryChart telemetryData={telemetry()} evidence={rows} />
       </ThemeProvider>
@@ -495,7 +497,7 @@ describe("DynamicTelemetryChart", () => {
   it("remembers the initial primary default when polling leaves only another tracker", async () => {
     const firstTime = "2026-07-27T10:00:00Z";
     const lastTime = "2026-07-27T10:02:00Z";
-    const view = (rows: MonitoringChartEvidence[]) => (
+    const view = (rows: ChartEvidence[]) => (
       <ThemeProvider defaultTheme="light">
         <DynamicTelemetryChart telemetryData={telemetry()} evidence={rows} />
       </ThemeProvider>
@@ -609,14 +611,15 @@ describe("DynamicTelemetryChart", () => {
   });
 
   it("retains overflow-only evidence and exposes its magnitude and alarm state", async () => {
-    const row: MonitoringChartEvidence = {
+    const row: ChartEvidence = {
       ...scoreEvidence("2026-07-27T10:02:00Z", 1), strategy: "static_baseline",
       tracker_results: [{
         tracker_id: "primary", betting_function: "power", betting_parameters: {},
         alarm_statistic: "restarted_martingale", statistic_value: null,
         statistic_is_infinite: true, log_statistic_value: 800, statistics: {},
         e_value: null, e_value_is_infinite: true, log_e_value: 800,
-        threshold: 100, alarm_fired: true, alarm_active: true, alarm_count: 1, tested_count: 1,
+        threshold: 100, threshold_horizon: null, threshold_window_position: null, threshold_window_reset: false,
+        alarm_fired: true, alarm_muted: false, alarm_active: true, alarm_count: 1, tested_count: 1,
       }],
     };
     render(

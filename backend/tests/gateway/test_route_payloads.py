@@ -25,14 +25,31 @@ def service_session(services):
     return session
 
 
+STATE = {
+    "run_id": "run-1",
+    "revision_id": "rev-1",
+    "fingerprint": "f" * 64,
+    "captured_at": "2026-11-06T12:00:00+00:00",
+    "phase": "ready",
+    "sequence_number": 3,
+    "nodes": {},
+    "observation": None,
+    "truncated": False,
+    "diagnostic_errors": 0,
+    "adaptive_learning": None,
+    "batch_training": None,
+    "preparation": None,
+}
+
+
 def monitor(state):
     return SimpleNamespace(operational_status={"pipeline_state": state})
 
 
 def test_pipeline_state_returns_the_stored_state_or_a_404():
-    session = service_session({"m1": monitor({"nodes": 3}), "m2": monitor(None)})
+    session = service_session({"m1": monitor(STATE), "m2": monitor(None)})
     with client(session) as http:
-        assert http.get("/v1/monitors/m1/pipeline/state").json() == {"nodes": 3}
+        assert http.get("/v1/monitors/m1/pipeline/state").json() == STATE
         assert http.get("/v1/monitors/m2/pipeline/state").json() is None
         missing = http.get("/v1/monitors/unknown/pipeline/state")
     assert missing.status_code == 404
@@ -45,7 +62,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
         id="m1",
         container_name="workload",
         mqtt_topic=["telemetry/fixture/temperature"],
-        operational_status={"pipeline_state": {"nodes": 3}},
+        operational_status={"pipeline_state": STATE},
     )
     session.scalars.return_value = SimpleNamespace(all=lambda: [record])
     session.scalar.return_value = None  # nothing saved yet: no catalogue readings
@@ -55,7 +72,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
         selected = http.get(overview, params={"selected_monitor_id": "m1"})
         unknown = http.get(overview, params={"selected_monitor_id": "x"})
         none = http.get(overview)
-    assert selected.json()["pipeline_state"] == {"nodes": 3}
+    assert selected.json()["pipeline_state"] == STATE
     # The overview answers with the API's names; container details stay inside.
     assert selected.json()["selected_monitor_id"] == "m1"
     monitor = selected.json()["monitors"][0]
@@ -70,7 +87,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     session.get.assert_not_awaited()
 
 
-def test_system_revisions_are_newest_first_with_isoformat_times():
+def test_system_revisions_are_newest_first_in_utc():
     rows = [
         SimpleNamespace(
             revision=revision,
@@ -86,12 +103,12 @@ def test_system_revisions_are_newest_first_with_isoformat_times():
     assert response.json() == [
         {
             "revision": 2,
-            "updated_at": "2026-10-02T00:00:00+00:00",
+            "updated_at": "2026-10-02T00:00:00Z",
             "updated_by": "admin@example.com",
         },
         {
             "revision": 1,
-            "updated_at": "2026-10-01T00:00:00+00:00",
+            "updated_at": "2026-10-01T00:00:00Z",
             "updated_by": "admin@example.com",
         },
     ]

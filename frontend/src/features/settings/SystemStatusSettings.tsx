@@ -91,10 +91,10 @@ export default function SystemStatusSettings() {
               <SettingsRow
                 key={policy.table}
                 label={retentionLabels[policy.table]}
-                tone={policy.retention_days !== null && policy.scheduled ? "default" : "warning"}
-                detail={policy.retention_days === null ? undefined : policy.scheduled ? "Cleanup enabled" : "Cleanup paused"}
+                tone={policy.retention_days != null && policy.scheduled ? "default" : "warning"}
+                detail={policy.retention_days == null ? undefined : policy.scheduled ? "Cleanup enabled" : "Cleanup paused"}
               >
-                {policy.retention_days === null
+                {policy.retention_days == null
                   ? "Not configured"
                   : `${policy.retention_days.toLocaleString(LOCALE)} ${policy.retention_days === 1 ? "day" : "days"}`}
               </SettingsRow>

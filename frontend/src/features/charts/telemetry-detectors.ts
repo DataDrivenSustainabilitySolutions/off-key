@@ -2,8 +2,8 @@ import { epochMilliseconds } from "@/lib/timestamps";
 import type {
   MartingaleAlarmStatistic,
   MartingaleBettingFunction,
-  MonitoringChartEvidence,
-  MonitoringDetectorResult,
+  ChartEvidence,
+  DetectorResult,
 } from "@/types/monitoring";
 import { getEvidenceTimeForSensor } from "@/lib/monitoring-chart";
 import { getPauseLimit } from "./telemetry-data";
@@ -37,7 +37,7 @@ export interface DetectionObservation {
   inputTimestamps?: Readonly<Record<string, string>>;
   alarmFired?: boolean;
   /** Each detector's part when the policy combined several. */
-  detectors?: readonly MonitoringDetectorResult[];
+  detectors?: readonly DetectorResult[];
 }
 
 export interface TelemetryChartDetector extends ChartDetector {
@@ -99,19 +99,19 @@ export const collectTelemetryChartDetectors = ({
   telemetryType,
   telemetryTimes,
 }: {
-  evidence: readonly MonitoringChartEvidence[];
+  evidence: readonly ChartEvidence[];
   telemetryType: string;
   telemetryTimes: readonly number[];
 }): TelemetryChartDetector[] => {
   const times = new Set(telemetryTimes);
   const ordered = evidence.map((item) => ({ item, time: getEvidenceTimeForSensor(item, telemetryType) }))
-    .filter((entry): entry is { item: MonitoringChartEvidence; time: number } =>
+    .filter((entry): entry is { item: ChartEvidence; time: number } =>
       entry.time !== undefined && times.has(entry.time) && entry.item.reading_ids.includes(telemetryType));
   return collectChartDetectors(ordered);
 };
 
 /** A multivariate result belongs to the aligned observation, not to any one input. */
-export const collectMonitoringChartDetectors = (evidence: readonly MonitoringChartEvidence[]): TelemetryChartDetector[] =>
+export const collectMonitoringChartDetectors = (evidence: readonly ChartEvidence[]): TelemetryChartDetector[] =>
   collectChartDetectors(evidence.map(item => ({ item, time: epochMilliseconds(item.timestamp) }))
     .filter(({ time }) => Number.isFinite(time)), true);
 
@@ -123,7 +123,7 @@ export const alarmText = (observation: Pick<DetectionObservation, "alarmActive" 
   observation.alarmMuted ? "muted" : observation.alarmActive ? "active" : "inactive";
 
 function collectChartDetectors(
-  rows: Array<{ item: MonitoringChartEvidence; time: number }>,
+  rows: Array<{ item: ChartEvidence; time: number }>,
   includeInputs = false,
 ): TelemetryChartDetector[] {
   const groups = new Map<string, ChartDetector & { observations: DetectionObservation[] }>();

@@ -1,6 +1,6 @@
 import { epochMilliseconds } from "@/lib/timestamps";
 import type { TelemetryDataPoint } from "@/types/charger";
-import type { MonitoringChartEvidence } from "@/types/monitoring";
+import type { ChartEvidence } from "@/types/monitoring";
 import type { MonitoringChartModel } from "@/features/charts/telemetry-chart";
 import { normalizeTelemetry } from "@/features/charts/telemetry-data";
 import { buildDetectorInputSeries } from "@/features/charts/detector-inputs";
@@ -17,7 +17,7 @@ const DARK_READING_COLORS = ["#89bdaf", "#b6a2ed", "#e5ac73", "#80bce0", "#e5a0b
 
 /** A monitor's detectors in its evidence; several inputs share one joint anomaly score. */
 export function serviceHistoryDetectors(
-  serviceId: string, evidence: readonly MonitoringChartEvidence[], allInputs: readonly MonitoringInput[],
+  serviceId: string, evidence: readonly ChartEvidence[], allInputs: readonly MonitoringInput[],
 ) {
   return collectMonitoringChartDetectors(evidence.filter(item => item.monitor_id === serviceId)).map(detector => ({ ...detector,
     name: detector.pane === "adaptive" && allInputs.length > 1 ? "Joint anomaly score" : detector.name,
@@ -31,7 +31,7 @@ export function buildServiceHistoryModel({
   inputs: MonitoringInput[];
   allInputs: MonitoringInput[];
   histories: ReadonlyMap<string, readonly TelemetryDataPoint[]>;
-  evidence: readonly MonitoringChartEvidence[];
+  evidence: readonly ChartEvidence[];
   dark: boolean;
   selectedDetectorIds?: SelectedDetectorIds;
   operational?: boolean;
@@ -54,7 +54,7 @@ export function buildServiceHistoryModel({
     const duplicate = inputs.some(other => other.stream.id !== stream.id && other.stream.label === stream.label);
     return { id: `reading:${stream.id}`, inputKey: stream.id,
       name: duplicate ? `${input.path} / ${stream.label}` : stream.label,
-      unit: stream.unit, color: palette[index % palette.length]!, data,
+      unit: stream.unit ?? undefined, color: palette[index % palette.length]!, data,
       pendingTelemetry: !operational || lastScore === undefined ? [] : data.filter(([time]) => time > lastScore),
       anomalyMarkers: [],
       alarmSpans: alarmSpans(scored),

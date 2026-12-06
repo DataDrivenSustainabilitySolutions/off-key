@@ -11,8 +11,8 @@ import { createEmptySystem } from "@/domain/system/systemDocument";
 import { SystemLiveTelemetry } from "@/domain/system/systemLiveTelemetry";
 import type { LiveBatch, LiveValue } from "@/types/system-live";
 import type { SystemDocument, SystemRuntime } from "@/types/system";
-import type { ActiveService, MonitoringChartEvidence } from "@/types/monitoring";
-import { alarm } from "./support/fixtures/monitoring";
+import type { ActiveService, ChartEvidence } from "@/types/monitoring";
+import { alarm, noDetail } from "./support/fixtures/monitoring";
 import { mqttConnection } from "./support/fixtures/system";
 
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
@@ -196,7 +196,7 @@ describe("workspace chart navigation and monitoring", () => {
   it("isolates evidence and corroborated alarm events to the monitor that owns the reading", () => {
     const time = new Date(NOW).toISOString();
     const otherTime = new Date(NOW - 1000).toISOString();
-    const evidence = (id: string, timestamp: string): MonitoringChartEvidence => ({ monitor_id: id, created: timestamp, timestamp, sequence_number: 1,
+    const evidence = (id: string, timestamp: string): ChartEvidence => ({ ...noDetail(), monitor_id: id, created: timestamp, timestamp, sequence_number: 1,
       input_timestamps: { temperature: timestamp }, reading_ids: ["temperature"], strategy: "adaptive_stream", anomaly_score: 4, threshold: 3, alarm: true, restarted_martingale: null });
     vi.mocked(useReadingMonitoring).mockReturnValue({ binding: { readingId: "temperature" }, error: "", services: [owner],
       telemetry: [{ timestamp: time, value: 22 }, { timestamp: otherTime, value: 21 }], evidence: [evidence("selected", time), evidence("other", otherTime)],
@@ -216,7 +216,7 @@ describe("workspace chart navigation and monitoring", () => {
     const time = new Date(NOW).toISOString();
     vi.mocked(useReadingMonitoring).mockReturnValue({ binding: { readingId: "temperature" }, error: "", services: [], anomalies: [],
       telemetry: [{ timestamp: time, value: 22 }],
-      evidence: [{ monitor_id: "deleted", created: time, timestamp: time, sequence_number: 1, input_timestamps: { temperature: time },
+      evidence: [{ ...noDetail(), monitor_id: "deleted", created: time, timestamp: time, sequence_number: 1, input_timestamps: { temperature: time },
         reading_ids: ["temperature"], strategy: "adaptive_stream", anomaly_score: 4, threshold: 3, alarm: true, restarted_martingale: null }],
     });
     render(<ExplorerHistoryChart stream={system.readings[0]!} connection={system.brokers[0]} />);
@@ -298,8 +298,8 @@ describe("workspace chart navigation and monitoring", () => {
       extent: [new Date(NOW - 10 * minute).toISOString(), new Date(NOW).toISOString()] as [string, string] };
     vi.mocked(useStoredRange).mockImplementation((_binding, _span, inspected) => inspected
       ? { history: undefined, overview, loading: true, error: "" } : { history: overview, overview, loading: false, error: "" });
-    const score = (time: number, value: number): MonitoringChartEvidence => ({
-      monitor_id: "selected", sequence_number: time, timestamp: new Date(time).toISOString(), created: new Date(time).toISOString(),
+    const score = (time: number, value: number): ChartEvidence => ({
+      ...noDetail(), monitor_id: "selected", sequence_number: time, timestamp: new Date(time).toISOString(), created: new Date(time).toISOString(),
       reading_ids: ["temperature"], input_timestamps: { temperature: new Date(time).toISOString() },
       strategy: "adaptive_stream", anomaly_score: value, threshold: 2, alarm: false, restarted_martingale: null,
     });
@@ -349,7 +349,7 @@ describe("workspace chart navigation and monitoring", () => {
       operational_status: { stage: "operational", message_count: 3, processed_message_count: 3, is_stale: false },
     };
     const history = {
-      binding: { readingId: "temperature" }, error: "", anomalies: [], services: [service], evidence: [] as MonitoringChartEvidence[],
+      binding: { readingId: "temperature" }, error: "", anomalies: [], services: [service], evidence: [] as ChartEvidence[],
       telemetry: [NOW - 20_000, NOW - 10_000, NOW].map((time, value) => ({ timestamp: new Date(time).toISOString(), value: 20 + value })),
     };
     vi.mocked(useReadingMonitoring).mockReturnValue(history);
@@ -357,8 +357,8 @@ describe("workspace chart navigation and monitoring", () => {
     expect(screen.getByText("Awaiting first score")).toBeTruthy();
     expect(lastChartProps().option.grid).toHaveLength(1);
     act(() => lastChartProps().onViewportChange?.(NOW - 15_000, NOW - 5_000));
-    const score = (time: number, value: number, threshold: number, sequence: number): MonitoringChartEvidence => ({
-      monitor_id: "monitor", sequence_number: sequence, timestamp: new Date(time).toISOString(), created: new Date(time).toISOString(),
+    const score = (time: number, value: number, threshold: number, sequence: number): ChartEvidence => ({
+      ...noDetail(), monitor_id: "monitor", sequence_number: sequence, timestamp: new Date(time).toISOString(), created: new Date(time).toISOString(),
       reading_ids: ["temperature"], input_timestamps: { temperature: new Date(time).toISOString() },
       strategy: "adaptive_stream", anomaly_score: value, threshold, alarm: value > threshold, restarted_martingale: null,
     });

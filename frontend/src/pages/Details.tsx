@@ -31,7 +31,7 @@ import {
 } from "@/lib/charger-api";
 import type {
   ActiveService,
-  MonitoringChartEvidence,
+  ChartEvidence,
   MonitoringEvidenceCursor,
 } from "@/types/monitoring";
 import { buildSensorClaims } from "@/lib/monitoring-services";
@@ -56,7 +56,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { CopyToDojo } from "@/features/dojo/CopyToDojo";
 
 const RECENT_TELEMETRY_WINDOW_MS = INTERVALS.DETAILS_UPDATE * 6;
-const EMPTY_EVIDENCE: MonitoringChartEvidence[] = [];
+const EMPTY_EVIDENCE: ChartEvidence[] = [];
 
 const sameAnomalyWindow = (left: Alarm[], right: Alarm[]): boolean =>
   left.length === right.length &&
@@ -108,7 +108,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
   const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(true);
   const [allTelemetryData, setAllTelemetryData] = useState<TelemetryTypeData[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
-  const [monitoringEvidence, setMonitoringEvidence] = useState<MonitoringChartEvidence[]>([]);
+  const [monitoringEvidence, setMonitoringEvidence] = useState<ChartEvidence[]>([]);
   const [monitoringServices, setMonitoringServices] = useState<ActiveService[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [telemetryUnavailable, setTelemetryUnavailable] = useState(false);
@@ -140,7 +140,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
       return drainForward({
         cursor: cursors.evidenceCursor,
         fetchPage: cursor =>
-          apiUtils.get<MonitoringChartEvidence[]>(
+          apiUtils.get<ChartEvidence[]>(
             API_CONFIG.ENDPOINTS.MONITORING.CHART_EVIDENCE(readings.scope, cursor),
             { signal },
           ),
@@ -271,7 +271,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
   // A deleted monitor is no longer listed; its retained scores stay in its run history.
   const evidenceByTelemetry = useMemo(() => {
     const listed = new Set(monitoringServices.map((service) => service.id));
-    const grouped = new Map<string, MonitoringChartEvidence[]>();
+    const grouped = new Map<string, ChartEvidence[]>();
     monitoringEvidence.forEach((item) => {
       if (!listed.has(item.monitor_id)) return;
       item.reading_ids.forEach((readingId) => {

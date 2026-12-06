@@ -6,14 +6,14 @@ import { buildServiceHistoryModel } from "@/features/monitoring/historyModel";
 import { buildMonitoringChartOption } from "@/features/charts/telemetry-chart";
 import { historyPresentation } from "@/features/monitoring/historyPresentation";
 import { futureForecastPoints } from "@/features/charts/forecast-future";
-import type { MonitoringForecast, MonitoringIssuedForecast } from "@/types/monitoring";
+import type { ForecastEvidence, IssuedForecast } from "@/types/monitoring";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
 import type { PipelineServiceView } from "@/types/pipelines.generated";
 import { chartEvidence } from "./support/fixtures/monitoring";
 
 const start = Date.parse("2026-11-11T12:00:00Z");
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
-const forecast = (changes: Partial<MonitoringForecast> = {}): MonitoringForecast => ({
+const forecast = (changes: Partial<ForecastEvidence> = {}): ForecastEvidence => ({
   detector_id: "timestral", target: "frequency", slot: "input_1", lead: 1, expected: 50, lower: 49.9, upper: 50.1, ...changes,
 });
 const row = (seconds: number, forecasts = [forecast()], observed: number | null = 50.2) => chartEvidence({
@@ -25,7 +25,7 @@ const input: MonitoringInput = { stream: { id: "reading", label: "Frequency", br
   category: "Other", value_type: "number", unit: "Hz" }, binding: { policy: { mode: "original", interval_seconds: 1 } }, path: "Meter", place: "Meter" };
 const presentation = { bindings: { input_1: "reading" }, rawInputs: {}, intervalLabel: "NexCP interval" };
 const colors = { foreground: "#111", mutedForeground: "#666", border: "#ddd", popover: "#fff", popoverForeground: "#111", muted: "#eee", primary: "#3a7e72" };
-const issued = (origin = 0.925): MonitoringIssuedForecast => ({
+const issued = (origin = 0.925): IssuedForecast => ({
   issued_at: at(origin + 0.2), origin_step: 20, origin_time: at(origin), time_basis: "estimated_cadence", step_seconds: 1,
   points: [1, 2, 3].map(lead => ({ lead, target_step: 20 + lead, target_time: at(origin + lead),
     expected: 50 + lead / 10, lower: 49.9, upper: 50.5 })),

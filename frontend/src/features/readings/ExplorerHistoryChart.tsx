@@ -150,7 +150,7 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
       ? withoutReadingCopies(buildDetectorInputSeries(evidence, row => getEvidenceTimeForSensor(row, readingId), [first, last]), normalizedHistory) : [];
   }, [service, evidence, readingId, telemetry, meanShown, cutoff, normalizedHistory]);
   const model = useMemo(() => buildTelemetryChartModel({
-    telemetryName: stream.label, telemetryUnit: stream.unit, telemetryColor: colors.primary,
+    telemetryName: stream.label, telemetryUnit: stream.unit ?? undefined, telemetryColor: colors.primary,
     telemetry, presentation, detectionTimes, detectors, selectedDetectorIds,
     pendingTelemetryTimestamps: pending, detectorInputs,
     anomalyMarkers: createAnomalyMarkers(history, filterAnomalies(anomalies, readingId, new Date(cutoff))),
@@ -264,10 +264,10 @@ export function ExplorerHistoryChart({ stream, connection, snapshot, binding, hi
       ...(model.secondarySeries.some(series => series.data.some(point => point.observation?.alarmActive))
         ? [{ kind: "alarm" as const, label: "Alarm", color: colors.alarmBoundary }] : [])]} />}
     {model.secondarySeries.length > 0 && <TelemetryChartSummary model={model} timeZone={timeZone} showTelemetry={false} />}
-    <TelemetryEventDetails groups={events} timeZone={timeZone} unit={stream.unit} />
+    <TelemetryEventDetails groups={events} timeZone={timeZone} unit={stream.unit ?? undefined} />
     {hasValues && stored.loading && <p className="ex-preview-note" role="status">Loading {preference.mode === "raw" ? "raw readings" : "history"}…</p>}
     {valuesOpen && !stored.loading && visibleHistory && visibleHistory.points.length > 0 && <HistoryValues key={visibleHistory.representation}
-      history={visibleHistory} unit={stream.unit} />}
+      history={visibleHistory} unit={stream.unit ?? undefined} />}
     {hasValues && stored.error && <p className="ex-preview-note" role="status">{stored.error}</p>}
     {monitoring.error && <p className="ex-preview-note" role="status">{monitoring.error}</p>}
   </section>;

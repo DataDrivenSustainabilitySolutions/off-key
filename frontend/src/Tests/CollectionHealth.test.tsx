@@ -16,7 +16,7 @@ const metrics = (): CollectionDiagnostics => ({
   database_queue: 0, database_capacity: 1000, database_retrying: false,
 });
 const diagnosis = (title = "Collecting", tone: CollectionDiagnosis["tone"] = "positive"): CollectionDiagnosis => ({
-  code: title.toLowerCase().replace(/ /g, "_"), tone, title, explanation: `${title} explained`,
+  code: title.toLowerCase().replace(/ /g, "_") as CollectionDiagnosis["code"], tone, title, explanation: `${title} explained`,
   measurements_current: true, checked_at: new Date().toISOString(),
 });
 const snapshot = (verdict = diagnosis()): CollectionStatus => ({

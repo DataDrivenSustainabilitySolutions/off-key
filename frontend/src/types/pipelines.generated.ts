@@ -906,7 +906,7 @@ export type PipelineWorkspace = {
   monitors: Array<MonitorSummary>;
   authoring_enabled: boolean;
   selected_monitor_id?: string | null;
-  pipeline_state?: Record<string, unknown> | null;
+  pipeline_state?: PipelineRuntimeState | null;
 };
 
 export type PreparationState = {

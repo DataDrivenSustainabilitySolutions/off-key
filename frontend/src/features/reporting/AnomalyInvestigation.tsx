@@ -56,7 +56,7 @@ function EventView({ detail }: { detail: AlarmDetail }) {
   const signal = params.get('signal');
   const description = anomalyDescription(alarm);
   const source = alarmSource(alarm, system.snapshot?.document);
-  const triggers = anomalyTriggers(evidence);
+  const triggers = anomalyTriggers(evidence ?? null);
   const returnPath = (location.state as { reportingReturn?: string } | null)?.reportingReturn;
   const back = returnPath === '/anomalies' || returnPath?.startsWith('/anomalies?') ? returnPath : '/anomalies';
   const deletion = useAlarmDeletion(async () => { navigate(back, { replace: true }); });
@@ -157,7 +157,7 @@ function EventCharts({ detail, ids }: { detail: AlarmDetail; ids: string[] }) {
   }, [key]);
   const series = useMemo(() => (loaded?.series ?? []).map(series => ({ ...series,
     label: alarm.reading_labels[series.type] ?? series.type,
-    unit: system.snapshot?.document.readings.find(reading => reading.id === series.type)?.unit,
+    unit: system.snapshot?.document.readings.find(reading => reading.id === series.type)?.unit ?? undefined,
   })), [loaded, alarm.reading_labels, system.snapshot]);
   const events = useMemo(() => [alarm], [alarm]);
   const observations = useMemo(() => evidence ? [evidence] : [], [evidence]);

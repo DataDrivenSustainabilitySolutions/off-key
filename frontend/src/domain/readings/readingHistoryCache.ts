@@ -1,13 +1,13 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Alarm, TelemetryCursor, TelemetryDataPoint } from "@/types/charger";
-import type { MonitoringChartEvidence, MonitoringEvidenceCursor } from "@/types/monitoring";
+import type { ChartEvidence, MonitoringEvidenceCursor } from "@/types/monitoring";
 import type { ReadingMonitoringBinding } from "./readingMonitoring";
 import type { SystemConnection, SystemReadingBinding, SystemStream } from "@/types/system";
 
 export type ReadingMonitoring = {
   binding?: ReadingMonitoringBinding;
   telemetry: TelemetryDataPoint[];
-  evidence: MonitoringChartEvidence[];
+  evidence: ChartEvidence[];
   anomalies: Alarm[];
   loading?: boolean;
   error: string;

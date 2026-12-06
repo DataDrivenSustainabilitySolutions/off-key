@@ -1469,7 +1469,7 @@ class PipelineWorkspace(PipelineModel):
     selected_service_id: str | None = Field(
         default=None, **public("selected_monitor_id", "selected_service_id")
     )
-    pipeline_state: dict[str, Any] | None = None
+    pipeline_state: "PipelineRuntimeState | None" = None
 
 
 class PipelineNodePreview(PipelineModel):
@@ -1554,12 +1554,8 @@ class BatchTrainingState(PipelineModel):
 
 
 class PipelineRuntimeState(PipelineModel):
-    """What RADAR reports about a running pipeline.
-
-    The workspace serves stored status JSON, so PipelineWorkspace keeps its
-    pipeline_state lenient; this model is the browser's type and RADAR's test
-    contract.
-    """
+    """What RADAR reports about a running pipeline, as the workspace and the
+    browser read it."""
 
     run_id: str
     revision_id: str

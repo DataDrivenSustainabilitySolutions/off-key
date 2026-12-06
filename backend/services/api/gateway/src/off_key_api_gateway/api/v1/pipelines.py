@@ -54,6 +54,7 @@ from off_key_core.schemas.pipelines import (
     PipelineRevisionQuery,
     PipelineRevisionView,
     PipelineRunTimeline,
+    PipelineRuntimeState,
     PipelineServiceView,
     PipelineValidateRequest,
     PipelineValidationReport,
@@ -761,7 +762,9 @@ async def get_monitor_pipeline_metadata(
 
 
 @monitor_pipeline_router.get(
-    "/{monitor_id}/pipeline/state", openapi_extra=OPEN_TO_AGENTS
+    "/{monitor_id}/pipeline/state",
+    response_model=PipelineRuntimeState | None,
+    openapi_extra=OPEN_TO_AGENTS,
 )
 @read_limit
 async def get_monitor_pipeline_state(

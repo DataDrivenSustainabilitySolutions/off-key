@@ -7,9 +7,11 @@ recorded identity behind them.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from .radar import AlarmStatistic, BettingFunction
 
 
 class Device(BaseModel):
@@ -261,6 +263,90 @@ class MeasurementHistory(BaseModel):
     )
 
 
+class DetectorInputs(BaseModel):
+    """The features one detector scored; no detector id for a single detector."""
+
+    detector_id: str | None
+    inputs: dict[str, float | None]
+
+
+class DetectorResult(BaseModel):
+    """One detector's score and its surprise against its own calibration."""
+
+    detector_id: str
+    score: float | None
+    surprise: float | None
+
+
+class IssuedPoint(BaseModel):
+    lead: int
+    target_step: int
+    target_time: datetime | None
+    expected: float
+    lower: float | None = Field(
+        description="Calibrated at issuance, only for the configured lead."
+    )
+    upper: float | None
+
+
+class IssuedForecast(BaseModel):
+    """The forecast trajectory issued after learning the observation."""
+
+    issued_at: datetime
+    origin_step: int
+    origin_time: datetime | None
+    time_basis: Literal["estimated_cadence", "unavailable"]
+    step_seconds: float | None
+    points: list[IssuedPoint]
+
+
+class ForecastEvidence(BaseModel):
+    """What one forecaster step expected of an observation."""
+
+    detector_id: str
+    target: str = Field(description="The feature the step forecasts.")
+    slot: str | None = Field(description="The input slot of a raw reading.")
+    lead: int | None = Field(description="Updates ahead the forecast was made.")
+    expected: float
+    lower: float | None
+    upper: float | None
+    issued: IssuedForecast | None = None
+
+
+class StatisticEvidence(BaseModel):
+    value: float | None
+    is_infinite: bool
+    log_value: float | None
+
+
+class TrackerResult(BaseModel):
+    """One martingale tracker's statistics and alarm state at an observation."""
+
+    tracker_id: str
+    betting_function: BettingFunction
+    betting_parameters: dict[str, Any]
+    alarm_statistic: AlarmStatistic
+    statistic_value: float | None
+    statistic_is_infinite: bool
+    log_statistic_value: float | None
+    statistics: dict[AlarmStatistic, StatisticEvidence]
+    e_value: float | None
+    e_value_is_infinite: bool
+    log_e_value: float | None
+    threshold: float
+    threshold_horizon: int | None
+    threshold_window_position: int | None
+    threshold_window_reset: bool
+    alarm_fired: bool
+    alarm_muted: bool = Field(
+        description="It crossed its threshold and a Mute alarms step held the "
+        "alarm back."
+    )
+    alarm_active: bool
+    alarm_count: int
+    tested_count: int
+
+
 class ChartEvidence(BaseModel):
     """What a reading chart draws for one observation of a monitor."""
 
@@ -277,10 +363,10 @@ class ChartEvidence(BaseModel):
     model_type: str | None = None
     anomaly_score: float | None = None
     restarted_martingale: float | None = None
-    tracker_results: list[dict[str, object]] = Field(default_factory=list)
-    detector_results: list[dict[str, object]] = Field(default_factory=list)
-    detector_inputs: list[dict[str, object]] = Field(default_factory=list)
-    forecasts: list[dict[str, object]] = Field(
+    tracker_results: list[TrackerResult] = Field(default_factory=list)
+    detector_results: list[DetectorResult] = Field(default_factory=list)
+    detector_inputs: list[DetectorInputs] = Field(default_factory=list)
+    forecasts: list[ForecastEvidence] = Field(
         default_factory=list,
         description="What each forecaster step expected of the observation: "
         "the step, the feature it scores, the expected value and, when the "
@@ -321,10 +407,10 @@ class Evidence(BaseModel):
     restarted_martingale: float | None = None
     restarted_martingale_is_infinite: bool
     log_restarted_martingale: float | None = None
-    tracker_results: list[dict[str, object]] = Field(default_factory=list)
-    detector_results: list[dict[str, object]] = Field(default_factory=list)
-    detector_inputs: list[dict[str, object]] = Field(default_factory=list)
-    forecasts: list[dict[str, object]] = Field(
+    tracker_results: list[TrackerResult] = Field(default_factory=list)
+    detector_results: list[DetectorResult] = Field(default_factory=list)
+    detector_inputs: list[DetectorInputs] = Field(default_factory=list)
+    forecasts: list[ForecastEvidence] = Field(
         default_factory=list,
         description="What each forecaster step expected of the observation: "
         "the step, the feature it scores, the expected value and, when the "

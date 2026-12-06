@@ -5,9 +5,10 @@ import { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
 import { getTelemetryData } from "@/lib/charger-api";
 import { apiUtils } from "@/lib/api-client";
-import type { MonitoringChartEvidence } from "@/types/monitoring";
+import type { ChartEvidence } from "@/types/monitoring";
 import type { TelemetryDataPoint } from "@/types/charger";
 import { mqttConnection } from "./support/fixtures/system";
+import { noDetail } from "./support/fixtures/monitoring";
 
 vi.mock("@/lib/charger-api", async original => ({ ...await original<typeof import("@/lib/charger-api")>(), getTelemetryData: vi.fn() }));
 vi.mock("@/lib/api-client", async original => ({ ...await original<typeof import("@/lib/api-client")>(), apiUtils: { get: vi.fn() } }));
@@ -17,7 +18,7 @@ const inputs: MonitoringInput[] = ["temperature", "humidity"].map(id => ({
   binding: { policy: { mode: "original", interval_seconds: 1 } }, path: "Station", place: "Station",
 }));
 const timestamp = "2026-10-21T12:00:00.000Z";
-const evidence: MonitoringChartEvidence = { monitor_id: "forest", timestamp, created: timestamp, sequence_number: 1,
+const evidence: ChartEvidence = { ...noDetail(), monitor_id: "forest", timestamp, created: timestamp, sequence_number: 1,
   reading_ids: ["temperature", "humidity"], input_timestamps: { temperature: timestamp, humidity: timestamp },
   strategy: "adaptive_stream", anomaly_score: 0.7, restarted_martingale: null, threshold: 0.6, alarm: true };
 
@@ -53,7 +54,7 @@ describe("service history polling", () => {
 
   it("aborts detached requests and never restores their results into the workspace cache", async () => {
     let completeReadings!: (points: TelemetryDataPoint[]) => void;
-    let completeEvidence!: (rows: MonitoringChartEvidence[]) => void;
+    let completeEvidence!: (rows: ChartEvidence[]) => void;
     vi.mocked(getTelemetryData).mockReturnValue(new Promise(resolve => { completeReadings = resolve; }));
     vi.mocked(apiUtils.get).mockReturnValue(new Promise(resolve => { completeEvidence = resolve; }));
     const cache = new ReadingHistoryCache("member-one");

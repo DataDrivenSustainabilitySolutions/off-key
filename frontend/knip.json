@@ -11,7 +11,8 @@
   ],
   "ignore": [
     "src/types/pipelines.generated.ts",
-    "src/types/dojo.generated.ts"
+    "src/types/dojo.generated.ts",
+    "src/types/api.generated.ts"
   ],
   "ignoreDependencies": [
     "tailwindcss",

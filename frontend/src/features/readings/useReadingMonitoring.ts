@@ -7,7 +7,7 @@ import { getTelemetryCursor, getTelemetryData } from "@/lib/charger-api";
 import { INTERVALS } from "@/lib/constants";
 import { getMonitoringEvidenceCursor, mergeMonitoringChartEvidence } from "@/lib/monitoring-chart";
 import type { Alarm } from "@/types/charger";
-import type { MonitoringChartEvidence } from "@/types/monitoring";
+import type { ChartEvidence } from "@/types/monitoring";
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
 import type { SystemConnection, SystemStream, SystemReadingBinding } from "@/types/system";
 import { mergeReadingHistory, type ReadingMonitoringBinding } from "@/domain/readings/readingMonitoring";
@@ -63,7 +63,7 @@ class ReadingPolls {
     const [evidence, anomalies] = await Promise.allSettled([
       drainForward({
         cursor: this.evidenceCursor,
-        fetchPage: cursor => get<MonitoringChartEvidence[]>(API_CONFIG.ENDPOINTS.MONITORING.CHART_EVIDENCE({ readingIds: [binding.readingId] }, cursor)),
+        fetchPage: cursor => get<ChartEvidence[]>(API_CONFIG.ENDPOINTS.MONITORING.CHART_EVIDENCE({ readingIds: [binding.readingId] }, cursor)),
         cursorOf: getMonitoringEvidenceCursor,
         pageSize: EVIDENCE_PAGE_SIZE,
       }),

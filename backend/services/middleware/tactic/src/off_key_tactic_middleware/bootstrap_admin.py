@@ -10,8 +10,7 @@ from off_key_core.config.auth import get_auth_settings
 from off_key_core.config.env import load_env
 from off_key_core.db.base import get_async_engine, get_async_session_local
 from off_key_core.schemas.members import MemberInvitation
-
-from .services.accounts.members import MemberService
+from off_key_domain.services.accounts.members import MemberService
 
 
 async def main(*, send_email: bool = False, resend: bool = False) -> None:

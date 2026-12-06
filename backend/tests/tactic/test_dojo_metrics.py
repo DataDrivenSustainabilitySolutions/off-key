@@ -25,23 +25,23 @@ from off_key_core.schemas.dojo import (
     RunResultsQuery,
     ScoreFollows,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.dojo import labels as labels_module
-from off_key_tactic_middleware.services.dojo import metrics as metrics_module
-from off_key_tactic_middleware.services.dojo import score_metrics as score_module
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
-from off_key_tactic_middleware.services.dojo.metrics import (
+from off_key_domain.services.dojo import labels as labels_module
+from off_key_domain.services.dojo import metrics as metrics_module
+from off_key_domain.services.dojo import score_metrics as score_module
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.metrics import (
     Alarm,
     DojoMetrics,
     Interval,
     evaluate,
 )
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
+from off_key_domain.services.dojo.runs import DojoRuns
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import func, select, text
 
@@ -634,7 +634,7 @@ async def test_uncached_metrics_fail_fast_when_another_replica_is_scanning(
 async def test_metrics_deadline_releases_its_database_slot(
     sessions, monkeypatch, endpoint
 ):
-    from off_key_tactic_middleware.services.dojo import metrics
+    from off_key_domain.services.dojo import metrics
 
     engine, factory = sessions
     _, view = await dataset(factory)

@@ -18,17 +18,17 @@ from off_key_core.schemas.collection_rules import (
 )
 from off_key_core.schemas.system import SystemChange, SystemDocument, SystemSnapshot
 from off_key_core.schemas.system_collection import SystemCollectionChange
-from off_key_mqtt_proxy import proxy as proxy_module
-from off_key_mqtt_proxy.config.config import MQTTSettings
-from off_key_tactic_middleware.config.system_live import SystemLiveSettings
-from off_key_tactic_middleware.services.catalogue import (
+from off_key_domain.config.system_live import SystemLiveSettings
+from off_key_domain.services.catalogue import (
     system_collection as collection_module,
 )
-from off_key_tactic_middleware.services.catalogue import (
+from off_key_domain.services.catalogue import (
     system_ingress as ingress_module,
 )
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live import SystemLiveService
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live import SystemLiveService
+from off_key_mqtt_proxy import proxy as proxy_module
+from off_key_mqtt_proxy.config.config import MQTTSettings
 from paho.mqtt.publish import multiple, single
 from sqlalchemy import func, select
 

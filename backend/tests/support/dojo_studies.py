@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.db.models import Agent, DojoRun, DojoRunResult
 from off_key_core.schemas.dojo import CsvImportQuery, LabelCreate
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
 
 from tests.support.pipelines import chained
 

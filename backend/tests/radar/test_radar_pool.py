@@ -12,10 +12,10 @@ import pytest_asyncio
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.workloads import RadarWorkload
 from off_key_core.schemas.radar_launch import PreflightLaunch
-from off_key_mqtt_radar.pool.settings import RadarPoolSettings
-from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+from off_key_domain.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
 )
+from off_key_mqtt_radar.pool.settings import RadarPoolSettings
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

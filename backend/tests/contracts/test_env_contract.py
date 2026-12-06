@@ -13,10 +13,10 @@ from tests.support.compose import environment_keys, load_compose
 
 ROOT = Path(__file__).resolve().parents[3]
 BACKEND = ROOT / "backend"
-# The API serves the domain in process, so it reads the TACTIC package too.
+# The API and TACTIC both run the domain library.
 SERVICES = {
-    "api-gateway": ("services/api/gateway", "services/middleware/tactic"),
-    "tactic-middleware": ("services/middleware/tactic",),
+    "api-gateway": ("services/api/gateway", "libs/domain"),
+    "tactic-middleware": ("services/middleware/tactic", "libs/domain"),
     "mqtt-proxy": ("services/mqtt/proxy",),
     "mqtt-radar": ("services/mqtt/radar",),
     "db-sync": ("services/db/sync",),

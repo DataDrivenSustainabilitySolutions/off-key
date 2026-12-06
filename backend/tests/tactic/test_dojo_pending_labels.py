@@ -20,14 +20,14 @@ from off_key_core.schemas.dojo import (
     PendingLabelDismiss,
     PendingLabelProposal,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
-from off_key_tactic_middleware.services.dojo.pending_labels import (
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.pending_labels import (
     DojoPendingLabels,
     Holds,
     shaped,

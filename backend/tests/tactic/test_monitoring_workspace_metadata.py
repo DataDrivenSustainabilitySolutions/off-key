@@ -13,7 +13,7 @@ from off_key_core.auth.permissions import (
 )
 from off_key_core.db.maintenance import DeploymentInProgressError
 from off_key_core.schemas.radar import FormMonitorConfig, RadarServiceLabel
-from off_key_tactic_middleware.services.orchestration import radar, radar_queries
+from off_key_domain.services.orchestration import radar, radar_queries
 from pydantic import ValidationError
 
 from tests.support.gateway import gateway_app, member, returning
@@ -169,7 +169,7 @@ def test_renaming_a_monitor_obeys_operational_write_permissions(role, expected):
 def test_status_freshness_without_a_workload_probe(age, stale):
     from datetime import UTC, datetime, timedelta
 
-    from off_key_tactic_middleware.services.orchestration.radar_status import (
+    from off_key_domain.services.orchestration.radar_status import (
         derive_operational_status,
     )
 

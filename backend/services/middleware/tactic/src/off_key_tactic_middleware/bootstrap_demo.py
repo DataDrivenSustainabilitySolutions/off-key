@@ -23,13 +23,12 @@ from off_key_core.schemas.members import validate_new_password
 from off_key_core.schemas.system import SystemChange
 from off_key_core.schemas.system_collection import SystemCollectionChange
 from off_key_core.schemas.user import normalize_email
+from off_key_domain.errors import ConflictError
+from off_key_domain.services.accounts.members import MemberService, _hash_password
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
+from off_key_domain.services.dojo.suites import DojoSuites
 from sqlalchemy import select
-
-from .domain import ConflictError
-from .services.accounts.members import MemberService, _hash_password
-from .services.catalogue.system import SystemService
-from .services.dojo.benchmarks import DojoBenchmarks
-from .services.dojo.suites import DojoSuites
 
 DEMO_SUITE = "UCR sample"
 # The smallest unedited series of six domains, none with its anomaly in training.

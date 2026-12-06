@@ -18,18 +18,18 @@ from off_key_core.schemas.members import (
     RoleUpdate,
 )
 from off_key_core.utils import mail
-from off_key_tactic_middleware import bootstrap_admin
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     AuthenticationError,
     ConflictError,
     ValidationError,
 )
-from off_key_tactic_middleware.repositories import UserRepository
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.accounts.remembered_sessions import (
+from off_key_domain.repositories import UserRepository
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
-from off_key_tactic_middleware.services.accounts.users import UserService
+from off_key_domain.services.accounts.users import UserService
+from off_key_tactic_middleware import bootstrap_admin
 from sqlalchemy import select
 
 from tests.support.env import set_auth_env

@@ -15,11 +15,11 @@ from off_key_core.auth.tokens import (
 )
 from off_key_core.config.auth import get_auth_settings
 from off_key_core.db.models import RememberedSession, RevokedAccessToken, User
-from off_key_tactic_middleware.domain import AuthenticationError
-from off_key_tactic_middleware.services.accounts.remembered_sessions import (
+from off_key_domain.errors import AuthenticationError
+from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
-from off_key_tactic_middleware.services.accounts.tokens import digest_token
+from off_key_domain.services.accounts.tokens import digest_token
 
 from tests.support.env import set_auth_env
 from tests.support.membership import bootstrap
@@ -168,7 +168,7 @@ async def test_refresh_response_arriving_after_logout_cannot_restore_access(
 async def test_other_logout_cannot_remove_a_still_accepted_revocation(
     member_database, monkeypatch, legacy
 ):
-    from off_key_tactic_middleware.services.accounts import remembered_sessions
+    from off_key_domain.services.accounts import remembered_sessions
 
     set_auth_env(monkeypatch)
     _, sessions = member_database

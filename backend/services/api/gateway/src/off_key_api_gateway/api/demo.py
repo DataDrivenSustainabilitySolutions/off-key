@@ -21,9 +21,9 @@ from off_key_core.config.auth import get_auth_settings
 from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_session_local
 from off_key_core.demo.sources import public_sources
-from off_key_tactic_middleware.domain import AuthenticationError
-from off_key_tactic_middleware.repositories import UserRepository
-from off_key_tactic_middleware.services.accounts.users import UserService
+from off_key_domain.errors import AuthenticationError
+from off_key_domain.repositories import UserRepository
+from off_key_domain.services.accounts.users import UserService
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send

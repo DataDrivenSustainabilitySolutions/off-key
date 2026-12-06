@@ -12,20 +12,20 @@ from unittest.mock import patch
 import pytest
 from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
+from off_key_domain.config.config import RadarDefaultsConfig, TacticSettings
+from off_key_domain.services.orchestration.radar_launch import (
+    build_monitor_launch,
+)
 from off_key_mqtt_radar.config.config import (
     PIPELINE_HEARTBEAT_INTERVAL_CAP,
     RadarConfig,
     radar_config,
 )
-from off_key_tactic_middleware.config.config import RadarDefaultsConfig, TacticSettings
-from off_key_tactic_middleware.services.orchestration.radar_launch import (
-    build_monitor_launch,
-)
 
 from tests.support.form_pipeline import form_launch
 from tests.support.pipelines import minimal_static_execution
 
-MODULE = "off_key_tactic_middleware.services.orchestration.radar_launch"
+MODULE = "off_key_domain.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
     "static": "a825280cf3c96b2ed3240c47daa091e5666f5f187c618bc303c83205a8da20a3",
     # The explicit library version changes with every Aberrant upgrade.

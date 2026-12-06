@@ -18,8 +18,8 @@ from off_key_core.schemas.pipelines import (
 )
 from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.services.pipelines.library import PipelineLibrary
 
 from tests.support.gateway import gateway_app
 from tests.support.maximum_pipeline import maximum_definition

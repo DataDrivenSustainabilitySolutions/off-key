@@ -20,9 +20,9 @@ from off_key_core.schemas.pipelines import (
     PipelineListQuery,
     PipelineRevisionQuery,
 )
-from off_key_tactic_middleware.domain import ConflictError, ValidationError
-from off_key_tactic_middleware.services.pipelines.activation import PipelineActivations
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.errors import ConflictError, ValidationError
+from off_key_domain.services.pipelines.activation import PipelineActivations
+from off_key_domain.services.pipelines.library import PipelineLibrary
 from sqlalchemy import event
 
 from tests.support.maximum_pipeline import maximum_definition

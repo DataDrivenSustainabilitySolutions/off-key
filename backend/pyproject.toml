@@ -132,6 +132,7 @@ python-version = "3.12"
 [tool.ty.src]
 include = [
     "libs/core/src",
+    "libs/domain/src",
     "services/api/gateway/src",
     "services/db/sync/src",
     "services/middleware/tactic/src",

@@ -4,7 +4,7 @@ import pytest
 from off_key_api_gateway.api.v1 import pipelines
 from off_key_core.auth.permissions import Permission
 from off_key_core.models.adaptive import TIMESTRAL_CHECKPOINTS
-from off_key_tactic_middleware.domain import ConflictError
+from off_key_domain.errors import ConflictError
 
 from tests.support.gateway import gateway_app, member
 from tests.support.http import asgi_client

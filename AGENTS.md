@@ -22,6 +22,7 @@ read the page for the area you touch instead of guessing.
 ## Where code lives
 
 - `backend/services/api/gateway`: the one HTTP API under `/v1`.
+- `backend/libs/domain/src/off_key_domain`: domain logic (services, repositories, settings) the API serves and TACTIC runs.
 - `backend/services/middleware/tactic`: background worker (recording, activations, RADAR reconciliation).
 - `backend/services/mqtt/{proxy,radar}`, `backend/services/db/sync`, `backend/services/forecast/service`.
 - `backend/libs/core/src/off_key_core`: shared models and logic. Pipeline and Dojo schemas are canonical here.

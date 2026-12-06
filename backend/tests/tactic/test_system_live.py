@@ -11,17 +11,17 @@ from off_key_core.auth.permissions import ADMIN_ROLE, MEMBER_ROLE
 from off_key_core.db.models import User
 from off_key_core.schemas.system import SystemStream
 from off_key_core.utils.payload_decode import PayloadDecoder
-from off_key_tactic_middleware.config.system_live import (
+from off_key_domain.config.system_live import (
     LiveCredential,
     LiveSocksProxy,
     SystemLiveSettings,
 )
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live import (
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live import (
     LiveSessionError,
     SystemLiveService,
 )
-from off_key_tactic_middleware.services.catalogue.system_live_mqtt import LiveMqttWorker
+from off_key_domain.services.catalogue.system_live_mqtt import LiveMqttWorker
 from socks import SOCKS5
 
 from tests.support.gateway import gateway_app

@@ -28,15 +28,15 @@ from off_key_core.utils.mqtt_topics import (
     TopicMetadataExtractor,
     normalize_static_monitoring_topics,
 )
-from off_key_mqtt_proxy.client.models import MQTTMessage
-from off_key_mqtt_proxy.collection_buffer import CollectionBuffer
-from off_key_tactic_middleware.config.system_live import SystemLiveSettings
-from off_key_tactic_middleware.domain import ConflictError
-from off_key_tactic_middleware.services.catalogue import system as system_module
-from off_key_tactic_middleware.services.catalogue import (
+from off_key_domain.config.system_live import SystemLiveSettings
+from off_key_domain.errors import ConflictError
+from off_key_domain.services.catalogue import system as system_module
+from off_key_domain.services.catalogue import (
     system_collection as collection_module,
 )
-from off_key_tactic_middleware.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_mqtt_proxy.client.models import MQTTMessage
+from off_key_mqtt_proxy.collection_buffer import CollectionBuffer
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 

@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import pytest
 from off_key_core.models.pipelines import pipeline_catalog_id
 from off_key_core.schemas.radar_launch import PreflightLaunch
-from off_key_tactic_middleware.services.orchestration import workload_identity
-from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+from off_key_domain.services.orchestration import workload_identity
+from off_key_domain.services.orchestration.radar_workloads import (
     PREFLIGHT_MODULE,
     Workload,
 )
-from off_key_tactic_middleware.services.pipelines import preflight
-from off_key_tactic_middleware.services.pipelines.preflight import (
+from off_key_domain.services.pipelines import preflight
+from off_key_domain.services.pipelines.preflight import (
     PipelinePreflight,
     PreflightRejected,
 )

@@ -6,7 +6,7 @@ import pytest
 from off_key_core.db.base import get_async_engine, get_db_async, reset_db_runtime_caches
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
-from off_key_tactic_middleware.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system import SystemService
 from sqlalchemy import event
 
 from tests.support.gateway import gateway_app, member

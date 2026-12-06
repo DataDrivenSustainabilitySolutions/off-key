@@ -61,14 +61,14 @@ from off_key_core.schemas.pipelines import (
     PipelineWorkspace,
     ProposalStatus,
 )
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.services.pipelines import forecast_models
-from off_key_tactic_middleware.services.pipelines.activation import (
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.services.pipelines import forecast_models
+from off_key_domain.services.pipelines.activation import (
     PipelineActivations,
 )
-from off_key_tactic_middleware.services.pipelines.blocks import PipelineBlocks
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
-from off_key_tactic_middleware.services.pipelines.proposals import (
+from off_key_domain.services.pipelines.blocks import PipelineBlocks
+from off_key_domain.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.proposals import (
     PipelineProposals,
 )
 

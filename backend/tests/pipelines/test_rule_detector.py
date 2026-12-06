@@ -19,6 +19,7 @@ from off_key_core.schemas.pipeline_versions import (
 )
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig
+from off_key_domain.models.catalog import available_models
 from off_key_mqtt_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
@@ -28,7 +29,6 @@ from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
 from off_key_mqtt_radar.pipelines.resources import estimate_resources
 from off_key_mqtt_radar.preflight import preflight
 from off_key_mqtt_radar.rules import FeatureScore, resolve_rule_detector
-from off_key_tactic_middleware.models.catalog import available_models
 
 from tests.support.boundary_pipeline import MAD
 from tests.support.fused_pipeline import bound, reading

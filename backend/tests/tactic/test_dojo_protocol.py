@@ -16,12 +16,12 @@ from off_key_core.schemas.dojo import (
     StudyCreate,
     SuiteView,
 )
-from off_key_tactic_middleware.domain import ValidationError
-from off_key_tactic_middleware.services.accounts.agents import AgentService
-from off_key_tactic_middleware.services.dojo import protocol
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
-from off_key_tactic_middleware.services.dojo.suites import DojoSuites
+from off_key_domain.errors import ValidationError
+from off_key_domain.services.accounts.agents import AgentService
+from off_key_domain.services.dojo import protocol
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.suites import DojoSuites
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import select
 

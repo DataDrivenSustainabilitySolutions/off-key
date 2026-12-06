@@ -11,11 +11,13 @@ services:
       DEMO_MODE: 'true'
       DEMO_VIEWER_EMAIL: "${DEMO_VIEWER_EMAIL:?Set a dedicated viewer email}"
       DEMO_VIEWER_PASSWORD: "${DEMO_VIEWER_PASSWORD:?Set a random viewer password}"
-      DEMO_FEEDS_JSON: "${DEMO_FEEDS_JSON:-}"
       SYSTEM_LIVE_ENABLED: 'true'
       SYSTEM_LIVE_ALLOWED_HOSTS: '["demo-broker"]'
   tactic-middleware:
-    environment: *demo-env
+    environment:
+      <<: *demo-env
+      # The demo bootstrap TACTIC runs seeds the feeds' sources.
+      DEMO_FEEDS_JSON: "${DEMO_FEEDS_JSON:-}"
   mailpit:
     ports: ["127.0.0.1:${DEMO_MAIL_PORT:-8027}:8025"]
     volumes: !override

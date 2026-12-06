@@ -13,7 +13,7 @@ from off_key_api_gateway.providers import (
     get_remembered_session_service,
 )
 from off_key_core.schemas.user import UserLogin
-from off_key_tactic_middleware.services.accounts import users as users_module
+from off_key_domain.services.accounts import users as users_module
 
 from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app, member, returning

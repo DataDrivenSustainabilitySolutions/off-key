@@ -3,10 +3,10 @@
 from unittest.mock import MagicMock
 
 from off_key_core.utils.mqtt_lifecycle import close_client
+from off_key_domain.config.system_live import SystemLiveSettings
+from off_key_domain.services.catalogue import system_ingress
 from off_key_mqtt_proxy.client.facade import MQTTClient
 from off_key_mqtt_proxy.collection_buffer import CollectionBuffer
-from off_key_tactic_middleware.config.system_live import SystemLiveSettings
-from off_key_tactic_middleware.services.catalogue import system_ingress
 from paho.mqtt.client import Client
 from paho.mqtt.enums import CallbackAPIVersion
 

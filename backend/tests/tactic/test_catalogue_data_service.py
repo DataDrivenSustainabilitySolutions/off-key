@@ -8,9 +8,9 @@ import pytest
 from off_key_core.schemas.collection_activity import reading_is_receiving
 from off_key_core.schemas.devices import ChartEvidence, Evidence
 from off_key_core.schemas.system import SystemRuntime, SystemSnapshot
-from off_key_tactic_middleware.domain import NotFoundError, ValidationError
-from off_key_tactic_middleware.repositories.data import MonitoringEvidenceRepository
-from off_key_tactic_middleware.services.data.catalogue_data import (
+from off_key_domain.errors import NotFoundError, ValidationError
+from off_key_domain.repositories.data import MonitoringEvidenceRepository
+from off_key_domain.services.data.catalogue_data import (
     CatalogueDataService,
 )
 from pydantic import ValidationError as SchemaError
@@ -132,7 +132,7 @@ async def test_devices_report_whether_their_readings_are_sending(monkeypatch):
     ]
     session.execute.return_value = result
     data = service(session)
-    from off_key_tactic_middleware.services.data import catalogue_data
+    from off_key_domain.services.data import catalogue_data
 
     class Clock:
         @staticmethod

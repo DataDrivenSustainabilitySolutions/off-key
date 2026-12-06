@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from off_key_core.db.models import Anomaly, MonitoringService
 from off_key_core.db.table_contracts import anomalies_table
-from off_key_tactic_middleware.services.orchestration.radar_queries import (
+from off_key_domain.services.orchestration.radar_queries import (
     RadarServiceQueries,
 )
 from sqlalchemy import MetaData, create_engine

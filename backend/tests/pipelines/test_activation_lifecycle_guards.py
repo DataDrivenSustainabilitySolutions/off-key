@@ -13,12 +13,12 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.pipelines import PipelineActivationRequest
-from off_key_tactic_middleware.domain import ConflictError
-from off_key_tactic_middleware.services.pipelines.activation import (
+from off_key_domain.errors import ConflictError
+from off_key_domain.services.pipelines.activation import (
     PipelineActivations,
     carry_monitor_favorites,
 )
-from off_key_tactic_middleware.services.pipelines.preflight import PipelinePreflight
+from off_key_domain.services.pipelines.preflight import PipelinePreflight
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 

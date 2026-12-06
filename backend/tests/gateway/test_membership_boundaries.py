@@ -11,12 +11,12 @@ from off_key_api_gateway.api.v1 import auth
 from off_key_core.auth.permissions import Permission
 from off_key_core.schemas.favorites import FavoriteRef
 from off_key_core.schemas.members import AcceptInvitation
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     AuthenticationError,
     ConflictError,
     NotFoundError,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ValidationError as DomainValidationError,
 )
 from off_key_tactic_middleware.main import create_app

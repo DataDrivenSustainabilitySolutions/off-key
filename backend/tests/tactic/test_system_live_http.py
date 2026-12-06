@@ -9,13 +9,13 @@ from threading import Thread
 import pytest
 from off_key_core.schemas.system import SystemConnection
 from off_key_core.utils.payload_decode import MAX_PAYLOAD_BYTES
-from off_key_tactic_middleware.config.system_live import (
+from off_key_domain.config.system_live import (
     HttpCredential,
     LiveSocksProxy,
     SystemLiveSettings,
 )
-from off_key_tactic_middleware.services.catalogue import system_live_http
-from off_key_tactic_middleware.services.catalogue.system_live_http import (
+from off_key_domain.services.catalogue import system_live_http
+from off_key_domain.services.catalogue.system_live_http import (
     NOT_HTTP,
     TLS_FAILED,
     HttpPollWorker,

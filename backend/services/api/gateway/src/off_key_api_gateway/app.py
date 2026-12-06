@@ -20,14 +20,14 @@ from off_key_core.config.logs import (
 from off_key_core.config.runtime import get_runtime_settings
 from off_key_core.db.base import get_async_session_local
 from off_key_core.db.maintenance import DeploymentInProgressError
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.config.system_live import get_system_live_settings
-from off_key_tactic_middleware.services.catalogue.broker_access import (
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.config.system_live import get_system_live_settings
+from off_key_domain.services.catalogue.broker_access import (
     BrokerRouteAccess,
 )
-from off_key_tactic_middleware.services.catalogue.broker_check import BrokerCheck
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live import (
+from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
 )
 from slowapi.errors import RateLimitExceeded

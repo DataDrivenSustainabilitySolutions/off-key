@@ -10,53 +10,53 @@ from functools import partial
 
 from fastapi import Depends, HTTPException, Request
 from off_key_core.db.base import get_db_async
-from off_key_tactic_middleware.repositories import (
+from off_key_domain.repositories import (
     AnomalyRepository,
     FavoriteRepository,
     UserRepository,
 )
-from off_key_tactic_middleware.services.accounts.agents import AgentService
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.accounts.remembered_sessions import (
+from off_key_domain.services.accounts.agents import AgentService
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
-from off_key_tactic_middleware.services.accounts.users import UserService
-from off_key_tactic_middleware.services.catalogue.broker_check import BrokerCheck
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live import (
+from off_key_domain.services.accounts.users import UserService
+from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
 )
-from off_key_tactic_middleware.services.data import (
+from off_key_domain.services.data import (
     AlarmService,
     CatalogueDataService,
     FavoriteService,
 )
-from off_key_tactic_middleware.services.data.alarm_actions import AlarmActions
-from off_key_tactic_middleware.services.dojo.benchmarks import DojoBenchmarks
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.deletions import DojoDeletions
-from off_key_tactic_middleware.services.dojo.experiments import DojoExperiments
-from off_key_tactic_middleware.services.dojo.investigations import (
+from off_key_domain.services.data.alarm_actions import AlarmActions
+from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.deletions import DojoDeletions
+from off_key_domain.services.dojo.experiments import DojoExperiments
+from off_key_domain.services.dojo.investigations import (
     DojoInvestigations,
 )
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
-from off_key_tactic_middleware.services.dojo.metrics import DojoMetrics
-from off_key_tactic_middleware.services.dojo.pending_labels import DojoPendingLabels
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
-from off_key_tactic_middleware.services.dojo.suites import DojoSuites
-from off_key_tactic_middleware.services.orchestration.ended_monitors import (
+from off_key_domain.services.dojo.labels import DojoLabels
+from off_key_domain.services.dojo.metrics import DojoMetrics
+from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
+from off_key_domain.services.dojo.runs import DojoRuns
+from off_key_domain.services.dojo.suites import DojoSuites
+from off_key_domain.services.orchestration.ended_monitors import (
     EndedMonitors,
 )
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_tactic_middleware.services.pipelines.activation import (
+from off_key_domain.services.pipelines.activation import (
     PipelineActivations,
 )
-from off_key_tactic_middleware.services.pipelines.blocks import PipelineBlocks
-from off_key_tactic_middleware.services.pipelines.forms import start_form_monitor
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
-from off_key_tactic_middleware.services.pipelines.proposals import (
+from off_key_domain.services.pipelines.blocks import PipelineBlocks
+from off_key_domain.services.pipelines.forms import start_form_monitor
+from off_key_domain.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.proposals import (
     PipelineProposals,
 )
 from sqlalchemy.ext.asyncio import AsyncSession

@@ -7,9 +7,9 @@ import pytest
 from off_key_core.db.models import Anomaly
 from off_key_core.schemas.alarms import AlarmCreate, AlarmQuery
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
-from off_key_tactic_middleware.domain import NotFoundError, ValidationError
-from off_key_tactic_middleware.services.data.alarm_catalogue import AlarmCatalogue
-from off_key_tactic_middleware.services.data.alarms import AlarmService
+from off_key_domain.errors import NotFoundError, ValidationError
+from off_key_domain.services.data.alarm_catalogue import AlarmCatalogue
+from off_key_domain.services.data.alarms import AlarmService
 
 CATALOGUE = SystemSnapshot(
     revision=1,

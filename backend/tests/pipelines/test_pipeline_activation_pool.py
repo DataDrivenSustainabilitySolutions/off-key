@@ -22,18 +22,18 @@ from off_key_core.schemas.pipelines import (
 )
 from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.schemas.radar_launch import PreflightLaunch
-from off_key_tactic_middleware.config.config import clear_tactic_settings_caches
-from off_key_tactic_middleware.services.orchestration import radar_workloads
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.config.config import clear_tactic_settings_caches
+from off_key_domain.services.orchestration import radar_workloads
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+from off_key_domain.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
 )
-from off_key_tactic_middleware.services.pipelines.activation import PipelineActivations
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
-from off_key_tactic_middleware.services.pipelines.preflight import PipelinePreflight
-from off_key_tactic_middleware.services.pipelines.preflight_cleanup import (
+from off_key_domain.services.pipelines.activation import PipelineActivations
+from off_key_domain.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.preflight import PipelinePreflight
+from off_key_domain.services.pipelines.preflight_cleanup import (
     PreflightOrphans,
 )
 from sqlalchemy import select

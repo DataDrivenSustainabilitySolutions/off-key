@@ -18,7 +18,7 @@ from off_key_core.auth.agents import new_agent_key
 from off_key_core.db.base import get_db_async
 from off_key_core.db.models import Agent
 from off_key_core.models.pipelines import pipeline_catalog
-from off_key_tactic_middleware.domain import ForbiddenError, InfrastructureError
+from off_key_domain.errors import ForbiddenError, InfrastructureError
 
 from tests.support.gateway import BY_KEY, BY_MEMBER, Callers, agent, member, returning
 

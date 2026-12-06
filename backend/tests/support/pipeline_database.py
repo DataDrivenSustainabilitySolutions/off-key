@@ -15,8 +15,8 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_tactic_middleware.config.config import get_tactic_settings
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.services.pipelines.library import PipelineLibrary
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.tokens import access_token

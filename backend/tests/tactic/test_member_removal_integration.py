@@ -9,14 +9,14 @@ from fastapi import HTTPException
 from off_key_api_gateway.api.access import signed_in_member
 from off_key_core.db.models import MemberFavorite, RememberedSession, User
 from off_key_core.schemas.members import MemberInvitation, MemberUpdate
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     AuthenticationError,
     ConflictError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.accounts.remembered_sessions import (
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
 from sqlalchemy import select

@@ -1,4 +1,4 @@
-from off_key_tactic_middleware.config import (
+from off_key_domain.config import (
     RadarRuntimeSettings,
     RadarWorkloadLifecycle,
     TacticSettings,
@@ -110,7 +110,7 @@ def test_config_is_built_field_for_field_from_settings(monkeypatch):
 
 def test_every_tactic_setting_maps_to_one_config_field():
     """Settings follow <prefix><FIELD>; exceptions are named here with a reason."""
-    from off_key_tactic_middleware.config.config import (
+    from off_key_domain.config.config import (
         PoolConfig,
         RadarDefaultsConfig,
         TacticConfig,

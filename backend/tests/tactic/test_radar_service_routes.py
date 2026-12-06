@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_api_gateway.providers import get_radar_orchestration_service
 from off_key_core.db.maintenance import DeploymentInProgressError
-from off_key_tactic_middleware.services.orchestration.ended_monitors import EndedData
+from off_key_domain.services.orchestration.ended_monitors import EndedData
 
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.http import asgi_client

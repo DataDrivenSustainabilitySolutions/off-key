@@ -9,7 +9,7 @@ from off_key_core.schemas.members import (
     RoleProfile,
     RoleUpdate,
 )
-from off_key_tactic_middleware.services.accounts.members import MemberService
+from off_key_domain.services.accounts.members import MemberService
 
 from ...providers import get_member_service
 from ..access import require_permission

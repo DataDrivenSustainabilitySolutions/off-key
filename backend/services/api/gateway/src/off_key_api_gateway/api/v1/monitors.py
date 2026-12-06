@@ -16,12 +16,12 @@ from off_key_core.schemas.radar import (
     MonitorSetup,
     RadarServiceLabel,
 )
-from off_key_tactic_middleware.models.catalog import available_models
-from off_key_tactic_middleware.services.orchestration.ended_monitors import (
+from off_key_domain.models.catalog import available_models
+from off_key_domain.services.orchestration.ended_monitors import (
     MAX_ENDED,
     EndedMonitors,
 )
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
 from pydantic import BaseModel, ConfigDict, Field

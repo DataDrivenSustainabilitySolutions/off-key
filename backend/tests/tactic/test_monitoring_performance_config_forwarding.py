@@ -11,11 +11,11 @@ from off_key_core.schemas.radar import MonitorSetup
 from off_key_core.schemas.radar import (
     PerformanceConfig as GatewayPerformanceConfig,
 )
-from off_key_tactic_middleware.config.config import TacticSettings
-from off_key_tactic_middleware.services.orchestration.radar_launch import (
+from off_key_domain.config.config import TacticSettings
+from off_key_domain.services.orchestration.radar_launch import (
     build_monitor_launch,
 )
-from off_key_tactic_middleware.services.orchestration.radar_status import (
+from off_key_domain.services.orchestration.radar_status import (
     derive_operational_status,
 )
 from pydantic import ValidationError
@@ -184,8 +184,7 @@ def _validator(monkeypatch, validated_params=None):
         return_value=validated_params or {"n_estimators": 100, "contamination": 0.1}
     )
     monkeypatch.setattr(
-        "off_key_tactic_middleware.services.orchestration.radar_launch."
-        "validate_model_params",
+        "off_key_domain.services.orchestration.radar_launch.validate_model_params",
         validator,
     )
     return validator
@@ -273,7 +272,7 @@ def test_a_monitor_launch_carries_no_broker_settings(monkeypatch):
         TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH=True,
     )
     config = form_launch(container_name="radar", mqtt_topics=["telemetry/c1/L1"])
-    module = "off_key_tactic_middleware.services.orchestration.radar_launch"
+    module = "off_key_domain.services.orchestration.radar_launch"
     with patch(f"{module}.get_tactic_settings", return_value=settings):
         launch = _launch("svc", config)
     # Monitors read the stored telemetry log; they never reach a broker.

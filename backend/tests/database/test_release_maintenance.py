@@ -27,15 +27,15 @@ from off_key_core.db.models import (
     MonitoringService,
     PipelineRun,
 )
-from off_key_tactic_middleware import deployment
-from off_key_tactic_middleware.services.accounts.members import MemberService
-from off_key_tactic_middleware.services.catalogue.system_ingress import (
+from off_key_domain.services.accounts.members import MemberService
+from off_key_domain.services.catalogue.system_ingress import (
     SYSTEM_INGRESS_LOCK,
 )
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_tactic_middleware.services.pipelines import release
+from off_key_domain.services.pipelines import release
+from off_key_tactic_middleware import deployment
 from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -244,8 +244,7 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
         collection_runtime, "read_collection_runtime", AsyncMock(return_value=snapshot)
     )
     monkeypatch.setattr(
-        "off_key_tactic_middleware.services.orchestration.radar_launch."
-        "validate_model_params",
+        "off_key_domain.services.orchestration.radar_launch.validate_model_params",
         lambda *args, **kwargs: {},
     )
     try:

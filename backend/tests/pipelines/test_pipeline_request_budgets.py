@@ -8,7 +8,7 @@ from off_key_core.config.auth import get_auth_settings
 from off_key_core.db.models import User
 from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.pipelines import PipelineCreate
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.library import PipelineLibrary
 from slowapi.middleware import SlowAPIMiddleware
 
 from tests.support.gateway import gateway_app

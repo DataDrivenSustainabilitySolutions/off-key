@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 from off_key_core.db.models import User
 from off_key_core.schemas.favorites import Favorite, FavoriteKind, FavoriteRef
-from off_key_tactic_middleware.services.data import FavoriteService
+from off_key_domain.services.data import FavoriteService
 
 from ...providers import get_favorite_service
 from ..access import current_member

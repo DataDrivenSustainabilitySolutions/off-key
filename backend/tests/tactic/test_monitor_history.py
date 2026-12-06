@@ -6,11 +6,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from off_key_core.db.models import MonitorEventRecord, PipelineProposal
 from off_key_core.schemas.pipelines import MonitorRationale
-from off_key_tactic_middleware.domain import ForbiddenError, ValidationError
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.errors import ForbiddenError, ValidationError
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_tactic_middleware.services.pipelines import history
+from off_key_domain.services.pipelines import history
 from pydantic import ValidationError as Invalid
 
 from tests.support.gateway import agent, member

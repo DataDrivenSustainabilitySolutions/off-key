@@ -21,10 +21,10 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_tactic_middleware.domain import ConflictError, NotFoundError
-from off_key_tactic_middleware.services.dojo import labels as labels_module
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.labels import DojoLabels
+from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.services.dojo import labels as labels_module
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.labels import DojoLabels
 from sqlalchemy import MetaData
 
 from tests.support.dojo import create_dojo_tables

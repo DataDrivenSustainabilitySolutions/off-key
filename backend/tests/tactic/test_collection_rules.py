@@ -16,14 +16,14 @@ from off_key_core.schemas.system_collection import (
     build_bindings,
 )
 from off_key_core.utils.collection_rules import CollectionRuleResolver
-from off_key_tactic_middleware.domain import ValidationError
-from off_key_tactic_middleware.services.catalogue import (
+from off_key_domain.errors import ValidationError
+from off_key_domain.services.catalogue import (
     system_collection as collection_module,
 )
-from off_key_tactic_middleware.services.catalogue.collection_rule_edits import (
+from off_key_domain.services.catalogue.collection_rule_edits import (
     apply_rule_edits,
 )
-from off_key_tactic_middleware.services.catalogue.system_collection import (
+from off_key_domain.services.catalogue.system_collection import (
     SystemCollectionService,
 )
 

@@ -29,7 +29,7 @@ from off_key_core.schemas.pipeline_tools import (
 )
 from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
-from off_key_tactic_middleware.services.dojo.protocol import (
+from off_key_domain.services.dojo.protocol import (
     GAP_FACTOR,
     RULE_REPEATS,
     RULE_SIGMAS,

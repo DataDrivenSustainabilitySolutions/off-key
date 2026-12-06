@@ -24,23 +24,23 @@ from off_key_core.schemas.pipelines import (
     PipelineLayout,
     PipelinePublish,
 )
+from off_key_domain.config.config import get_tactic_settings
+from off_key_domain.errors import ConflictError, ValidationError
+from off_key_domain.services.orchestration.radar import (
+    RadarOrchestrationService,
+)
+from off_key_domain.services.pipelines.activation import PipelineActivations
+from off_key_domain.services.pipelines.library import PipelineLibrary
+from off_key_domain.services.pipelines.preflight import (
+    PipelinePreflight,
+    PreflightRejected,
+)
 from off_key_mqtt_radar.admission import (
     require_monitor_admission,
 )
 from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_tactic_middleware.config.config import get_tactic_settings
 from off_key_tactic_middleware.deployment import reserve
-from off_key_tactic_middleware.domain import ConflictError, ValidationError
-from off_key_tactic_middleware.services.orchestration.radar import (
-    RadarOrchestrationService,
-)
-from off_key_tactic_middleware.services.pipelines.activation import PipelineActivations
-from off_key_tactic_middleware.services.pipelines.library import PipelineLibrary
-from off_key_tactic_middleware.services.pipelines.preflight import (
-    PipelinePreflight,
-    PreflightRejected,
-)
 from sqlalchemy import delete, select
 
 from tests.support.pipeline_database import published_design
@@ -467,7 +467,7 @@ async def test_setup_form_starts_a_pipeline_while_the_workbench_is_off(
     pipeline_database, monkeypatch
 ):
     from off_key_core.schemas.radar import MonitorSetup
-    from off_key_tactic_middleware.services.pipelines.forms import start_form_monitor
+    from off_key_domain.services.pipelines.forms import start_form_monitor
 
     monkeypatch.setenv("TACTIC_PIPELINE_AUTHORING_ENABLED", "false")
     get_tactic_settings.cache_clear()

@@ -10,17 +10,17 @@ from off_key_core.schemas.dojo import (
     InvestigationListQuery,
     RunCreate,
 )
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from off_key_tactic_middleware.services.dojo.investigations import (
+from off_key_domain.services.dojo.investigations import (
     DojoInvestigations,
     status_of,
 )
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
+from off_key_domain.services.dojo.runs import DojoRuns
 from pydantic import ValidationError as SchemaError
 
 from tests.support.dojo import create_dojo_tables

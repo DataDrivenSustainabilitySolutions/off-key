@@ -12,13 +12,13 @@ from off_key_core.schemas.system import (
     SystemDocument,
     SystemSnapshot,
 )
-from off_key_tactic_middleware.config.system_live import (
+from off_key_domain.config.system_live import (
     LiveCredential,
     SystemLiveSettings,
 )
-from off_key_tactic_middleware.services.catalogue.broker_check import BrokerCheck
-from off_key_tactic_middleware.services.catalogue.system import SystemService
-from off_key_tactic_middleware.services.catalogue.system_live_http import NOT_HTTP
+from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.services.catalogue.system_live_http import NOT_HTTP
 from paho.mqtt.client import WebsocketConnectionError
 from socks import ProxyError
 

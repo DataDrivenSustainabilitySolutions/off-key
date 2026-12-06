@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from off_key_core.db.models import Telemetry
 from off_key_core.db.schema import bootstrap_schema
-from off_key_tactic_middleware.repositories.telemetry_history import (
+from off_key_domain.repositories.telemetry_history import (
     EPOCH,
     TIMEOUT,
     read_history,

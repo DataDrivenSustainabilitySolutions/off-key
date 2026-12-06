@@ -4,16 +4,16 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from off_key_core.db import collection_runtime
-from off_key_tactic_middleware.services.orchestration import (
+from off_key_domain.services.orchestration import (
     radar as radar_module,
 )
-from off_key_tactic_middleware.services.orchestration import (
+from off_key_domain.services.orchestration import (
     radar_workloads as workload_module,
 )
-from off_key_tactic_middleware.services.orchestration.radar import (
+from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+from off_key_domain.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
     Workload,
 )

@@ -20,12 +20,12 @@ classifiers = [
 ]
 dependencies = [
     "off-key-core[web,mail,auth]",
+    "off-key-domain",
+    "bcrypt>=4.0.1",
     "fastapi>=0.115.8",
     "uvicorn[standard]>=0.24.0",
     "sqlalchemy>=2.0.38",
-    "bcrypt>=4.0.1",
     "pydantic-settings>=2.7.1",
-    "paho-mqtt[proxy]>=2.1.0"
 ]
 
 [build-system]
@@ -34,3 +34,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 off-key-core = { workspace = true }
+off-key-domain = { workspace = true }

@@ -25,14 +25,14 @@ from off_key_core.schemas.dojo import (
     RunCreate,
     RunListQuery,
 )
-from off_key_mqtt_radar.dojo.worker import DojoWorker, WorkerOptions
-from off_key_tactic_middleware.domain import (
+from off_key_domain.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
-from off_key_tactic_middleware.services.dojo.datasets import DojoDatasets
-from off_key_tactic_middleware.services.dojo.runs import DojoRuns
+from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_domain.services.dojo.runs import DojoRuns
+from off_key_mqtt_radar.dojo.worker import DojoWorker, WorkerOptions
 from sqlalchemy import func, select
 
 from tests.support.dojo import create_dojo_tables

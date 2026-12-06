@@ -4,7 +4,7 @@ import random
 
 import pytest
 from off_key_core.schemas.dojo import RunDiagnostics, ScoreFollows
-from off_key_tactic_middleware.services.dojo.diagnostics import (
+from off_key_domain.services.dojo.diagnostics import (
     findings,
     rank_correlation,
     ranks,

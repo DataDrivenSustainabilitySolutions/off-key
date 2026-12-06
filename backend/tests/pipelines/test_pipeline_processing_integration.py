@@ -153,7 +153,7 @@ async def publish_observation(execution, publisher, index):
     await log_readings(
         publisher,
         [
-            (binding.accepted_topic, data[binding.slot_id], timestamp)
+            (binding.reading_id, data[binding.slot_id], timestamp)
             for binding in execution.bindings
         ],
     )

@@ -21,8 +21,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `users` | `id` | Identity, credentials, role, and verification state |
 | `member_roles` | `id` | Named roles and the permissions each one grants |
 | `agents` | `id` | Agents that sign in with a key: the name, a digest of the key and its last characters, what the key may start (`nothing`, `shadow` or `live`), and the member who created it. `name` is unique without regard to case. Deleting the row revokes the key |
-| `chargers` | `charger_id` | Charger inventory and MQTT/connection metadata |
-| `telemetry` | `(charger_id, timestamp, type)` | Observed time-series values by charger and sensor type |
+| `telemetry` | `(reading_id, timestamp)` | Numeric values of each catalogue reading over time, with the position `log_seq` that monitors read the log by |
 | `services` | `id` | Monitoring workload, topics, saved launch configuration, lifecycle, and operational stage |
 | `deployment_maintenance` | `id` (singleton) | Durable release phase and monitor restart plan |
 | `off_key_schema_migrations` | `version` | The schema baseline and the reviewed SQL migrations after it, with checksums and application times |
@@ -43,8 +42,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `system_configuration` | `id` (singleton) | Current saved catalogue document and its revision. A connection's `protocol` is `mqtt` or `http`; a reading stores `timestamp_pointer` only when it has one |
 | `system_revisions` | `revision` | Every saved catalogue document, for conflict checks and history |
 | `system_collection_configuration` | `id` (singleton) | Collection policy per reading plus ingress and collector status |
-| `collection_state` | `(charger_id, sensor_key)` | Latest boolean, text and identifier values per reading |
-| `collection_bindings` | `charger_id` | Stable mapping from a catalogue entity to its runtime charger ID |
+| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied, and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
 
 ### Pipelines and RADAR runtime
 

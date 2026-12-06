@@ -92,14 +92,11 @@ async def sessions(member_database, monkeypatch):
                 updated_by="test",
             )
         )
-        temperature = bindings["temperature-1"]
         session.add_all(
             Telemetry(
-                charger_id=temperature.entity_id,
-                type=temperature.telemetry_key,
+                reading_id="temperature-1",
                 timestamp=at(minute),
                 value=float(minute),
-                data_source="test",
             )
             for minute in range(60)
         )

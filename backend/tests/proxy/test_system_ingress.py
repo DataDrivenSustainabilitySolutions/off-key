@@ -14,7 +14,6 @@ from off_key_core.schemas.system_collection import (
     build_bindings,
 )
 from off_key_core.utils.arrival_cadence import ArrivalCadence
-from off_key_core.utils.mqtt_topics import TopicMetadataExtractor
 from off_key_mqtt_proxy.client.models import MQTTMessage
 from off_key_mqtt_proxy.collection_buffer import CollectionBuffer, Observation
 from off_key_mqtt_proxy.config.config import MQTTSettings
@@ -90,7 +89,7 @@ async def test_original_burst_preserves_every_writer_identity(
     ]
     timestamps = [item.received_at for item in observations]
     # Fields from one upstream message remain aligned; separate arrivals do not
-    # collide with the (entity, timestamp, reading) database uniqueness constraint.
+    # collide with the (reading, timestamp) database uniqueness constraint.
     assert timestamps[::2] == timestamps[1::2]
     assert len(set(timestamps[::2])) == 8
     assert timestamps[0] == datetime.fromtimestamp(base_us / 1_000_000, UTC)
@@ -104,34 +103,19 @@ async def test_original_burst_preserves_every_writer_identity(
     records = [record.to_dict() for record in writer.pending_batch.records]
     assert len(records) == 16
     assert (
-        len(
-            {
-                (record["charger_id"], record["timestamp"], record["type"])
-                for record in records
-            }
-        )
-        == 16
+        len({(record["reading_id"], record["timestamp"]) for record in records}) == 16
     )
 
 
 @pytest.mark.parametrize("value", [42, 42.5, -0.25])
-def test_observation_records_match_the_downstream_message(value):
-    """The stored row names the reading the way RADAR reads the published message."""
+def test_observation_records_name_their_catalogue_reading(value):
+    """The stored row names the catalogue reading the observation came from."""
     catalog = definition()
     stream = catalog.streams()[0]
     observation = Observation(stream, value, datetime.now(UTC), snapshot=False)
-    message = observation.message()
-    metadata = TopicMetadataExtractor().extract(message.topic, message.payload)
     record = observation.telemetry_record()
-    assert metadata is not None
-    assert (metadata.charger_id, metadata.telemetry_type) == (
-        record.charger_id,
-        record.telemetry_type,
-    )
-    assert message.payload == {
-        "value": value,
-        "timestamp": record.timestamp.isoformat(),
-    }
+    assert record.reading_id == stream.definition.id
+    assert record.timestamp == observation.received_at
     assert record.value == float(value)
 
 

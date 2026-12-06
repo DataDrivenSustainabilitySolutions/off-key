@@ -38,7 +38,7 @@ def form_pipeline(
     bindings = [
         BoundInput(
             slot_id=f"input_{index + 1}",
-            reading_id=f"reading-{index + 1}",
+            reading_id=topic,
             entity_id=topic.split("/")[1] if "/" in topic else "entity",
             accepted_topic=topic,
             input_key=key,

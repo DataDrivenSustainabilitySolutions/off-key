@@ -56,14 +56,14 @@ def _pipeline():
 def test_static_detector_schema_signature_is_unchanged():
     assert (
         StaticConformalDetectionService._build_schema_signature_from_config(_static())
-        == "09c9662aff6b0820a73bbdb94b61778479febc5cd8a6e32e3c32618bbfc55011"
+        == "a04fe94c090a2e4b3b2ae8a8a401bfa4ccdbe37d487fefd972b88bda23dadd08"
     )
 
 
 def test_adaptive_detector_schema_signature_requires_relearning_on_upgrade():
     # Includes the installed Aberrant version: an upgrade invalidates states.
     assert AdaptiveStreamDetectionService._build_schema_signature(_adaptive()) == (
-        "752abeb3cccb0411958066ab856657d0a786f6998310f02eb5c2b34c042d71fa"
+        "1dc360e21a677e99a097e0c5236529371353898044e348b814ea77f6227f6cc2"
     )
 
 
@@ -80,9 +80,9 @@ def test_checkpoint_fingerprints_preserve_static_and_upgrade_adaptive():
     }
 
     assert fingerprints == {
-        "static": "8c439a10e74dc1900e53dce80a366d2a0e871b36586cea01cbdeb019fa38ac46",
+        "static": "ac175bf8ea73c51c23431842833bea0096a2c3eebebe3760633ae12e51bc48f4",
         # The explicit library version is the migration boundary: 1.5.0 -> 2.0.0.
-        "adaptive": "470baa6cc1e43a07d79fa0a90c368d8edbb3bd0b23de1650137de2a357de618e",
+        "adaptive": "8f0bbdf4afe5ab79b853b237f4e297446ee9e2d5dad0f34b4ef280eff27011ba",
         "pipeline": "37503943b07ed3df557576be5aade82a0e05a705d35928a8e98293d72985f7f0",
     }
 

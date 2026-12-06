@@ -3,10 +3,10 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from off_key_core.db.models import Charger
+from off_key_core.db.models import CollectionState
 from off_key_core.schemas.collection_activity import reading_is_receiving
 from off_key_core.schemas.system import SystemSnapshot, SystemStream
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...domain import ValidationError
@@ -23,36 +23,41 @@ class CatalogueDataService:
         self._telemetry = TelemetryQueryService(TelemetryRepository(session))
         self._evidence = MonitoringEvidenceRepository(session)
 
-    async def _statuses(self, entities: set[str]) -> dict[str, Charger]:
-        if not entities:
+    async def _last_seen(self, reading_ids: set[str]) -> dict[str, datetime]:
+        if not reading_ids:
             return {}
         result = await self._session.execute(
-            select(Charger).where(Charger.charger_id.in_(sorted(entities)))
+            select(CollectionState.reading_id, func.max(CollectionState.received_at))
+            .where(
+                CollectionState.reading_id.in_(sorted(reading_ids)),
+                CollectionState.is_snapshot.is_(False),
+            )
+            .group_by(CollectionState.reading_id)
         )
-        return {charger.charger_id: charger for charger in result.scalars().all()}
+        return dict(result.tuples().all())
 
     async def devices(self, *, active: bool | None) -> list[dict[str, Any]]:
         devices = self._ids.devices()
         readings = {
             device.id: self._ids.device_streams(device.id) for device in devices
         }
-        entities = {
-            device.id: set(self._ids.device_scope(device.id)) for device in devices
-        }
-        statuses = await self._statuses(set().union(*entities.values()))
+        last_seen = await self._last_seen(
+            {stream.id for streams in readings.values() for stream in streams}
+        )
         listed = []
         now = datetime.now(UTC)
         for device in devices:
-            recorded = [
-                statuses[entity] for entity in entities[device.id] if entity in statuses
-            ]
             online = any(
                 reading_is_receiving(self._runtime, stream.id, now)
                 for stream in readings[device.id]
             )
             if active is not None and online != active:
                 continue
-            seen = [charger.last_seen for charger in recorded if charger.last_seen]
+            seen = [
+                last_seen[stream.id]
+                for stream in readings[device.id]
+                if stream.id in last_seen
+            ]
             listed.append(
                 {
                     "id": device.id,
@@ -62,7 +67,7 @@ class CatalogueDataService:
                     "parent_id": device.parent_id,
                     "reading_ids": [stream.id for stream in readings[device.id]],
                     "online": online,
-                    "last_seen": max(seen) if seen else None,
+                    "last_seen": max(seen).isoformat() if seen else None,
                 }
             )
         return listed
@@ -71,21 +76,17 @@ class CatalogueDataService:
         return self._ids.device_streams(device_id)
 
     async def measurements(self, stream_id: str, **page: Any):
-        entity, key = self._ids.recorded(stream_id)
-        return await self._telemetry.get_telemetry_data(
-            charger_id=entity, telemetry_type=key, **page
-        )
+        self._ids.stream(stream_id)
+        return await self._telemetry.get_telemetry_data(reading_id=stream_id, **page)
 
     async def measurement_buckets(self, stream_id: str, **window: Any):
-        entity, key = self._ids.recorded(stream_id)
-        return await self._telemetry.get_telemetry_range(
-            charger_id=entity, telemetry_type=key, **window
-        )
+        self._ids.stream(stream_id)
+        return await self._telemetry.get_telemetry_range(reading_id=stream_id, **window)
 
     async def profile(self, stream_id: str, *, days: int):
-        entity, key = self._ids.recorded(stream_id)
+        self._ids.stream(stream_id)
         return await self._telemetry.get_reading_profile(
-            reading_id=stream_id, charger_id=entity, telemetry_type=key, days=days
+            reading_id=stream_id, days=days
         )
 
     async def evidence(self, stream_id: str, *, limit: int) -> list[dict[str, Any]]:

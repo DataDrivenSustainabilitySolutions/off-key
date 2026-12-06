@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from off_key_api_gateway.api.access import signed_in_member
-from off_key_core.db.models import Charger, MemberFavorite, RememberedSession, User
+from off_key_core.db.models import MemberFavorite, RememberedSession, User
 from off_key_core.schemas.members import MemberInvitation, MemberUpdate
 from off_key_tactic_middleware.domain import (
     AuthenticationError,
@@ -33,7 +33,6 @@ async def removal_database(member_database, monkeypatch):
     set_auth_env(monkeypatch)
     engine, sessions = member_database
     async with engine.begin() as connection:
-        await connection.run_sync(Charger.__table__.create)
         await connection.run_sync(MemberFavorite.__table__.create)
     return sessions
 
@@ -69,8 +68,6 @@ async def test_disabled_member_removal_cleans_personal_data_and_allows_fresh_inv
             user_id=target.id, session_version=target.session_version
         )
         reset = await service.issue_reset_token(target.email) if verified else None
-        session.add(Charger(charger_id="shared-reading"))
-        await session.flush()
         session.add_all(
             MemberFavorite(user_id=owner, kind="reading", item_id="shared-reading")
             for owner in (admin_id, user_id)
@@ -96,7 +93,6 @@ async def test_disabled_member_removal_cleans_personal_data_and_allows_fresh_inv
     async with sessions() as session:
         assert await session.get(User, user_id) is None
         assert list(await session.scalars(select(MemberFavorite.user_id))) == [admin_id]
-        assert await session.get(Charger, "shared-reading") is not None
         assert (
             await session.get(
                 RememberedSession,

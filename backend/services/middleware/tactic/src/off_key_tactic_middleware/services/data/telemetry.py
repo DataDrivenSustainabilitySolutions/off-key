@@ -25,8 +25,7 @@ class TelemetryQueryService:
     async def get_telemetry_data(
         self,
         *,
-        charger_id: str,
-        telemetry_type: str,
+        reading_id: str,
         limit: int,
         after_timestamp: datetime | None,
         after_created: datetime | None,
@@ -34,8 +33,7 @@ class TelemetryQueryService:
         paginated: bool,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         records = await self._repository.list_data(
-            charger_id=charger_id,
-            telemetry_type=telemetry_type,
+            reading_id=reading_id,
             limit=limit,
             after_timestamp=after_timestamp,
             after_created=after_created,
@@ -43,9 +41,8 @@ class TelemetryQueryService:
         )
 
         logger.debug(
-            "event=tactic.telemetry_read charger_id=%s telemetry_type=%s count=%s",
-            charger_id,
-            telemetry_type,
+            "event=tactic.telemetry_read reading_id=%s count=%s",
+            reading_id,
             len(records),
         )
 
@@ -80,8 +77,7 @@ class TelemetryQueryService:
     async def get_telemetry_range(
         self,
         *,
-        charger_id: str,
-        telemetry_type: str,
+        reading_id: str,
         start: datetime | None,
         end: datetime | None,
         buckets: int,
@@ -93,9 +89,7 @@ class TelemetryQueryService:
         if start is not None and start >= end:
             raise ValidationError("Telemetry range start must precede its end")
         if start is None:
-            start = await self._repository.first_timestamp(
-                charger_id=charger_id, telemetry_type=telemetry_type
-            )
+            start = await self._repository.first_timestamp(reading_id=reading_id)
             # A stored series that begins after the requested end has nothing to show.
             if start is None or start > end:
                 return (
@@ -105,8 +99,7 @@ class TelemetryQueryService:
                 start = end - timedelta(seconds=1)
         if view is not None:
             return await self._repository.history(
-                charger_id=charger_id,
-                telemetry_type=telemetry_type,
+                reading_id=reading_id,
                 start=start,
                 end=end,
                 buckets=buckets,
@@ -114,17 +107,14 @@ class TelemetryQueryService:
                 window_ms=window_ms,
             )
         records = await self._repository.list_range(
-            charger_id=charger_id,
-            telemetry_type=telemetry_type,
+            reading_id=reading_id,
             start=start,
             end=end,
             buckets=buckets,
         )
         logger.debug(
-            "event=tactic.telemetry_range_read charger_id=%s telemetry_type=%s "
-            "count=%s",
-            charger_id,
-            telemetry_type,
+            "event=tactic.telemetry_range_read reading_id=%s count=%s",
+            reading_id,
             len(records),
         )
         return [
@@ -133,21 +123,19 @@ class TelemetryQueryService:
         ]
 
     async def get_reading_profile(
-        self, *, reading_id: str, charger_id: str, telemetry_type: str, days: int
+        self, *, reading_id: str, days: int
     ) -> ReadingProfile:
         """What a reading looked like over its last days, from two bounded reads."""
         end = datetime.now(UTC)
         start = end - timedelta(days=days)
         extremes = await self._repository.list_range(
-            charger_id=charger_id,
-            telemetry_type=telemetry_type,
+            reading_id=reading_id,
             start=start,
             end=end,
             buckets=math.ceil((end - start) / bucket_width(start, end)),
         )
         newest = await self._repository.list_data(
-            charger_id=charger_id,
-            telemetry_type=telemetry_type,
+            reading_id=reading_id,
             limit=RECENT_VALUES,
             after_timestamp=None,
             after_created=None,

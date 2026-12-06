@@ -19,8 +19,7 @@ async def test_forward_telemetry_query_pages_in_ingestion_order():
     session.execute.return_value = result
 
     await TelemetryRepository(session).list_data(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         limit=1000,
         after_timestamp=None,
         after_created=cursor_created,
@@ -43,8 +42,7 @@ async def test_telemetry_query_projects_values_and_forwards_cursor():
     service = TelemetryQueryService(repository)
 
     result = await service.get_telemetry_data(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         limit=1000,
         after_timestamp=None,
         after_created=cursor_created,
@@ -53,8 +51,7 @@ async def test_telemetry_query_projects_values_and_forwards_cursor():
     )
 
     repository.list_data.assert_awaited_once_with(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         limit=1000,
         after_timestamp=None,
         after_created=cursor_created,
@@ -84,8 +81,7 @@ async def test_paginated_telemetry_returns_composite_ingestion_cursor():
     ]
 
     result = await TelemetryQueryService(repository).get_telemetry_data(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         limit=2,
         after_timestamp=None,
         after_created=cursor_created,
@@ -107,8 +103,7 @@ async def test_range_query_keeps_each_buckets_extremes_in_time_order():
     session.execute.return_value = result
 
     await TelemetryRepository(session).list_range(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         start=datetime(2026, 7, 27, tzinfo=UTC),
         end=datetime(2026, 7, 28, tzinfo=UTC),
         buckets=600,
@@ -131,16 +126,14 @@ async def test_range_without_start_begins_at_the_first_stored_value():
     repository.list_range.return_value = [(point, 3.5)]
 
     result = await TelemetryQueryService(repository).get_telemetry_range(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         start=None,
         end=end,
         buckets=600,
     )
 
     repository.list_range.assert_awaited_once_with(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         start=first,
         end=end,
         buckets=600,
@@ -154,8 +147,7 @@ async def test_range_of_an_unrecorded_series_is_empty():
     repository.first_timestamp.return_value = None
 
     result = await TelemetryQueryService(repository).get_telemetry_range(
-        charger_id="charger-1",
-        telemetry_type="voltage",
+        reading_id="reading-1",
         start=None,
         end=None,
         buckets=600,
@@ -170,8 +162,7 @@ async def test_inverted_range_is_rejected():
     repository = AsyncMock()
     with pytest.raises(ValidationError):
         await TelemetryQueryService(repository).get_telemetry_range(
-            charger_id="charger-1",
-            telemetry_type="voltage",
+            reading_id="reading-1",
             start=datetime(2026, 7, 28, tzinfo=UTC),
             end=datetime(2026, 7, 27, tzinfo=UTC),
             buckets=600,
@@ -194,17 +185,16 @@ async def test_profile_reads_the_window_in_buckets_and_the_newest_values():
     ]
 
     profile = await TelemetryQueryService(repository).get_reading_profile(
-        reading_id="reading-1", charger_id="charger-1", telemetry_type="voltage", days=7
+        reading_id="reading-1", days=7
     )
 
     window = repository.list_range.await_args.kwargs
-    assert (window["charger_id"], window["telemetry_type"]) == ("charger-1", "voltage")
+    assert window["reading_id"] == "reading-1"
     assert window["end"] - window["start"] == timedelta(days=7)
     # A quarter of an hour each, which is how the profile reads them again.
     assert window["buckets"] == 7 * 96
     assert repository.list_data.await_args.kwargs == {
-        "charger_id": "charger-1",
-        "telemetry_type": "voltage",
+        "reading_id": "reading-1",
         "limit": 5000,
         "after_timestamp": None,
         "after_created": None,
@@ -225,8 +215,6 @@ async def test_profile_of_a_long_window_stays_within_the_bucket_limit():
 
     profile = await TelemetryQueryService(repository).get_reading_profile(
         reading_id="reading-1",
-        charger_id="charger-1",
-        telemetry_type="voltage",
         days=90,
     )
 

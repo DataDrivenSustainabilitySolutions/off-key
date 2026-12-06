@@ -127,7 +127,7 @@ async def test_retention_changes_existing_jobs_and_reports_persisted_state(
             return list(
                 await connection.scalars(
                     select(Telemetry.value)
-                    .where(Telemetry.charger_id == "retention-test")
+                    .where(Telemetry.reading_id == "retention-test")
                     .order_by(Telemetry.timestamp)
                 )
             )
@@ -210,18 +210,14 @@ async def test_retention_changes_existing_jobs_and_reports_persisted_state(
                 insert(Telemetry),
                 [
                     {
-                        "charger_id": "retention-test",
+                        "reading_id": "retention-test",
                         "timestamp": now - timedelta(days=60),
-                        "type": "temperature",
                         "value": 10,
-                        "data_source": "test",
                     },
                     {
-                        "charger_id": "retention-test",
+                        "reading_id": "retention-test",
                         "timestamp": now,
-                        "type": "temperature",
                         "value": 20,
-                        "data_source": "test",
                     },
                 ],
             )
@@ -235,7 +231,7 @@ async def test_retention_changes_existing_jobs_and_reports_persisted_state(
         async with engine.begin() as connection:
             await connection.execute(text("DROP TABLE IF EXISTS retention_unmanaged"))
             await connection.execute(
-                delete(Telemetry).where(Telemetry.charger_id == "retention-test")
+                delete(Telemetry).where(Telemetry.reading_id == "retention-test")
             )
         get_telemetry_settings.cache_clear()
         await engine.dispose()
@@ -297,11 +293,9 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
                 insert(Telemetry),
                 [
                     {
-                        "charger_id": "retention-cap",
+                        "reading_id": "retention-cap",
                         "timestamp": now - timedelta(days=age),
-                        "type": "temperature",
                         "value": age,
-                        "data_source": "test",
                     }
                     for age in (3, 2, 0)
                 ],
@@ -336,7 +330,7 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
         await run("off_key_storage_cap")
         async with engine.connect() as connection:
             values = await connection.scalars(
-                select(Telemetry.value).where(Telemetry.charger_id == "retention-cap")
+                select(Telemetry.value).where(Telemetry.reading_id == "retention-cap")
             )
             assert list(values) == [0]
         async with AsyncSession(engine) as session:
@@ -357,7 +351,7 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
                 delete(Anomaly).where(Anomaly.charger_id == "retention-anomaly")
             )
             await connection.execute(
-                delete(Telemetry).where(Telemetry.charger_id == "retention-cap")
+                delete(Telemetry).where(Telemetry.reading_id == "retention-cap")
             )
         get_telemetry_settings.cache_clear()
         await engine.dispose()

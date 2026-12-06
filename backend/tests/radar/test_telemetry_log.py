@@ -7,11 +7,7 @@ import pytest
 import pytest_asyncio
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations
-from off_key_mqtt_radar.telemetry_log import (
-    LogClock,
-    TelemetryLogReader,
-    streams_from_topics,
-)
+from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -41,26 +37,29 @@ async def append(sessions, rows):
         await session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
         )
-        for charger, key, offset, value in rows:
+        for reading, offset, value in rows:
             await session.execute(
                 text(
-                    "INSERT INTO telemetry"
-                    " (charger_id, timestamp, value, type, data_source)"
-                    " VALUES (:charger, :timestamp, :value, :key, 'mqtt')"
+                    "INSERT INTO telemetry (reading_id, timestamp, value)"
+                    " VALUES (:reading, :timestamp, :value)"
                 ),
                 {
-                    "charger": charger,
+                    "reading": reading,
                     "timestamp": START + timedelta(seconds=offset),
                     "value": value,
-                    "key": key,
                 },
             )
         await session.commit()
 
 
-def reader(sessions, topics, **options):
+def reader(sessions, readings, **options):
+    """A reader of these readings, each handed over under its accepted topic."""
     return TelemetryLogReader(
-        sessions, topics, clock=LogClock(), poll_seconds=0.01, **options
+        sessions,
+        {reading: f"telemetry/{reading}" for reading in readings},
+        clock=LogClock(),
+        poll_seconds=0.01,
+        **options,
     )
 
 
@@ -75,21 +74,16 @@ async def drain(log, handled, count):
         await log.stop()
 
 
-def test_streams_are_the_accepted_topics_of_concrete_readings():
-    assert streams_from_topics(["telemetry/b/x", "telemetry/a/y", "telemetry/a/y"]) == [
-        ("a", "y"),
-        ("b", "x"),
-    ]
-    for topic in ["telemetry/a/#", "telemetry/+/x", "raw/a/x", "telemetry/a"]:
-        with pytest.raises(ValueError):
-            streams_from_topics([topic])
+def test_a_reader_reads_at_least_one_reading():
+    with pytest.raises(ValueError, match="at least one reading"):
+        reader(None, [])
 
 
 async def test_reader_hands_over_its_own_streams_in_log_order(log_database):
-    await append(log_database, [("a", "x", 0, 1.0), ("other", "x", 0, 9.0)])
-    log = reader(log_database, ["telemetry/a/x", "telemetry/a/y"], batch_size=2)
+    await append(log_database, [("a-x", 0, 1.0), ("other-x", 0, 9.0)])
+    log = reader(log_database, ["a-x", "a-y"], batch_size=2)
     await log.place(0)
-    await append(log_database, [("a", "y", 1, 2.0), ("a", "x", 2, 3.0)])
+    await append(log_database, [("a-y", 1, 2.0), ("a-x", 2, 3.0)])
     handled = []
 
     async def handle(message):
@@ -101,19 +95,19 @@ async def test_reader_hands_over_its_own_streams_in_log_order(log_database):
     log.set_message_handler(handle)
     await drain(log, handled, 3)
     assert handled == [
-        ("telemetry/a/x", 1.0),
-        ("telemetry/a/y", 2.0),
-        ("telemetry/a/x", 3.0),
+        ("telemetry/a-x", 1.0),
+        ("telemetry/a-y", 2.0),
+        ("telemetry/a-x", 3.0),
     ]
     assert log.position == log.cursor
     assert log.get_health_status()["status"] == "healthy"
 
 
 async def test_new_monitor_starts_after_the_newest_row(log_database):
-    await append(log_database, [("a", "x", 0, 1.0), ("a", "x", 1, 2.0)])
-    log = reader(log_database, ["telemetry/a/x"])
+    await append(log_database, [("a-x", 0, 1.0), ("a-x", 1, 2.0)])
+    log = reader(log_database, ["a-x"])
     await log.place(None)
-    await append(log_database, [("a", "x", 2, 3.0)])
+    await append(log_database, [("a-x", 2, 3.0)])
     handled = []
 
     async def handle(message):
@@ -127,8 +121,8 @@ async def test_new_monitor_starts_after_the_newest_row(log_database):
 async def test_restart_replays_every_reading_after_the_saved_position(log_database):
     """Readings processed after the checkpoint, and those logged while the
     monitor was down, are all handed to its successor exactly once."""
-    await append(log_database, [("a", "x", offset, offset) for offset in range(3)])
-    first = reader(log_database, ["telemetry/a/x"])
+    await append(log_database, [("a-x", offset, offset) for offset in range(3)])
+    first = reader(log_database, ["a-x"])
     await first.place(0)
     handled = []
     checkpoint = None
@@ -144,9 +138,9 @@ async def test_restart_replays_every_reading_after_the_saved_position(log_databa
     await drain(first, handled, 3)
     # The monitor crashes after the third reading, with its checkpoint at the
     # first; two more readings arrive while it is down.
-    await append(log_database, [("a", "x", offset, offset) for offset in (3, 4)])
+    await append(log_database, [("a-x", offset, offset) for offset in (3, 4)])
 
-    successor = reader(log_database, ["telemetry/a/x"])
+    successor = reader(log_database, ["a-x"])
     await successor.place(checkpoint)
     replayed = []
 
@@ -159,9 +153,9 @@ async def test_restart_replays_every_reading_after_the_saved_position(log_databa
 
 
 async def test_a_large_backlog_is_read_in_batches_without_loss(log_database):
-    log = reader(log_database, ["telemetry/a/x"], batch_size=7)
+    log = reader(log_database, ["a-x"], batch_size=7)
     await log.place(0)
-    await append(log_database, [("a", "x", offset, offset) for offset in range(50)])
+    await append(log_database, [("a-x", offset, offset) for offset in range(50)])
     handled = []
     sampled = []
 
@@ -182,9 +176,9 @@ async def test_every_reading_of_the_logs_tail_refreshes_the_observation(
     log_database,
 ):
     """The tail's last reading may form no step, so its earlier steps sample too."""
-    log = reader(log_database, ["telemetry/a/x"], batch_size=7)
+    log = reader(log_database, ["a-x"], batch_size=7)
     await log.place(0)
-    await append(log_database, [("a", "x", offset, offset) for offset in range(5)])
+    await append(log_database, [("a-x", offset, offset) for offset in range(5)])
     handled = []
     sampled = []
 
@@ -202,7 +196,7 @@ async def test_every_reading_of_the_logs_tail_refreshes_the_observation(
 async def test_positions_become_visible_in_commit_order(log_database):
     """A writer holding the lock delays every later position, so a reader never
     skips a smaller position that commits after a larger one."""
-    log = reader(log_database, ["telemetry/a/x"])
+    log = reader(log_database, ["a-x"])
     await log.place(0)
     holder = log_database()
     session = await holder.__aenter__()
@@ -212,13 +206,12 @@ async def test_positions_become_visible_in_commit_order(log_database):
         )
         await session.execute(
             text(
-                "INSERT INTO telemetry"
-                " (charger_id, timestamp, value, type, data_source)"
-                " VALUES ('a', :timestamp, 1, 'x', 'mqtt')"
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES ('a-x', :timestamp, 1)"
             ),
             {"timestamp": START},
         )
-        later = asyncio.create_task(append(log_database, [("a", "x", 1, 2.0)]))
+        later = asyncio.create_task(append(log_database, [("a-x", 1, 2.0)]))
         await asyncio.sleep(0.3)
         # The second writer waits for the lock; nothing is visible yet.
         assert not later.done()
@@ -236,7 +229,7 @@ async def test_read_failures_report_the_log_unavailable(log_database):
     def broken():
         raise RuntimeError("database gone")
 
-    log = reader(broken, ["telemetry/a/x"])
+    log = reader(broken, ["a-x"])
     log.cursor = log.position = 0
 
     async def handle(message):
@@ -260,14 +253,14 @@ async def test_a_reading_logged_during_a_short_batch_keeps_its_receipt_time(
 ):
     """Only an empty read moves the clock to the wall clock; a reading that
     commits while the batch before it is processed is judged when received."""
-    log = reader(log_database, ["telemetry/a/x"])
+    log = reader(log_database, ["a-x"])
     await log.place(0)
-    await append(log_database, [("a", "x", 0, 1.0)])
+    await append(log_database, [("a-x", 0, 1.0)])
     clocks = []
 
     async def handle(message):
         if not clocks:
-            await append(log_database, [("a", "x", 2, 2.0)])
+            await append(log_database, [("a-x", 2, 2.0)])
         clocks.append((log.clock(), message.timestamp.timestamp()))
 
     log.set_message_handler(handle)

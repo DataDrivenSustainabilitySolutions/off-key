@@ -197,15 +197,13 @@ class DatabaseWriter:
         if self.total_records_received % 100 == 0:
             logger.debug(
                 "event=db_writer.record_queued total_received=%s "
-                "charger_id=%s telemetry_type=%s batch_size=%s",
+                "reading_id=%s batch_size=%s",
                 self.total_records_received,
-                record.charger_id,
-                record.telemetry_type,
+                record.reading_id,
                 pending_batch_size,
                 extra={
                     **self._log_context,
-                    "charger_id": record.charger_id,
-                    "telemetry_type": record.telemetry_type,
+                    "reading_id": record.reading_id,
                     "batch_size": pending_batch_size,
                     "total_received": self.total_records_received,
                 },
@@ -347,7 +345,7 @@ class DatabaseWriter:
                 "batch_id": batch_id,
                 "batch_size": batch_size,
                 "last_error": batch.last_error,
-                "charger_ids": list(batch.get_charger_ids()),
+                "reading_ids": sorted(batch.reading_ids()),
             },
         )
 
@@ -367,10 +365,9 @@ class DatabaseWriter:
             except PermanentRecordError as error:
                 self.total_records_rejected += 1
                 logger.error(
-                    "event=db_writer.record_rejected charger_id=%s "
-                    "telemetry_type=%s timestamp=%s error=%s",
-                    record.charger_id,
-                    record.telemetry_type,
+                    "event=db_writer.record_rejected reading_id=%s "
+                    "timestamp=%s error=%s",
+                    record.reading_id,
                     record.timestamp,
                     error,
                     extra=self._log_context,
@@ -395,7 +392,7 @@ class DatabaseWriter:
             # Perform bulk insert with conflict handling
             stmt = insert(Telemetry).values(records_data)
             stmt = stmt.on_conflict_do_nothing(
-                index_elements=["charger_id", "timestamp", "type"]
+                index_elements=["reading_id", "timestamp"]
             )
 
             async with self._session_factory() as session:
@@ -442,7 +439,7 @@ class DatabaseWriter:
                     "total_batches": self.total_batches_processed,
                     "total_records": self.total_records_written,
                     "avg_latency": self.write_latency_sum / self.write_latency_count,
-                    "charger_count": len(batch.get_charger_ids()),
+                    "reading_count": len(batch.reading_ids()),
                 }
 
                 if write_latency <= 1.0:

@@ -166,8 +166,7 @@ class TelemetryRepository:
     async def history(
         self,
         *,
-        charger_id: str,
-        telemetry_type: str,
+        reading_id: str,
         start: datetime,
         end: datetime,
         buckets: int,
@@ -178,8 +177,7 @@ class TelemetryRepository:
 
         return await read_history(
             self._session,
-            charger_id=charger_id,
-            telemetry_type=telemetry_type,
+            reading_id=reading_id,
             start=start,
             end=end,
             buckets=buckets,
@@ -190,16 +188,14 @@ class TelemetryRepository:
     async def list_data(
         self,
         *,
-        charger_id: str,
-        telemetry_type: str,
+        reading_id: str,
         limit: int,
         after_timestamp: datetime | None,
         after_created: datetime | None,
         after_event_timestamp: datetime | None,
     ) -> list[tuple[datetime, float | None, datetime | None]]:
         query = select(Telemetry.timestamp, Telemetry.value, Telemetry.created).where(
-            Telemetry.charger_id == charger_id,
-            Telemetry.type == telemetry_type,
+            Telemetry.reading_id == reading_id,
         )
         if after_timestamp is not None:
             query = query.where(Telemetry.timestamp < after_timestamp)
@@ -226,13 +222,10 @@ class TelemetryRepository:
             (timestamp, value, created) for timestamp, value, created in result.all()
         ]
 
-    async def first_timestamp(
-        self, *, charger_id: str, telemetry_type: str
-    ) -> datetime | None:
+    async def first_timestamp(self, *, reading_id: str) -> datetime | None:
         return await self._session.scalar(
             select(func.min(Telemetry.timestamp)).where(
-                Telemetry.charger_id == charger_id,
-                Telemetry.type == telemetry_type,
+                Telemetry.reading_id == reading_id,
                 Telemetry.value.is_not(None),
             )
         )
@@ -240,8 +233,7 @@ class TelemetryRepository:
     async def list_range(
         self,
         *,
-        charger_id: str,
-        telemetry_type: str,
+        reading_id: str,
         start: datetime,
         end: datetime,
         buckets: int,
@@ -272,8 +264,7 @@ class TelemetryRepository:
                 .label("high"),
             )
             .where(
-                Telemetry.charger_id == charger_id,
-                Telemetry.type == telemetry_type,
+                Telemetry.reading_id == reading_id,
                 Telemetry.value.is_not(None),
                 Telemetry.timestamp >= start,
                 Telemetry.timestamp <= end,

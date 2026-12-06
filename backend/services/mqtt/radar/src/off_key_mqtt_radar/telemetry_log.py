@@ -16,7 +16,7 @@ clocks follow the wall clock, so a silent reading still goes stale.
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from datetime import UTC
 from typing import Any
@@ -29,16 +29,16 @@ from .coverage import CoverageTracker
 from .models import MQTTMessage
 
 _READ = text("""
-    SELECT log_seq, charger_id, type, timestamp, value
+    SELECT log_seq, reading_id, timestamp, value
     FROM telemetry
-    WHERE (charger_id, type) IN :streams AND log_seq > :position
+    WHERE reading_id IN :readings AND log_seq > :position
     ORDER BY log_seq
     LIMIT :limit
-""").bindparams(bindparam("streams", expanding=True))
+""").bindparams(bindparam("readings", expanding=True))
 
 _HEAD = text("""
-    SELECT max(log_seq) FROM telemetry WHERE (charger_id, type) IN :streams
-""").bindparams(bindparam("streams", expanding=True))
+    SELECT max(log_seq) FROM telemetry WHERE reading_id IN :readings
+""").bindparams(bindparam("readings", expanding=True))
 
 
 class LogClock:
@@ -62,25 +62,13 @@ class LogClock:
         return time.time() if self.now is None else self.now
 
 
-def streams_from_topics(topics: Iterable[str]) -> list[tuple[str, str]]:
-    """(charger_id, type) of each accepted topic ``telemetry/<entity>/<key>``."""
-    streams = []
-    for topic in topics:
-        prefix, _, rest = topic.partition("/")
-        entity, _, key = rest.partition("/")
-        if prefix != "telemetry" or not entity or not key or {"+", "#"} & set(topic):
-            raise ValueError(f"Not an accepted telemetry topic: {topic}")
-        streams.append((entity, key))
-    return sorted(set(streams))
-
-
 class TelemetryLogReader:
-    """Hand each new row of a monitor's streams to one handler, in order."""
+    """Hand each new row of a monitor's readings to one handler, in order."""
 
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
-        topics: Iterable[str],
+        topics: Mapping[str, str],
         *,
         clock: LogClock,
         coverage: CoverageTracker | None = None,
@@ -88,9 +76,10 @@ class TelemetryLogReader:
         batch_size: int = 500,
     ) -> None:
         self.session_factory = session_factory
-        self.streams = streams_from_topics(topics)
-        if not self.streams:
-            raise ValueError("A monitor reads at least one telemetry stream")
+        # Each reading's accepted topic, which the detectors still key by.
+        self.topics = dict(topics)
+        if not self.topics:
+            raise ValueError("A monitor reads at least one reading")
         self.clock = clock
         self.coverage = coverage if coverage is not None else CoverageTracker()
         self.poll_seconds = poll_seconds
@@ -119,7 +108,9 @@ class TelemetryLogReader:
         """Continue after ``position``, or after the newest row when None."""
         if position is None:
             async with self.session_factory() as session:
-                position = (await session.scalar(_HEAD, {"streams": self.streams})) or 0
+                position = (
+                    await session.scalar(_HEAD, {"readings": sorted(self.topics)})
+                ) or 0
         self.cursor = self.position = position
 
     async def start(self) -> None:
@@ -131,8 +122,8 @@ class TelemetryLogReader:
         self._shutdown.clear()
         self._task = asyncio.create_task(self._run())
         logger.info(
-            "event=radar.log_reader_started streams=%d position=%d",
-            len(self.streams),
+            "event=radar.log_reader_started readings=%d position=%d",
+            len(self.topics),
             self.position,
         )
 
@@ -182,7 +173,7 @@ class TelemetryLogReader:
             result = await session.execute(
                 _READ,
                 {
-                    "streams": self.streams,
+                    "readings": sorted(self.topics),
                     "position": self.cursor,
                     "limit": self.batch_size,
                 },
@@ -194,7 +185,7 @@ class TelemetryLogReader:
         self.clock.advance(received.timestamp())
         self.coverage.record_received()
         message = MQTTMessage(
-            topic=f"telemetry/{row.charger_id}/{row.type}",
+            topic=self.topics[row.reading_id],
             payload=json.dumps(
                 {"value": row.value, "timestamp": received.isoformat()}
             ).encode(),

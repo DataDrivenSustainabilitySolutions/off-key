@@ -1,8 +1,8 @@
 """Translate catalogue devices and readings to recorded identities and back.
 
-Measurements and evidence are stored by entity and reading key. A reading of a
-device records under that device's entity; a reading without a device records
-under its broker's.
+Measurements are stored by reading id. Evidence is stored by entity and
+reading key: a reading of a device records under that device's entity, a
+reading without a device under its broker's.
 """
 
 from collections.abc import Iterable, Mapping
@@ -27,6 +27,12 @@ class CatalogueIds:
             if stream_id in self._streams
         }
         self._readings = {pair: stream_id for stream_id, pair in self._recorded.items()}
+
+    def stream(self, stream_id: str) -> SystemStream:
+        try:
+            return self._streams[stream_id]
+        except KeyError:
+            raise NotFoundError("Reading not found") from None
 
     def recorded(self, stream_id: str) -> tuple[str, str]:
         """The entity and key a catalogue reading records under."""

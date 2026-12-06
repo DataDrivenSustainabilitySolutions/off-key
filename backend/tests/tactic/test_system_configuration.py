@@ -9,8 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 from off_key_core.auth.permissions import ADMIN_ROLE, MEMBER_ROLE
 from off_key_core.db.models import (
-    Charger,
-    CollectionBinding,
     User,
 )
 from off_key_core.db.system import (
@@ -75,8 +73,6 @@ async def test_scoped_status_returns_only_requested_reading_activity(monkeypatch
 def database(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'system.db'}")
     tables = [
-        Charger.__table__,
-        CollectionBinding.__table__,
         SystemConfiguration.__table__,
         SystemRevision.__table__,
         SystemCollectionConfiguration.__table__,

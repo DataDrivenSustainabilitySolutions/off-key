@@ -6,8 +6,6 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.models import (
-    Charger,
-    CollectionBinding,
     MonitoringPipeline,
     MonitoringService,
     PipelineActivation,
@@ -58,8 +56,6 @@ def session(tmp_path, monkeypatch):
             SystemConfiguration.__table__,
             SystemRevision.__table__,
             SystemCollectionConfiguration.__table__,
-            Charger.__table__,
-            CollectionBinding.__table__,
             MonitoringService.__table__,
             MonitoringPipeline.__table__,
             PipelineRevision.__table__,
@@ -109,7 +105,6 @@ async def test_metadata_import_never_enables_recording_but_explicit_action_does(
     runtime = await read_collection_runtime(session)
     assert isinstance(runtime.catalog, SystemCollectionDefinition)
     assert len(runtime.catalog.streams(selected_only=True)) == 1
-    assert len(list(session.session.scalars(select(Charger)))) == 1
 
 
 @pytest.mark.asyncio
@@ -286,7 +281,7 @@ def test_generic_json_pointer_sample_original_off_and_retained_admission():
     assert buffer.take(now=1) == []
     sampled = buffer.take(now=2)
     assert len(sampled) == 1 and sampled[0].value == 22
-    assert sampled[0].message().topic.startswith("telemetry/entity-")
+    assert sampled[0].stream.accepted_topic.startswith("telemetry/entity-")
     buffer.receive(incoming(stream, '{"readings":{"temperature":23}}', retained=True))
     assert buffer.take(now=4)[0].snapshot
     definition.document.streams[0].policy.mode = "original"

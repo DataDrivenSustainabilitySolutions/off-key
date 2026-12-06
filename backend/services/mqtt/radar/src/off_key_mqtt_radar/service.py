@@ -373,7 +373,10 @@ class RadarService:
         """Place the reader at the restored position, or the newest row."""
         self.telemetry_log = TelemetryLogReader(
             get_radar_async_session_factory(),
-            self.config.subscription_topics,
+            {
+                binding.reading_id: binding.accepted_topic
+                for binding in self.config.pipeline.bindings
+            },
             clock=self.log_clock,
             coverage=self.coverage,
             poll_seconds=self.config.log_poll_seconds,

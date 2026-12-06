@@ -57,6 +57,9 @@ APPLIED_CHECKSUMS = {
     "016_typed_workload_launch.sql": (
         "ac3094794e79abc0f66ed10aaf27f15979351e696f6e820d53d39fa290f18dc1"
     ),
+    "017_reading_identity.sql": (
+        "bdb14b504afcf57d0d4d63128b2a2a3494d0a19835d72e700a3e6f94119ae9a4"
+    ),
 }
 
 

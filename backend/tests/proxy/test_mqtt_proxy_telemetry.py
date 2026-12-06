@@ -28,13 +28,12 @@ def _writer() -> DatabaseWriter:
     return DatabaseWriter(config=config, session_factory=MagicMock())
 
 
-def _record(telemetry_type="sine", timestamp=None) -> TelemetryRecord:
+def _record(reading_id="sine", timestamp=None) -> TelemetryRecord:
     now = datetime.now(UTC)
     return TelemetryRecord(
-        charger_id="charger-1",
+        reading_id=reading_id,
         timestamp=timestamp or now,
         value=1.0,
-        telemetry_type=telemetry_type,
         created=now,
     )
 
@@ -250,7 +249,9 @@ async def test_permanent_record_failure_does_not_block_valid_telemetry(sqlstate)
         if parameters is not None:
             return MagicMock()  # The telemetry log lock.
         params = statement.compile().params
-        sensors = [value for key, value in params.items() if key.startswith("type_m")]
+        sensors = [
+            value for key, value in params.items() if key.startswith("reading_id_m")
+        ]
         if "bad" in sensors:
             raise _database_error(sqlstate, "index row size exceeds maximum")
         staged.extend(sensors)

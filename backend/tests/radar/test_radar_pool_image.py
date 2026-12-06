@@ -127,8 +127,10 @@ def docker(*arguments: str, check: bool = True) -> str:
 
 
 def log_reading(engine, topic, value, received):
-    """Append one reading as the collector does, under the log lock."""
-    _, charger, key = topic.split("/", 2)
+    """Append one reading as the collector does, under the log lock.
+
+    Form pipelines name each reading after its accepted topic.
+    """
     with engine.begin() as connection:
         connection.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
@@ -136,16 +138,10 @@ def log_reading(engine, topic, value, received):
         )
         connection.execute(
             text(
-                "INSERT INTO telemetry"
-                " (charger_id, timestamp, value, type, data_source)"
-                " VALUES (:charger, :timestamp, :value, :key, 'mqtt')"
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES (:reading, :timestamp, :value)"
             ),
-            {
-                "charger": charger,
-                "timestamp": received,
-                "value": value,
-                "key": key,
-            },
+            {"reading": topic, "timestamp": received, "value": value},
         )
 
 

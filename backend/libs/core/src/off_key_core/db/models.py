@@ -15,7 +15,6 @@ from sqlalchemy import (
     Integer,
     Sequence,
     Text,
-    UniqueConstraint,
     and_,
     event,
     func,
@@ -154,26 +153,12 @@ class MemberRole(Base):
     )
 
 
-class CollectionBinding(Base):
-    __tablename__ = "collection_bindings"
-
-    charger_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("chargers.charger_id"), primary_key=True
-    )
-    source_id: Mapped[str] = mapped_column(Text, nullable=False)
-    local_id: Mapped[str] = mapped_column(Text, nullable=False)
-    __table_args__ = (
-        UniqueConstraint("source_id", "local_id", name="uq_collection_source_charger"),
-    )
-
-
 class CollectionState(Base):
+    """The latest value of each collected reading, live or retained."""
+
     __tablename__ = "collection_state"
 
-    charger_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("chargers.charger_id"), primary_key=True
-    )
-    sensor_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    reading_id: Mapped[str] = mapped_column(Text, primary_key=True)
     value: Mapped[Any] = mapped_column(JSONB, nullable=False)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -181,68 +166,19 @@ class CollectionState(Base):
     is_snapshot: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
-class Charger(Base):
-    __tablename__ = "chargers"
-
-    charger_id: Mapped[str] = mapped_column(
-        Text, primary_key=True, unique=True, index=True, nullable=False
-    )
-    manufacturer_name: Mapped[str | None] = mapped_column(
-        Text, unique=False, index=True, nullable=True
-    )
-    charger_name: Mapped[str | None] = mapped_column(
-        Text, unique=False, index=True, nullable=True
-    )
-    firmware_version: Mapped[str | None] = mapped_column(
-        Text, unique=False, index=True, nullable=True
-    )
-    last_seen: Mapped[str | None] = mapped_column(
-        Text, unique=False, index=True, nullable=True
-    )
-    state: Mapped[str | None] = mapped_column(
-        Text, unique=False, index=True, nullable=True
-    )
-    online: Mapped[bool] = mapped_column(
-        Boolean, unique=False, default=True, index=True, nullable=False
-    )
-    created: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), index=True
-    )
-
-    # MQTT status fields
-    mqtt_connected: Mapped[bool] = mapped_column(
-        Boolean, default=False, index=True, nullable=False
-    )
-    mqtt_last_message: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
-    )
-    mqtt_subscription_status: Mapped[Any | None] = mapped_column(
-        JSON, nullable=True
-    )  # Track subscription status per hierarchy
-    mqtt_error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    mqtt_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    # Composite indexes for common query patterns
-    __table_args__ = (
-        Index("ix_charger_online_state", "online", "state"),
-        Index("ix_charger_online_created", "online", "created"),
-        Index("ix_charger_mqtt_status", "mqtt_connected", "mqtt_last_message"),
-    )
-
-
 TELEMETRY_LOG_SEQUENCE = Sequence("telemetry_log_seq", metadata=Base.metadata)
 
 
 class Telemetry(Base):
+    """Numeric values of catalogue readings over time, keyed by reading id."""
+
     __tablename__ = "telemetry"
 
-    charger_id: Mapped[str] = mapped_column(Text, primary_key=True, nullable=False)
+    reading_id: Mapped[str] = mapped_column(Text, primary_key=True, nullable=False)
     timestamp: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), primary_key=True, nullable=False
     )
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
-    type: Mapped[str] = mapped_column(Text, primary_key=True, nullable=False)
-    data_source: Mapped[str] = mapped_column(Text, nullable=False)
     created: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -258,23 +194,21 @@ class Telemetry(Base):
     __table_args__ = (
         # History reads, newest first.
         Index(
-            "ix_telemetry_charger_type_timestamp_desc",
-            "charger_id",
-            "type",
+            "ix_telemetry_reading_timestamp_desc",
+            "reading_id",
             "timestamp",
             postgresql_using="btree",
             postgresql_ops={"timestamp": "DESC"},
         ),
         # Cursor reads by arrival time.
         Index(
-            "ix_telemetry_charger_type_created_timestamp",
-            "charger_id",
-            "type",
+            "ix_telemetry_reading_created_timestamp",
+            "reading_id",
             "created",
             "timestamp",
         ),
-        # Log reads: one monitor's streams from its saved position.
-        Index("ix_telemetry_log", "charger_id", "type", "log_seq"),
+        # Log reads: one monitor's readings from its saved position.
+        Index("ix_telemetry_log", "reading_id", "log_seq"),
     )
 
 

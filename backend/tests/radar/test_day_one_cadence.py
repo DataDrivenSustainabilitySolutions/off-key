@@ -135,15 +135,20 @@ def _run_one_hour(publishes: dict[str, tuple[float, float]], intervals: dict[str
                         False,
                     )
                 )
-        # 2. mqtt-proxy's emit loop forwards due samples on the accepted topics.
+        # 2. mqtt-proxy's emit loop logs due samples of the selected readings.
         for observation in proxy.take(now=now[0]):
-            accepted = observation.message()
             forwarded += 1
-            # 3. RADAR receives it (EMQX hop treated as instantaneous).
+            # 3. RADAR reads it from the log (the write treated as instantaneous)
+            # under the reading's accepted topic.
             processor.process_message_sync(
                 RadarMessage(
-                    topic=accepted.topic,
-                    payload=json.dumps(accepted.payload).encode(),
+                    topic=observation.stream.accepted_topic,
+                    payload=json.dumps(
+                        {
+                            "value": observation.value,
+                            "timestamp": observation.received_at.isoformat(),
+                        }
+                    ).encode(),
                     timestamp=datetime.fromtimestamp(wall(), UTC),
                     received_monotonic=mono(),
                 )

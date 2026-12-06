@@ -15,7 +15,8 @@ from tests.support.radar_pool import eventually
 
 pytestmark = pytest.mark.radar_integration
 
-START = datetime(2026, 11, 1, 12, tzinfo=UTC)
+# Inside telemetry retention, whose job would otherwise drop the rows mid-test.
+START = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 
 
 @pytest_asyncio.fixture

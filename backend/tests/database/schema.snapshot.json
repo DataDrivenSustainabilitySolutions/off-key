@@ -1,5 +1,5 @@
 {
- "migration": "015_block_authors.sql",
+ "migration": "017_reading_identity.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -41,35 +41,11 @@
    "telemetry_type TEXT NOT NULL",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL"
   ],
-  "chargers": [
-   "PrimaryKeyConstraint(charger_id)",
-   "charger_id TEXT NOT NULL",
-   "charger_name TEXT",
-   "created TIMESTAMP WITH TIME ZONE DEFAULT now()",
-   "firmware_version TEXT",
-   "last_seen TEXT",
-   "manufacturer_name TEXT",
-   "mqtt_connected BOOLEAN NOT NULL",
-   "mqtt_error_count INTEGER NOT NULL",
-   "mqtt_last_error TEXT",
-   "mqtt_last_message TIMESTAMP WITH TIME ZONE",
-   "mqtt_subscription_status JSON",
-   "online BOOLEAN NOT NULL",
-   "state TEXT"
-  ],
-  "collection_bindings": [
-   "PrimaryKeyConstraint(charger_id)",
-   "UniqueConstraint(source_id, local_id)",
-   "charger_id TEXT NOT NULL",
-   "local_id TEXT NOT NULL",
-   "source_id TEXT NOT NULL"
-  ],
   "collection_state": [
-   "PrimaryKeyConstraint(charger_id, sensor_key)",
-   "charger_id TEXT NOT NULL",
+   "PrimaryKeyConstraint(reading_id)",
    "is_snapshot BOOLEAN NOT NULL",
+   "reading_id TEXT NOT NULL",
    "received_at TIMESTAMP WITH TIME ZONE NOT NULL",
-   "sensor_key TEXT NOT NULL",
    "value JSONB NOT NULL"
   ],
   "deployment_maintenance": [
@@ -462,11 +438,11 @@
    "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
    "desired TEXT NOT NULL",
    "detail TEXT",
-   "environment JSONB NOT NULL",
    "exit_code INTEGER",
    "id TEXT NOT NULL",
    "kind TEXT NOT NULL",
    "labels JSONB NOT NULL",
+   "launch JSONB NOT NULL",
    "lease_expires_at TIMESTAMP WITH TIME ZONE",
    "memory_limit_bytes BIGINT",
    "module TEXT NOT NULL",
@@ -543,13 +519,11 @@
    "updated_by TEXT NOT NULL"
   ],
   "telemetry": [
-   "PrimaryKeyConstraint(charger_id, timestamp, type)",
-   "charger_id TEXT NOT NULL",
+   "PrimaryKeyConstraint(reading_id, timestamp)",
    "created TIMESTAMP WITH TIME ZONE DEFAULT now()",
-   "data_source TEXT NOT NULL",
    "log_seq BIGINT NOT NULL DEFAULT <next sequence value: telemetry_log_seq>",
+   "reading_id TEXT NOT NULL",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
-   "type TEXT NOT NULL",
    "value FLOAT"
   ],
   "users": [

@@ -40,7 +40,7 @@ async def telemetry_log(disposable_database, monkeypatch):
 async def log_readings(
     sessions, readings: list[tuple[str, float | None, datetime]]
 ) -> None:
-    """Append ``(topic, value, received_at)`` rows in one collector batch.
+    """Append ``(reading_id, value, received_at)`` rows in one collector batch.
 
     Form pipelines name each reading after its accepted topic.
     """
@@ -48,11 +48,11 @@ async def log_readings(
         await session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
         )
-        for topic, value, received_at in readings:
+        for reading_id, value, received_at in readings:
             await session.execute(
                 _APPEND,
                 {
-                    "reading": topic,
+                    "reading": reading_id,
                     "value": value,
                     "timestamp": received_at,
                 },
@@ -60,5 +60,5 @@ async def log_readings(
         await session.commit()
 
 
-async def log_reading(sessions, topic: str, value: float | None, received_at):
-    await log_readings(sessions, [(topic, value, received_at)])
+async def log_reading(sessions, reading_id: str, value: float | None, received_at):
+    await log_readings(sessions, [(reading_id, value, received_at)])

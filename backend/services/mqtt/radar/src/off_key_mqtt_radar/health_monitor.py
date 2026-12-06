@@ -17,6 +17,7 @@ from off_key_core.config.logs import logger
 from off_key_core.schemas.radar import (
     RadarActivityStatus,
     RadarCoverageStatus,
+    RadarOperationalStage,
     RadarOperationalStatus,
     RadarRecoveryStatus,
 )
@@ -450,7 +451,7 @@ class HealthMonitor:
             (components.get("telemetry_log") or {}).get("coverage", {})
         )
 
-        stage = "waiting_for_data"
+        stage: RadarOperationalStage = "waiting_for_data"
         detail = None
         progress = None
         error = detector_stats.get("training_error")
@@ -534,7 +535,7 @@ class HealthMonitor:
     @classmethod
     def _running_stage(
         cls, detector_stats: dict[str, Any]
-    ) -> tuple[str, str | None, dict[str, int] | None]:
+    ) -> tuple[RadarOperationalStage, str | None, dict[str, int] | None]:
         """Preparing comes first; then each strategy has its own learning phases."""
         preparing = cls._preparing_stage(detector_stats)
         if preparing is not None:
@@ -549,7 +550,7 @@ class HealthMonitor:
     @staticmethod
     def _preparing_stage(
         detector_stats: dict[str, Any],
-    ) -> tuple[str, str | None, dict[str, int]] | None:
+    ) -> tuple[RadarOperationalStage, str | None, dict[str, int]] | None:
         """While Prepare steps fill their windows, nothing reaches the learner."""
         preparation = detector_stats.get("preparation")
         if not isinstance(preparation, dict) or preparation.get("ready", True):
@@ -565,7 +566,7 @@ class HealthMonitor:
     @staticmethod
     def _static_operational_stage(
         detector_stats: dict[str, Any],
-    ) -> tuple[str, str | None, dict[str, int] | None]:
+    ) -> tuple[RadarOperationalStage, str | None, dict[str, int] | None]:
         state = detector_stats.get("state")
         if state == "collecting":
             current = int(detector_stats.get("training_collected_samples", 0) or 0)
@@ -592,7 +593,7 @@ class HealthMonitor:
     @staticmethod
     def _adaptive_operational_stage(
         detector_stats: dict[str, Any],
-    ) -> tuple[str, str | None, dict[str, int] | None]:
+    ) -> tuple[RadarOperationalStage, str | None, dict[str, int] | None]:
         state = detector_stats.get("state")
         if state == "warmup":
             current = int(detector_stats.get("warmup_count", 0) or 0)

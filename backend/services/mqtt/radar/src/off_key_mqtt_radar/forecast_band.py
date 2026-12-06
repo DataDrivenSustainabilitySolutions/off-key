@@ -10,7 +10,6 @@ or below that boundary. A value outside it is above the boundary.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from typing import Any
 
 from aberrant.forecast import ResidualDetector, interval
@@ -39,7 +38,7 @@ def forecast_entry(
     plan: ExecutionPlan,
     detector_id: str,
     detector: object,
-    features: Mapping[str, float] | None,
+    features: dict[str, float] | None,
     threshold: float | None,
 ) -> dict[str, Any] | None:
     """One forecaster step's expectation for the observation it just scored.

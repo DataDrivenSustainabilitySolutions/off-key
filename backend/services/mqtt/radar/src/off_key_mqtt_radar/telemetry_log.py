@@ -61,6 +61,10 @@ class LogClock:
         return time.time() if self.now is None else self.now
 
 
+async def _no_handler(reading: Reading) -> None:
+    raise RuntimeError("Set a handler before reading the log")
+
+
 class TelemetryLogReader:
     """Hand each new row of a monitor's readings to one handler, in order."""
 
@@ -88,7 +92,7 @@ class TelemetryLogReader:
         # under the same lock its checkpoints take, so a checkpoint always
         # holds the position of exactly the readings its state contains.
         self.position: int | None = None
-        self.handler: Callable[[Reading], Awaitable[None]] | None = None
+        self.handler: Callable[[Reading], Awaitable[None]] = _no_handler
         self.message_count = 0
         self.error_count = 0
         self.caught_up = False
@@ -111,8 +115,6 @@ class TelemetryLogReader:
 
     async def start(self) -> None:
         """Read from the placed position until stopped."""
-        if self.handler is None:
-            raise RuntimeError("Set a handler before reading the log")
         if self.cursor is None:
             raise RuntimeError("Place the reader before reading the log")
         self._shutdown.clear()
@@ -191,6 +193,12 @@ class TelemetryLogReader:
         await self.handler(reading)
         self.cursor = row.log_seq
         self.message_count += 1
+
+    def processed_position(self) -> int:
+        """The position a checkpoint saves; only a placed reader has one."""
+        if self.position is None:
+            raise RuntimeError("Place the reader before saving its position")
+        return self.position
 
     def record_processed(self, log_seq: int) -> None:
         """The monitor's state now includes the reading at ``log_seq``."""

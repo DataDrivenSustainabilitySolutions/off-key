@@ -17,7 +17,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from aberrant.base import FeatureMap, Readiness, ReadinessUnit
 from aberrant.catalog import (
@@ -307,18 +307,19 @@ class ServiceResidualDetector(ResidualDetector):
         *,
         target: str,
         lead: int = 1,
-        score: str = "scaled",
+        score: Literal["absolute", "scaled"] = "scaled",
     ):
         if not isinstance(model, ServiceForecaster):
             raise TypeError("model must be a forecaster in the forecast service")
         super().__init__(model, target=target, lead=lead, score=score)  # type: ignore[arg-type]
+        self.forecaster = model
 
     @property
     def readiness(self) -> Readiness:
         """Ready once a forecast is due for the next value, even one the service
         missed: scoring asks for a missed forecast again."""
-        required = self.model.minimum_context + self.lead - 1
-        seen = self.model.n_samples_seen
+        required = self.forecaster.minimum_context + self.lead - 1
+        seen = self.forecaster.n_samples_seen
         return Readiness(seen >= required, min(seen, required), required)
 
     def explain_one(self, x: FeatureMap) -> tuple[float, float | None, float | None]:
@@ -326,7 +327,7 @@ class ServiceResidualDetector(ResidualDetector):
         if len(issued) == self.lead and issued[0] is None:
             # The forecast for this observation was made `lead` values ago.
             try:
-                issued[0] = self.model.forecast_from(self.lead - 1)
+                issued[0] = self.forecaster.forecast_from(self.lead - 1)
             except ForecastServiceError as error:
                 self._keep(x)
                 raise ObservationRejected(
@@ -337,7 +338,7 @@ class ServiceResidualDetector(ResidualDetector):
     def _keep(self, x: FeatureMap) -> None:
         """Take in a value that gets no score, without asking the service again."""
         _, y = self._split(x)
-        self.model.learn_one(y)
+        self.forecaster.learn_one(y)
         # The forecast from this value is asked for when its turn comes.
         self._issued.append(None)
 
@@ -355,7 +356,7 @@ class ResolvedServiceDetector:
     fingerprint: str
 
     def build(self) -> ServiceResidualDetector:
-        params = self.config.model.params
+        params: Mapping[str, Any] = self.config.model.params
         forecaster = dict(params["model"]["params"])
         return ServiceResidualDetector(
             ServiceForecaster(forecaster.pop("checkpoint"), **forecaster),
@@ -369,7 +370,7 @@ def resolve_service_detector(model: Mapping[str, Any]) -> ResolvedServiceDetecto
     """Resolve a pretrained forecaster step, given as Aberrant's residual detector
     around a forecaster of the forecast service."""
     config = DetectorConfig(model=ComponentConfig(model["id"], model["params"]))
-    params = config.model.params
+    params: Mapping[str, Any] = config.model.params
     capabilities = ModelCapabilities(
         event_kind=EventKind.UNIVARIATE,
         feature_count=FeatureCount(1, 1),

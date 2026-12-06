@@ -297,7 +297,6 @@ async def seed_history(sessions):
     catalogue = document()
     bindings = build_bindings(catalogue)
     definition = SystemCollectionDefinition(document=catalogue, bindings=bindings)
-    binding = bindings["temperature-1"]
     async with sessions() as session:
         session.add(
             SystemCollectionConfiguration(
@@ -309,11 +308,9 @@ async def seed_history(sessions):
         )
         session.add_all(
             Telemetry(
-                charger_id=binding.entity_id,
-                type=binding.telemetry_key,
+                reading_id="temperature-1",
                 timestamp=T0 + timedelta(minutes=i),
                 value=float(i),
-                data_source="test",
             )
             for i in range(10)
         )
@@ -426,11 +423,9 @@ async def test_history_budget_is_checked_against_actual_copied_points(
                 existing = await writer.scalar(select(Telemetry).limit(1))
                 writer.add(
                     Telemetry(
-                        charger_id=existing.charger_id,
-                        type=existing.type,
+                        reading_id=existing.reading_id,
                         timestamp=T0 + timedelta(seconds=1),
                         value=42,
-                        data_source="test",
                     )
                 )
                 await writer.commit()

@@ -85,8 +85,11 @@ class SystemCollectionStream:
         return self.definition.connection_id
 
     @property
+    def reading_id(self):
+        return self.definition.id
+
+    @property
     def charger_id(self):
-        # Storage identities are independent of catalogue and upstream topic IDs.
         return self.binding.entity_id
 
     @property

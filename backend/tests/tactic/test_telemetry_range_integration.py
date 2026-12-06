@@ -23,11 +23,9 @@ async def test_range_keeps_extremes_and_returns_sparse_rows_raw(disposable_datab
     ) - timedelta(days=1)
     rows = [
         {
-            "charger_id": "range-test",
+            "reading_id": "range-test",
             "timestamp": start + timedelta(seconds=second),
             "value": 99.0 if second == 1234 else float(second % 7),
-            "type": "voltage",
-            "data_source": "test",
         }
         for second in range(3600)
     ]
@@ -39,15 +37,13 @@ async def test_range_keeps_extremes_and_returns_sparse_rows_raw(disposable_datab
         async with AsyncSession(engine) as session:
             service = TelemetryQueryService(TelemetryRepository(session))
             stored = await service.get_telemetry_range(
-                charger_id="range-test",
-                telemetry_type="voltage",
+                reading_id="range-test",
                 start=None,
                 end=start + timedelta(hours=3),
                 buckets=20,
             )
             sparse = await service.get_telemetry_range(
-                charger_id="range-test",
-                telemetry_type="voltage",
+                reading_id="range-test",
                 start=start,
                 end=start + timedelta(seconds=10),
                 buckets=600,
@@ -79,11 +75,9 @@ async def test_history_means_use_every_sample_and_raw_covers_the_range(
     ) - timedelta(days=1)
     rows = [
         {
-            "charger_id": "history-test",
+            "reading_id": "history-test",
             "timestamp": start + timedelta(milliseconds=i * 100),
             "value": 0.1 if i % 10 == 0 else 0,
-            "type": "voltage",
-            "data_source": "test",
         }
         for i in range(12000)
         if not 3000 <= i < 3600
@@ -93,13 +87,12 @@ async def test_history_means_use_every_sample_and_raw_covers_the_range(
             await connection.run_sync(bootstrap_schema)
             await connection.execute(insert(Telemetry), rows)
             await connection.execute(
-                insert(Telemetry), [rows[0] | {"type": "other", "value": 999}]
+                insert(Telemetry), [rows[0] | {"reading_id": "other", "value": 999}]
             )
         async with AsyncSession(engine) as session:
             service = TelemetryQueryService(TelemetryRepository(session))
             args = dict(
-                charger_id="history-test",
-                telemetry_type="voltage",
+                reading_id="history-test",
                 start=start,
                 end=start + timedelta(seconds=1200),
                 buckets=100,

@@ -504,8 +504,7 @@ class DojoDatasets:
 
         def recorded(stream):
             return (
-                Telemetry.charger_id == stream.charger_id,
-                Telemetry.type == stream.key,
+                Telemetry.reading_id == stream.reading_id,
                 *window,
             )
 

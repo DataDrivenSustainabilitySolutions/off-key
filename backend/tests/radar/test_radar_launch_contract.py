@@ -27,9 +27,9 @@ from tests.support.pipelines import minimal_static_execution
 
 MODULE = "off_key_tactic_middleware.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
-    "static": "57def2415e9767de1f81351826888b084985eb2349bf73452a03e53efa77c172",
+    "static": "a825280cf3c96b2ed3240c47daa091e5666f5f187c618bc303c83205a8da20a3",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "219bc914bcafff4ccc75c412047d2a4c52eab784f59bd14452f1762fa24ed343",
+    "adaptive": "1e3dbd76dd7719387db7de51c2b9b5c163dd6646c93c465ffe5c01d5fa420669",
     "pipeline": "5c2a11744038189edc5f636e1bbeffe26931a9b6be4f7eec386bdfd24eb35739",
 }
 

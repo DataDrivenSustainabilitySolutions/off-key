@@ -39,7 +39,7 @@ MINUTE = Rollup(
     width_ms=60_000,
     source="telemetry",
     definition=f"""
-        SELECT charger_id, type,
+        SELECT reading_id,
                time_bucket(INTERVAL '1 minute', timestamp) AS bucket,
                min(value) AS minimum, max(value) AS maximum,
                sum(value) AS total, count(value) AS samples,
@@ -50,7 +50,7 @@ MINUTE = Rollup(
                max(ARRAY[value, -{SECONDS}]) AS high_pair
         FROM telemetry
         WHERE value IS NOT NULL
-        GROUP BY charger_id, type, time_bucket(INTERVAL '1 minute', timestamp)
+        GROUP BY reading_id, time_bucket(INTERVAL '1 minute', timestamp)
     """,
     schedule="1 minute",
     end_offset="1 minute",
@@ -60,7 +60,7 @@ HOUR = Rollup(
     width_ms=3_600_000,
     source="telemetry_1m",
     definition="""
-        SELECT charger_id, type,
+        SELECT reading_id,
                time_bucket(INTERVAL '1 hour', bucket) AS bucket,
                min(minimum) AS minimum, max(maximum) AS maximum,
                sum(total) AS total, sum(samples) AS samples,
@@ -68,7 +68,7 @@ HOUR = Rollup(
                min(first_pair) AS first_pair, max(last_pair) AS last_pair,
                min(low_pair) AS low_pair, max(high_pair) AS high_pair
         FROM telemetry_1m
-        GROUP BY charger_id, type, time_bucket(INTERVAL '1 hour', bucket)
+        GROUP BY reading_id, time_bucket(INTERVAL '1 hour', bucket)
     """,
     schedule="1 hour",
     end_offset="1 hour",

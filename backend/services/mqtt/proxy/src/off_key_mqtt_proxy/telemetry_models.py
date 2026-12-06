@@ -41,20 +41,16 @@ class WriteStatus(Enum):
 
 @dataclass(frozen=True, slots=True)
 class TelemetryRecord:
-    charger_id: str
+    reading_id: str
     timestamp: datetime
     value: float | None
-    telemetry_type: str
     created: datetime
-    data_source: str = "mqtt"
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "charger_id": self.charger_id,
+            "reading_id": self.reading_id,
             "timestamp": self.timestamp,
             "value": self.value,
-            "type": self.telemetry_type,
-            "data_source": self.data_source,
             "created": self.created,
         }
 
@@ -73,5 +69,5 @@ class WriteBatch:
     def size(self) -> int:
         return len(self.records)
 
-    def get_charger_ids(self) -> set[str]:
-        return {record.charger_id for record in self.records}
+    def reading_ids(self) -> set[str]:
+        return {record.reading_id for record in self.records}

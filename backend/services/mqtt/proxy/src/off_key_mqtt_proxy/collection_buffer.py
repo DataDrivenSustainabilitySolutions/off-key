@@ -27,20 +27,10 @@ class Observation:
     def telemetry_record(self) -> TelemetryRecord:
         """The numeric telemetry row for this observation, without re-parsing."""
         return TelemetryRecord(
-            charger_id=self.stream.charger_id,
+            reading_id=self.stream.reading_id,
             timestamp=self.received_at,
             value=float(self.value),
-            telemetry_type=self.stream.key,
             created=datetime.now(UTC),
-        )
-
-    def message(self) -> MQTTMessage:
-        return MQTTMessage(
-            topic=self.stream.accepted_topic,
-            payload={"value": self.value, "timestamp": self.received_at.isoformat()},
-            timestamp=self.received_at,
-            qos=0,
-            retain=False,
         )
 
 

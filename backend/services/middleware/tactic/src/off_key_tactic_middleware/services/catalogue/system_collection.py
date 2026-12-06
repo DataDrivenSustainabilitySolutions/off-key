@@ -7,7 +7,7 @@ from uuid import uuid4
 from off_key_core.db.collection import lock_collection_configuration
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.maintenance import require_application_writes
-from off_key_core.db.models import Charger, CollectionBinding, MonitoringService
+from off_key_core.db.models import MonitoringService
 from off_key_core.db.pipeline_claims import monitor_claim_condition, pending_activations
 from off_key_core.db.system import SystemCollectionConfiguration, SystemConfiguration
 from off_key_core.schemas.collection_policy import CollectionPolicy
@@ -307,49 +307,4 @@ class SystemCollectionService:
             row.revision += 1
             row.ingress_status = {}
             row.collection_status = {}
-        devices = {item.id: item.label for item in definition.document.devices}
-        connections = {item.id: item.label for item in definition.document.connections}
-        identities = {binding.entity_id for binding in definition.bindings.values()}
-        existing = {
-            item.charger_id: item
-            for item in await self.session.scalars(
-                select(Charger).where(Charger.charger_id.in_(identities))
-            )
-        }
-        bound = set(
-            await self.session.scalars(
-                select(CollectionBinding.charger_id).where(
-                    CollectionBinding.charger_id.in_(identities)
-                )
-            )
-        )
-        new_bindings = []
-        for stream in definition.document.streams:
-            binding = definition.bindings[stream.id]
-            entity = existing.get(binding.entity_id)
-            label = devices.get(stream.device_id) or connections[stream.connection_id]
-            if entity is None:
-                entity = Charger(
-                    charger_id=binding.entity_id,
-                    charger_name=label,
-                    manufacturer_name="",
-                    online=False,
-                    mqtt_connected=False,
-                )
-                self.session.add(entity)
-                existing[binding.entity_id] = entity
-            else:
-                entity.charger_name = label
-            if binding.entity_id not in bound:
-                new_bindings.append(
-                    CollectionBinding(
-                        charger_id=binding.entity_id,
-                        source_id=stream.connection_id,
-                        local_id=binding.entity_id,
-                    )
-                )
-                bound.add(binding.entity_id)
-        await self.session.flush()
-        for binding in new_bindings:
-            self.session.add(binding)
         await self.session.flush()

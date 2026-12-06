@@ -26,7 +26,7 @@ from off_key_core.schemas.system import (
 )
 from off_key_core.schemas.system_collection import SystemCollectionChange
 from off_key_core.utils.collection_rules import CollectionRuleResolver
-from sqlalchemy import func, literal, select, tuple_
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...domain import ConflictError
@@ -255,24 +255,16 @@ class SystemService:
     async def latest_readings(self, bindings):
         if not bindings:
             return {}
-        pairs = {
-            (item["entity_id"], item["telemetry_key"]) for item in bindings.values()
-        }
         states = await self.session.scalars(
             select(CollectionState).where(
-                tuple_(CollectionState.charger_id, CollectionState.sensor_key).in_(
-                    pairs
-                )
+                CollectionState.reading_id.in_(sorted(bindings))
             )
         )
-        by_key = {(item.charger_id, item.sensor_key): item for item in states}
         return {
-            stream_id: {
+            state.reading_id: {
                 "value": state.value,
                 "received_at": state.received_at.isoformat(),
                 "is_snapshot": state.is_snapshot,
             }
-            for stream_id, binding in bindings.items()
-            if (state := by_key.get((binding["entity_id"], binding["telemetry_key"])))
-            is not None
+            for state in states
         }

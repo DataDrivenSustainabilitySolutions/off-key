@@ -98,21 +98,17 @@ def evidence(sequence_number: int, **overrides):
 
 
 @pytest.mark.asyncio
-async def test_measurements_resolve_the_reading_to_its_recorded_identity():
+async def test_measurements_are_read_by_catalogue_reading_id():
     data = service()
 
     await data.measurements("pressure", limit=10, paginated=False)
     await data.measurement_buckets("outside", start=None, end=None, buckets=60)
 
     data._telemetry.get_telemetry_data.assert_awaited_once_with(
-        charger_id=PUMP, telemetry_type="key-pressure", limit=10, paginated=False
+        reading_id="pressure", limit=10, paginated=False
     )
     data._telemetry.get_telemetry_range.assert_awaited_once_with(
-        charger_id=BROKER,
-        telemetry_type="key-outside",
-        start=None,
-        end=None,
-        buckets=60,
+        reading_id="outside", start=None, end=None, buckets=60
     )
 
 
@@ -137,11 +133,12 @@ def test_device_readings_are_the_catalogue_readings_of_that_device():
 
 
 @pytest.mark.asyncio
-async def test_devices_report_whether_their_entity_is_sending(monkeypatch):
+async def test_devices_report_whether_their_readings_are_sending(monkeypatch):
     session = AsyncMock()
     result = MagicMock()
-    result.scalars.return_value.all.return_value = [
-        SimpleNamespace(charger_id=PUMP, online=True, last_seen="2026-11-06T11:59:00")
+    result.tuples.return_value.all.return_value = [
+        ("flow", datetime(2026, 11, 6, 11, 58, tzinfo=UTC)),
+        ("pressure", datetime(2026, 11, 6, 11, 59, tzinfo=UTC)),
     ]
     session.execute.return_value = result
     data = service(session)
@@ -183,7 +180,7 @@ async def test_devices_report_whether_their_entity_is_sending(monkeypatch):
             "parent_id": None,
             "reading_ids": ["flow", "pressure"],
             "online": True,
-            "last_seen": "2026-11-06T11:59:00",
+            "last_seen": "2026-11-06T11:59:00+00:00",
         },
         {
             "id": "idle",

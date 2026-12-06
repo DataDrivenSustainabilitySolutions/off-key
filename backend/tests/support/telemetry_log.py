@@ -10,8 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 _APPEND = text(
-    "INSERT INTO telemetry (charger_id, timestamp, value, type, data_source)"
-    " VALUES (:charger, :timestamp, :value, :key, 'mqtt')"
+    "INSERT INTO telemetry (reading_id, timestamp, value)"
+    " VALUES (:reading, :timestamp, :value)"
     " ON CONFLICT DO NOTHING"
 )
 
@@ -40,18 +40,19 @@ async def telemetry_log(disposable_database, monkeypatch):
 async def log_readings(
     sessions, readings: list[tuple[str, float | None, datetime]]
 ) -> None:
-    """Append ``(topic, value, received_at)`` rows in one collector batch."""
+    """Append ``(topic, value, received_at)`` rows in one collector batch.
+
+    Form pipelines name each reading after its accepted topic.
+    """
     async with sessions() as session:
         await session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
         )
         for topic, value, received_at in readings:
-            _, charger, key = topic.split("/", 2)
             await session.execute(
                 _APPEND,
                 {
-                    "charger": charger,
-                    "key": key,
+                    "reading": topic,
                     "value": value,
                     "timestamp": received_at,
                 },

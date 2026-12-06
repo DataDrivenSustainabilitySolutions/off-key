@@ -62,26 +62,20 @@ def stored(disposable_database) -> list[tuple[datetime, float]]:
             insert(Telemetry),
             [
                 {
-                    "charger_id": "rollup",
-                    "type": "power",
+                    "reading_id": "rollup",
                     "timestamp": time,
                     "value": value,
-                    "data_source": "test",
                 }
                 for time, value in points
             ]
             + [
                 {
-                    "charger_id": "rollup",
-                    "type": "power",
-                    "data_source": "test",
+                    "reading_id": "rollup",
                     "timestamp": BASE + timedelta(hours=5, seconds=3),
                     "value": None,
                 },
                 {
-                    "charger_id": "rollup",
-                    "type": "other",
-                    "data_source": "test",
+                    "reading_id": "other",
                     "timestamp": BASE + timedelta(hours=5),
                     "value": 1e9,
                 },
@@ -114,8 +108,7 @@ async def history_of(disposable_database, **options):
         async with AsyncSession(engine) as session:
             return await read_history(
                 session,
-                charger_id="rollup",
-                telemetry_type="power",
+                reading_id="rollup",
                 start=START,
                 end=END,
                 window_ms=None,
@@ -192,8 +185,7 @@ async def test_a_history_read_is_cancelled_once_it_runs_long(disposable_database
         async with AsyncSession(engine) as session:
             await read_history(
                 session,
-                charger_id="rollup",
-                telemetry_type="power",
+                reading_id="rollup",
                 start=START,
                 end=END,
                 buckets=100,
@@ -218,11 +210,9 @@ async def test_a_partly_filled_rollup_still_answers_every_reading(
             insert(Telemetry),
             [
                 {
-                    "charger_id": "rollup",
-                    "type": "power",
+                    "reading_id": "rollup",
                     "timestamp": time,
                     "value": value,
-                    "data_source": "test",
                 }
                 for time, value in points
             ],

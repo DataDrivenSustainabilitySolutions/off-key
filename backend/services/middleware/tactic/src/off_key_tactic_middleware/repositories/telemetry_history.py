@@ -130,7 +130,7 @@ def _sourced_query(
             f"""
             SELECT {_RAW_COLUMNS if raw else _ROLLUP_COLUMNS}
             FROM {source}
-            WHERE charger_id = :charger_id AND type = :telemetry_type
+            WHERE reading_id = :reading_id
               {"AND value IS NOT NULL" if raw else ""}
               AND {at} >= :low{index} AND {at} {upper} :high{index}
             """
@@ -153,8 +153,7 @@ def _sourced_query(
 async def _grouped(
     session: AsyncSession,
     *,
-    charger_id: str,
-    telemetry_type: str,
+    reading_id: str,
     start: datetime,
     end: datetime,
     interval_ms: int,
@@ -168,8 +167,7 @@ async def _grouped(
             statement,
             {
                 **params,
-                "charger_id": charger_id,
-                "telemetry_type": telemetry_type,
+                "reading_id": reading_id,
                 "width": timedelta(milliseconds=interval_ms),
                 "epoch": EPOCH,
             },
@@ -180,8 +178,7 @@ async def _grouped(
 async def read_history(
     session: AsyncSession,
     *,
-    charger_id: str,
-    telemetry_type: str,
+    reading_id: str,
     start: datetime,
     end: datetime,
     buckets: int,
@@ -195,7 +192,7 @@ async def read_history(
         (end - start).total_seconds() * 1000, buckets, window_ms
     )
     width = timedelta(milliseconds=interval_ms)
-    query = {"charger_id": charger_id, "telemetry_type": telemetry_type}
+    query = {"reading_id": reading_id}
     summaries = await _grouped(
         session,
         **query,
@@ -216,8 +213,7 @@ async def read_history(
         extent=(first.isoformat(), last.isoformat()),
     )
     conditions = (
-        Telemetry.charger_id == charger_id,
-        Telemetry.type == telemetry_type,
+        Telemetry.reading_id == reading_id,
         Telemetry.value.is_not(None),
         Telemetry.timestamp >= start,
         Telemetry.timestamp <= end,

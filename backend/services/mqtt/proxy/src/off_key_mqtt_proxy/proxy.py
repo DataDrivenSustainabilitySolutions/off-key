@@ -14,7 +14,7 @@ from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_engine, get_async_session_local
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.locks import COLLECTION_PROXY_LOCK
-from off_key_core.db.models import Charger, CollectionState
+from off_key_core.db.models import CollectionState
 from off_key_core.db.system import SystemCollectionConfiguration
 from off_key_core.db.worker_ownership import WorkerOwnership
 from off_key_core.schemas.collection_status import (
@@ -28,7 +28,7 @@ from off_key_core.schemas.collection_status import (
     is_applied,
 )
 from off_key_core.schemas.system_collection import runtime_fingerprint
-from sqlalchemy import case, delete, text, update
+from sqlalchemy import delete, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from .client.facade import MQTTClient
@@ -199,23 +199,15 @@ class MQTTProxyService:
 
     async def _emit_observations(self, session, observations) -> None:
         states = {}
-        live_seen = {}
         for observation in observations:
-            if not observation.snapshot:
-                charger_id = observation.stream.charger_id
-                live_seen[charger_id] = max(
-                    live_seen.get(charger_id, observation.received_at),
-                    observation.received_at,
-                )
             if observation.stream.value_type == "number" and not observation.snapshot:
                 # The bounded writer applies backpressure; detectors read the log.
                 async with asyncio.timeout(self.config.graceful_shutdown_timeout):
                     await self.database_writer.write_record(
                         observation.telemetry_record()
                     )
-            states[(observation.stream.charger_id, observation.stream.key)] = {
-                "charger_id": observation.stream.charger_id,
-                "sensor_key": observation.stream.key,
+            states[observation.stream.reading_id] = {
+                "reading_id": observation.stream.reading_id,
                 "value": observation.value,
                 "received_at": observation.received_at,
                 "is_snapshot": observation.snapshot,
@@ -223,7 +215,7 @@ class MQTTProxyService:
         if states:
             statement = insert(CollectionState).values(list(states.values()))
             statement = statement.on_conflict_do_update(
-                index_elements=["charger_id", "sensor_key"],
+                index_elements=["reading_id"],
                 set_={
                     key: getattr(statement.excluded, key)
                     for key in ("value", "received_at", "is_snapshot")
@@ -231,30 +223,6 @@ class MQTTProxyService:
                 where=statement.excluded.received_at >= CollectionState.received_at,
             )
             await session.execute(statement)
-            if live_seen:
-                # State-only observations establish contact too. Retained
-                # snapshots and older observations must not refresh liveness.
-                timestamp = case(live_seen, value=Charger.charger_id)
-                await session.execute(
-                    update(Charger)
-                    .where(
-                        Charger.charger_id.in_(live_seen),
-                        Charger.mqtt_last_message.is_(None)
-                        | (Charger.mqtt_last_message <= timestamp),
-                    )
-                    .values(
-                        online=True,
-                        mqtt_connected=True,
-                        mqtt_last_message=timestamp,
-                        last_seen=case(
-                            {
-                                key: value.isoformat()
-                                for key, value in live_seen.items()
-                            },
-                            value=Charger.charger_id,
-                        ),
-                    )
-                )
 
     async def _collect(self) -> None:
         if not self.config.enabled:

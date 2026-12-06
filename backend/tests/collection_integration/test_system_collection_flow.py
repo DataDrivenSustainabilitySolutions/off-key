@@ -286,8 +286,8 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             await publish(25 + value)
             await asyncio.sleep(0.25)
         await until(lambda: has_rows(rows))
-        charger_id, kind, value = (await recorded())[-1]
-        assert charger_id and kind
+        reading_id, value = (await recorded())[-1]
+        assert reading_id
         assert isinstance(value, float)
         assert await rows() <= 3
         async with sessions() as session:
@@ -312,11 +312,10 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             )
             assert snapshot.runtime.bindings["voltage"]["policy"]["mode"] == "off"
             assert snapshot.runtime.bindings["voltage"]["policy_origin"]["needs_review"]
-            voltage_key = snapshot.runtime.bindings["voltage"]["telemetry_key"]
         await until(lambda: collection_applied(sessions, ingress))
         await publish(31)
         await asyncio.sleep(1.2)
-        assert all(kind != voltage_key for _, kind, _ in await recorded())
+        assert all(reading != "voltage" for reading, _ in await recorded())
         async with sessions.begin() as session:
             snapshot = await SystemService(session).read()
             await SystemService(session).apply_collection(
@@ -340,7 +339,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         await until(lambda: collection_applied(sessions, ingress))
         await publish(32)
 
-        await until(lambda: voltage_recorded(sessions, voltage_key, recorded))
+        await until(lambda: voltage_recorded(sessions, recorded))
         await policy(["voltage"], "off")
         await until(lambda: collection_applied(sessions, ingress))
         # Browser is closed; the selected collector remains active.
@@ -366,14 +365,10 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             await asyncio.sleep(0.3)
         assert await rows() == before
         # Unselected fields sharing the same topic never become detector inputs.
-        assert all(
-            kind
-            in {
-                saved.runtime.bindings["temperature"]["telemetry_key"],
-                saved.runtime.bindings["voltage"]["telemetry_key"],
-            }
-            for _, kind, _ in await recorded()
-        )
+        assert {reading for reading, _ in await recorded()} <= {
+            "temperature",
+            "voltage",
+        }
     finally:
         await viewer.close()
         await ingress.stop()
@@ -384,22 +379,18 @@ async def recorded_log(sessions):
     """Detectors read the stored telemetry log, so it is their view of the data."""
     async with sessions() as session:
         result = await session.execute(
-            select(Telemetry.charger_id, Telemetry.type, Telemetry.value).order_by(
-                Telemetry.log_seq
-            )
+            select(Telemetry.reading_id, Telemetry.value).order_by(Telemetry.log_seq)
         )
         return [tuple(row) for row in result]
 
 
-async def voltage_recorded(sessions, voltage_key, recorded):
+async def voltage_recorded(sessions, recorded):
     async with sessions() as session:
-        state = await session.scalar(
-            select(CollectionState).where(CollectionState.sensor_key == voltage_key)
-        )
+        state = await session.get(CollectionState, "voltage")
         return (
             state is not None
             and state.value == 230
-            and any(kind == voltage_key for _, kind, _ in await recorded())
+            and any(reading == "voltage" for reading, _ in await recorded())
         )
 
 

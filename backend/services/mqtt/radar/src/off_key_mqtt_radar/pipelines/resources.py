@@ -3,11 +3,8 @@
 import sys
 from array import array
 from collections import Counter
-from collections.abc import Callable
 from struct import calcsize
-from typing import Any
 
-import numpy as np
 from off_key_core.models.pipeline_calibration import TAIL_FIT_METHODS, calibrator_id
 from off_key_core.models.pipeline_prepare import LANE_COMPONENTS, Kernel
 from off_key_core.models.pipeline_scope import step_scope
@@ -15,6 +12,7 @@ from pydantic import BaseModel
 
 from .plan import ExecutionPlan
 from .sequence import SequenceStep, runnable
+from .steps import STEPS
 
 
 class ResourceEstimate(BaseModel):
@@ -36,88 +34,6 @@ class ResourceEstimate(BaseModel):
         "native workspaces and detector allocations require additional memory. "
         "The worker hard limit remains authoritative."
     )
-
-
-def _adaptive_pca_allocations(
-    samples: int, width: int, components: int
-) -> tuple[int, int]:
-    """Model Aberrant's owning row arrays, transactional lists and reduced SVD.
-
-    The transaction retains the previous window while initialization creates a
-    new shallow list. The lists share their row arrays, so row data is counted
-    once. Both pointer capacities include CPython's list overallocation margin.
-    Array headers are measured in this target worker's NumPy/Python runtime.
-    """
-    rank = min(samples, width)
-    row_values = samples * width
-    # Initialization retains the rows, materializes a dense matrix and computes
-    # reduced U/S/Vt. Normalizing S and publishing eigenvalues create new arrays;
-    # the projected basis keeps the entire Vt allocation alive through views.
-    initialization_values = (
-        row_values + samples * width + samples * rank + 2 * rank + rank * width
-    ) + components
-    # Online updates can retain old/new bases and expand by one component. This
-    # includes the explicit covariance/eigenvector matrices and working vectors;
-    # LAPACK's implementation-specific native workspace remains additional.
-    expanded = components + 1
-    online_values = (
-        3 * width * expanded + 4 * expanded * expanded + 3 * width + 8 * expanded
-    )
-    numeric = max(initialization_values, online_values) * np.dtype(float).itemsize
-    list_capacity = samples + (samples + 7) // 8 + 6
-    lists = 2 * (sys.getsizeof([]) + list_capacity * calcsize("P"))
-    vector_header = sys.getsizeof(np.empty(0))
-    matrix_header = sys.getsizeof(np.empty((0, 0)))
-    # The small fixed allowance covers replaced states, decomposition results
-    # and NumPy views in addition to the warm_up independently owned row arrays.
-    containers = lists + samples * vector_header + 10 * (vector_header + matrix_header)
-    return numeric, containers
-
-
-def _dense_projection(_node, width: int, outputs: int) -> tuple[int, int]:
-    return width * outputs * 8, 0
-
-
-def _rolling_windows(node, width: int, _outputs: int) -> tuple[int, int]:
-    """Aberrant keeps one tuple of Python floats per feature and window.
-
-    A learning transaction keeps the previous tuple while the next one and its
-    sorted copy exist, so three pointer arrays per feature can be alive.
-    """
-    window = node.params["window_size"]
-    floats = width * window * sys.getsizeof(0.0)
-    pointers = width * 3 * (sys.getsizeof(()) + window * calcsize("P"))
-    return floats, pointers
-
-
-def _least_squares(_node, width: int, _outputs: int) -> tuple[int, int]:
-    """At most a weight and a centre per feature the step uses."""
-    return 2 * width * 8, 0
-
-
-def _recursive_least_squares(_node, width: int, _outputs: int) -> tuple[int, int]:
-    """The covariance of the coefficients, a square matrix of doubles.
-
-    The fit holds one coefficient per feature the target is expected from and
-    a constant, as many as the features the step uses. An update builds the
-    next covariance from a handful of matrices of that size while the learning
-    transaction holds a copy of the fit, so up to eight are alive at once.
-    """
-    return 8 * width * width * 8, 0
-
-
-# Learned state as (numeric bytes, retained container bytes) per component.
-STATE_ESTIMATORS: dict[str, Callable[[Any, int, int], tuple[int, int]]] = {
-    "adaptive.uncentered_pca": lambda node, width, outputs: _adaptive_pca_allocations(
-        node.params["warm_up"], width, outputs
-    ),
-    "static.pca": _dense_projection,
-    "static.random_projection": _dense_projection,
-    "adaptive.random_projection": _dense_projection,
-    "adaptive.robust_scaler": _rolling_windows,
-    "static.expected_value": _least_squares,
-    "adaptive.expected_value": _recursive_least_squares,
-}
 
 
 def _prepare_state(plan: ExecutionPlan) -> int:
@@ -247,7 +163,8 @@ def estimate_resources(plan: ExecutionPlan, memory_limit_mb: int) -> ResourceEst
     for node in plan.learned_nodes:
         alive[node.id] = len(plan.names(node.id))
         peak = max(peak, sum(alive.values()))
-        estimate = STATE_ESTIMATORS.get(node.component)
+        step = STEPS.get(node.component)
+        estimate = None if step is None else step.state
         if estimate is not None:
             # A scoped step holds state only for the features it uses.
             scope = step_scope(

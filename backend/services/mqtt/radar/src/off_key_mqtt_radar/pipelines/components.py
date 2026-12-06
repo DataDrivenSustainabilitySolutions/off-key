@@ -1,70 +1,13 @@
-"""Runtime constructors for every pipeline component core's catalog offers.
+"""Adapters that fit Aberrant's learned steps into a compiled pipeline graph."""
 
-Core decides which components a strategy allows; this registry says how the
-static batch graph and the adaptive streaming graph build each one.
-tests/test_pipeline_runtime_registry.py keeps the two in step.
-"""
-
-from collections.abc import Callable
 from contextlib import contextmanager
-from typing import Any
 
 from aberrant.transform import (
-    IncrementalPCA,
     Passthrough,
-    RandomProjection,
-    Rename,
-    RollingRobustScaler,
-    Select,
 )
-from aberrant.transform import MinMaxScaler as OnlineMinMaxScaler
-from aberrant.transform import StandardScaler as OnlineStandardScaler
 from off_key_core.models.pipeline_scope import (
     StepScope,
-    is_scoped,
-    split_scope,
-    step_scope,
 )
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
-from sklearn.random_projection import SparseRandomProjection
-
-from .expected import ExpectedValue, OnlineExpectedValue
-from .plan import ExecutionPlan
-
-# Column operations BatchFeatureGraph applies inline, without a fitted object.
-BATCH_PASSTHROUGH = frozenset(
-    {"features.select", "features.rename", "features.passthrough", "features.merge"}
-)
-
-
-def _seeded(constructor: Callable[..., Any]) -> Callable[[dict], Any]:
-    def build(params: dict) -> Any:
-        params = dict(params)
-        seed = params.pop("seed", None)
-        return constructor(random_state=seed, **params)
-
-    return build
-
-
-def _min_max_scaler(params: dict) -> MinMaxScaler:
-    # Normalized params carry feature_range as a JSON list; scikit-learn wants a tuple.
-    params = dict(params)
-    if "feature_range" in params:
-        params["feature_range"] = tuple(params["feature_range"])
-    return MinMaxScaler(**params)
-
-
-BATCH_BUILDERS: dict[str, Callable[[dict], Any]] = {
-    "static.standard_scaler": lambda params: StandardScaler(**params),
-    "static.min_max_scaler": _min_max_scaler,
-    # Median and interquartile range; a zero range divides by 1, as online.
-    "static.robust_scaler": lambda params: RobustScaler(**params),
-    "static.pca": _seeded(PCA),
-    "static.random_projection": _seeded(SparseRandomProjection),
-    # Its settings name features, which the scope hands over target first.
-    "static.expected_value": lambda _params: ExpectedValue(),
-}
 
 
 class Prepared(Passthrough):
@@ -159,81 +102,8 @@ class ScopedStep:
             yield
 
 
-OnlineBuilder = Callable[[ExecutionPlan, Any, list[str], dict], Any]
-
-
-def _projection(constructor: Callable[..., Any]) -> OnlineBuilder:
-    def build(plan: ExecutionPlan, node, parents: list[str], params: dict) -> Any:
-        scope = step_scope(node.component, node.params, plan.names(parents[0]))
-        # The components are the step's last output names, after any kept features.
-        components = plan.names(node.id)[len(scope.output_names()) :]
-        return NamedProjection(
-            constructor(features=list(scope.selected), **params), components
-        )
-
-    return build
-
-
-def _expected_value(plan: ExecutionPlan, node, parents: list[str], params: dict) -> Any:
-    scope = step_scope(node.component, node.params, plan.names(parents[0]))
-    # The scope lists the target first, then the features it is expected from.
-    return OnlineExpectedValue(
-        scope.selected[0],
-        scope.added[0],
-        len(scope.selected) - 1,
-        params["forgetting"],
-    )
-
-
-# features.merge is a MergeNode in the adaptive graph, not a transformer.
-ONLINE_BUILDERS: dict[str, OnlineBuilder] = {
-    "features.select": lambda _plan, _node, _parents, params: Select(**params),
-    "features.rename": lambda _plan, _node, _parents, params: Rename(**params),
-    "features.passthrough": lambda _plan, _node, _parents, _params: Passthrough(),
-    "adaptive.standard_scaler": lambda _plan, _node, _parents, params: (
-        OnlineStandardScaler(**params)
-    ),
-    "adaptive.min_max_scaler": lambda _plan, _node, _parents, params: (
-        OnlineMinMaxScaler(**params)
-    ),
-    "adaptive.robust_scaler": lambda _plan, _node, _parents, params: (
-        RollingRobustScaler(**params)
-    ),
-    "adaptive.uncentered_pca": _projection(IncrementalPCA),
-    "adaptive.random_projection": _projection(RandomProjection),
-    "adaptive.expected_value": _expected_value,
-}
-
-
-def batch_component(node) -> Any:
-    try:
-        build = BATCH_BUILDERS[node.component]
-    except KeyError:
-        raise ValueError(f"Unsupported static component: {node.component}") from None
-    return build(split_scope(dict(node.params))[1])
-
-
-def online_component(plan: ExecutionPlan, node, parents: list[str]) -> Any:
-    try:
-        build = ONLINE_BUILDERS[node.component]
-    except KeyError:
-        raise ValueError(f"Unsupported adaptive component: {node.component}") from None
-    transformer = build(plan, node, parents, split_scope(dict(node.params))[1])
-    # Unscoped steps keep their plain runtime shape, also in checkpoints.
-    if not is_scoped(node.component, node.params):
-        return transformer
-    return ScopedStep(
-        transformer, step_scope(node.component, node.params, plan.names(parents[0]))
-    )
-
-
 __all__ = [
-    "BATCH_BUILDERS",
-    "BATCH_PASSTHROUGH",
-    "ONLINE_BUILDERS",
     "NamedProjection",
     "Prepared",
     "ScopedStep",
-    "batch_component",
-    "online_component",
 ]

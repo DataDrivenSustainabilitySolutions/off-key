@@ -6,8 +6,9 @@ from aberrant.base import ModelProtocol
 from aberrant.catalog import DetectorConfig, ModelCapabilities
 from aberrant.compose import INPUT, GraphNode, GraphPipeline, MergeNode
 
-from .components import Prepared, online_component
+from .components import Prepared
 from .plan import ExecutionPlan
+from .steps import online_component
 
 
 class ResolvedDetector(Protocol):

@@ -348,9 +348,9 @@ async def test_merged_points_interleave_series_in_time_order(dojo_engine):
     points = [item async for item in merged_points(engine, series, batch=2)]
     assert len(points) == 21
     assert points[:3] == [
-        ("t0", START.timestamp(), wave(0, 0)),
-        ("t1", START.timestamp(), wave(0, 1)),
-        ("t2", START.timestamp(), wave(0, 2)),
+        ("series-0", START.timestamp(), wave(0, 0)),
+        ("series-1", START.timestamp(), wave(0, 1)),
+        ("series-2", START.timestamp(), wave(0, 2)),
     ]
     assert [stamp for _, stamp, _ in points] == sorted(stamp for _, stamp, _ in points)
 

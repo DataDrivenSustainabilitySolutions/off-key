@@ -19,12 +19,12 @@ from off_key_core.models.pipelines import (
 from off_key_mqtt_radar import database as radar_database
 from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
 from off_key_mqtt_radar.admission import (
-    RadarAdmissionSettings,
     require_monitor_admission,
 )
 from off_key_mqtt_radar.config.config import (
     AnomalyDetectionConfig,
-    clear_radar_settings_cache,
+    RadarConfig,
+    use_radar_config,
 )
 from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
 from off_key_mqtt_radar.execution_errors import FatalExecutionError
@@ -42,7 +42,7 @@ SERVICE_ID = "pipeline-integration-service"
 
 @asynccontextmanager
 async def pipeline_environment(disposable_database, monkeypatch):
-    """Bind real dependencies through the same environment contract as Swarm."""
+    """Bind real dependencies; the monitor runs the configuration its launch gives."""
     execution = adaptive_pipeline_config().pipeline.model_copy(deep=True)
     for binding in execution.bindings:
         binding.input_key = binding.slot_id
@@ -93,38 +93,26 @@ async def pipeline_environment(disposable_database, monkeypatch):
                 status="running",
             )
         )
-    for name in (
-        "RADAR_CONFIG_FILE",
-        "RADAR_MONITORING_CONFIG",
-        "RADAR_MONITORING_STRATEGY",
-        "RADAR_MODEL_TYPE",
-        "RADAR_MODEL_PARAMS",
-        "RADAR_STATIC_BASELINE_CONFIG",
-        "RADAR_ADAPTIVE_STREAM_CONFIG",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    settings = {
+    for key, value in {
         "ENVIRONMENT": "development",
-        "SERVICE_ID": SERVICE_ID,
-        "RADAR_LIFECYCLE_VERSION": "1",
-        "RADAR_PIPELINE_CONFIG": execution.model_dump_json(),
-        "RADAR_SUBSCRIPTION_TOPICS": ",".join(
-            item.accepted_topic for item in execution.bindings
-        ),
-        "RADAR_SENSOR_KEY_STRATEGY": "full_hierarchy",
         "RADAR_DATABASE_URL": disposable_database.url.set(
             drivername="postgresql+asyncpg"
         ).render_as_string(hide_password=False),
-        "RADAR_DB_WRITE_ENABLED": "true",
         "RADAR_CHECKPOINT_SECRET": "disposable-pipeline-checkpoint-key",
-        "RADAR_CHECKPOINT_INTERVAL": "1",
-        "RADAR_HEALTH_CHECK_INTERVAL": "5",
-        "RADAR_LOG_POLL_SECONDS": "0.01",
-    }
-    for key, value in settings.items():
+    }.items():
         monkeypatch.setenv(key, value)
-    clear_radar_settings_cache()
     clear_radar_runtime_settings_cache()
+    # What the pool's child reads from its launch; one checkpoint per observation.
+    use_radar_config(
+        RadarConfig(
+            service_id=SERVICE_ID,
+            lifecycle_version=1,
+            pipeline=execution,
+            checkpoint_interval=1,
+            health_check_interval=5,
+            log_poll_seconds=0.01,
+        )
+    )
     monkeypatch.setattr(radar_database, "_radar_async_session_factory", None)
     sessions = radar_database.get_radar_async_session_factory()
     try:
@@ -132,7 +120,7 @@ async def pipeline_environment(disposable_database, monkeypatch):
         yield execution, sessions, sessions
     finally:
         await sessions.kw["bind"].dispose()
-        clear_radar_settings_cache()
+        use_radar_config(None)
         clear_radar_runtime_settings_cache()
 
 
@@ -348,9 +336,8 @@ async def test_mutating_model_failure_preserves_checkpoint_and_fences_restart(
         assert failed_status["coverage"]["has_gaps"]
         with pytest.raises(RuntimeError, match="running monitor intent"):
             await require_monitor_admission(
-                settings=RadarAdmissionSettings(
-                    SERVICE_ID=SERVICE_ID, RADAR_LIFECYCLE_VERSION=1
-                ),
+                SERVICE_ID,
+                1,
                 session_factory=sessions,
             )
         restart = RadarService()
@@ -426,8 +413,7 @@ async def test_fatal_failure_retries_durable_fence_without_processing_or_checkpo
         assert status == "failed"
         with pytest.raises(RuntimeError, match="running monitor intent"):
             await require_monitor_admission(
-                settings=RadarAdmissionSettings(
-                    SERVICE_ID=SERVICE_ID, RADAR_LIFECYCLE_VERSION=1
-                ),
+                SERVICE_ID,
+                1,
                 session_factory=sessions,
             )

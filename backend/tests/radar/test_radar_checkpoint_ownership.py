@@ -2,7 +2,6 @@
 
 import asyncio
 from contextlib import suppress
-from types import SimpleNamespace
 
 import pytest
 from off_key_core.db.migrate import apply_migrations
@@ -27,7 +26,10 @@ pytestmark = pytest.mark.radar_integration
 
 def config():
     return form_radar_config(
-        tiny_adaptive_monitoring(), ["telemetry/entity/x"], RadarConfig
+        tiny_adaptive_monitoring(),
+        ["telemetry/entity/x"],
+        RadarConfig,
+        service_id="overlap-monitor",
     )
 
 
@@ -48,7 +50,6 @@ async def store(disposable_database, monkeypatch):
                 mqtt_topic=["telemetry/entity/x"],
             )
         )
-    monkeypatch.setenv("SERVICE_ID", "overlap-monitor")
     clear_radar_runtime_settings_cache()
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg"),
@@ -303,8 +304,8 @@ async def test_detected_ownership_loss_stops_worker_before_model_advancement(
         await writer.commit_checkpoint(snapshot(codec, detector))
     settings = config().model_copy(update={"health_check_interval": 0.1})
     monkeypatch.setattr(
-        "off_key_mqtt_radar.service.get_radar_settings",
-        lambda: SimpleNamespace(config=settings),
+        "off_key_mqtt_radar.service.get_radar_config",
+        lambda: settings,
     )
     worker = RadarService()
     worker._checkpoint_codec = codec

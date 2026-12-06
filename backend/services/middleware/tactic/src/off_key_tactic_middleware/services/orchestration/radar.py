@@ -38,10 +38,7 @@ from ...domain import ForbiddenError, ValidationError
 from ..pipelines import history
 from .ended_monitors import EndedData, EndedMonitors
 from .monitor_intent import mark_deleting, purge_service_rows, retire_workload
-from .radar_environment import (
-    build_radar_config_fingerprint,
-    build_radar_environment,
-)
+from .radar_launch import build_monitor_launch
 from .radar_lifecycle import RadarLifecycleController
 from .radar_queries import RadarServiceQueries, find_service
 from .radar_status import (
@@ -115,13 +112,13 @@ class RadarOrchestrationService:
             activation_id=activation_id,
         )
         db_service_id = execution_service_id or str(uuid.uuid4())
-        env_vars = build_radar_environment(
+        config_fingerprint = build_monitor_launch(
             service_id=db_service_id,
+            lifecycle_version=1,
+            collection_fingerprint=collection_fingerprint,
             config=config,
             validate_params=True,
-        )
-        env_vars["RADAR_COLLECTION_FINGERPRINT"] = collection_fingerprint
-        config_fingerprint = build_radar_config_fingerprint(env_vars)
+        ).fingerprint()
 
         # Check if service with this name already exists
         query = select(MonitoringService).where(
@@ -167,7 +164,6 @@ class RadarOrchestrationService:
 
         # Commit desired state and its sensor claim before any external mutation.
         # Even cancellation or a lost pool reply now leaves a recoverable owner.
-        env_vars["RADAR_LIFECYCLE_VERSION"] = "1"
         service_record = MonitoringService(
             id=db_service_id,
             container_id=None,

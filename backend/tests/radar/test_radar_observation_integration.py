@@ -1,7 +1,6 @@
 """Logged readings cannot rewind a monitor."""
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 from off_key_mqtt_radar import service as service_module
@@ -26,16 +25,14 @@ async def test_real_single_sensor_monitor_rejects_a_logged_regression(
         tiny_adaptive_monitoring(),
         [TOPIC],
         RadarConfig,
+        service_id="observation-monitor",
         db_write_enabled=False,
         minimum_hold_seconds=2,
         future_tolerance_seconds=1,
         health_check_interval=0.05,
         log_poll_seconds=0.01,
     )
-    monkeypatch.setattr(
-        service_module, "get_radar_settings", lambda: SimpleNamespace(config=config)
-    )
-    monkeypatch.setenv("SERVICE_ID", "observation-monitor")
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
     clear_radar_runtime_settings_cache()
     monitor = RadarService()
     start = datetime.now(UTC)

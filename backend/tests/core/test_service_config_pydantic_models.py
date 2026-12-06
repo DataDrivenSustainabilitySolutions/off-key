@@ -4,30 +4,25 @@ from off_key_core.schemas.radar import (
     StaticBaselineConfig,
     StaticMartingaleConfig,
 )
+from off_key_core.schemas.radar_launch import MonitorLaunch
 from off_key_mqtt_proxy.config.config import MQTTConfig, MQTTSettings
-from off_key_mqtt_radar.config.config import (
-    RadarConfig,
-    RadarSettings,
-)
+from off_key_mqtt_radar.config.config import RadarConfig, radar_config
 from pydantic import ValidationError
 
-from tests.support.form_pipeline import form_pipeline, form_radar_config
+from tests.support.form_pipeline import form_monitor_launch, form_radar_config
 
 TOPIC = "telemetry/charger-sim-1/sine"
 
 
-def _run(monkeypatch, monitoring):
-    monkeypatch.setenv(
-        "RADAR_PIPELINE_CONFIG", form_pipeline(monitoring, [TOPIC]).model_dump_json()
-    )
+def _run(monitoring=None, **fields) -> RadarConfig:
+    """What a monitor runs from the launch of this form pipeline."""
+    launch = form_monitor_launch(monitoring, [TOPIC], **fields)
+    return radar_config(MonitorLaunch.model_validate_json(launch.model_dump_json()))
 
 
 @pytest.fixture(autouse=True)
 def _isolated_topic_environment(monkeypatch):
     monkeypatch.delenv("MQTT_SOURCE_TOPICS", raising=False)
-    monkeypatch.delenv("RADAR_SUBSCRIPTION_TOPICS", raising=False)
-    monkeypatch.delenv("RADAR_MONITORING_CONFIG", raising=False)
-    _run(monkeypatch, None)
 
 
 def _base_mqtt_config() -> dict:
@@ -112,9 +107,8 @@ def test_anomaly_detection_config_uses_strategy_specific_adaptive_config():
     assert config.monitoring.training_window_size == 1200
 
 
-def test_radar_settings_parse_static_baseline_strategy(monkeypatch):
-    _run(
-        monkeypatch,
+def test_radar_settings_parse_static_baseline_strategy():
+    cfg = _run(
         StaticBaselineConfig.model_validate(
             {
                 "model_type": "pyod_iforest",
@@ -136,8 +130,6 @@ def test_radar_settings_parse_static_baseline_strategy(monkeypatch):
         ),
     )
 
-    cfg = RadarSettings().config
-
     assert cfg.monitoring.strategy == "static_baseline"
     assert cfg.monitoring.model_type == "pyod_iforest"
     assert cfg.monitoring.model_params["n_estimators"] == 128
@@ -149,9 +141,8 @@ def test_radar_settings_parse_static_baseline_strategy(monkeypatch):
     assert cfg.subscription_topics == [TOPIC]
 
 
-def test_radar_settings_parse_adaptive_strategy(monkeypatch):
-    _run(
-        monkeypatch,
+def test_radar_settings_parse_adaptive_strategy():
+    config = _run(
         AdaptiveStreamConfig(
             model_type="aberrant_online_isolation_forest",
             training_window_size=1200,
@@ -159,35 +150,21 @@ def test_radar_settings_parse_adaptive_strategy(monkeypatch):
         ),
     )
 
-    config = RadarSettings().config
     assert config.monitoring.strategy == "adaptive_stream"
     assert config.monitoring.model_type == "aberrant_online_isolation_forest"
     assert config.monitoring.threshold_config.quantile == 1.0
 
 
-def test_radar_settings_reject_monitoring_that_conflicts_with_the_pipeline(
-    monkeypatch,
-):
-    monkeypatch.setenv(
-        "RADAR_MONITORING_CONFIG",
-        StaticBaselineConfig(model_type="pyod_knn").model_dump_json(),
-    )
+def test_a_launch_requires_a_pipeline():
+    launch = form_monitor_launch().model_dump(mode="json")
+    del launch["pipeline"]
 
-    with pytest.raises(ValueError, match="conflicts with pipeline"):
-        _ = RadarSettings().config
+    with pytest.raises(ValidationError, match="pipeline"):
+        MonitorLaunch.model_validate(launch)
 
 
-def test_radar_settings_require_a_pipeline(monkeypatch):
-    monkeypatch.delenv("RADAR_PIPELINE_CONFIG")
-
-    with pytest.raises(ValidationError, match="RADAR_PIPELINE_CONFIG"):
-        RadarSettings()
-
-
-def test_radar_settings_parse_the_hold_timing(monkeypatch):
-    monkeypatch.setenv("RADAR_HOLD_INTERVALS", "4.5")
-    monkeypatch.setenv("RADAR_MINIMUM_HOLD_SECONDS", "12.5")
-    config = RadarSettings().config
+def test_radar_settings_parse_the_hold_timing():
+    config = _run(performance={"hold_intervals": 4.5, "minimum_hold_seconds": 12.5})
     assert (config.hold_intervals, config.minimum_hold_seconds) == (4.5, 12.5)
 
 

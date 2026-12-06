@@ -61,9 +61,9 @@ def test_every_consumer_agrees_on_inference(context, strategy, inference):
     if strategy is None:
         # No detector produces such a result; the projector rejects it.
         with pytest.raises(ValueError, match="no detector context"):
-            ResultProjector()._build_records([result])
+            ResultProjector("monitor")._build_records([result])
     else:
-        (record,), _ = ResultProjector()._build_records([result])
+        (record,), _ = ResultProjector("monitor")._build_records([result])
         assert record["value_type"] == VALUE_TYPES[strategy]
 
 

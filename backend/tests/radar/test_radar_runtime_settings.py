@@ -74,12 +74,10 @@ def test_radar_database_settings_rejects_incomplete_postgres_env(monkeypatch):
 
 def test_radar_checkpoint_settings_expose_secret_bytes(monkeypatch):
     monkeypatch.setenv("RADAR_CHECKPOINT_SECRET", "super-secret")
-    monkeypatch.setenv("SERVICE_ID", " radar-1 ")
 
     settings = get_radar_checkpoint_settings()
 
     assert settings.checkpoint_secret_bytes == b"super-secret"
-    assert settings.SERVICE_ID == "radar-1"
 
 
 def test_radar_checkpoint_settings_reject_empty_secret_in_production(monkeypatch):

@@ -152,6 +152,7 @@ service_environment:
     ENVIRONMENT: "{{ app_environment }}"
     RADAR_POOL_RUNTIME: "{{ mqtt_radar_image }}"
     RADAR_POOL_CAPACITY: "{{ radar_pool_capacity | default(8) }}"
+    FORECAST_API_URL: "{{ forecast_api_url }}"
   dojo-worker:
     <<: [*common, *database]
     ENVIRONMENT: "{{ app_environment }}"

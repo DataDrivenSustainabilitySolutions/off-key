@@ -16,7 +16,6 @@ from off_key_core.schemas.collection_policy import CollectionPolicy
 from off_key_core.schemas.system import SystemChange
 from off_key_core.schemas.system_collection import SystemCollectionChange
 from off_key_mqtt_radar.admission import (
-    RadarAdmissionSettings,
     require_monitor_admission,
 )
 from off_key_tactic_middleware.config.system_live import SystemLiveSettings
@@ -28,9 +27,8 @@ from off_key_tactic_middleware.services.orchestration import (
     radar_workloads,
 )
 from off_key_tactic_middleware.services.orchestration import radar as radar_module
-from off_key_tactic_middleware.services.orchestration.radar_environment import (
-    build_radar_config_fingerprint,
-    build_radar_environment,
+from off_key_tactic_middleware.services.orchestration.radar_launch import (
+    build_monitor_launch,
     build_radar_workload_labels,
 )
 from off_key_tactic_middleware.services.orchestration.radar_lifecycle import (
@@ -40,6 +38,7 @@ from off_key_tactic_middleware.services.orchestration.radar_queries import (
     RadarServiceQueries,
 )
 from off_key_tactic_middleware.services.orchestration.radar_workloads import (
+    MONITOR_MODULE,
     RadarWorkloadManager,
 )
 from off_key_tactic_middleware.services.orchestration.reconciliation import (
@@ -57,14 +56,17 @@ from tests.support.radar_pool import RUNTIME, running_pool
 
 # A runtime no replica runs: its workloads wait for room, as on a full pool.
 ELSEWHERE = "registry/radar:elsewhere"
-# Each child runs the code its row names, so one pool serves every scenario.
-CHILD = "import os, time; exec(os.environ.get('FIXTURE_CODE') or 'time.sleep(120)')"
 # A child that takes two seconds to end after SIGTERM, like RADAR flushing.
-SLOW_STOP = """
+SLOW_STOP = "slow-stop"
+# Each child runs the code of its row's module, so one pool serves every scenario.
+CHILD = {
+    MONITOR_MODULE: "import time; time.sleep(120)",
+    SLOW_STOP: """
 import signal, sys, time
 signal.signal(signal.SIGTERM, lambda *_: (time.sleep(2), sys.exit(0)))
 time.sleep(120)
-"""
+""",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -109,11 +111,13 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
     config = form_launch(
         container_name="review-" + service_id, mqtt_topics=["telemetry/entity/value"]
     )
-    environment = build_radar_environment(
-        service_id=service_id, config=config, validate_params=False
+    launch = build_monitor_launch(
+        service_id=service_id,
+        lifecycle_version=1,
+        collection_fingerprint="review-collection",
+        config=config,
+        validate_params=False,
     )
-    environment["RADAR_COLLECTION_FINGERPRINT"] = "review-collection"
-    environment["RADAR_LIFECYCLE_VERSION"] = "1"
     async with sessions.begin() as session:
         session.add(
             MonitoringService(
@@ -123,7 +127,7 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
                 desired_state="running",
                 lifecycle_version=1,
                 launch_config=config.model_dump(mode="json"),
-                config_fingerprint=build_radar_config_fingerprint(environment),
+                config_fingerprint=launch.fingerprint(),
                 collection_fingerprint="review-collection",
                 operational_stage="starting",
             )
@@ -132,11 +136,10 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
     # binding its id: the row exists and the pool runs it.
     workload = await workloads.submit(
         name=radar_workload_name(service_id),
-        kind="monitor",
-        module="off_key_mqtt_radar",
+        module=code or MONITOR_MODULE,
         runtime=runtime,
-        environment=environment | ({"FIXTURE_CODE": code} if code else {}),
-        labels=build_radar_workload_labels(environment, runtime),
+        launch=launch,
+        labels=build_radar_workload_labels(launch, runtime),
         restart=True,
     )
     return service_id, workload
@@ -304,8 +307,7 @@ async def test_deleted_intent_fences_late_worker_and_orphan_cleanup(
         )
         assert {item["id"] for item in overview} == {service_id, other_id}
         assert all(item["model_type"] == "pyod_iforest" for item in overview)
-    settings = RadarAdmissionSettings(SERVICE_ID=service_id, RADAR_LIFECYCLE_VERSION=1)
-    await require_monitor_admission(settings=settings, session_factory=sessions)
+        await require_monitor_admission(service_id, 1, session_factory=sessions)
     async with sessions.begin() as session:
         await session.execute(
             update(MonitoringService)
@@ -313,13 +315,13 @@ async def test_deleted_intent_fences_late_worker_and_orphan_cleanup(
             .values(desired_state="deleted", lifecycle_version=2)
         )
     with pytest.raises(RuntimeError, match="no longer owns"):
-        await require_monitor_admission(settings=settings, session_factory=sessions)
+        await require_monitor_admission(service_id, 1, session_factory=sessions)
     async with sessions.begin() as session:
         await session.execute(
             delete(MonitoringService).where(MonitoringService.id == service_id)
         )
     with pytest.raises(RuntimeError, match="no longer owns"):
-        await require_monitor_admission(settings=settings, session_factory=sessions)
+        await require_monitor_admission(service_id, 1, session_factory=sessions)
     async with sessions() as session:
         await RadarLifecycleController(session, workloads).remove_orphans()
     assert await workloads.find(service_id) is None
@@ -344,15 +346,13 @@ async def test_admission_rejects_stale_generation_and_collection_stop(
         )
     with pytest.raises(RuntimeError, match="no longer owns"):
         await require_monitor_admission(
-            settings=RadarAdmissionSettings(
-                SERVICE_ID="generation", RADAR_LIFECYCLE_VERSION=1
-            ),
+            "generation",
+            1,
             session_factory=sessions,
         )
     await require_monitor_admission(
-        settings=RadarAdmissionSettings(
-            SERVICE_ID="generation", RADAR_LIFECYCLE_VERSION=2
-        ),
+        "generation",
+        2,
         session_factory=sessions,
     )
     async with sessions.begin() as session:
@@ -363,9 +363,8 @@ async def test_admission_rejects_stale_generation_and_collection_stop(
         )
     with pytest.raises(RuntimeError, match="no longer owns"):
         await require_monitor_admission(
-            settings=RadarAdmissionSettings(
-                SERVICE_ID="generation", RADAR_LIFECYCLE_VERSION=2
-            ),
+            "generation",
+            2,
             session_factory=sessions,
         )
 

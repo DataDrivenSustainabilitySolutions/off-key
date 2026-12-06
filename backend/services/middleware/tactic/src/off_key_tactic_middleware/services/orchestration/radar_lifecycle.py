@@ -10,7 +10,7 @@ from off_key_core.schemas.radar import RadarOperationalStatus, RadarStartConfig
 from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .radar_environment import build_radar_config_fingerprint, build_radar_environment
+from .radar_launch import build_monitor_launch
 from .radar_workloads import RadarWorkloadManager
 from .workload_identity import workload_labels
 
@@ -69,16 +69,14 @@ class RadarLifecycleController:
             await self.session.commit()
             return service
         version = service.lifecycle_version
-        environment = build_radar_environment(
+        launch = build_monitor_launch(
             service_id=service.id,
+            lifecycle_version=version,
+            collection_fingerprint=service.collection_fingerprint or "",
             config=RadarStartConfig.model_validate(service.launch_config),
             validate_params=False,
         )
-        environment["RADAR_COLLECTION_FINGERPRINT"] = (
-            service.collection_fingerprint or ""
-        )
-        environment["RADAR_LIFECYCLE_VERSION"] = str(version)
-        if build_radar_config_fingerprint(environment) != service.config_fingerprint:
+        if launch.fingerprint() != service.config_fingerprint:
             await self.session.rollback()
             raise RuntimeError(
                 "Pending RADAR configuration differs from this runtime; "
@@ -86,7 +84,7 @@ class RadarLifecycleController:
             )
         await self.session.commit()
 
-        workload = await self.workloads.ensure(service_id, environment)
+        workload = await self.workloads.ensure(launch)
         await self.workloads.validate_started(workload)
         attach = (
             update(MonitoringService)

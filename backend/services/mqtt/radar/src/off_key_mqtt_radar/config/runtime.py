@@ -3,15 +3,15 @@ from functools import lru_cache
 from off_key_core.config.database import DatabaseSettings
 from off_key_core.config.radar import DEVELOPMENT_CHECKPOINT_SECRET
 from off_key_core.config.validation import SECRETS_DIR, Environment
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class RadarDatabaseSettings(BaseSettings):
     """Runtime database settings for RADAR service internals.
 
-    TACTIC passes RADAR_DATABASE_URL to managed workers; otherwise the shared
-    POSTGRES_* settings apply, with the same rules as every other service.
+    RADAR_DATABASE_URL, when set, replaces the shared POSTGRES_* settings, which
+    otherwise apply with the same rules as every other service.
     """
 
     model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
@@ -56,20 +56,11 @@ class RadarCheckpointSettings(BaseSettings):
         secrets_dir=SECRETS_DIR,
     )
 
-    SERVICE_ID: str = "default"
     RADAR_CHECKPOINT_SECRET: SecretStr = SecretStr("")
     RADAR_CHECKPOINT_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0)
     RADAR_CHECKPOINT_MAX_INTERVAL_SECONDS: float = Field(default=30.0, gt=0)
     RADAR_FATAL_PERSIST_RETRY_SECONDS: float = Field(default=5.0, gt=0, le=30)
     ENVIRONMENT: Environment = "development"
-
-    @field_validator("SERVICE_ID")
-    @classmethod
-    def validate_non_empty_string(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Service id must not be empty")
-        return normalized
 
     @model_validator(mode="after")
     def validate_checkpoint_secret_for_environment(self) -> "RadarCheckpointSettings":
@@ -96,15 +87,6 @@ class RadarCheckpointSettings(BaseSettings):
         return DEVELOPMENT_CHECKPOINT_SECRET.encode()
 
 
-class RadarRuntimeFileSettings(BaseSettings):
-    """Optional runtime file settings for RADAR service startup."""
-
-    model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
-
-    RADAR_CONFIG_FILE: str | None = None
-    ENVIRONMENT: Environment = "development"
-
-
 # Cache secret-bearing DB settings once; tests reset this cache when mutating env.
 @lru_cache(maxsize=1)
 def get_radar_database_settings() -> RadarDatabaseSettings:
@@ -117,12 +99,6 @@ def get_radar_checkpoint_settings() -> RadarCheckpointSettings:
     return RadarCheckpointSettings()
 
 
-@lru_cache(maxsize=1)
-def get_radar_runtime_file_settings() -> RadarRuntimeFileSettings:
-    return RadarRuntimeFileSettings()
-
-
 def clear_radar_runtime_settings_cache() -> None:
     get_radar_database_settings.cache_clear()
     get_radar_checkpoint_settings.cache_clear()
-    get_radar_runtime_file_settings.cache_clear()

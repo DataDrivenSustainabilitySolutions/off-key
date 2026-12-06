@@ -772,7 +772,7 @@ async def test_cancellation_during_preparation_retains_snapshot(
     ],
 )
 def test_projected_anomaly_records_carry_detector_semantics(result, projection):
-    [anomaly], _ = ResultProjector()._build_records([result])
+    [anomaly], _ = ResultProjector("monitor")._build_records([result])
 
     assert {key: anomaly[key] for key in projection} == projection
     assert {"value_type", "sensor_set"} <= set(ANOMALY_TABLE.columns.keys())

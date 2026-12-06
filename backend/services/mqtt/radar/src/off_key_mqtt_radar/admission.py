@@ -1,7 +1,5 @@
-"""Fence a delayed managed Docker creation against durable controller intent."""
+"""Fence a delayed start against the monitor row's durable intent."""
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -15,22 +13,17 @@ MONITOR_INTENT = text(
 )
 
 
-class RadarAdmissionSettings(BaseSettings):
-    model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
-
-    SERVICE_ID: str = "default"
-    # Absent for standalone and already-running pre-lifecycle workers.
-    RADAR_LIFECYCLE_VERSION: int | None = Field(default=None, ge=1)
-
-
 async def require_monitor_admission(
+    service_id: str,
+    lifecycle_version: int | None,
     *,
-    settings: RadarAdmissionSettings | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> None:
-    """Fail closed before a managed worker starts its detector or subscribes."""
-    settings = settings or RadarAdmissionSettings()
-    if settings.RADAR_LIFECYCLE_VERSION is None:
+    """Fail closed before a pool child starts its detector or reads the log.
+
+    A run outside the pool has no generation and is not fenced.
+    """
+    if lifecycle_version is None:
         return
     if session_factory is None:
         from .database import get_radar_async_session_factory
@@ -38,12 +31,12 @@ async def require_monitor_admission(
         session_factory = get_radar_async_session_factory()
     async with session_factory() as session:
         row = (
-            await session.execute(MONITOR_INTENT, {"service_id": settings.SERVICE_ID})
+            await session.execute(MONITOR_INTENT, {"service_id": service_id})
         ).first()
     if (
         row is None
         or row.desired_state != "running"
-        or row.lifecycle_version != settings.RADAR_LIFECYCLE_VERSION
+        or row.lifecycle_version != lifecycle_version
         or row.stop_requested_at is not None
         or row.execution_failed
     ):

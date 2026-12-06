@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from off_key_core.models.pipelines import pipeline_catalog_id
+from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_tactic_middleware.services.orchestration import workload_identity
 from off_key_tactic_middleware.services.orchestration.radar_workloads import (
     PREFLIGHT_MODULE,
@@ -17,8 +18,10 @@ from off_key_tactic_middleware.services.pipelines.preflight import (
     PreflightRejected,
 )
 
+from tests.support.pipelines import minimal_static_execution
+
 IMAGE = "registry/radar@sha256:" + "a" * 64
-EXECUTION = SimpleNamespace(fingerprint="f" * 64, model_dump_json=lambda: "{}")
+EXECUTION = minimal_static_execution()
 
 
 def job(activation_id="a1", runtime=IMAGE, state="complete", output=""):
@@ -66,7 +69,6 @@ def settings(monkeypatch):
     config = SimpleNamespace(
         radar_image="registry/radar:1",
         pipeline_preflight_timeout_seconds=0.05,
-        forecast_api_url="",
         radar_defaults=SimpleNamespace(memory_limit_mb=384),
     )
     monkeypatch.setattr(
@@ -157,37 +159,16 @@ async def test_a_job_with_another_identity_is_never_trusted(identity, message):
 async def test_a_job_is_a_one_off_workload_of_the_pinned_runtime():
     workloads = Workloads()
 
-    await PipelinePreflight(workloads)._ensure(
-        "a1", SimpleNamespace(model_dump_json=lambda: "{}"), IMAGE
-    )
+    await PipelinePreflight(workloads)._ensure("a1", EXECUTION, IMAGE)
 
     (spec,) = workloads.submitted
     assert spec["name"] == "radar-preflight-a1"
-    assert spec["kind"] == "preflight"
     assert spec["module"] == PREFLIGHT_MODULE
     assert spec["runtime"] == IMAGE
     assert spec["restart"] is False
     assert spec["labels"] == workload_identity.preflight_identity_labels("a1")
-    assert "FORECAST_API_URL" not in spec["environment"]
-
-
-@pytest.mark.asyncio
-async def test_a_job_learns_where_the_forecast_service_is(settings):
-    """Preflight rejects a pretrained forecaster step where no service is named."""
-    settings.forecast_api_url = "http://forecast:8020"
-    workloads = Workloads()
-
-    await PipelinePreflight(workloads)._ensure(
-        "a1", SimpleNamespace(model_dump_json=lambda: "{}"), IMAGE
-    )
-
-    (spec,) = workloads.submitted
-    assert set(spec["environment"]) == {
-        "RADAR_PIPELINE_CONFIG",
-        "RADAR_MEMORY_LIMIT_MB",
-        "FORECAST_API_URL",
-    }
-    assert spec["environment"]["FORECAST_API_URL"] == "http://forecast:8020"
+    # Where the forecast service is belongs to the pool, not to the job.
+    assert spec["launch"] == PreflightLaunch(pipeline=EXECUTION, memory_limit_mb=384)
 
 
 @pytest.mark.asyncio

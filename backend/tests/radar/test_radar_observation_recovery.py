@@ -2,7 +2,6 @@
 
 import pickle
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 from off_key_core.db.migrate import apply_migrations
@@ -60,23 +59,21 @@ async def test_replacement_replays_the_log_after_its_checkpoint_exactly_once(
         )
         await session.commit()
     monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("SERVICE_ID", "replay-monitor")
-    monkeypatch.setenv("RADAR_LIFECYCLE_VERSION", "1")
     monkeypatch.setenv("RADAR_CHECKPOINT_SECRET", "replay-integration-secret")
     clear_radar_runtime_settings_cache()
     config = form_radar_config(
         tiny_adaptive_monitoring(),
         topics,
         RadarConfig,
+        service_id="replay-monitor",
+        lifecycle_version=1,
         db_write_enabled=True,
         checkpoint_interval=1,
         minimum_hold_seconds=120,
         health_check_interval=0.1,
         log_poll_seconds=0.01,
     )
-    monkeypatch.setattr(
-        service_module, "get_radar_settings", lambda: SimpleNamespace(config=config)
-    )
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
     start = datetime.now(UTC)
 
     async def log_round(index):
@@ -187,7 +184,10 @@ async def test_managed_restore_requires_history_after_first_observation(
 ):
     """An authentic older payload cannot silently reopen a replay boundary."""
     config = form_radar_config(
-        tiny_adaptive_monitoring(), ["telemetry/entity/x"], RadarConfig
+        tiny_adaptive_monitoring(),
+        ["telemetry/entity/x"],
+        RadarConfig,
+        service_id="history-monitor",
     )
     with disposable_database.begin() as connection:
         apply_migrations(connection)
@@ -199,11 +199,8 @@ async def test_managed_restore_requires_history_after_first_observation(
             )
         )
     monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("SERVICE_ID", "history-monitor")
     clear_radar_runtime_settings_cache()
-    monkeypatch.setattr(
-        service_module, "get_radar_settings", lambda: SimpleNamespace(config=config)
-    )
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )

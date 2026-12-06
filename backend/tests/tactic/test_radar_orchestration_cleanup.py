@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -111,20 +110,9 @@ def _db_row(**overrides):
     )
 
 
-def _radar_environment(topic, model_type="pyod_iforest", *, monitoring=True):
-    environment = {
-        "SERVICE_ID": "service-1",
-        "RADAR_SUBSCRIPTION_TOPICS": topic,
-        "RADAR_MONITORING_STRATEGY": "static_baseline",
-        "RADAR_MODEL_TYPE": model_type,
-    }
-    if monitoring:
-        environment |= {
-            "RADAR_MONITORING_CONFIG": json.dumps(
-                {"strategy": "static_baseline", "model_type": model_type}
-            ),
-        }
-    return MagicMock(return_value=environment)
+def _monitor_launch(model_type="pyod_iforest"):
+    launch = SimpleNamespace(fingerprint=lambda: f"fingerprint-{model_type}")
+    return MagicMock(return_value=launch)
 
 
 def _grace_period(monkeypatch):
@@ -378,8 +366,8 @@ async def test_create_radar_service_never_launches_before_intent_commit(
     session.commit.side_effect = RuntimeError("commit failed")
     monkeypatch.setattr(
         radar_module,
-        "build_radar_environment",
-        _radar_environment(selected_collection.accepted_topic),
+        "build_monitor_launch",
+        _monitor_launch(),
     )
     service = _orchestrator(monkeypatch, session)
     service.workloads.create = AsyncMock(return_value=SimpleNamespace(id="workload-1"))
@@ -420,8 +408,8 @@ async def test_existing_active_service_with_missing_workload_is_recreated(
     session.add = MagicMock()
     monkeypatch.setattr(
         radar_module,
-        "build_radar_environment",
-        _radar_environment("telemetry/charger-1/sine"),
+        "build_monitor_launch",
+        _monitor_launch(),
     )
     service = _orchestrator(monkeypatch, session)
     service.workloads.get_status_and_labels = AsyncMock(return_value=("not_found", {}))
@@ -469,8 +457,8 @@ async def test_existing_active_service_rejects_config_fingerprint_mismatch(
     session = _session(scalars_result(first=db_row), row=db_row)
     monkeypatch.setattr(
         radar_module,
-        "build_radar_environment",
-        _radar_environment("telemetry/charger-1/sine", "knn", monitoring=False),
+        "build_monitor_launch",
+        _monitor_launch("knn"),
     )
     service = _orchestrator(monkeypatch, session)
     service.workloads.get_status_and_labels = AsyncMock(

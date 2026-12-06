@@ -55,9 +55,8 @@ async def signed_graph_writer(pipeline_database, monkeypatch):
             )
         )
         await session.commit()
-    monkeypatch.setenv("SERVICE_ID", activation.service_id)
     clear_radar_runtime_settings_cache()
-    config = RadarConfig(pipeline=execution)
+    config = RadarConfig(pipeline=execution, service_id=activation.service_id)
     detector = StaticConformalDetectionService(config)
     writer = DatabaseWriter(
         config, session_factory=pipeline_database, managed_checkpoints=True

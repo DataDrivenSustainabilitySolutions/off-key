@@ -18,15 +18,15 @@ installed or cannot compute. No other image carries them.
   where workers reach it as `http://forecast:8020`.
 - Every call but `/health/live` needs a bearer token. The service, TACTIC, the
   Dojo workers and every RADAR worker read it from the Swarm secret
-  `FORECAST_API_TOKEN`; it is never in a container's environment. TACTIC copies
-  the secret reference to each RADAR worker it starts, from the same template
-  service as the worker's MQTT credentials.
+  `FORECAST_API_TOKEN`; it is never in a container's environment. Monitors are
+  children of the RADAR pool and read the pool's secret.
 - The browser never reaches the service. The composer asks the API, and the
   API asks the service which checkpoints it holds and starts their downloads.
-- TACTIC hands the address (`TACTIC_FORECAST_API_URL`) to every RADAR worker and
-  every preflight job as `FORECAST_API_URL`. A preflight job only checks that a
-  service is named; it has no network and no token. The address is not part of a
-  monitor's configuration fingerprint.
+- The RADAR pool and the Dojo workers are deployed with the address as
+  `FORECAST_API_URL`; monitors and preflight jobs inherit it from the pool.
+  TACTIC gets it as `TACTIC_FORECAST_API_URL`, to offer the step in the
+  composer. A preflight job only checks that a service is named; it has no
+  database login and no token. The address is not part of a monitor's launch.
 - A release waits for the task's health check and then asks `/health/live` from
   the app network (the readiness check `forecast endpoint`). It never waits for
   weights.
@@ -92,7 +92,7 @@ monitors on the larger checkpoints need more CPUs or the smaller checkpoints.
 
 | Ansible variable | Default | Becomes |
 | --- | --- | --- |
-| `forecast_api_url` | `http://forecast:8020` | `TACTIC_FORECAST_API_URL` for TACTIC, `FORECAST_API_URL` for workers |
+| `forecast_api_url` | `http://forecast:8020` | `TACTIC_FORECAST_API_URL` for TACTIC, `FORECAST_API_URL` for the RADAR pool and the Dojo workers |
 | `forecast_api_token` (vault, optional) | derived from `jwt_secret` | Swarm secret `FORECAST_API_TOKEN` |
 | `forecast_timestral_checkpoints` | the four checkpoints, each with its commit | `FORECAST_TIMESTRAL_MODELS` |
 | `forecast_torch_threads` | `2` | `FORECAST_TORCH_THREADS` |
@@ -106,7 +106,7 @@ lists what the service and the workers read.
 
 | What you see | What it means |
 | --- | --- |
-| Preflight rejects a Timestral step with `forecast_service` | The worker's environment names no service: `TACTIC_FORECAST_API_URL` is empty. |
+| Preflight rejects a Timestral step with `forecast_service` | The RADAR pool's environment names no service: its `FORECAST_API_URL` is empty. |
 | A monitor's coverage drops while it keeps running | The service did not answer, or the checkpoint is still downloading. Scores resume by themselves; the model's series has no gap. |
 | A run ends right after it starts | The step names a checkpoint that `FORECAST_TIMESTRAL_MODELS` does not offer. |
 | The composer shows the Timestral step greyed out, with "This deployment has no forecast service" | TACTIC is told no service: `TACTIC_FORECAST_API_URL` is empty. |

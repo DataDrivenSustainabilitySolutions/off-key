@@ -25,7 +25,6 @@ from off_key_core.schemas.pipelines import (
     PipelinePublish,
 )
 from off_key_mqtt_radar.admission import (
-    RadarAdmissionSettings,
     require_monitor_admission,
 )
 from off_key_mqtt_radar.config.config import RadarConfig
@@ -457,9 +456,8 @@ async def test_runtime_failure_cannot_be_overwritten_by_heartbeat_verification(
     assert await writer.load_checkpoint(activation.service_id) == original_checkpoint
     with pytest.raises(RuntimeError, match="running monitor intent"):
         await require_monitor_admission(
-            settings=RadarAdmissionSettings(
-                SERVICE_ID=activation.service_id, RADAR_LIFECYCLE_VERSION=1
-            ),
+            activation.service_id,
+            1,
             session_factory=pipeline_database,
         )
 

@@ -23,6 +23,7 @@ from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.db.workloads import RadarWorkload
 from off_key_core.schemas.radar import StaticBaselineConfig
+from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
 from sqlalchemy import create_engine, insert, select, text
 from sqlalchemy.exc import OperationalError
 
@@ -57,7 +58,8 @@ import json
 import os
 import time
 
-from off_key_mqtt_radar.config.config import get_radar_settings
+from off_key_core.schemas.radar_launch import MonitorLaunch
+from off_key_mqtt_radar.config.config import radar_config
 from off_key_mqtt_radar.config.runtime import get_radar_checkpoint_settings
 from off_key_mqtt_radar.runtime_checkpoint import RuntimeCheckpointCodec
 from sqlalchemy import text
@@ -66,9 +68,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 async def main():
     runtime = get_radar_checkpoint_settings()
+    config = radar_config(MonitorLaunch.model_validate_json(os.environ["PROBE_LAUNCH"]))
     codec = RuntimeCheckpointCodec(
-        runtime.SERVICE_ID,
-        get_radar_settings().config,
+        config.service_id,
+        config,
         runtime.durable_checkpoint_secret_bytes,
     )
     expected = json.loads(os.environ["EXPECTED_CHECKPOINT_WATERMARKS"])
@@ -84,7 +87,7 @@ async def main():
                             "SELECT * FROM radar_runtime_checkpoints "
                             "WHERE service_id=:id"
                         ),
-                        {"id": runtime.SERVICE_ID},
+                        {"id": config.service_id},
                     )
                 ).mappings().one_or_none()
             if record is not None:
@@ -276,18 +279,17 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         training_window_size=20,
         calibration_window_size=8,
     )
-    environment = {
-        "ENVIRONMENT": "development",
-        "SERVICE_ID": service_id,
-        "RADAR_LIFECYCLE_VERSION": "1",
-        "RADAR_SUBSCRIPTION_TOPICS": ",".join(topics),
-        "RADAR_PIPELINE_CONFIG": form_pipeline(monitoring, topics).model_dump_json(),
-        "RADAR_CHECKPOINT_INTERVAL": "5",
-        "RADAR_HEALTH_CHECK_INTERVAL": "0.5",
-        "RADAR_LOG_POLL_SECONDS": "0.1",
-        "RADAR_DB_BATCH_TIMEOUT": "0.2",
-        "RADAR_MEMORY_LIMIT_MB": "384",
-    }
+    launch = MonitorLaunch(
+        service_id=service_id,
+        lifecycle_version=1,
+        pipeline=form_pipeline(monitoring, topics),
+        limits=RadarLimits(
+            checkpoint_interval=5,
+            health_check_interval=0.5,
+            db_batch_timeout=0.2,
+            memory_limit_mb=384,
+        ),
+    )
     workload_id = uuid.uuid4().hex
     with engine.begin() as connection:
         connection.execute(
@@ -298,7 +300,7 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
                 labels={"radar_service_id": service_id},
                 runtime=image,
                 module="off_key_mqtt_radar",
-                environment=environment,
+                launch=launch.model_dump(mode="json"),
                 memory_limit_bytes=512 * 1024 * 1024,
                 restart=True,
             )
@@ -360,7 +362,9 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         drained = wait_for(
             lambda: status() if status().get("message_count", 0) >= index * 2 else None
         )
-        probe_environment = environment | {
+        probe_environment = {
+            "ENVIRONMENT": "development",
+            "PROBE_LAUNCH": launch.model_dump_json(),
             "RADAR_CHECKPOINT_SECRET": "disposable-pool-checkpoint-secret",
             "PROBE_DATABASE_URL": "postgresql+asyncpg://radar_test:"
             f"{PASSWORD}@{database}:5432/radar_test",

@@ -13,8 +13,8 @@ pool. Default budgets are:
 | Memory per child before the pool kills it (`TACTIC_POOL_MEMORY_LIMIT`) | 512 MiB |
 | Memory limit of one replica in Swarm (`RADAR_POOL_MEMORY_LIMIT`) | 4 GiB |
 | RADAR internal RSS alert/cleanup target | 384 MiB |
-| Results waiting for the database (`RADAR_MAX_QUEUE_SIZE`) | 256 |
-| Telemetry log rows per read (`RADAR_LOG_BATCH_SIZE`) | 500 |
+| Results waiting for the database (`TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE`) | 256 |
+| Telemetry log rows per read | 500 |
 | Concurrent active or pending monitors | 20 |
 | PostgreSQL pool per monitor | At most 2 connections, no overflow |
 
@@ -41,8 +41,8 @@ transaction.
 
 Configure the internal target and the result queue with
 `TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB` and `TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE`.
-These are forwarded to every worker. The internal target must stay below the child
-memory limit. A monitor holds at most one `RADAR_LOG_BATCH_SIZE` batch of telemetry
+Every monitor's launch carries them. The internal target must stay below the child
+memory limit. A monitor holds at most one batch of 500 telemetry
 rows in memory; a monitor that falls behind reads the stored log rather than
 buffering input. The internal target triggers observation/cleanup; the pool
 enforces the actual memory limit.

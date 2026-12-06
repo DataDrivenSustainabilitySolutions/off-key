@@ -656,8 +656,8 @@ rides in the heartbeat's transaction and stays due until a heartbeat stores
 it. A reading raises again only after it sends a value and goes quiet anew. A
 shadow run stores none. A catalogue reading may set `max_silence_seconds`, for a
 sensor whose rhythm is known up front: activation copies it into the launch
-(`RadarStartConfig.silence_after_seconds`, by input key, and
-`RADAR_SILENCE_AFTER`, present only when one is set), and that reading uses it
+(`RadarStartConfig.silence_after_seconds`, by input key, and from there
+`MonitorLaunch.silence_after_seconds`), and that reading uses it
 from the start instead of a learned limit. A changed limit applies to monitors
 started afterwards.
 
@@ -1085,16 +1085,15 @@ service to these rules.
 
 A shadow run is the same switch for a whole service. `shadow` on the apply or
 activation request becomes `RadarStartConfig.shadow`, a property of the launch
-and not of what is executed, and reaches the worker as `RADAR_SHADOW`. `_muting`
+and not of what is executed, and reaches the worker as `MonitorLaunch.shadow`. `_muting`
 (`PipelineExecutionMixin`) is true for every observation of such a run, so the
 three services keep their alarms back along the path above and the evidence is
 `alarm` false, `muted` true. The execution configuration and its fingerprint do
 not name the flag: a shadow run and a live one of the same design on the same
 readings learn the same state, and what one detector exports loads under the
-other's configuration (`tests/pipelines/test_shadow_runs.py`). TACTIC emits
-`RADAR_SHADOW` for a shadow run only, so the environment of every other monitor
-and its configuration fingerprint stay as they were
-(`tests/radar/test_radar_launch_contract.py`). The monitor summary reads
+other's configuration (`tests/pipelines/test_shadow_runs.py`). The flag is part
+of the launch's fingerprint, so a shadow run and a live one of the same design
+are different generations (`tests/radar/test_radar_launch_contract.py`). The monitor summary reads
 `shadow` from the launch configuration (`radar_queries.py`). Going live is an
 update without the flag, which starts a new service as any update does. A
 go-live in place would restart the same service without the flag; its
@@ -1276,10 +1275,9 @@ interquartile range as the spread. `ServiceResidualDetector` is ABERRANT's
 residual detector around it, and `resolve_service_detector()` answers what
 RADAR asks of a resolved ABERRANT detector: configuration, capabilities,
 fingerprint and `build()`. A worker finds the service through
-`FORECAST_API_URL` and `FORECAST_API_TOKEN`. TACTIC puts the address
-(`TACTIC_FORECAST_API_URL`) into the environment of every RADAR worker and
-preflight job, outside the configuration fingerprint; the token reaches a
-production worker as a Swarm secret. Preflight builds the step without
+`FORECAST_API_URL` and `FORECAST_API_TOKEN`, which the RADAR pool is deployed
+with and its monitors and preflight jobs inherit; the address is not part of a
+monitor's launch, and the token reaches a production worker as a Swarm secret. Preflight builds the step without
 calling the service, but a deployment that names no service fails it there,
 on the step, with the issue `forecast_service`.
 [Forecast service](../operations/forecast-service.md) describes the deployment,

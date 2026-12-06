@@ -7,17 +7,17 @@ from off_key_tactic_middleware.services.orchestration import workload_identity
 
 
 @pytest.fixture
-def identity(monkeypatch):
-    monkeypatch.setattr(
-        workload_identity, "build_radar_config_fingerprint", lambda env: "print"
-    )
+def identity():
     return workload_identity
 
 
 def test_names_and_identity_labels_are_stable(identity):
     assert identity.radar_workload_name("abc") == "radar-abc"
     assert identity.preflight_workload_name("act") == "radar-preflight-act"
-    assert identity.radar_identity_labels("abc", {"RADAR_LIFECYCLE_VERSION": "3"}) == {
+    launch = SimpleNamespace(
+        service_id="abc", lifecycle_version=3, fingerprint=lambda: "print"
+    )
+    assert identity.radar_identity_labels(launch) == {
         "managed_by": "tactic",
         "service_type": "radar",
         "radar_service_id": "abc",

@@ -390,7 +390,6 @@ def test_martingale_ensemble_aggregates_new_crossings():
 
 
 def test_static_conformal_real_pyod_nonconform_training_reaches_ready(monkeypatch):
-    monkeypatch.setenv("SERVICE_ID", "static-conformal-test")
     clear_radar_runtime_settings_cache()
     config = _static_config(
         martingale_config=StaticMartingaleConfig(

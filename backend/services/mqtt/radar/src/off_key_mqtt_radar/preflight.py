@@ -1,7 +1,8 @@
 """Credential-free, bounded constructor preflight in the target worker image.
 
-``python -m off_key_mqtt_radar.preflight`` consumes RADAR_PIPELINE_CONFIG, or
-``--config`` pointing to a JSON file, and writes one machine-readable report.
+``python -m off_key_mqtt_radar.preflight`` reads a ``PreflightLaunch`` from
+standard input, or from the JSON file ``--config`` names, and writes one
+machine-readable report.
 No broker client, database session, or service supervision is constructed.
 """
 
@@ -10,7 +11,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -21,9 +21,8 @@ from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 from off_key_core.models.adaptive import ABERRANT_VERSION
 from off_key_core.models.pipelines import pipeline_catalog_id
 from off_key_core.schemas.pipelines import PipelineExecutionConfig, PipelineIssue
+from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_core.utils.json_budget import bounded_utf8_text
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .boundary import ScoreBoundary, adapts
 from .config.config import AnomalyDetectionConfig
@@ -35,29 +34,18 @@ from .pipelines.pyod import node_detector
 from .pipelines.resources import estimate_resources
 
 
-class PreflightSettings(BaseSettings):
-    model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
-
-    RADAR_MEMORY_LIMIT_MB: int = Field(
-        default=DEFAULT_RADAR_MEMORY_MB, ge=128, le=16384
-    )
-
-
-def preflight(execution: PipelineExecutionConfig, *, memory_limit_mb=None) -> dict:
+def preflight(
+    execution: PipelineExecutionConfig,
+    *,
+    memory_limit_mb: int = DEFAULT_RADAR_MEMORY_MB,
+) -> dict:
     if aberrant_version != ABERRANT_VERSION:
         raise ValueError(
             "Target worker's Aberrant version differs from its generated catalog"
         )
     # ExecutionPlan rejects a fingerprint that differs from the design.
     plan = ExecutionPlan(execution)
-    settings = (
-        PreflightSettings()
-        if memory_limit_mb is None
-        else PreflightSettings(RADAR_MEMORY_LIMIT_MB=memory_limit_mb)
-    )
-    config = AnomalyDetectionConfig(
-        pipeline=execution, memory_limit_mb=settings.RADAR_MEMORY_LIMIT_MB
-    )
+    config = AnomalyDetectionConfig(pipeline=execution, memory_limit_mb=memory_limit_mb)
     resources = estimate_resources(plan, config.memory_limit_mb)
     if plan.stage is not None:
         PrepareStage(plan)
@@ -202,12 +190,11 @@ def main() -> None:
     execution = None
     try:
         raw = (
-            args.config.read_text(encoding="utf-8")
-            if args.config
-            else os.environ.get("RADAR_PIPELINE_CONFIG", "")
+            args.config.read_text(encoding="utf-8") if args.config else sys.stdin.read()
         )
-        execution = PipelineExecutionConfig.model_validate_json(raw)
-        report = preflight(execution)
+        launch = PreflightLaunch.model_validate_json(raw)
+        execution = launch.pipeline
+        report = preflight(execution, memory_limit_mb=launch.memory_limit_mb)
     except Exception as error:
         issues = []
         node_id = None

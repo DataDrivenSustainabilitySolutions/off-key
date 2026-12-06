@@ -15,11 +15,12 @@ from typing import Any
 
 from off_key_core.db.base import get_async_session_local
 from off_key_core.db.workloads import WORKLOAD_DONE, RadarWorkload
+from off_key_core.schemas.radar_launch import MonitorLaunch, PreflightLaunch
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ...config.config import get_tactic_settings
-from .radar_environment import build_radar_workload_labels
+from .radar_launch import build_radar_workload_labels
 from .workload_identity import (
     has_labels,
     radar_identity_labels,
@@ -43,7 +44,7 @@ class Workload:
     kind: str
     runtime: str
     labels: dict[str, str] = field(default_factory=dict)
-    environment: dict[str, str] = field(default_factory=dict)
+    launch: dict[str, Any] = field(default_factory=dict)
     state: str = "pending"
     exit_code: int | None = None
     detail: str | None = None
@@ -58,7 +59,7 @@ class Workload:
             kind=row.kind,
             runtime=row.runtime,
             labels=dict(row.labels or {}),
-            environment=dict(row.environment or {}),
+            launch=dict(row.launch or {}),
             state=observed_state(row),
             exit_code=row.exit_code,
             detail=row.detail,
@@ -110,27 +111,26 @@ class RadarWorkloadManager:
         """The monitor's workload, including one an interrupted request made."""
         return await self.find_named(radar_workload_name(service_id))
 
-    async def ensure(self, service_id: str, environment: dict[str, str]) -> Workload:
+    async def ensure(self, launch: MonitorLaunch) -> Workload:
         """Idempotently create or adopt one workload for a persisted generation."""
-        workload = await self.find(service_id)
+        workload = await self.find(launch.service_id)
         if workload is None:
-            workload = await self.create(service_id, environment)
-        if not has_labels(workload, radar_identity_labels(service_id, environment)):
+            workload = await self.create(launch)
+        if not has_labels(workload, radar_identity_labels(launch)):
             raise RuntimeError(
                 "Existing RADAR workload does not match its persisted intent"
             )
         return workload
 
-    async def create(self, service_id: str, environment: dict[str, str]) -> Workload:
+    async def create(self, launch: MonitorLaunch) -> Workload:
         config = get_tactic_settings().config
-        runtime = environment.get("RADAR_RUNTIME_IMAGE", config.radar_image)
+        runtime = launch.runtime_image or config.radar_image
         return await self.submit(
-            name=radar_workload_name(service_id),
-            kind="monitor",
+            name=radar_workload_name(launch.service_id),
             module=MONITOR_MODULE,
             runtime=runtime,
-            environment=environment,
-            labels=build_radar_workload_labels(environment, runtime),
+            launch=launch,
+            labels=build_radar_workload_labels(launch, runtime),
             restart=config.pool.restart_monitors,
         )
 
@@ -138,10 +138,9 @@ class RadarWorkloadManager:
         self,
         *,
         name: str,
-        kind: str,
         module: str,
         runtime: str,
-        environment: dict[str, str],
+        launch: MonitorLaunch | PreflightLaunch,
         labels: dict[str, str],
         restart: bool,
     ) -> Workload:
@@ -152,10 +151,10 @@ class RadarWorkloadManager:
                 RadarWorkload(
                     id=uuid.uuid4().hex,
                     name=name,
-                    kind=kind,
+                    kind=launch.kind,
                     module=module,
                     runtime=runtime,
-                    environment=environment,
+                    launch=launch.model_dump(mode="json"),
                     labels=labels,
                     memory_limit_bytes=budget.memory_limit_bytes,
                     restart=restart,

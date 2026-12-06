@@ -1,0 +1,93 @@
+"""What a RADAR pool child runs: one typed launch document per workload.
+
+TACTIC writes a launch into the workload row; the pool hands it to the child on
+standard input and the child validates it with the same model. Nothing about a
+workload travels as environment strings: the child's environment holds only
+what the pool itself was deployed with (database, secrets, service addresses).
+"""
+
+import hashlib
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
+
+from .pipelines import PipelineExecutionConfig
+from .radar import PerformanceConfig
+
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def _log_level(value: str) -> str:
+    if value.upper() not in LOG_LEVELS:
+        raise ValueError(f"Log level must be one of: {list(LOG_LEVELS)}")
+    return value.upper()
+
+
+LogLevel = Annotated[str, AfterValidator(_log_level)]
+MemoryLimitMb = Annotated[int, Field(ge=128, le=16384)]
+
+
+class RadarLimits(BaseModel):
+    """How a monitor uses memory, the database and its own health reports."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    memory_limit_mb: MemoryLimitMb = DEFAULT_RADAR_MEMORY_MB
+    checkpoint_interval: int = Field(default=10000, ge=1, le=100000)
+    # Results waiting for the database; a full queue holds the log reader back.
+    max_queue_size: int = Field(default=256, gt=0, le=10000)
+    db_write_enabled: bool = True
+    db_batch_size: int = Field(default=50, ge=1, le=1000)
+    db_batch_timeout: float = Field(default=2.0, ge=0.1, le=3600.0)
+    health_check_interval: float = Field(default=30.0, ge=0.1, le=3600.0)
+    log_level: LogLevel = "INFO"
+
+
+class MonitorLaunch(BaseModel):
+    """One generation of one monitor, as the pool runs it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["monitor"] = "monitor"
+    service_id: str = Field(min_length=1, pattern=r"^\S+$")
+    # The generation of the monitor row this launch belongs to; the child
+    # refuses to start once the row has moved on.
+    lifecycle_version: int = Field(ge=1)
+    # The collection rules the bound readings had when the launch was made.
+    collection_fingerprint: str = ""
+    pipeline: PipelineExecutionConfig
+    performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
+    limits: RadarLimits = Field(default_factory=RadarLimits)
+    # A shadow run learns and scores as any other and raises no alarm.
+    shadow: bool = False
+    # Quiet seconds after which a bound reading raises a silence alarm, by input
+    # key, from its catalogue entry; other readings learn theirs.
+    silence_after_seconds: dict[str, int] = Field(default_factory=dict)
+    # The pool runtime this launch is pinned to; None means TACTIC's default.
+    runtime_image: str | None = Field(default=None, max_length=512, pattern=r"^\S+$")
+
+    def fingerprint(self) -> str:
+        """What defines the monitor's behaviour, not which row or generation."""
+        behaviour = self.model_dump_json(exclude={"service_id", "lifecycle_version"})
+        return hashlib.sha256(behaviour.encode()).hexdigest()
+
+
+class PreflightLaunch(BaseModel):
+    """A one-off job that builds a pipeline in the target image and reports."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["preflight"] = "preflight"
+    pipeline: PipelineExecutionConfig
+    memory_limit_mb: MemoryLimitMb = DEFAULT_RADAR_MEMORY_MB
+
+
+__all__ = [
+    "LOG_LEVELS",
+    "LogLevel",
+    "MonitorLaunch",
+    "PreflightLaunch",
+    "RadarLimits",
+]

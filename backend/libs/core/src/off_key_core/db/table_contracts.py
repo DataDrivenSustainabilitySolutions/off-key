@@ -1,3 +1,5 @@
+import hashlib
+import json
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -26,6 +28,15 @@ from sqlalchemy.sql import func
 from sqlalchemy.types import TIMESTAMP
 
 
+def readings_key(reading_ids: list[str]) -> str:
+    """A fixed-size key for a list of readings; a wide list would not fit an index."""
+    return hashlib.sha256(json.dumps(reading_ids).encode()).hexdigest()
+
+
+def _readings_key(context) -> str:
+    return readings_key(context.get_current_parameters()["reading_ids"])
+
+
 def anomalies_table(metadata: MetaData) -> Table:
     """Alarm rows; RADAR writes them, core and the gateway read them."""
     return Table(
@@ -44,12 +55,13 @@ def anomalies_table(metadata: MetaData) -> Table:
             JSON().with_variant(JSONB(), "postgresql"),
             nullable=False,
         ),
+        Column("readings_key", Text, nullable=False, default=_readings_key),
         Column("anomaly_type", Text, nullable=False, index=True),
         Column("anomaly_value", Float, nullable=False, index=True),
         Column("value_type", Text, nullable=True),
         PrimaryKeyConstraint("alarm_id", "timestamp", name="pk_anomaly"),
         UniqueConstraint(
-            "service_id", "timestamp", "reading_ids", name="uq_anomaly_target"
+            "service_id", "timestamp", "readings_key", name="uq_anomaly_target"
         ),
         Index(
             "idx_anomaly_timestamp_desc",

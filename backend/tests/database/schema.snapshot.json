@@ -22,11 +22,12 @@
   ],
   "anomalies": [
    "PrimaryKeyConstraint(alarm_id, timestamp)",
-   "UniqueConstraint(service_id, timestamp, reading_ids)",
+   "UniqueConstraint(service_id, timestamp, readings_key)",
    "alarm_id TEXT NOT NULL",
    "anomaly_type TEXT NOT NULL",
    "anomaly_value FLOAT NOT NULL",
    "reading_ids JSONB NOT NULL",
+   "readings_key TEXT NOT NULL",
    "service_id TEXT NOT NULL DEFAULT ''",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
    "value_type TEXT"

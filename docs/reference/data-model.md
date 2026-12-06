@@ -114,7 +114,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
   takes a new creation time from the watermark, so open charts read it again.
 - Monitor alarms carry their originating `service_id`, so independent monitors can
   report alarms on the same readings at the same time. `(service_id, timestamp,
-  reading_ids)` is unique, so retrying one monitor's result remains idempotent. The API returns this ID for exact chart
+  readings_key)` is unique, where `readings_key` is a hash of `reading_ids` that fits the index however many readings an alarm names, so retrying one monitor's result remains idempotent. The API returns this ID for exact chart
   attribution; manually created events return `null`. Monitor IDs are retained
   after monitor deletion, alongside their evidence and alarms.
 

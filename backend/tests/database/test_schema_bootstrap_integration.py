@@ -43,6 +43,13 @@ async def test_current_schema_bootstrap_and_integrity(disposable_database):
             with pytest.raises(IntegrityError):
                 await connection.execute(insert(Anomaly).values(alarm))
             await savepoint.rollback()
+            # The widest alarm a member may raise fits the uniqueness index.
+            wide = {**alarm, "reading_ids": [f"{n:0280d}" for n in range(200)]}
+            await connection.execute(insert(Anomaly).values(wide))
+            savepoint = await connection.begin_nested()
+            with pytest.raises(IntegrityError):
+                await connection.execute(insert(Anomaly).values(wide))
+            await savepoint.rollback()
             for sequence, strategy in enumerate(
                 ("static_baseline", "adaptive_stream"), start=1
             ):

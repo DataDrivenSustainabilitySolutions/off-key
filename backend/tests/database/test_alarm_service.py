@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from off_key_core.db.models import Anomaly
+from off_key_core.db.table_contracts import readings_key
 from off_key_core.schemas.alarms import AlarmCreate
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from off_key_tactic_middleware.domain import (
@@ -20,6 +21,12 @@ def test_an_alarm_carries_its_own_public_id():
     alarm_id = Anomaly.__table__.columns["alarm_id"]
     assert alarm_id.primary_key is True
     assert alarm_id.default is not None
+
+
+def test_an_alarm_is_unique_by_a_fixed_size_key_of_its_readings():
+    wide = [f"{n:0280d}" for n in range(200)]
+    assert len(readings_key(wide)) == len(readings_key(["a"])) == 64
+    assert readings_key(["a", "b"]) != readings_key(["b", "a"])
 
 
 CHARGER_READINGS = [

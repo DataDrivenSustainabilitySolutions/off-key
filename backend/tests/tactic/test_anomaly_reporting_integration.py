@@ -48,9 +48,10 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
         apply_migrations(connection)
         connection.exec_driver_sql("""
             INSERT INTO anomalies
-                (alarm_id, timestamp, reading_ids, anomaly_type, anomaly_value)
+                (alarm_id, timestamp, reading_ids, readings_key, anomaly_type,
+                 anomaly_value)
             SELECT gen_random_uuid()::text, now() - age * interval '1 second',
-                   jsonb_build_array(reading), 'test alarm', age
+                   jsonb_build_array(reading), reading, 'test alarm', age
             FROM (VALUES ('temperature', 501), ('quiet-temperature', 1),
                          ('removed', 1))
                  AS inputs(reading, n)
@@ -59,17 +60,17 @@ async def test_reporting_queries_alarms_by_reading_and_recovers_from_busy_pool(
             -- retention window, so the database's retention job cannot delete
             -- them while the test runs.
             INSERT INTO anomalies
-                (alarm_id, timestamp, service_id, reading_ids, anomaly_type,
-                 anomaly_value, value_type)
+                (alarm_id, timestamp, service_id, reading_ids, readings_key,
+                 anomaly_type, anomaly_value, value_type)
             VALUES
                 ('b', now() - interval '1 day', 'monitor-b',
-                 '["temperature", "pressure"]',
+                 '["temperature", "pressure"]', 'b',
                  'ml_conformal_static_x', 0.0005, 'conformal_pvalue'),
                 -- One of its readings is gone from the catalogue.
                 ('c', now() - interval '1 day' + interval '1 second', 'monitor-c',
-                 '["pressure", "gone"]', 'ml_tailprob_x', 0.002, 'tail_pvalue'),
+                 '["pressure", "gone"]', 'c', 'ml_tailprob_x', 0.002, 'tail_pvalue'),
                 ('a', now() - interval '1 day' + interval '2 seconds', 'monitor-a',
-                 '["pressure"]',
+                 '["pressure"]', 'a',
                  'ml_conformal_static_x', 0.02, 'conformal_pvalue');
         """)
 

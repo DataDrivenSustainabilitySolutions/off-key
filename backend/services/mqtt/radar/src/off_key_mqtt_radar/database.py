@@ -639,7 +639,7 @@ class DatabaseWriter:
         # Scope idempotency to one monitor, including simultaneous vector alarms.
         stmt = pg_insert(ANOMALY_TABLE).values(anomaly_records)
         stmt = stmt.on_conflict_do_nothing(
-            index_elements=["service_id", "timestamp", "reading_ids"]
+            index_elements=["service_id", "timestamp", "readings_key"]
         )
         await session.execute(stmt)
 

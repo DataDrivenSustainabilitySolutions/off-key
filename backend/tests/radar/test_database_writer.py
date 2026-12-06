@@ -9,22 +9,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from off_key_mqtt_radar.database import DatabaseWriter
 from off_key_mqtt_radar.models import AnomalyResult
-from off_key_mqtt_radar.result_records import (
-    MULTIVARIATE_TELEMETRY_TYPE,
-    ResultProjector,
-)
+from off_key_mqtt_radar.result_records import ResultProjector
 from off_key_mqtt_radar.tables import ANOMALY_TABLE
 
 
 def _with_input_reference(result, context: dict) -> dict:
-    """Attach the exact univariate telemetry observation used by the result."""
-    return {
-        **context,
-        "alignment": {
-            "aligned_vector": False,
-            "input_timestamps": {"cpu": result.timestamp.isoformat()},
-        },
-    }
+    """Mark the result as scored from one reading."""
+    return {**context, "alignment": {"aligned_vector": False}}
 
 
 def _scored_result(
@@ -32,24 +23,22 @@ def _scored_result(
     aligned_vector: bool,
     anomaly_score: float,
     conformal_pvalue=None,
-    required_sensors=None,
 ) -> AnomalyResult:
+    timestamp = datetime.now(UTC)
     return AnomalyResult(
         anomaly_score=anomaly_score,
         is_anomaly=True,
         severity="high",
-        timestamp=datetime.now(UTC),
+        timestamp=timestamp,
         model_info={"model_type": "isolation_forest"},
         raw_data={"value": 1.0},
         topic="telemetry/charger-1/sine",
         charger_id="charger-1",
         context={
             "static_conformal": {"p_value": conformal_pvalue},
-            "alignment": {
-                "aligned_vector": aligned_vector,
-                "required_sensors": required_sensors,
-            },
+            "alignment": {"aligned_vector": aligned_vector},
         },
+        readings=dict.fromkeys(["L1", "L2"] if aligned_vector else ["sine"], timestamp),
     )
 
 
@@ -194,16 +183,13 @@ def test_build_evidence_record_preserves_static_inference_context(
         sample_anomaly_result,
         is_anomaly=False,
         processed_features={"L1_dev": 0.05, "L2_dev": float("nan")},
+        readings={
+            "L1": datetime(2026, 8, 6, 10, 0, tzinfo=UTC),
+            "L2": datetime(2026, 8, 6, 10, 0, 0, 100000, tzinfo=UTC),
+            "L3": datetime(2026, 8, 6, 10, 0, 0, 200000, tzinfo=UTC),
+        },
         context={
-            "alignment": {
-                "aligned_vector": True,
-                "required_sensors": ["L1", "L2", "L3"],
-                "input_timestamps": {
-                    "L1": "2026-08-06T10:00:00Z",
-                    "L2": "2026-08-06T10:00:00.100Z",
-                    "L3": "2026-08-06T10:00:00.200Z",
-                },
-            },
+            "alignment": {"aligned_vector": True},
             "static_conformal": {
                 "phase": "ready",
                 "p_value": 0.02,
@@ -230,8 +216,7 @@ def test_build_evidence_record_preserves_static_inference_context(
             "service_id": "svc-static",
             "timestamp": datetime(2026, 8, 6, 10, 0, 0, 200000, tzinfo=UTC),
             "sequence_number": 7,
-            "charger_id": result.charger_id,
-            "sensor_set": ["L1", "L2", "L3"],
+            "reading_ids": ["L1", "L2", "L3"],
             "input_timestamps": {
                 "L1": "2026-08-06T10:00:00+00:00",
                 "L2": "2026-08-06T10:00:00.100000+00:00",
@@ -269,16 +254,13 @@ def test_build_adaptive_operational_evidence_and_anomaly_semantics(
         anomaly_score=7.5,
         is_anomaly=True,
         model_info={"model_type": "aberrant_online_isolation_forest"},
+        readings={
+            "L1": datetime(2026, 8, 6, 10, 0, tzinfo=UTC),
+            "L2": datetime(2026, 8, 6, 10, 0, 1, tzinfo=UTC),
+        },
         context={
             "model_type": "aberrant_online_isolation_forest",
-            "alignment": {
-                "aligned_vector": True,
-                "required_sensors": ["L1", "L2"],
-                "input_timestamps": {
-                    "L1": "2026-08-06T10:00:00Z",
-                    "L2": "2026-08-06T10:00:01Z",
-                },
-            },
+            "alignment": {"aligned_vector": True},
             "adaptive_stream": {
                 "phase": "operational",
                 "sequence_number": 4,
@@ -304,7 +286,7 @@ def test_build_adaptive_operational_evidence_and_anomaly_semantics(
     )
 
     [evidence] = writer.projector._build_evidence_records([result])
-    [anomaly], _ = writer.projector._build_records([result])
+    [anomaly] = writer.projector._build_records([result])
 
     assert evidence["strategy"] == "adaptive_stream"
     assert evidence["forecasts"] == result.context["adaptive_stream"]["forecasts"]
@@ -522,7 +504,7 @@ async def test_flush_persists_ready_evidence_without_anomaly(
     await writer._flush_batch()
 
     writer._execute_upsert.assert_awaited_once_with(
-        mock_session_factory.return_value.__aenter__.return_value, [], []
+        mock_session_factory.return_value.__aenter__.return_value, []
     )
     evidence_rows = writer._execute_evidence_upsert.await_args.args[1]
     assert evidence_rows[0]["p_value"] == 0.25
@@ -530,63 +512,21 @@ async def test_flush_persists_ready_evidence_without_anomaly(
     assert writer.total_written == 0
 
 
-def test_build_evidence_record_rejects_incomplete_input_references(
-    db_config, sample_anomaly_result, monkeypatch
-):
-    result = replace(
-        sample_anomaly_result,
-        is_anomaly=False,
-        context={
-            "alignment": {
-                "aligned_vector": True,
-                "required_sensors": ["L1", "L2"],
-                "input_timestamps": {"L1": sample_anomaly_result.timestamp.isoformat()},
-            },
-            "static_conformal": {
-                "phase": "ready",
-                "p_value": 0.25,
-                "restarted_ville_threshold": 100.0,
-                "tested_count": 1,
-            },
-        },
-    )
-
-    records = DatabaseWriter(
-        db_config, session_factory=AsyncMock(), service_id="svc-static"
-    ).projector._build_evidence_records([result])
-
-    assert records == []
-
-
 @pytest.mark.asyncio
-async def test_missing_evidence_references_do_not_drop_alarm(
-    db_config, sample_anomaly_result, mock_session_factory, monkeypatch
+async def test_a_result_that_names_no_readings_is_rejected(
+    db_config, sample_anomaly_result, mock_session_factory
 ):
-    result = replace(
-        sample_anomaly_result,
-        context={
-            "alignment": {"aligned_vector": False, "input_timestamps": {}},
-            "static_conformal": {
-                "phase": "ready",
-                "p_value": 0.01,
-                "restarted_ville_threshold": 100.0,
-                "tested_count": 1,
-            },
-        },
-    )
     writer = DatabaseWriter(
         db_config, session_factory=mock_session_factory, service_id="svc-static"
     )
     writer._execute_upsert = AsyncMock()
     writer._execute_evidence_upsert = AsyncMock()
-    writer.write_queue.append(result)
+    writer.write_queue.append(replace(sample_anomaly_result, readings={}))
 
     await writer._flush_batch()
 
-    assert len(writer._execute_upsert.await_args.args[1]) == 1
-    assert writer.total_written == 1
-    assert writer.total_evidence_written == 0
-    assert writer.total_rejected == 0
+    assert writer.total_rejected == 1
+    assert writer.total_written == 0
     assert writer.write_queue == []
 
 
@@ -725,21 +665,16 @@ async def test_cancellation_during_preparation_retains_snapshot(
                 aligned_vector=True,
                 conformal_pvalue=0.0042,
                 anomaly_score=0.018,
-                required_sensors=["L1", "L2"],
             ),
-            {
-                "telemetry_type": MULTIVARIATE_TELEMETRY_TYPE,
-                "sensor_set": ["L1", "L2"],
-            },
-            id="multivariate-sensor-set",
+            {"reading_ids": ["L1", "L2"]},
+            id="multivariate-readings",
         ),
         pytest.param(
             _scored_result(aligned_vector=False, anomaly_score=0.011),
             {
                 "anomaly_type": "ml_conformal_static_univariate",
                 "anomaly_value": 0.011,
-                "telemetry_type": "sine",
-                "sensor_set": ["sine"],
+                "reading_ids": ["sine"],
             },
             id="score-without-p-value",
         ),
@@ -772,19 +707,19 @@ async def test_cancellation_during_preparation_retains_snapshot(
     ],
 )
 def test_projected_anomaly_records_carry_detector_semantics(result, projection):
-    [anomaly], _ = ResultProjector("monitor")._build_records([result])
+    [anomaly] = ResultProjector("monitor")._build_records([result])
 
     assert {key: anomaly[key] for key in projection} == projection
-    assert {"value_type", "sensor_set"} <= set(ANOMALY_TABLE.columns.keys())
+    assert set(anomaly) <= set(ANOMALY_TABLE.columns.keys())
 
 
 @pytest.mark.parametrize("service_id", [None, "monitor-1", "monitor-2"])
-def test_build_records_scopes_alarm_and_identity_to_monitor(monkeypatch, service_id):
+def test_build_records_scopes_alarm_to_monitor(service_id):
     result = _scored_result(
         aligned_vector=True, conformal_pvalue=0.001, anomaly_score=0.01
     )
-    [anomaly], [identity] = ResultProjector(service_id or "")._build_records([result])
-    assert anomaly["service_id"] == identity["service_id"] == (service_id or "")
+    [anomaly] = ResultProjector(service_id or "")._build_records([result])
+    assert anomaly["service_id"] == (service_id or "")
 
 
 @pytest.mark.asyncio

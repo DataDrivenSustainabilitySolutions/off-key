@@ -84,6 +84,10 @@ class RadarService:
         self.health_monitor = HealthMonitor(
             health_check_interval=self.config.health_check_interval,
             silence_after_seconds=self.config.silence_after_seconds,
+            reading_ids={
+                binding.input_key: binding.reading_id
+                for binding in self.config.pipeline.bindings
+            },
         )
         self.message_processor: MessageProcessor | None = None
         self.coverage: CoverageTracker | None = None

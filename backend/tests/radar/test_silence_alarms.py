@@ -13,6 +13,8 @@ from off_key_mqtt_radar.silence import SilenceAlarms, silence_limit
 
 NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
 DAY = 86400.0
+# The catalogue reading behind each input key.
+READINGS = {"a": "pump-a", "b": "pump-b"}
 
 
 def _activity():
@@ -22,7 +24,6 @@ def _activity():
 def _snapshot(heard=DAY, **ages):
     return {
         "sensor_ages_seconds": ages,
-        "sensor_chargers": {"a": "pump", "b": "pump"},
         "sensor_heard_seconds": dict.fromkeys(ages, heard),
         # a once paused for a minute; b never for more than 10 seconds.
         "sensor_longest_gap_seconds": {"a": 60.0, "b": 10.0},
@@ -38,19 +39,17 @@ def test_silence_needs_a_day_of_rhythm_and_outlasts_the_longest_gap():
 
 
 def test_a_reading_raises_once_per_silence():
-    silence = SilenceAlarms()
+    silence = SilenceAlarms(READINGS)
     rows = silence.due(_activity(), _snapshot(a=120.0, b=1.0), service_id="m", now=NOW)
     assert rows == [
         {
-            "charger_id": "pump",
             # It crossed its 90 second limit 30 seconds ago.
             "timestamp": NOW - timedelta(seconds=30),
-            "telemetry_type": "a",
             "service_id": "m",
+            "reading_ids": ["pump-a"],
             "anomaly_type": "silence",
             "anomaly_value": 120.0,
             "value_type": "silence_seconds",
-            "sensor_set": ["a"],
         }
     ]
     # Not stored yet: it is due again.
@@ -60,16 +59,16 @@ def test_a_reading_raises_once_per_silence():
     # The reading speaks again, then goes quiet anew.
     assert not silence.due(_activity(), _snapshot(a=1.0), service_id="m")
     again = silence.due(_activity(), _snapshot(a=91.0), service_id="m")
-    assert [row["telemetry_type"] for row in again] == ["a"]
+    assert [row["reading_ids"] for row in again] == [["pump-a"]]
 
 
 def test_a_reading_heard_for_less_than_a_day_raises_nothing():
     snapshot = _snapshot(heard=DAY - 1, a=1000.0)
-    assert SilenceAlarms().due(_activity(), snapshot, service_id="m") == []
+    assert SilenceAlarms(READINGS).due(_activity(), snapshot, service_id="m") == []
 
 
 def test_nothing_is_due_without_activity():
-    assert SilenceAlarms().due(None, None, service_id="m") == []
+    assert SilenceAlarms(READINGS).due(None, None, service_id="m") == []
 
 
 def _send(tracker, clock, at):
@@ -82,7 +81,6 @@ def _send(tracker, clock, at):
             received_at=datetime.now(UTC),
             received_monotonic=at,
         ),
-        "pump",
     )
 
 
@@ -98,7 +96,6 @@ def test_the_tracker_remembers_a_days_longest_gap():
     tracker = ActivityTracker({"a"}, clock=lambda: clock[0])
     _hourly_bursts(tracker, clock, 2)
     snapshot = tracker.snapshot()
-    assert snapshot["sensor_chargers"] == {"a": "pump"}
     assert snapshot["sensor_longest_gap_seconds"] == {"a": 3310.0}
     assert snapshot["sensor_heard_seconds"] == {"a": 3890.0}
     # Values every ten minutes for a day push the hourly pauses out.
@@ -123,7 +120,7 @@ class _Writer:
 
 
 def _monitor(writer, tracker):
-    monitor = HealthMonitor()
+    monitor = HealthMonitor(reading_ids=READINGS)
     monitor.started_monotonic = time.monotonic()
     monitor.set_components(
         database_writer=writer,
@@ -158,11 +155,7 @@ async def test_hourly_bursts_raise_nothing_until_a_longer_silence():
     # Not stored, so the next heartbeat carries it again.
     assert await _silences(monitor, writer, clock, last + 5100) == 1
     row = writer.heartbeats[-1]["silence_alarms"][0]
-    assert (row["charger_id"], row["telemetry_type"], row["service_id"]) == (
-        "pump",
-        "a",
-        "monitor",
-    )
+    assert (row["reading_ids"], row["service_id"]) == (["pump-a"], "monitor")
     writer.stored = True
     assert await _silences(monitor, writer, clock, last + 5200) == 1
     assert await _silences(monitor, writer, clock, last + 5300) == 0
@@ -172,7 +165,7 @@ async def _stored_silences(member_database, *, shadow):
     from off_key_core.db.models import MonitoringService, RadarRuntimeCheckpoint
     from off_key_mqtt_radar.config.config import RadarConfig
     from off_key_mqtt_radar.database import DatabaseWriter
-    from off_key_mqtt_radar.tables import ANOMALY_IDENTITY_TABLE, ANOMALY_TABLE
+    from off_key_mqtt_radar.tables import ANOMALY_TABLE
     from sqlalchemy import insert, select
 
     from tests.support.form_pipeline import form_radar_config
@@ -184,7 +177,6 @@ async def _stored_silences(member_database, *, shadow):
             MonitoringService.__table__,
             RadarRuntimeCheckpoint.__table__,
             ANOMALY_TABLE,
-            ANOMALY_IDENTITY_TABLE,
         ):
             await connection.run_sync(table.create)
         await connection.execute(
@@ -194,7 +186,7 @@ async def _stored_silences(member_database, *, shadow):
         )
     config = form_radar_config(None, ["telemetry/pump/a"], RadarConfig, shadow=shadow)
     writer = DatabaseWriter(config, session_factory=sessions, service_id="monitor")
-    silence = SilenceAlarms().due(
+    silence = SilenceAlarms(READINGS).due(
         _activity(), _snapshot(a=120.0), service_id="monitor", now=NOW
     )
     heartbeat = {
@@ -206,8 +198,6 @@ async def _stored_silences(member_database, *, shadow):
     assert await writer.write_heartbeat(heartbeat)
     async with sessions() as session:
         rows = (await session.execute(select(ANOMALY_TABLE))).mappings().all()
-        identities = (await session.execute(select(ANOMALY_IDENTITY_TABLE))).all()
-    assert len(identities) == len(rows)
     return [dict(row) for row in rows]
 
 
@@ -215,14 +205,8 @@ async def _stored_silences(member_database, *, shadow):
 async def test_a_silence_is_stored_as_an_alarm(member_database):
     rows = await _stored_silences(member_database, shadow=False)
     assert [
-        (
-            row["telemetry_type"],
-            row["anomaly_type"],
-            row["value_type"],
-            row["sensor_set"],
-        )
-        for row in rows
-    ] == [("a", "silence", "silence_seconds", ["a"])]
+        (row["reading_ids"], row["anomaly_type"], row["value_type"]) for row in rows
+    ] == [(["pump-a"], "silence", "silence_seconds")]
 
 
 @pytest.mark.asyncio
@@ -231,12 +215,12 @@ async def test_a_shadow_run_stores_no_silence(member_database):
 
 
 def test_a_catalogue_limit_replaces_the_learned_one_from_the_start():
-    silence = SilenceAlarms({"a": 7200.0})
+    silence = SilenceAlarms(READINGS, {"a": 7200.0})
     # Heard only briefly, and past 1.5 times its longest gap, yet within limit.
     snapshot = _snapshot(heard=60.0, a=3600.0)
     assert silence.due(_activity(), snapshot, service_id="m") == []
     rows = silence.due(_activity(), _snapshot(heard=60.0, a=7300.0), service_id="m")
-    assert [row["telemetry_type"] for row in rows] == ["a"]
+    assert [row["reading_ids"] for row in rows] == [["pump-a"]]
 
 
 def test_activation_copies_each_bound_readings_catalogue_limit():

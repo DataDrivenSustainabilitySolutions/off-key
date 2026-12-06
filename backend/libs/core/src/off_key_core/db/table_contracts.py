@@ -1,3 +1,7 @@
+import hashlib
+import json
+from uuid import uuid4
+
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -7,7 +11,6 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -25,81 +28,48 @@ from sqlalchemy.sql import func
 from sqlalchemy.types import TIMESTAMP
 
 
+def readings_key(reading_ids: list[str]) -> str:
+    """A fixed-size key for a list of readings; a wide list would not fit an index."""
+    return hashlib.sha256(json.dumps(reading_ids).encode()).hexdigest()
+
+
+def _readings_key(context) -> str:
+    return readings_key(context.get_current_parameters()["reading_ids"])
+
+
 def anomalies_table(metadata: MetaData) -> Table:
     """Alarm rows; RADAR writes them, core and the gateway read them."""
     return Table(
         "anomalies",
         metadata,
-        Column("charger_id", Text, nullable=False, index=True),
-        Column("timestamp", TIMESTAMP(timezone=True), nullable=False, index=True),
-        Column("telemetry_type", Text, nullable=False, index=True),
-        # Empty scope belongs to historical and manually created records. Monitor
-        # IDs stay in history after the monitor is deleted, so this is not a
-        # foreign key.
+        Column("alarm_id", Text, nullable=False, default=lambda: str(uuid4())),
+        Column("timestamp", TIMESTAMP(timezone=True), nullable=False),
+        # Empty for alarms members raise by hand. Monitor IDs stay in history
+        # after the monitor is deleted, so this is not a foreign key.
         Column(
             "service_id", Text, nullable=False, default="", server_default=text("''")
         ),
+        # The catalogue readings the alarm is about, in input order.
+        Column(
+            "reading_ids",
+            JSON().with_variant(JSONB(), "postgresql"),
+            nullable=False,
+        ),
+        Column("readings_key", Text, nullable=False, default=_readings_key),
         Column("anomaly_type", Text, nullable=False, index=True),
         Column("anomaly_value", Float, nullable=False, index=True),
-        # 'conformal_pvalue' for static conformal monitoring; NULL predates it.
         Column("value_type", Text, nullable=True),
-        # Exact telemetry streams involved, so multivariate rows highlight only
-        # the charts whose sensors contributed to the aligned vector.
-        Column("sensor_set", JSON, nullable=True),
-        PrimaryKeyConstraint(
-            "charger_id", "timestamp", "telemetry_type", "service_id", name="pk_anomaly"
+        PrimaryKeyConstraint("alarm_id", "timestamp", name="pk_anomaly"),
+        UniqueConstraint(
+            "service_id", "timestamp", "readings_key", name="uq_anomaly_target"
         ),
-        Index("idx_anomaly_lookup", "charger_id", "timestamp", "telemetry_type"),
-        Index("idx_anomaly_charger_timestamp", "charger_id", "timestamp"),
         Index(
             "idx_anomaly_timestamp_desc",
             "timestamp",
             postgresql_using="btree",
             postgresql_ops={"timestamp": "DESC"},
         ),
-    )
-
-
-def anomaly_identity_table(metadata: MetaData) -> Table:
-    """Stable public IDs for anomaly rows, which have a composite natural key."""
-    return Table(
-        "anomaly_identity",
-        metadata,
-        Column(
-            "anomaly_id",
-            Text,
-            primary_key=True,
-            nullable=False,
-            server_default=text("gen_random_uuid()::text"),
-        ),
-        Column("charger_id", Text, nullable=False, index=True),
-        Column("timestamp", TIMESTAMP(timezone=True), nullable=False, index=True),
-        Column("telemetry_type", Text, nullable=False, index=True),
-        Column(
-            "service_id", Text, nullable=False, default="", server_default=text("''")
-        ),
-        Column(
-            "created", DateTime(timezone=True), server_default=func.now(), index=True
-        ),
-        UniqueConstraint(
-            "charger_id",
-            "timestamp",
-            "telemetry_type",
-            "service_id",
-            name="uq_anomaly_identity_target",
-        ),
-        ForeignKeyConstraint(
-            ["charger_id", "timestamp", "telemetry_type", "service_id"],
-            [
-                "anomalies.charger_id",
-                "anomalies.timestamp",
-                "anomalies.telemetry_type",
-                "anomalies.service_id",
-            ],
-            ondelete="CASCADE",
-            name="fk_anomaly_identity_anomaly",
-        ),
-        Index("idx_anomaly_identity_charger_timestamp", "charger_id", "timestamp"),
+        Index("idx_anomaly_reading_ids_gin", "reading_ids", postgresql_using="gin"),
     )
 
 
@@ -134,9 +104,8 @@ def monitoring_evidence_table(metadata: MetaData) -> Table:
         Column("service_id", Text, nullable=False),
         Column("timestamp", TIMESTAMP(timezone=True), nullable=False),
         Column("sequence_number", Integer, nullable=False),
-        Column("charger_id", Text, nullable=False, index=True),
         Column(
-            "sensor_set",
+            "reading_ids",
             JSON().with_variant(JSONB(), "postgresql"),
             nullable=False,
         ),
@@ -228,13 +197,7 @@ def monitoring_evidence_table(metadata: MetaData) -> Table:
             name="ck_monitoring_evidence_strategy_payload",
         ),
         Index(
-            "idx_monitoring_evidence_charger_timestamp",
-            "charger_id",
-            "timestamp",
-        ),
-        Index(
-            "idx_monitoring_evidence_charger_created_cursor",
-            "charger_id",
+            "idx_monitoring_evidence_created_cursor",
             "created",
             "timestamp",
             "service_id",
@@ -246,8 +209,8 @@ def monitoring_evidence_table(metadata: MetaData) -> Table:
             "sequence_number",
         ),
         Index(
-            "idx_monitoring_evidence_sensor_set_gin",
-            "sensor_set",
+            "idx_monitoring_evidence_reading_ids_gin",
+            "reading_ids",
             postgresql_using="gin",
         ),
     )

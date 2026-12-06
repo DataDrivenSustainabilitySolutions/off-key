@@ -128,19 +128,17 @@ class CatalogueDataService:
         )
         return [self.chart_row(row) for row in rows]
 
-    def _readings(self, entity: str, sensor_set, input_timestamps):
-        reading_ids = self._ids.stream_ids(entity, sensor_set)
+    def _readings(self, row) -> tuple[list[str], dict[str, Any]]:
+        reading_ids = self._ids.known(row.reading_ids)
         timestamps = {
-            stream_id: value
-            for key, value in input_timestamps.items()
-            for stream_id in self._ids.stream_ids(entity, [key])
+            reading_id: row.input_timestamps[reading_id]
+            for reading_id in reading_ids
+            if reading_id in row.input_timestamps
         }
         return reading_ids, timestamps
 
     def chart_row(self, row) -> dict[str, Any]:
-        reading_ids, timestamps = self._readings(
-            row.charger_id, row.sensor_set, row.input_timestamps
-        )
+        reading_ids, timestamps = self._readings(row)
         return {
             "monitor_id": row.service_id,
             "timestamp": row.timestamp,
@@ -162,9 +160,7 @@ class CatalogueDataService:
         }
 
     def _full(self, row) -> dict[str, Any]:
-        reading_ids, timestamps = self._readings(
-            row.charger_id, row.sensor_set, row.input_timestamps
-        )
+        reading_ids, timestamps = self._readings(row)
         return {
             "monitor_id": row.service_id,
             "timestamp": row.timestamp,

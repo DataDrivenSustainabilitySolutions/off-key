@@ -2,15 +2,11 @@
 
 import logging
 import math
-from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 from off_key_core.schemas.pipelines import MAX_DETECTORS
-from off_key_core.utils.mqtt_topics import TopicMetadataExtractor
 from off_key_core.utils.numbers import finite_float
-from off_key_core.utils.timestamps import parse_utc_timestamp
 
 from .forecast_records import normalize_issued_forecast
 from .models import (
@@ -25,7 +21,6 @@ VALUE_TYPES = {
     "static_conformal": "conformal_pvalue",
     "adaptive_stream": "anomaly_score",
 }
-MULTIVARIATE_TELEMETRY_TYPE = "__multivariate__"
 
 
 def _nonnegative_int(value: Any) -> int:
@@ -222,7 +217,6 @@ def _normalize_tracker_results(value: Any) -> list[dict[str, Any]]:
 class PreparedResult:
     result: AnomalyResult
     anomalies: list[dict[str, Any]]
-    identities: list[dict[str, Any]]
     evidence: list[dict[str, Any]]
 
 
@@ -230,30 +224,15 @@ class ResultProjector:
     def __init__(self, service_id: str):
         # Rows are scoped to one monitor.
         self.service_id = service_id
-        self.topic_extractor = TopicMetadataExtractor()
 
     def prepare(self, result: AnomalyResult) -> PreparedResult:
-        anomalies, identities = self._build_records(
-            [result] if result.is_anomaly else []
-        )
+        if result.should_persist and not result.readings:
+            raise ValueError("A stored result must name the readings it came from")
+        anomalies = self._build_records([result] if result.is_anomaly else [])
         evidence = self._build_evidence_records([result])
         if is_inference(result.context) and not evidence and not anomalies:
             raise ValueError("Operational result is missing valid evidence references")
-        return PreparedResult(result, anomalies, identities, evidence)
-
-    def _extract_telemetry_type(
-        self, topic: str, payload: dict[str, Any] | None = None
-    ) -> str:
-        """Extract telemetry type from MQTT topic."""
-        metadata = self.topic_extractor.extract(topic=topic, payload=payload)
-        return metadata.telemetry_type if metadata else "unknown"
-
-    def _derive_telemetry_type(self, result: AnomalyResult) -> str:
-        """Resolve canonical telemetry type for anomaly persistence."""
-        alignment_context = (result.context or {}).get("alignment", {})
-        if bool(alignment_context.get("aligned_vector")):
-            return MULTIVARIATE_TELEMETRY_TYPE
-        return self._extract_telemetry_type(result.topic, result.raw_data)
+        return PreparedResult(result, anomalies, evidence)
 
     @staticmethod
     def _derive_anomaly_type(result: AnomalyResult) -> str:
@@ -281,104 +260,21 @@ class ResultProjector:
                 return conformal_pvalue
         return float(result.anomaly_score)
 
-    @staticmethod
-    def _normalize_sensor_set(value: Any) -> list[str] | None:
-        if isinstance(value, dict):
-            iterable = value.keys()
-        elif isinstance(value, set):
-            iterable = sorted(value)
-        elif isinstance(value, Iterable) and not isinstance(value, str | bytes):
-            iterable = value
-        else:
-            return None
-
-        sensors = []
-        seen = set()
-        for item in iterable:
-            sensor = str(item).strip() if item is not None else ""
-            if sensor and sensor not in seen:
-                sensors.append(sensor)
-                seen.add(sensor)
-        return sensors or None
-
-    def _derive_sensor_set(self, result: AnomalyResult) -> list[str] | None:
-        """Resolve the exact telemetry streams involved in a stored anomaly."""
-        alignment_context = (result.context or {}).get("alignment", {})
-        required_sensors = self._normalize_sensor_set(
-            alignment_context.get("required_sensors")
-        )
-        if required_sensors and (
-            bool(alignment_context.get("aligned_vector")) or len(required_sensors) == 1
-        ):
-            return required_sensors
-
-        feature_source = result.raw_data if isinstance(result.raw_data, dict) else {}
-        feature_sensors = self._normalize_sensor_set(feature_source.keys())
-        if bool(alignment_context.get("aligned_vector")) and feature_sensors:
-            return feature_sensors
-
-        telemetry_type = self._extract_telemetry_type(result.topic, result.raw_data)
-        if telemetry_type and telemetry_type != "unknown":
-            return [telemetry_type]
-
-        return feature_sensors
-
-    @staticmethod
-    def _derive_input_timestamps(
-        result: AnomalyResult,
-        sensor_set: list[str],
-    ) -> dict[str, datetime] | None:
-        """Normalize exact telemetry references for one inference result."""
-        alignment_context = (result.context or {}).get("alignment", {})
-        raw_timestamps = alignment_context.get("input_timestamps")
-        if not isinstance(raw_timestamps, dict) or not raw_timestamps:
-            return None
-
-        normalized: dict[str, datetime] = {}
-        for sensor in sensor_set:
-            value = raw_timestamps.get(sensor)
-            try:
-                timestamp = parse_utc_timestamp(value)
-            except (TypeError, ValueError, OSError, OverflowError):
-                logger.error(
-                    "event=radar.evidence_input_timestamp_invalid "
-                    "sensor=%s service_result_timestamp=%s",
-                    sensor,
-                    result.timestamp,
-                )
-                return None
-            normalized[sensor] = timestamp
-
-        return normalized if len(normalized) == len(sensor_set) else None
-
     def _build_records(
         self,
         results: list[AnomalyResult],
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        service_id = self.service_id or ""
-        anomaly_records = [
+    ) -> list[dict[str, Any]]:
+        return [
             {
-                "charger_id": result.charger_id or "unknown",
                 "timestamp": result.timestamp,
-                "telemetry_type": self._derive_telemetry_type(result),
-                "service_id": service_id,
+                "service_id": self.service_id or "",
+                "reading_ids": list(result.readings),
                 "anomaly_type": self._derive_anomaly_type(result),
                 "anomaly_value": self._derive_anomaly_value(result),
                 "value_type": VALUE_TYPES[strategy_context_key(result.context)],
-                "sensor_set": self._derive_sensor_set(result),
             }
             for result in results
         ]
-        identity_records = [
-            {
-                "charger_id": record["charger_id"],
-                "timestamp": record["timestamp"],
-                "telemetry_type": record["telemetry_type"],
-                "service_id": record["service_id"],
-            }
-            for record in anomaly_records
-        ]
-        return anomaly_records, identity_records
 
     def _build_evidence_records(
         self, results: list[AnomalyResult]
@@ -417,29 +313,17 @@ class ResultProjector:
             if not isinstance(threshold, int | float) or not math.isfinite(threshold):
                 continue
 
-            sensor_set = self._derive_sensor_set(result) or []
-            input_timestamps = self._derive_input_timestamps(result, sensor_set)
-            if input_timestamps is None:
-                logger.error(
-                    "event=radar.evidence_input_timestamps_missing "
-                    "service_id=%s sensor_set=%s result_timestamp=%s",
-                    service_id,
-                    sensor_set,
-                    result.timestamp,
-                )
-                continue
-            canonical_timestamp = max(input_timestamps.values())
+            canonical_timestamp = max(result.readings.values())
 
             records.append(
                 {
                     "service_id": service_id,
                     "timestamp": canonical_timestamp,
                     "sequence_number": sequence_number,
-                    "charger_id": result.charger_id or "unknown",
-                    "sensor_set": sensor_set,
+                    "reading_ids": list(result.readings),
                     "input_timestamps": {
-                        sensor: timestamp.isoformat()
-                        for sensor, timestamp in input_timestamps.items()
+                        reading_id: timestamp.isoformat()
+                        for reading_id, timestamp in result.readings.items()
                     },
                     "strategy": ("static_baseline" if is_static else "adaptive_stream"),
                     "model_type": (

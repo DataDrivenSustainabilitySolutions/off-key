@@ -4,7 +4,7 @@ Database models for MQTT RADAR service.
 Results, messages and health snapshots exchanged between RADAR components.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -53,6 +53,9 @@ class AnomalyResult:
     topic: str | None = None
     charger_id: str | None = None
     context: dict[str, Any] | None = None
+    # The catalogue readings the observation was formed from, in input order,
+    # with the time of the value each one contributed.
+    readings: dict[str, datetime] = field(default_factory=dict)
 
     @property
     def should_persist(self) -> bool:

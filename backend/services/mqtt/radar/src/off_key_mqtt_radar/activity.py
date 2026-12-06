@@ -72,8 +72,6 @@ class ActivityTracker:
         self._started = self._clock()
         self._required_sensors = frozenset(required_sensors)
         self._inputs: dict[str, _ActivityEvent] = {}
-        # The device each reading last came from, so a silence alarm names it.
-        self._chargers: dict[str, str] = {}
         self._gaps: dict[str, _GapMemory] = {}
         self._last_input: _ActivityEvent | None = None
         self._last_processed: _ActivityEvent | None = None
@@ -85,7 +83,6 @@ class ActivityTracker:
         self,
         sensor: str | None,
         reading: Reading,
-        charger_id: str | None = None,
     ) -> None:
         now = self._clock()
         received_at = as_utc(reading.received_at)
@@ -103,8 +100,6 @@ class ActivityTracker:
                     gaps = self._gaps.setdefault(sensor, _GapMemory(event.monotonic))
                     if previous is not None:
                         gaps.add(event.monotonic - previous.monotonic, event.monotonic)
-                    if charger_id:
-                        self._chargers[sensor] = charger_id
 
     def record_result(self, result: AnomalyResult) -> None:
         context = result.context or {}
@@ -128,7 +123,6 @@ class ActivityTracker:
                     sensor: max(now - event.monotonic, 0.0)
                     for sensor, event in self._inputs.items()
                 },
-                "sensor_chargers": dict(self._chargers),
                 # For silence alarms: how long each reading has been heard,
                 # and the longest it went quiet over the last day.
                 "sensor_heard_seconds": {

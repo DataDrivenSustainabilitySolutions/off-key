@@ -1,10 +1,10 @@
-"""Exercise monitor alarm identity and upgrades against real TimescaleDB."""
+"""Monitor alarms survive retries and delete independently, on real TimescaleDB."""
 
 from datetime import UTC, datetime
 
 import pytest
 from off_key_core.db.migrate import apply_migrations
-from off_key_core.db.models import Anomaly, AnomalyIdentity, MonitoringEvidence
+from off_key_core.db.models import Anomaly, MonitoringEvidence
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.database import DatabaseWriter
@@ -17,6 +17,18 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from tests.support.form_pipeline import form_radar_config
 
 pytestmark = pytest.mark.radar_integration
+
+CATALOGUE = SystemSnapshot(
+    revision=0,
+    storage_origin="saved",
+    document=SystemDocument(
+        connections=[{"id": "broker", "label": "Site", "host": "broker"}],
+        streams=[
+            {"id": key, "label": key, "connection_id": "broker", "topic": f"t/{key}"}
+            for key in "abcd"
+        ],
+    ),
+)
 
 
 @pytest.mark.asyncio
@@ -52,14 +64,9 @@ async def test_independent_monitor_alarms_survive_retries_and_independent_deleti
                         "restarted_ville_threshold": 100.0,
                         "alarm_fired": True,
                     },
-                    "alignment": {
-                        "aligned_vector": True,
-                        "required_sensors": sensors,
-                        "input_timestamps": dict.fromkeys(
-                            sensors, timestamp.isoformat()
-                        ),
-                    },
+                    "alignment": {"aligned_vector": True},
                 },
+                readings=dict.fromkeys(sensors, timestamp),
             )
             writer = DatabaseWriter(
                 form_radar_config(None, ["telemetry/charger-sim-1/sine"], RadarConfig),
@@ -77,9 +84,7 @@ async def test_independent_monitor_alarms_survive_retries_and_independent_deleti
 
             async def every_alarm():
                 return await service.list_alarms(
-                    SystemSnapshot(
-                        revision=0, document=SystemDocument(), storage_origin="saved"
-                    ),
+                    CATALOGUE,
                     device_id=None,
                     stream_ids=None,
                     service_id=None,
@@ -102,10 +107,7 @@ async def test_independent_monitor_alarms_survive_retries_and_independent_deleti
             await service.delete_alarm(alarm_id=first_id)
             remaining = await every_alarm()
             assert [row.monitor_id for row in remaining] == ["monitor-b"]
-            assert (
-                await session.scalar(select(func.count()).select_from(AnomalyIdentity))
-                == 1
-            )
-            assert await repository.get_by_anomaly_id(anomaly_id=first_id) is None
+            assert await session.scalar(select(func.count()).select_from(Anomaly)) == 1
+            assert await repository.get(first_id) is None
     finally:
         await engine.dispose()

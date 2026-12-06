@@ -7,7 +7,6 @@ import pytest_asyncio
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import (
     Anomaly,
-    AnomalyIdentity,
     MemberFavorite,
     MonitoringEvidence,
     MonitoringService,
@@ -54,8 +53,7 @@ def evidence(service_id, sequence):
         service_id=service_id,
         timestamp=NOW - timedelta(minutes=sequence),
         sequence_number=sequence,
-        charger_id="busy",
-        sensor_set=["temperature"],
+        reading_ids=["temperature"],
         input_timestamps={},
         strategy="adaptive_stream",
         anomaly_score=4,
@@ -66,10 +64,9 @@ def evidence(service_id, sequence):
 
 def anomaly(service_id, minutes):
     return Anomaly(
-        charger_id="busy",
         timestamp=NOW - timedelta(minutes=minutes),
-        telemetry_type="temperature",
         service_id=service_id,
+        reading_ids=["temperature"],
         anomaly_type="ml_adaptive_stream_univariate",
         anomaly_value=4,
     )
@@ -197,7 +194,7 @@ async def test_erasing_removes_the_whole_chain_and_nothing_else(ended_db):
         assert await count(session, PipelineActivation) == 1
         assert await count(session, PipelineRunEvent) == 0
         assert await count(session, MemberFavorite) == 0
-        assert await count(session, AnomalyIdentity) == 2
+        assert await count(session, Anomaly) == 2
         for service_id in ("other", "live"):
             assert await count(session, MonitoringEvidence, service_id=service_id) == 2
             assert await count(session, Anomaly, service_id=service_id) == 1

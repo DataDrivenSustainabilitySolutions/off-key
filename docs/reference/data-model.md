@@ -27,10 +27,9 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `off_key_schema_migrations` | `version` | The schema baseline and the reviewed SQL migrations after it, with checksums and application times |
 | `mqtt_topics` | `id` | Service-to-topic mappings |
 | `member_favorites` | `(user_id, kind, item_id)` | Catalogue devices, catalogue readings and monitors each member starred |
-| `anomalies` | `(charger_id, timestamp, telemetry_type, service_id)` | Detected anomaly events and contributing sensor set |
+| `anomalies` | `(alarm_id, timestamp)` | Alarms, each with its own id and the catalogue readings it is about |
 | `monitoring_evidence` | `(service_id, timestamp, sequence_number)` | Per-inference strategy evidence used by charts and alarms |
 | `monitoring_evidence_clock` | `id = 1` | Durable watermark serializing evidence creation times, and alarm changes on evidence, through commit, so forward cursors cannot skip late commits |
-| `anomaly_identity` | `anomaly_id` | Stable identifier mapped to an anomaly composite key |
 | `alarm_deletions` | `id` | Short-lived exact event selections and committed counts for confirmed, retryable bulk deletion |
 | `remembered_sessions` | `token_hash` | Rotating remember-me refresh tokens grouped by session family |
 | `revoked_access_tokens` | `token_hash` | Hashed access tokens revoked at logout, retained until their expiry |
@@ -82,7 +81,6 @@ Use this page when mapping API behaviour to persisted entities and relationships
 - `users.role → member_roles.id`. `admin` (Administrator) and `user` (Member) are built in; `admin` always holds every permission, and a role cannot be deleted while a member holds it.
 - `member_favorites.user_id → users.id`, removed with the member. `item_id` is a catalogue device id, a catalogue reading id or a monitor id by `kind` (`device`, `reading` or `monitor`), and is not a foreign key.
 - `mqtt_topics.service_id → services.id`
-- `anomaly_identity.(charger_id, timestamp, telemetry_type, service_id) → anomalies` composite key
 - `monitoring_evidence.service_id` identifies the monitoring service that produced the inference record.
 - `monitoring_pipeline_run_events.run_id → monitoring_pipeline_runs.id`; a run also keeps `final_status`, the runtime status it ended with.
 - `dojo_dataset_series.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_points.series_id` names its series without a foreign key, which would slow large imports; the Dojo service deletes points with their dataset. `dojo_datasets.created_by → users.id` is cleared when the member is removed.
@@ -95,7 +93,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 ### Telemetry
 
-- Indexed for charger/time and charger/type queries.
+- Keyed by reading and time.
 - `created` provides the ingestion-order cursor; `timestamp` is the event time.
 - `log_seq` is the row's position in the telemetry log, in commit order. Monitors
   read their streams by it and replay from the position their checkpoint saved.
@@ -103,8 +101,10 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 ### Anomalies
 
-- Stores detector type, value, value semantics, and the exact contributing `sensor_set` when available.
-- `anomaly_identity` gives the UI a stable deletion identifier without changing the time-series primary key.
+- Stores detector type, value, value semantics, and `reading_ids`: the catalogue
+  readings the alarm is about, in input order. Reporting queries match alarms
+  that touch any chosen reading through a GIN index on that list.
+- `alarm_id` is the alarm's public id, used by the API and by deletion.
 - Deletion previews (`alarm_deletions`) each freeze
   the matching event IDs for ten minutes, so new arrivals cannot widen a reviewed
   selection. A successful deletion clears the IDs and retains its result for
@@ -113,14 +113,14 @@ Use this page when mapping API behaviour to persisted entities and relationships
   monitor's alarms there remain, so charts stop drawing the alarm. That change
   takes a new creation time from the watermark, so open charts read it again.
 - Monitor alarms carry their originating `service_id`, so independent monitors can
-  report multivariate alarms for the same entity and timestamp. Retrying one
-  monitor's result remains idempotent. The API returns this ID for exact chart
+  report alarms on the same readings at the same time. `(service_id, timestamp,
+  readings_key)` is unique, where `readings_key` is a hash of `reading_ids` that fits the index however many readings an alarm names, so retrying one monitor's result remains idempotent. The API returns this ID for exact chart
   attribution; manually created events return `null`. Monitor IDs are retained
   after monitor deletion, alongside their evidence and alarms.
 
 ### Monitoring evidence
 
-- Records `strategy`, `model_type`, sensor/input timestamps, threshold, and alarm state.
+- Records `strategy`, `model_type`, the catalogue `reading_ids` the observation was formed from with each one's input timestamp, threshold, and alarm state.
 - Static-baseline rows carry a conformal `p_value`; adaptive-stream rows carry an `anomaly_score`.
 - E-process and restarted-martingale fields preserve tracker evidence where the selected strategy produces it.
 - `tracker_results` holds additional tracker-specific results.

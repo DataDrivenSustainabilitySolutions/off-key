@@ -1,11 +1,11 @@
 """Use cases for alarms, by catalogue device and reading."""
 
 from datetime import datetime
+from uuid import uuid4
 
 from off_key_core.config.logs import logger
 from off_key_core.db.models import Anomaly
 from off_key_core.schemas.alarms import (
-    MULTIVARIATE_TELEMETRY_TYPE,
     Alarm,
     AlarmCreate,
     AlarmCursor,
@@ -57,7 +57,7 @@ class AlarmService:
             if stream_ids
             else None
         )
-        if scope is not None and not scope.pairs:
+        if scope is not None and not scope:
             return []
         rows = await self._repository.page(
             AnomalyFilters(scope=scope, service_id=service_id), before=None, limit=limit
@@ -68,14 +68,14 @@ class AlarmService:
             len(stream_ids or []),
             len(rows),
         )
-        return [names.alarm(alarm_id, row) for alarm_id, row in rows]
+        return [names.alarm(row) for row in rows]
 
     async def query(self, query: AlarmQuery, catalogue: SystemSnapshot) -> AlarmPage:
         """One page of alarms for catalogue readings, with catalogue names."""
         names = AlarmCatalogue(catalogue)
         filters, unknown = names.filters(query)
         scope = filters.scope
-        if scope is not None and not scope.pairs:
+        if scope is not None and not scope:
             return AlarmPage(
                 items=[],
                 next=None,
@@ -86,10 +86,10 @@ class AlarmService:
         rows = await self._repository.page(
             filters, before=query.before, limit=query.limit + 1
         )
-        count, entities, latest = await self._repository.summarize(filters)
+        count, owners, latest = await self._repository.summarize(filters, names.owners)
         counted = (
-            names.reading_count(entity, key, total)
-            for entity, key, total in await self._repository.reading_counts(scope)
+            names.reading_count(reading_id, total)
+            for reading_id, total in await self._repository.reading_counts(scope)
         )
         readings = sorted(
             (item for item in counted if item is not None),
@@ -97,11 +97,11 @@ class AlarmService:
         )
         last = rows[query.limit - 1] if len(rows) > query.limit else None
         return AlarmPage(
-            items=[names.alarm(alarm_id, row) for alarm_id, row in rows[: query.limit]],
+            items=[names.alarm(row) for row in rows[: query.limit]],
             next=None
             if last is None
-            else AlarmCursor(timestamp=last[1].timestamp, alarm_id=str(last[0])),
-            summary=AlarmSummary(count=count, devices=entities, latest=latest),
+            else AlarmCursor(timestamp=last.timestamp, alarm_id=last.alarm_id),
+            summary=AlarmSummary(count=count, devices=owners, latest=latest),
             readings=readings,
             unknown_reading_ids=unknown,
         )
@@ -113,23 +113,22 @@ class AlarmService:
         self, payload: AlarmCreate, catalogue: SystemSnapshot
     ) -> Alarm:
         names = AlarmCatalogue(catalogue)
-        entity, keys = names.recorded(payload.reading_ids)
         anomaly = Anomaly(
-            charger_id=entity,
+            alarm_id=str(uuid4()),
             timestamp=payload.timestamp,
-            telemetry_type=keys[0] if len(keys) == 1 else MULTIVARIATE_TELEMETRY_TYPE,
             service_id="",
+            reading_ids=names.checked(payload.reading_ids),
             anomaly_type=payload.alarm_type,
             anomaly_value=payload.value,
             value_type=resolve_alarm_value_type(
                 alarm_type=payload.alarm_type, value_type=payload.value_type
             ),
-            sensor_set=keys if len(keys) > 1 else None,
         )
 
         try:
             # Named before the commit expires the row's attributes.
-            alarm = names.alarm(await self._repository.add(anomaly), anomaly)
+            await self._repository.add(anomaly)
+            alarm = names.alarm(anomaly)
             await self._session.commit()
         except IntegrityError as exc:
             await self._session.rollback()
@@ -147,17 +146,16 @@ class AlarmService:
         return alarm
 
     async def delete_alarm(self, *, alarm_id: str) -> None:
-        row = await self._repository.get_by_anomaly_id(anomaly_id=alarm_id)
-        if row is None:
+        anomaly = await self._repository.get(alarm_id)
+        if anomaly is None:
             raise NotFoundError("Alarm not found")
-        resolved_alarm_id, anomaly = row
 
         try:
             await self._repository.delete(anomaly)
             await self._session.flush()
             await clear_deleted_alarms(
                 self._session,
-                [(anomaly.service_id, anomaly.charger_id, anomaly.timestamp)],
+                [(anomaly.service_id, anomaly.timestamp)],
             )
             await self._session.commit()
         except Exception as exc:
@@ -166,6 +164,6 @@ class AlarmService:
 
         logger.info(
             "event=tactic.alarm_deleted alarm_id=%s timestamp=%s",
-            resolved_alarm_id,
+            alarm_id,
             anomaly.timestamp,
         )

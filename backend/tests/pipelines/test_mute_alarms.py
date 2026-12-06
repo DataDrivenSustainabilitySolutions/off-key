@@ -2,6 +2,7 @@
 
 import math
 import pickle
+from datetime import UTC, datetime
 
 import pytest
 from off_key_core.models.pipeline_catalog import pipeline_components
@@ -482,13 +483,10 @@ def test_the_evidence_keeps_a_muted_alarm_and_stores_no_anomaly():
         service.process_data_point(reading(a, b))
         for a, b in [(1, 0), (2, 0), (3, 0), (9, 1), (9, 0)]
     ]
-    stamp = "2026-08-06T10:00:00Z"
+    stamp = datetime(2026, 8, 6, 10, tzinfo=UTC)
     for item in results:
-        item.context["alignment"] = {
-            "aligned_vector": True,
-            "required_sensors": list(KEYS.values()),
-            "input_timestamps": dict.fromkeys(KEYS.values(), stamp),
-        }
+        item.context["alignment"] = {"aligned_vector": True}
+        item.readings = dict.fromkeys(KEYS.values(), stamp)
     projector = ResultProjector(service_id="monitor")
 
     muted, raised = (projector.prepare(item) for item in results[-2:])

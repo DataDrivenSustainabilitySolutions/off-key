@@ -650,7 +650,7 @@ long it has heard the reading. A reading is silent once it has sent nothing for
 for less than a day raises nothing, since its rhythm is not known yet.
 `SilenceAlarms` turns that moment into an anomaly row of type `silence`, timed
 when the reading crossed its limit. The row's value is how long the reading had
-been quiet (`silence_seconds`), and its `sensor_set` names the reading, so the
+been quiet (`silence_seconds`), and its `reading_ids` name the reading, so the
 alarm list, the reading's chart and agents see it like any other alarm. The row
 rides in the heartbeat's transaction and stays due until a heartbeat stores
 it. A reading raises again only after it sends a value and goes quiet anew. A

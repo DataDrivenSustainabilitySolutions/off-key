@@ -4,15 +4,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from off_key_core.config.telemetry import get_telemetry_settings
-from off_key_core.db.models import (
-    Anomaly,
-    AnomalyIdentity,
-    MonitoringEvidence,
-    Telemetry,
-)
+from off_key_core.db.models import Anomaly, MonitoringEvidence, Telemetry
 from off_key_core.db.retention import read_storage_status
 from off_key_core.db.schema import bootstrap_schema
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -31,23 +26,30 @@ async def test_current_schema_bootstrap_and_integrity(disposable_database):
             )
             assert {"telemetry", "anomalies", "monitoring_evidence"} <= set(hypertables)
             timestamp = datetime.now(UTC)
-            await connection.execute(
-                insert(Anomaly).values(
-                    charger_id="schema-test",
-                    timestamp=timestamp,
-                    telemetry_type="cpu",
-                    anomaly_type="ml_adaptive_stream_univariate",
-                    anomaly_value=0.9,
-                    value_type="anomaly_score",
-                    sensor_set=["cpu"],
-                )
+            alarm = {
+                "service_id": "schema-test",
+                "timestamp": timestamp,
+                "reading_ids": ["cpu"],
+                "anomaly_type": "ml_adaptive_stream_univariate",
+                "anomaly_value": 0.9,
+                "value_type": "anomaly_score",
+            }
+            alarm_id = await connection.scalar(
+                insert(Anomaly).values(alarm).returning(Anomaly.alarm_id)
             )
-            identity_query = (
-                select(func.count())
-                .select_from(AnomalyIdentity)
-                .where(AnomalyIdentity.charger_id == "schema-test")
-            )
-            assert await connection.scalar(identity_query) == 1
+            assert alarm_id
+            # One alarm per monitor, time and readings.
+            savepoint = await connection.begin_nested()
+            with pytest.raises(IntegrityError):
+                await connection.execute(insert(Anomaly).values(alarm))
+            await savepoint.rollback()
+            # The widest alarm a member may raise fits the uniqueness index.
+            wide = {**alarm, "reading_ids": [f"{n:0280d}" for n in range(200)]}
+            await connection.execute(insert(Anomaly).values(wide))
+            savepoint = await connection.begin_nested()
+            with pytest.raises(IntegrityError):
+                await connection.execute(insert(Anomaly).values(wide))
+            await savepoint.rollback()
             for sequence, strategy in enumerate(
                 ("static_baseline", "adaptive_stream"), start=1
             ):
@@ -56,8 +58,7 @@ async def test_current_schema_bootstrap_and_integrity(disposable_database):
                         service_id="schema-test",
                         timestamp=timestamp,
                         sequence_number=sequence,
-                        charger_id="schema-test",
-                        sensor_set=["cpu"],
+                        reading_ids=["cpu"],
                         input_timestamps={"cpu": timestamp.isoformat()},
                         strategy=strategy,
                         p_value=0.01 if strategy == "static_baseline" else None,
@@ -66,7 +67,6 @@ async def test_current_schema_bootstrap_and_integrity(disposable_database):
                     )
                 )
             await connection.run_sync(bootstrap_schema)
-            assert await connection.scalar(identity_query) == 1
             savepoint = await connection.begin_nested()
             with pytest.raises(IntegrityError):
                 await connection.execute(
@@ -78,9 +78,8 @@ async def test_current_schema_bootstrap_and_integrity(disposable_database):
                 )
             await savepoint.rollback()
             await connection.execute(
-                delete(Anomaly).where(Anomaly.charger_id == "schema-test")
+                delete(Anomaly).where(Anomaly.service_id == "schema-test")
             )
-            assert await connection.scalar(identity_query) == 0
             savepoint = await connection.begin_nested()
             await connection.execute(
                 text("ALTER TABLE monitoring_evidence ADD COLUMN obsolete TEXT")
@@ -282,9 +281,9 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
             for age in (30, 0):
                 await connection.execute(
                     insert(Anomaly).values(
-                        charger_id="retention-anomaly",
+                        service_id="retention-anomaly",
                         timestamp=now - timedelta(days=age),
-                        telemetry_type="cpu",
+                        reading_ids=["cpu"],
                         anomaly_type="test",
                         anomaly_value=age,
                     )
@@ -305,16 +304,10 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
         async with engine.connect() as connection:
             remaining = await connection.scalars(
                 select(Anomaly.anomaly_value).where(
-                    Anomaly.charger_id == "retention-anomaly"
+                    Anomaly.service_id == "retention-anomaly"
                 )
             )
             assert list(remaining) == [0]
-            identities = await connection.scalar(
-                select(func.count())
-                .select_from(AnomalyIdentity)
-                .where(AnomalyIdentity.charger_id == "retention-anomaly")
-            )
-            assert identities == 1
 
         # A tiny cap drops completed chunks oldest first but keeps today's data.
         await bootstrap(TELEMETRY_STORAGE_CAP_GB="0.1")
@@ -348,7 +341,7 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
     finally:
         async with engine.begin() as connection:
             await connection.execute(
-                delete(Anomaly).where(Anomaly.charger_id == "retention-anomaly")
+                delete(Anomaly).where(Anomaly.service_id == "retention-anomaly")
             )
             await connection.execute(
                 delete(Telemetry).where(Telemetry.reading_id == "retention-cap")

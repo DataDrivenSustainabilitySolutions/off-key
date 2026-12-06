@@ -4,12 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from off_key_core.config.logs import logger
-from off_key_core.db.models import (
-    AlarmDeletion,
-    Anomaly,
-    AnomalyIdentity,
-    MonitoringEvidence,
-)
+from off_key_core.db.models import AlarmDeletion, Anomaly, MonitoringEvidence
 from off_key_core.schemas.alarms import (
     AlarmDeletionPreview,
     AlarmDetail,
@@ -22,11 +17,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...domain import NotFoundError, ValidationError
-from ...repositories.data import (
-    ANOMALY_IDENTITY_JOIN,
-    clear_deleted_alarms,
-    matching_anomalies,
-)
+from ...repositories.data import clear_deleted_alarms, matching_anomalies
 from .alarm_catalogue import AlarmCatalogue
 from .catalogue_data import CatalogueDataService
 
@@ -36,13 +27,9 @@ class AlarmActions:
         self.session = session
 
     async def detail(self, alarm_id: str, catalogue: SystemSnapshot) -> AlarmDetail:
-        row = (
-            await self.session.execute(
-                select(Anomaly)
-                .join(AnomalyIdentity, ANOMALY_IDENTITY_JOIN)
-                .where(AnomalyIdentity.anomaly_id == alarm_id)
-            )
-        ).scalar_one_or_none()
+        row = await self.session.scalar(
+            select(Anomaly).where(Anomaly.alarm_id == alarm_id)
+        )
         if row is None:
             raise NotFoundError("This anomaly was deleted or is no longer retained")
         evidence = None
@@ -53,7 +40,6 @@ class AlarmActions:
                     select(MonitoringEvidence)
                     .where(
                         MonitoringEvidence.service_id == row.service_id,
-                        MonitoringEvidence.charger_id == row.charger_id,
                         MonitoringEvidence.timestamp == row.timestamp,
                         MonitoringEvidence.alarm.is_(True),
                     )
@@ -62,7 +48,7 @@ class AlarmActions:
                 )
             ).scalar_one_or_none()
         return AlarmDetail(
-            alarm=AlarmCatalogue(catalogue).alarm(alarm_id, row),
+            alarm=AlarmCatalogue(catalogue).alarm(row),
             evidence=ChartEvidence.model_validate(
                 CatalogueDataService(self.session, catalogue).chart_row(evidence)
             )
@@ -83,11 +69,9 @@ class AlarmActions:
                 )
             conditions = matching_anomalies(filters)
             if selection.exclude_ids:
-                conditions.append(
-                    AnomalyIdentity.anomaly_id.not_in(selection.exclude_ids)
-                )
+                conditions.append(Anomaly.alarm_id.not_in(selection.exclude_ids))
         else:
-            conditions = [AnomalyIdentity.anomaly_id.in_(selection.alarm_ids or [])]
+            conditions = [Anomaly.alarm_id.in_(selection.alarm_ids or [])]
         now = datetime.now(UTC)
         token, expires = str(uuid4()), now + timedelta(minutes=10)
         # Aggregate inside PostgreSQL: an all-matching preview has a small wire
@@ -97,14 +81,13 @@ class AlarmActions:
             select(
                 literal(token),
                 func.coalesce(
-                    func.array_agg(AnomalyIdentity.anomaly_id),
+                    func.array_agg(Anomaly.alarm_id),
                     cast(array([], type_=Text), ARRAY(Text)),
                 ),
                 func.count(),
                 literal(expires),
             )
             .select_from(Anomaly)
-            .join(AnomalyIdentity, ANOMALY_IDENTITY_JOIN)
             .where(*conditions)
         )
         try:
@@ -143,20 +126,12 @@ class AlarmActions:
             ids = select(func.unnest(AlarmDeletion.alarm_ids)).where(
                 AlarmDeletion.id == token
             )
-            matches = (
-                select(1)
-                .select_from(AnomalyIdentity)
-                .where(ANOMALY_IDENTITY_JOIN, AnomalyIdentity.anomaly_id.in_(ids))
-                .exists()
-            )
             removed = [
-                (row.service_id, row.charger_id, row.timestamp)
+                (row.service_id, row.timestamp)
                 for row in await self.session.execute(
                     delete(Anomaly)
-                    .where(matches)
-                    .returning(
-                        Anomaly.service_id, Anomaly.charger_id, Anomaly.timestamp
-                    )
+                    .where(Anomaly.alarm_id.in_(ids))
+                    .returning(Anomaly.service_id, Anomaly.timestamp)
                 )
             ]
             count = len(removed)

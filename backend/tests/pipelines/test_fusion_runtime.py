@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pickle
+from datetime import UTC, datetime
 
 import numpy as np
 import pytest
@@ -422,11 +423,8 @@ def test_evidence_names_each_detector_beside_the_fused_value():
     service = _adaptive(training=3, calibration=10)
     results = _feed(service, _calm(np.random.default_rng(12), 20))
     operational = next(item for item in results if _phase(item) == "operational")
-    operational.context["alignment"] = {
-        "aligned_vector": True,
-        "required_sensors": ["a", "b"],
-        "input_timestamps": {"a": "2026-11-02T10:00:00Z", "b": "2026-11-02T10:00:00Z"},
-    }
+    operational.context["alignment"] = {"aligned_vector": True}
+    operational.readings = dict.fromkeys("ab", datetime(2026, 11, 2, 10, tzinfo=UTC))
 
     records = ResultProjector(service_id="svc")._build_evidence_records([operational])
 

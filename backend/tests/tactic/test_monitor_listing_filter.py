@@ -42,9 +42,9 @@ def queries(tmp_path):
         now = datetime.now(UTC)
         session.add_all(
             Anomaly(
-                charger_id="charger",
+                alarm_id=f"{service_id}-{age}",
                 timestamp=now - age,
-                telemetry_type="power",
+                reading_ids=["power"],
                 service_id=service_id,
                 anomaly_type="conformal",
                 anomaly_value=0.001,

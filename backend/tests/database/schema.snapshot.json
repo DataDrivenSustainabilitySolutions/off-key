@@ -1,5 +1,5 @@
 {
- "migration": "017_reading_identity.sql",
+ "migration": "018_alarm_readings.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -21,25 +21,16 @@
    "id TEXT NOT NULL"
   ],
   "anomalies": [
-   "PrimaryKeyConstraint(charger_id, timestamp, telemetry_type, service_id)",
+   "PrimaryKeyConstraint(alarm_id, timestamp)",
+   "UniqueConstraint(service_id, timestamp, readings_key)",
+   "alarm_id TEXT NOT NULL",
    "anomaly_type TEXT NOT NULL",
    "anomaly_value FLOAT NOT NULL",
-   "charger_id TEXT NOT NULL",
-   "sensor_set JSON",
+   "reading_ids JSONB NOT NULL",
+   "readings_key TEXT NOT NULL",
    "service_id TEXT NOT NULL DEFAULT ''",
-   "telemetry_type TEXT NOT NULL",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
    "value_type TEXT"
-  ],
-  "anomaly_identity": [
-   "PrimaryKeyConstraint(anomaly_id)",
-   "UniqueConstraint(charger_id, timestamp, telemetry_type, service_id)",
-   "anomaly_id TEXT NOT NULL DEFAULT gen_random_uuid()::text",
-   "charger_id TEXT NOT NULL",
-   "created TIMESTAMP WITH TIME ZONE DEFAULT now()",
-   "service_id TEXT NOT NULL DEFAULT ''",
-   "telemetry_type TEXT NOT NULL",
-   "timestamp TIMESTAMP WITH TIME ZONE NOT NULL"
   ],
   "collection_state": [
    "PrimaryKeyConstraint(reading_id)",
@@ -261,7 +252,6 @@
    "PrimaryKeyConstraint(service_id, timestamp, sequence_number)",
    "alarm BOOLEAN NOT NULL",
    "anomaly_score FLOAT",
-   "charger_id TEXT NOT NULL",
    "created TIMESTAMP WITH TIME ZONE DEFAULT now()",
    "detector_inputs JSONB NOT NULL DEFAULT '[]'",
    "detector_results JSONB NOT NULL DEFAULT '[]'",
@@ -274,9 +264,9 @@
    "model_type TEXT",
    "muted BOOLEAN NOT NULL DEFAULT false",
    "p_value FLOAT",
+   "reading_ids JSONB NOT NULL",
    "restarted_martingale FLOAT",
    "restarted_martingale_is_infinite BOOLEAN NOT NULL",
-   "sensor_set JSONB NOT NULL",
    "sequence_number INTEGER NOT NULL",
    "service_id TEXT NOT NULL",
    "strategy TEXT NOT NULL DEFAULT 'static_baseline'",

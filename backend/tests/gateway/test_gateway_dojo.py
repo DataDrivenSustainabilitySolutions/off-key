@@ -258,7 +258,7 @@ async def test_a_comparison_takes_each_run_id_once(api, dojo_services):
             "/v1/dojo/datasets/d1/comparison?run_ids=r1&run_ids=r1"
         )
     assert response.status_code == 200, response.text
-    dataset_id, query = dojo_services.metrics.compare.await_args.args
+    dataset_id, query, _ = dojo_services.metrics.compare.await_args.args
     assert (dataset_id, query.run_ids) == ("d1", ["r1", "r2"])
     assert dojo_services.metrics.compare.await_count == 1
     assert refused.status_code == 422

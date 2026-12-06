@@ -77,7 +77,7 @@ from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationEr
 from . import protocol as fault_protocol
 from .datasets import DojoDatasets
 from .faults import noise_sigma
-from .labels import dataset_labels, dataset_series
+from .labels import dataset_labels, dataset_series, labels_hidden
 from .metrics import DojoMetrics, unusual_side
 from .owners import evidence_runs, made_by
 from .runs import ACTIVE, DojoRuns, compile_design, request_cancel
@@ -686,9 +686,16 @@ class DojoSuites:
             next_offset=query.offset + query.limit if len(rows) > query.limit else None,
         )
 
-    async def get_study(self, study_id: str, *, calculate: bool = False) -> StudyView:
+    async def get_study(
+        self,
+        study_id: str,
+        *,
+        calculate: bool = False,
+        caller: User | Agent | None = None,
+    ) -> StudyView:
         """The study with each run's metrics. With ``calculate``, the metrics
-        of finished runs are calculated first, for a few seconds at most."""
+        of finished runs are calculated first, for a few seconds at most. A
+        key reading a test suite's study gets the metrics without labels."""
         study = await self._study(study_id)
         runs = await self._runs([study.id])
         labels = await self._labels(list({run.dataset_id for run in runs}))
@@ -696,6 +703,18 @@ class DojoSuites:
         size = len(await self._datasets(study.suite_id))
         names = await self._dataset_names([run.dataset_id for run in runs])
         report = await self._protocol_report(runs, labels, found)
+        hidden = {
+            row.id
+            for row in await self.session.scalars(
+                select(DojoDataset).where(
+                    DojoDataset.id.in_({run.dataset_id for run in runs})
+                )
+            )
+            if labels_hidden(row, caller)
+        }
+        for run in runs:
+            if run.dataset_id in hidden and (metrics := found[run.id]) is not None:
+                found[run.id] = metrics.model_copy(update={"labels": []})
         return StudyView(
             **_study_summary(study, runs, found, size).model_dump(),
             definition=study.config["definition"],

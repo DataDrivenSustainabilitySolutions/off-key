@@ -2,6 +2,11 @@
 
 import type { PipelineDefinition, PipelineNodePreview } from "./pipelines.generated";
 
+export type AlarmExcerpt = {
+  start: string;
+  results: Array<RunResult>;
+};
+
 export type AlarmRegions = {
   clean: number | null;
   before: number | null;
@@ -766,6 +771,23 @@ export type RecentValues = {
   levels: Array<number> | null;
 };
 
+export type ReportAlarm = {
+  start: string;
+  end: string;
+  results: number;
+  first_sequence: number;
+  last_sequence: number;
+  false_alarm: boolean | null;
+};
+
+export type ReportAlarms = {
+  count: number;
+  per_day: number | null;
+  complete: boolean;
+  listed: Array<ReportAlarm>;
+  excerpts: Array<AlarmExcerpt>;
+};
+
 export type RunAlignment = {
   hold_intervals?: number;
   minimum_hold_seconds?: number;
@@ -871,6 +893,13 @@ export type RunPromotion = {
   pipeline_id: string;
   pipeline_name: string;
   bindings: Array<PromotedBinding>;
+};
+
+export type RunReport = {
+  run_id: string;
+  labels_hidden: boolean;
+  metrics: RunMetrics;
+  alarms: ReportAlarms;
 };
 
 export type RunResult = {

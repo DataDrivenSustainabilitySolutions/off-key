@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from off_key_core.db.maintenance import require_application_writes
-from off_key_core.db.models import DojoDataset, DojoLabel, DojoSeries
+from off_key_core.db.models import Agent, DojoDataset, DojoLabel, DojoSeries, User
 from off_key_core.schemas.dojo import (
     MAX_DATASET_LABELS,
     MAX_LABEL_SUGGESTIONS,
@@ -32,6 +32,21 @@ from ...repositories.anomaly_filters import AnomalyFilters
 
 # A label needs an end after its start; a lone alarm gets this much.
 LONE_ALARM = timedelta(seconds=1)
+
+
+def labels_hidden(dataset: DojoDataset, caller: User | Agent | None) -> bool:
+    """A test suite's copy keeps where its faults lie from keys."""
+    protocol = (dataset.source or {}).get("protocol") or {}
+    return isinstance(caller, Agent) and protocol.get("purpose") == "test"
+
+
+def injected(dataset: DojoDataset) -> set[str]:
+    """The labels the dataset's own faults wrote."""
+    return {
+        item["label_id"]
+        for item in (dataset.source or {}).get("faults") or []
+        if item.get("label_id")
+    }
 
 
 def label_view(row: DojoLabel) -> LabelView:
@@ -182,9 +197,14 @@ class DojoLabels:
             truncated=truncated,
         )
 
-    async def list(self, dataset_id: str) -> LabelList:
-        await dataset_row(self.session, dataset_id)
+    async def list(
+        self, dataset_id: str, caller: User | Agent | None = None
+    ) -> LabelList:
+        dataset = await dataset_row(self.session, dataset_id)
         rows = await dataset_labels(self.session, dataset_id)
+        if labels_hidden(dataset, caller):
+            faults = injected(dataset)
+            rows = [row for row in rows if row.id not in faults]
         return LabelList(items=[label_view(row) for row in rows])
 
     async def create(

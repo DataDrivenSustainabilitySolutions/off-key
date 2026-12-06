@@ -42,6 +42,7 @@ from off_key_domain.services.dojo.investigations import (
 from off_key_domain.services.dojo.labels import DojoLabels
 from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
+from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
 from off_key_domain.services.dojo.suites import DojoSuites
 from off_key_domain.services.orchestration.ended_monitors import (
@@ -190,6 +191,10 @@ def get_dojo_pending_labels(
 
 def get_dojo_metrics(session: AsyncSession = RequestSession) -> DojoMetrics:
     return DojoMetrics(session)
+
+
+def get_dojo_reports(session: AsyncSession = RequestSession) -> DojoReports:
+    return DojoReports(session)
 
 
 def get_pipeline_activations(

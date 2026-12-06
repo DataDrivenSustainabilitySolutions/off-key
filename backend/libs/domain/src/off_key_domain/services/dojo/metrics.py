@@ -21,7 +21,13 @@ from statistics import median
 from typing import Any, Literal
 
 from off_key_core.db.locks import DOJO_METRICS_LOCK
-from off_key_core.db.models import DojoDataset, DojoLabel, DojoRun, DojoRunResult
+from off_key_core.db.models import (
+    Agent,
+    DojoLabel,
+    DojoRun,
+    DojoRunResult,
+    User,
+)
 from off_key_core.models.dojo_runs import FIXED_METHOD, result_kind
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.schemas.dojo import (
@@ -40,7 +46,7 @@ from sqlalchemy.exc import DBAPIError
 
 from ...errors import ConflictError, NotFoundError, ValidationError
 from .diagnostics import alone, run_diagnostics
-from .labels import dataset_labels, label_view
+from .labels import dataset_labels, dataset_row, label_view, labels_hidden
 from .regions import RegionAlarms, learning_metrics, region_alarms, regions
 from .score_metrics import score_metrics
 
@@ -303,17 +309,26 @@ class DojoMetrics:
             await self.session.rollback()
             raise ConflictError(TIMED_OUT) from None
 
-    async def run(self, run_id: str) -> RunMetrics:
+    async def run(self, run_id: str, caller: User | Agent | None = None) -> RunMetrics:
+        """The run's metrics; a key reading a test suite's copy gets them
+        without the labels, so not where its faults lie."""
         async with self._budget():
             run = await self._run(run_id)
             labels = await dataset_labels(self.session, run.dataset_id)
-            return await self._metrics(run, labels)
+            metrics = await self._metrics(run, labels)
+        dataset = await dataset_row(self.session, run.dataset_id)
+        if labels_hidden(dataset, caller):
+            return metrics.model_copy(update={"labels": []})
+        return metrics
 
-    async def compare(self, dataset_id: str, query: ComparisonQuery) -> Comparison:
+    async def compare(
+        self,
+        dataset_id: str,
+        query: ComparisonQuery,
+        caller: User | Agent | None = None,
+    ) -> Comparison:
         async with self._budget():
-            dataset = await self.session.get(DojoDataset, dataset_id)
-            if dataset is None:
-                raise NotFoundError("Dataset not found")
+            dataset = await dataset_row(self.session, dataset_id)
             runs = [await self._run(run_id) for run_id in query.run_ids]
             elsewhere = [run.id for run in runs if run.dataset_id != dataset.id]
             if elsewhere:
@@ -322,12 +337,20 @@ class DojoMetrics:
                     f"{', '.join(map(repr, elsewhere))} ran on another"
                 )
             labels = await dataset_labels(self.session, dataset.id)
-            measured = [await self._metrics(run, labels) for run in runs]
+            measured = await alone(
+                self.session, [await self._metrics(run, labels) for run in runs]
+            )
+        if labels_hidden(dataset, caller):
             return Comparison(
                 dataset_id=dataset.id,
-                labels=[label_view(label) for label in labels],
-                runs=await alone(self.session, measured),
+                labels=[],
+                runs=[item.model_copy(update={"labels": []}) for item in measured],
             )
+        return Comparison(
+            dataset_id=dataset.id,
+            labels=[label_view(label) for label in labels],
+            runs=measured,
+        )
 
     async def calibration(self, run_id: str) -> MethodComparison:
         """The run's own calibration step beside every method it also tried."""

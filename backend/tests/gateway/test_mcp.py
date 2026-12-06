@@ -79,6 +79,7 @@ class Stores:
         self.datasets = AsyncMock()
         self.runs = AsyncMock()
         self.metrics = AsyncMock()
+        self.reports = AsyncMock()
         self.labels = AsyncMock()
         self.pending = AsyncMock()
         self.suites = AsyncMock()
@@ -97,6 +98,7 @@ class Stores:
             providers.get_dojo_datasets: returning(self.datasets),
             providers.get_dojo_runs: returning(self.runs),
             providers.get_dojo_metrics: returning(self.metrics),
+            providers.get_dojo_reports: returning(self.reports),
             providers.get_dojo_labels: returning(self.labels),
             providers.get_dojo_pending_labels: returning(self.pending),
             providers.get_dojo_suites: returning(self.suites),
@@ -602,18 +604,6 @@ async def test_a_design_is_tested_on_history(gateway, key, stores, no_pause):
     stores.datasets.get.return_value = dataset
     stores.runs.create.return_value = run
     stores.runs.get.side_effect = lambda run_id: next(states)
-    stores.metrics.run.return_value = metrics
-    alarmed = [
-        {
-            "sequence": n,
-            "timestamp": f"2026-03-01T00:0{n}:00Z",
-            "phase": "operational",
-            "score": 0.9,
-            "threshold": 0.5,
-            "alarm": True,
-        }
-        for n in (3, 4, 5, 8)
-    ]
     around = [
         {
             "sequence": n,
@@ -625,12 +615,34 @@ async def test_a_design_is_tested_on_history(gateway, key, stores, no_pause):
         }
         for n in (1, 2)
     ]
-
-    async def results(run_id, query):
-        page = alarmed if query.alarm else around
-        return {"items": page, "next_after": None}
-
-    stores.runs.results.side_effect = results
+    stores.reports.run.return_value = {
+        "run_id": "run-1",
+        "labels_hidden": False,
+        "metrics": metrics,
+        "alarms": {
+            "count": 2,
+            "per_day": 2.0,
+            "complete": True,
+            "listed": [
+                {
+                    "start": start,
+                    "end": end,
+                    "results": results,
+                    "first_sequence": first,
+                    "last_sequence": last,
+                    "false_alarm": None,
+                }
+                for start, end, results, first, last in (
+                    ("2026-03-01T00:03:00Z", "2026-03-01T00:05:00Z", 3, 3, 5),
+                    ("2026-03-01T00:08:00Z", "2026-03-01T00:08:00Z", 1, 8, 8),
+                )
+            ],
+            "excerpts": [
+                {"start": start, "results": around}
+                for start in ("2026-03-01T00:03:00Z", "2026-03-01T00:08:00Z")
+            ],
+        },
+    }
     stores.monitors.list_radar_services.return_value = [
         {"id": "m1", "display_name": "Pump", "stream_ids": ["r-power"], "status": True}
     ]
@@ -762,9 +774,8 @@ async def test_a_design_is_tested_on_history(gateway, key, stores, no_pause):
                 ],
             },
         }
-        asked = [call.args[1] for call in stores.runs.results.await_args_list]
-        assert asked[0].alarm is True
-        assert [(item.after, item.limit) for item in asked[1:]] == [(None, 12), (1, 13)]
+        # The tool reads the Dojo's report as the key, and only formats it.
+        assert stores.reports.run.await_args.args == ("run-1", key)
         # Without labels every alarm is counted false, which the note says.
         assert result["note"].startswith("The dataset has no labels")
 
@@ -1365,45 +1376,6 @@ def test_a_design_of_rules_alone_warms_up_only_its_calibration():
     assert fixed.startswith("No warm-up: rules on a fixed threshold")
 
 
-def _alarm(sequence: int, minute: int) -> dict:
-    return {"sequence": sequence, "timestamp": f"2026-03-01T00:{minute:02}:00Z"}
-
-
-def test_a_test_lists_its_false_alarms_first_and_marks_the_caught_ones():
-    results = [_alarm(1, 1), _alarm(2, 2), _alarm(10, 10), _alarm(20, 20)]
-    labels = [{"start_at": "2026-03-01T00:09:00Z", "end_at": "2026-03-01T00:11:00Z"}]
-    alarms, around = mcp_tools._episodes(
-        results, True, {"labels": labels, "evaluated_seconds": 43200.0}
-    )
-    assert alarms["count"] == 3 and alarms["per_day"] == 6.0
-    assert [
-        (item["start"][11:16], item["false_alarm"]) for item in alarms["listed"]
-    ] == [
-        ("00:01", True),
-        ("00:20", True),
-        ("00:10", False),
-    ]
-    # The scores are read around the false alarms first, too.
-    assert around[0]["first"] == 1
-
-
-async def test_a_test_counts_alarms_beyond_one_page_of_results():
-    pages = {
-        None: {"items": [_alarm(1, 1), _alarm(2, 2)], "next_after": 2},
-        2: {"items": [_alarm(3, 3), _alarm(9, 9)], "next_after": None},
-    }
-
-    class Pages:
-        async def get(self, path, query):
-            return pages[query.get("after")]
-
-    results, complete = await mcp_tools._alarmed(Pages(), "/v1/dojo/runs/run-1")
-    assert complete and len(results) == 4
-    alarms, _ = mcp_tools._episodes(results, complete)
-    # One alarm runs on across the pages instead of being cut where one ends.
-    assert [item["end"][11:16] for item in alarms["listed"]] == ["00:03", "00:09"]
-
-
 async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     gateway, stores, key
 ):
@@ -1852,10 +1824,7 @@ async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pau
         "created_at": THEN,
     }
     stores.labels.list.return_value = {
-        "items": [
-            label | {"id": "l1", "note": "Injected step of +2 (+2σ) on power"},
-            label | {"id": "l2", "note": "known trip"},
-        ]
+        "items": [label | {"id": "l2", "note": "known trip"}]
     }
     stores.pending.list.return_value = {"items": []}
     async with connected(gateway) as client:
@@ -1895,7 +1864,11 @@ async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pau
     # and every run by its dataset, for a case to cite.
     assert studied["datasets"] == []
     assert studied["runs"] == {"Pump A": "run-1"}
-    # The injected fault's place is kept from the key; a known problem is not.
+    # The Dojo keeps the injected fault's place from the key, so the tool
+    # asks as the key and lists what it is given.
+    assert stores.labels.list.await_args.args == ("d2", key)
+    assert stores.datasets.get.await_args.args == ("d2", key)
+    assert stores.suites.get_study.await_args.kwargs["caller"] == key
     assert [item["note"] for item in dataset["labels"]] == ["known trip"]
 
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from off_key_mqtt_radar.activity import ActivityTracker, evaluate_activity
 from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.models import AnomalyResult, MQTTMessage
+from off_key_mqtt_radar.models import AnomalyResult, Reading
 
 
 def _result(phase="ready", **context):
@@ -24,10 +24,10 @@ def _result(phase="ready", **context):
 def _input(tracker, sensor, clock):
     tracker.record_input(
         sensor,
-        MQTTMessage(
-            topic=f"telemetry/entity/{sensor}",
-            payload=b'{"value":1}',
-            timestamp=datetime.now(UTC),
+        Reading(
+            reading_id=sensor,
+            value=1.0,
+            received_at=datetime.now(UTC),
             received_monotonic=clock,
         ),
     )

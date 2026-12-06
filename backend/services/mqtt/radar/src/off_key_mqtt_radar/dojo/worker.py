@@ -181,7 +181,7 @@ async def merged_points(
     while cursors:
         stamp, order, index = heapq.heappop(cursors)
         rows = pages[order]
-        yield series[order]["topic"], stamp, float(rows[index][1])
+        yield series[order]["id"], stamp, float(rows[index][1])
         index += 1
         if index == len(rows):
             if len(rows) < batch:
@@ -297,13 +297,13 @@ class DojoWorker:
 
     def _advance(self, run: _Run, batch: list[tuple[str, float, float]]) -> None:
         assert run.replay is not None
-        for topic, stamp, value in batch:
+        for reading_id, stamp, value in batch:
             if self.should_stop():
                 raise _Interrupted
             if run.cancel_requested or run.heartbeat_error is not None:
                 return
             run.points_read += 1
-            result = run.replay.step(topic, stamp, value)
+            result = run.replay.step(reading_id, stamp, value)
             if result is not None:
                 run.pending.append(result)
 

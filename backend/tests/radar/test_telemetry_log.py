@@ -53,10 +53,10 @@ async def append(sessions, rows):
 
 
 def reader(sessions, readings, **options):
-    """A reader of these readings, each handed over under its accepted topic."""
+    """A reader of these readings."""
     return TelemetryLogReader(
         sessions,
-        {reading: f"telemetry/{reading}" for reading in readings},
+        readings,
         clock=LogClock(),
         poll_seconds=0.01,
         **options,
@@ -86,19 +86,15 @@ async def test_reader_hands_over_its_own_streams_in_log_order(log_database):
     await append(log_database, [("a-y", 1, 2.0), ("a-x", 2, 3.0)])
     handled = []
 
-    async def handle(message):
-        handled.append((message.topic, message.get_json_payload()["value"]))
+    async def handle(reading):
+        handled.append((reading.reading_id, reading.value))
         # The monitor's clock follows the time the reading was received.
-        assert log.clock() == message.timestamp.timestamp()
-        log.record_processed(message.log_seq)
+        assert log.clock() == reading.received_at.timestamp()
+        log.record_processed(reading.log_seq)
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await drain(log, handled, 3)
-    assert handled == [
-        ("telemetry/a-x", 1.0),
-        ("telemetry/a-y", 2.0),
-        ("telemetry/a-x", 3.0),
-    ]
+    assert handled == [("a-x", 1.0), ("a-y", 2.0), ("a-x", 3.0)]
     assert log.position == log.cursor
     assert log.get_health_status()["status"] == "healthy"
 
@@ -110,10 +106,10 @@ async def test_new_monitor_starts_after_the_newest_row(log_database):
     await append(log_database, [("a-x", 2, 3.0)])
     handled = []
 
-    async def handle(message):
-        handled.append(message.get_json_payload()["value"])
+    async def handle(reading):
+        handled.append(reading.value)
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await drain(log, handled, 1)
     assert handled == [3.0]
 
@@ -127,14 +123,14 @@ async def test_restart_replays_every_reading_after_the_saved_position(log_databa
     handled = []
     checkpoint = None
 
-    async def handle(message):
+    async def handle(reading):
         nonlocal checkpoint
-        handled.append(message.get_json_payload()["value"])
-        first.record_processed(message.log_seq)
+        handled.append(reading.value)
+        first.record_processed(reading.log_seq)
         if len(handled) == 1:
             checkpoint = first.position
 
-    first.set_message_handler(handle)
+    first.set_handler(handle)
     await drain(first, handled, 3)
     # The monitor crashes after the third reading, with its checkpoint at the
     # first; two more readings arrive while it is down.
@@ -144,10 +140,10 @@ async def test_restart_replays_every_reading_after_the_saved_position(log_databa
     await successor.place(checkpoint)
     replayed = []
 
-    async def replay(message):
-        replayed.append(message.get_json_payload()["value"])
+    async def replay(reading):
+        replayed.append(reading.value)
 
-    successor.set_message_handler(replay)
+    successor.set_handler(replay)
     await drain(successor, replayed, 4)
     assert replayed == [1.0, 2.0, 3.0, 4.0]
 
@@ -159,13 +155,13 @@ async def test_a_large_backlog_is_read_in_batches_without_loss(log_database):
     handled = []
     sampled = []
 
-    async def handle(message):
-        value = message.get_json_payload()["value"]
+    async def handle(reading):
+        value = reading.value
         handled.append(value)
-        if message.sample:
+        if reading.sample:
             sampled.append(value)
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await drain(log, handled, 50)
     assert handled == [float(offset) for offset in range(50)]
     # The last reading of each read refreshes the monitor's observation.
@@ -182,13 +178,13 @@ async def test_every_reading_of_the_logs_tail_refreshes_the_observation(
     handled = []
     sampled = []
 
-    async def handle(message):
-        value = message.get_json_payload()["value"]
+    async def handle(reading):
+        value = reading.value
         handled.append(value)
-        if message.sample:
+        if reading.sample:
             sampled.append(value)
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await drain(log, handled, 5)
     assert sampled == handled == [float(offset) for offset in range(5)]
 
@@ -232,10 +228,10 @@ async def test_read_failures_report_the_log_unavailable(log_database):
     log = reader(broken, ["a-x"])
     log.cursor = log.position = 0
 
-    async def handle(message):
+    async def handle(reading):
         raise AssertionError("nothing to hand over")
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await log.start()
     try:
 
@@ -258,11 +254,11 @@ async def test_a_reading_logged_during_a_short_batch_keeps_its_receipt_time(
     await append(log_database, [("a-x", 0, 1.0)])
     clocks = []
 
-    async def handle(message):
+    async def handle(reading):
         if not clocks:
             await append(log_database, [("a-x", 2, 2.0)])
-        clocks.append((log.clock(), message.timestamp.timestamp()))
+        clocks.append((log.clock(), reading.received_at.timestamp()))
 
-    log.set_message_handler(handle)
+    log.set_handler(handle)
     await drain(log, clocks, 2)
     assert [clock for clock, _ in clocks] == [received for _, received in clocks]

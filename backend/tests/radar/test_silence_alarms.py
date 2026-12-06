@@ -8,7 +8,7 @@ import pytest
 from off_key_core.schemas.radar import RadarActivityStatus
 from off_key_mqtt_radar.activity import ActivityTracker
 from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.models import MQTTMessage
+from off_key_mqtt_radar.models import Reading
 from off_key_mqtt_radar.silence import SilenceAlarms, silence_limit
 
 NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
@@ -76,10 +76,10 @@ def _send(tracker, clock, at):
     clock[0] = at
     tracker.record_input(
         "a",
-        MQTTMessage(
-            topic="telemetry/pump/a",
-            payload=b"{}",
-            timestamp=datetime.now(UTC),
+        Reading(
+            reading_id="a",
+            value=1.0,
+            received_at=datetime.now(UTC),
             received_monotonic=at,
         ),
         "pump",

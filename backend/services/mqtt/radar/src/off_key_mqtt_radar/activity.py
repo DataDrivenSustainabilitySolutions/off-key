@@ -1,6 +1,5 @@
 """Track useful monitoring progress independently of heartbeats and counters."""
 
-import math
 import time
 from collections import deque
 from collections.abc import Callable
@@ -12,7 +11,7 @@ from typing import Any
 from off_key_core.schemas.radar import MonitorTiming, RadarActivityStatus
 from off_key_core.utils.timestamps import as_utc
 
-from .models import AnomalyResult, MQTTMessage, is_held_back, is_inference
+from .models import AnomalyResult, Reading, is_held_back, is_inference
 
 # How far back a reading's longest gap is remembered, kept as one maximum per hour.
 GAP_MEMORY_SECONDS = 86400.0
@@ -85,19 +84,12 @@ class ActivityTracker:
     def record_input(
         self,
         sensor: str | None,
-        message: MQTTMessage,
+        reading: Reading,
         charger_id: str | None = None,
     ) -> None:
         now = self._clock()
-        received_at = as_utc(message.timestamp or datetime.now(UTC))
-        receipt_clock = getattr(message, "received_monotonic", None)
-        if not isinstance(receipt_clock, int | float) or not math.isfinite(
-            receipt_clock
-        ):
-            # Older producers of MQTTMessage still carry their UTC receipt time.
-            elapsed = max((datetime.now(UTC) - received_at).total_seconds(), 0.0)
-            receipt_clock = now - elapsed
-        event = _ActivityEvent(received_at, min(float(receipt_clock), now))
+        received_at = as_utc(reading.received_at)
+        event = _ActivityEvent(received_at, min(reading.received_monotonic, now))
         with self._lock:
             if (
                 self._last_input is None

@@ -1,23 +1,19 @@
-"""
-Message Processor for RADAR Service
+"""Turn each reading a monitor reads into an observation and a detector step.
 
-Handles MQTT message processing pipeline:
-- Payload parsing and validation
-- Feature alignment for multi-sensor scenarios
-- Anomaly detection coordination
-- Result persistence
+A reading names its catalogue reading; the monitor's bindings give its input
+key and entity. The latest value of every bound reading forms an observation,
+which the detector scores.
 """
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
 from off_key_core.config.logs import logger
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import MonitorTiming
-from off_key_core.utils.mqtt_topics import normalize_sensor_key_strategy
-from off_key_core.utils.timestamps import as_utc, parse_utc_timestamp
 
 from .activity import ActivityTracker
 from .coverage import CoverageTracker
@@ -25,44 +21,30 @@ from .detector_handle import DetectorHandle
 from .execution_errors import FatalExecutionError, ObservationRejected
 from .feature_validation import TelemetryFeatureValidator
 from .memory import MemoryManager
-from .models import AnomalyResult, MQTTMessage
+from .models import AnomalyResult, Reading
 from .runtime_checkpoint import ProcessorCheckpoint
 from .state_cache import AlignmentUpdate, SensorStateCache
-from .topic_parser import TopicParser
 
 
 class MessageProcessingError(Exception):
     """Exception raised during message processing."""
 
 
-class InvalidPayloadError(MessageProcessingError):
-    """Exception raised when payload is invalid JSON."""
-
-
 class ValidationError(MessageProcessingError):
-    """Exception raised when payload fails security validation."""
+    """Exception raised when a value is not a usable number."""
 
 
 class MessageProcessor:
-    """
-    Processes MQTT messages through the anomaly detection pipeline.
-
-    Responsibilities:
-    - Parse and validate incoming messages
-    - Align multi-sensor data streams
-    - Coordinate with anomaly detector
-    - Track processing metrics
-    """
+    """Validate, align and score the readings of one monitor."""
 
     def __init__(
         self,
         detector: DetectorHandle,
         feature_validator: TelemetryFeatureValidator,
         memory_manager: MemoryManager,
-        required_sensors: set | None = None,
+        inputs: Iterable[BoundInput],
         timing: MonitorTiming | None = None,
         held: dict[str, float] | None = None,
-        sensor_key_strategy: str = "full_hierarchy",
         coverage: CoverageTracker | None = None,
         clock: Callable[[], float] | None = None,
         monotonic: Callable[[], float] | None = None,
@@ -74,18 +56,17 @@ class MessageProcessor:
             detector: Anomaly detection component
             feature_validator: Input validation component
             memory_manager: Memory management component
-            required_sensors: Feature keys every observation needs
+            inputs: The monitor's bound readings; each gives its input key
             timing: How long each reading's last value stays usable
             held: How long the design holds a reading's last value, by key
-            sensor_key_strategy: Feature key extraction strategy for MQTT hierarchy.
-                Allowed values: "full_hierarchy", "top_level", "leaf".
             clock, monotonic: Clocks for alignment; see SensorStateCache.
         """
         self.detector = detector
         self.feature_validator = feature_validator
         self.memory_manager = memory_manager
         self.coverage = coverage
-        self.required_sensors = required_sensors or set()
+        self.inputs = {item.reading_id: item for item in inputs}
+        self.required_sensors = {item.input_key for item in self.inputs.values()}
         # Activity ages inputs on the same clock that judges observations.
         self.activity = ActivityTracker(self.required_sensors, clock=monotonic)
         self.alignment = SensorStateCache(
@@ -95,7 +76,6 @@ class MessageProcessor:
             clock=clock,
             monotonic=monotonic,
         )
-        self.sensor_key_strategy = normalize_sensor_key_strategy(sensor_key_strategy)
 
         # Metrics
         self.received_message_count = 0
@@ -115,68 +95,41 @@ class MessageProcessor:
         for name, value in counters.model_dump().items():
             setattr(self, name, value)
 
-    def process_message_sync(self, message: MQTTMessage) -> AnomalyResult | None:
-        """
-        Process an MQTT message through the detection pipeline.
-
-        Args:
-            message: Incoming MQTT message
-
-        Returns:
-            AnomalyResult if processing succeeded, None if skipped
-        """
+    def process(self, reading: Reading) -> AnomalyResult | None:
+        """Score the observation this reading completes, if it completes one."""
         start_time = time.time()
-        self._request_sample(message)
-
+        self._request_sample(reading)
+        binding = self.inputs.get(reading.reading_id)
         try:
-            # Step 1: Parse payload
-            data = self._parse_payload(message)
-            if data is None:
-                self._record_coverage_drop("invalid_payload")
-                return None
-            sample_timestamp = self._resolve_sample_timestamp(data, message)
-
-            # Step 2: Validate and sanitize
-            sanitized_data = self._sanitize_payload(data, message)
-            if sanitized_data is None:
-                self._record_coverage_drop("invalid_features")
-                return None
+            if binding is None:
+                raise ValidationError(f"Reading {reading.reading_id} is not bound")
+            value = self._validated(binding.input_key, reading.value)
             self.received_message_count += 1
+            sample_timestamp = reading.received_at.timestamp()
 
-            # Step 3: Extract metadata
-            charger_id, sensor_type = TopicParser.extract_ids(
-                message.topic, self.sensor_key_strategy, payload=data
-            )
-
-            # Step 4: Align features (for multi-sensor)
             aligned_features, alignment_context = self._align_features(
-                charger_id,
-                sensor_type,
-                sanitized_data,
+                binding.entity_id,
+                binding.input_key,
+                value,
                 sample_timestamp=sample_timestamp,
-                received_monotonic=self._receipt_monotonic(message),
+                received_monotonic=reading.received_monotonic,
             )
             self.last_alignment_status = alignment_context.get("alignment_status")
             if self.last_alignment_status != "observation_rejected":
-                self.activity.record_input(sensor_type, message, charger_id)
+                self.activity.record_input(
+                    binding.input_key, reading, binding.entity_id
+                )
             if aligned_features is None:
                 return None
 
-            # Step 5: Run anomaly detection
             result = self._detect_anomaly(
                 aligned_features,
-                message,
-                charger_id,
+                binding,
                 alignment_context=alignment_context,
             )
             self.activity.record_result(result)
-
-            # Step 6: Update metrics
             self._record_metrics(start_time, result)
-
-            # Step 7: Memory management
             self._maybe_cleanup_memory()
-
             return result
 
         except FatalExecutionError:
@@ -187,23 +140,19 @@ class MessageProcessor:
             self.error_count += 1
             self._record_coverage_drop("pipeline_observation_rejected")
             return None
-        except (InvalidPayloadError, ValidationError) as e:
+        except ValidationError as e:
             logger.debug(
-                "event=radar.message_validation_failed topic=%s error=%s",
-                message.topic,
+                "event=radar.reading_rejected reading_id=%s error=%s",
+                reading.reading_id,
                 str(e),
             )
             self.error_count += 1
-            self._record_coverage_drop(
-                "invalid_payload"
-                if isinstance(e, InvalidPayloadError)
-                else "invalid_features"
-            )
+            self._record_coverage_drop("invalid_features")
             return None
         except Exception as e:
             logger.error(
-                "event=radar.message_processing_failed topic=%s error=%s",
-                message.topic,
+                "event=radar.message_processing_failed reading_id=%s error=%s",
+                reading.reading_id,
                 str(e),
                 exc_info=True,
                 extra=self._log_context,
@@ -212,9 +161,9 @@ class MessageProcessor:
             self._record_coverage_drop("processing_error")
             return None
 
-    def _request_sample(self, message: MQTTMessage) -> None:
+    def _request_sample(self, reading: Reading) -> None:
         """Refresh the diagnostic observation on the last reading of a read."""
-        if not message.sample:
+        if not reading.sample:
             return
         diagnostics = getattr(self.detector.primary_service, "diagnostics", None)
         if diagnostics is not None:
@@ -224,46 +173,15 @@ class MessageProcessor:
         if self.coverage is not None:
             self.coverage.record_drop(reason)
 
-    def _parse_payload(self, message: MQTTMessage) -> dict[str, Any] | None:
-        """Parse raw MQTT payload into JSON."""
+    def _validated(self, key: str, value: float | None) -> dict[str, float]:
+        """The reading as one finite feature, or ValidationError."""
         try:
-            payload = message.get_json_payload()
-        except ValueError as e:
-            raise InvalidPayloadError(str(e)) from e
-        if payload is not None and not isinstance(payload, dict):
-            raise InvalidPayloadError("JSON payload must be an object")
-        return payload
-
-    def _sanitize_payload(
-        self, data: dict[str, Any], message: MQTTMessage
-    ) -> dict[str, float] | None:
-        """Validate and sanitize incoming message payload."""
-        try:
-            sanitized = self.feature_validator.validate_and_sanitize(data)
-            if not sanitized:
-                logger.debug(
-                    "No valid features in message from %s",
-                    message.topic,
-                    extra=self._log_context,
-                )
-                return None
-            return sanitized
+            sanitized = self.feature_validator.validate_and_sanitize({key: value})
         except ValueError as e:
             raise ValidationError(str(e)) from e
-
-    @staticmethod
-    def _resolve_sample_timestamp(data: dict[str, Any], message: MQTTMessage) -> float:
-        """Use the same event timestamp that the telemetry service persists."""
-        timestamp_value = data.get("timestamp")
-        if timestamp_value is not None:
-            try:
-                return parse_utc_timestamp(timestamp_value).timestamp()
-            except (ValueError, TypeError, OSError, OverflowError) as error:
-                raise ValidationError(
-                    f"Invalid timestamp format: {timestamp_value}"
-                ) from error
-
-        return as_utc(message.timestamp or datetime.now(UTC)).timestamp()
+        if not sanitized:
+            raise ValidationError("The value is not a finite number")
+        return sanitized
 
     def _align_features(
         self,
@@ -274,7 +192,6 @@ class MessageProcessor:
         received_monotonic: float | None = None,
     ) -> tuple[dict[str, float] | None, dict[str, Any]]:
         """Form an observation from the latest value of every reading."""
-        normalized_data = self._normalize_sensor_reading(sensor_type, data)
         receipt = (
             {"received_monotonic": received_monotonic}
             if received_monotonic is not None
@@ -283,7 +200,7 @@ class MessageProcessor:
         update: AlignmentUpdate = self.alignment.update_with_status(
             charger_id or "",
             sensor_type or "",
-            normalized_data,
+            data,
             sample_timestamp=sample_timestamp,
             **receipt,
         )
@@ -321,40 +238,10 @@ class MessageProcessor:
             )
         return None, context
 
-    @staticmethod
-    def _receipt_monotonic(message: MQTTMessage) -> float | None:
-        if message.received_monotonic is not None:
-            return message.received_monotonic
-        if message.timestamp is None:
-            return None
-        age = max((datetime.now(UTC) - as_utc(message.timestamp)).total_seconds(), 0.0)
-        return time.monotonic() - age
-
-    @staticmethod
-    def _normalize_sensor_reading(
-        sensor_type: str | None, data: dict[str, float]
-    ) -> dict[str, float]:
-        """Normalize payload to a stable feature key based on sensor type.
-
-        Priority order: sensor_type key, then "value", then first available key.
-        """
-        if not sensor_type or not data:
-            return data
-
-        if sensor_type in data:
-            return {sensor_type: float(data[sensor_type])}
-
-        if "value" in data:
-            return {sensor_type: float(data["value"])}
-
-        first_key = next(iter(data))
-        return {sensor_type: float(data[first_key])}
-
     def _detect_anomaly(
         self,
         features: dict[str, float],
-        message: MQTTMessage,
-        charger_id: str | None,
+        binding: BoundInput,
         alignment_context: dict[str, Any],
     ) -> AnomalyResult:
         """Run the anomaly detector and return result."""
@@ -363,8 +250,8 @@ class MessageProcessor:
         input_timestamps = alignment_context["input_timestamps"]
         result = self.detector.process(
             features,
-            topic=message.topic,
-            charger_id=charger_id,
+            topic=binding.accepted_topic,
+            charger_id=binding.entity_id,
             timestamp=sample_timestamp,
         )
         result.context = result.context or {}

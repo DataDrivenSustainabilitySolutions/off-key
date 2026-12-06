@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 from off_key_core.models.adaptive import TIMESTRAL
-from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
+from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipelines import (
     compile_pipeline,
     derive_monitoring_config,
@@ -226,7 +226,7 @@ def test_a_dojo_replay_scores_a_recording_against_timestral(
                 if index == LEARNED + 20:
                     values[0] = 110.0
                 for slot, value in enumerate(values):
-                    row = run.step(series_topic(slot), start + 60 * index, value)
+                    row = run.step(f"series-{slot}", start + 60 * index, value)
                     if row is not None:
                         rows.append(row)
         finally:

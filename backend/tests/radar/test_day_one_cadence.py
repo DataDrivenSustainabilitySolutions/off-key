@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import PerformanceConfig
 from off_key_core.schemas.system import SystemDocument
 from off_key_core.schemas.system_collection import (
@@ -38,9 +39,7 @@ from off_key_mqtt_radar.activity import ActivityTracker, evaluate_activity
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
 from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import AnomalyResult
-from off_key_mqtt_radar.models import MQTTMessage as RadarMessage
-from off_key_mqtt_radar.topic_parser import TopicParser
+from off_key_mqtt_radar.models import AnomalyResult, Reading
 
 HOUR = 3600.0
 TICK = 0.1  # mqtt-proxy's emit loop period (proxy.py: asyncio.sleep(0.1))
@@ -85,8 +84,17 @@ def _run_one_hour(publishes: dict[str, tuple[float, float]], intervals: dict[str
     mono = lambda: now[0]  # noqa: E731
 
     timing = PerformanceConfig()  # what a composer-applied monitor runs with
-    topics = [stream.accepted_topic for stream in streams.values()]
-    required = TopicParser.derive_required_sensors(topics)
+    inputs = [
+        BoundInput(
+            slot_id=name,
+            reading_id=stream.reading_id,
+            entity_id=stream.charger_id,
+            accepted_topic=stream.accepted_topic,
+            input_key=stream.key,
+        )
+        for name, stream in streams.items()
+    ]
+    required = {item.input_key for item in inputs}
     detector = MagicMock()
     detector.process.side_effect = lambda features, **kw: AnomalyResult(
         anomaly_score=0.0,
@@ -101,7 +109,7 @@ def _run_one_hour(publishes: dict[str, tuple[float, float]], intervals: dict[str
         detector=detector,
         feature_validator=TelemetryFeatureValidator(),
         memory_manager=MagicMock(should_cleanup=lambda: False),
-        required_sensors=required,
+        inputs=inputs,
         timing=timing.timing(),
         coverage=CoverageTracker(),
         clock=wall,
@@ -138,18 +146,12 @@ def _run_one_hour(publishes: dict[str, tuple[float, float]], intervals: dict[str
         # 2. mqtt-proxy's emit loop logs due samples of the selected readings.
         for observation in proxy.take(now=now[0]):
             forwarded += 1
-            # 3. RADAR reads it from the log (the write treated as instantaneous)
-            # under the reading's accepted topic.
-            processor.process_message_sync(
-                RadarMessage(
-                    topic=observation.stream.accepted_topic,
-                    payload=json.dumps(
-                        {
-                            "value": observation.value,
-                            "timestamp": observation.received_at.isoformat(),
-                        }
-                    ).encode(),
-                    timestamp=datetime.fromtimestamp(wall(), UTC),
+            # 3. RADAR reads it from the log (the write treated as instantaneous).
+            processor.process(
+                Reading(
+                    reading_id=observation.stream.reading_id,
+                    value=float(observation.value),
+                    received_at=observation.received_at,
                     received_monotonic=mono(),
                 )
             )

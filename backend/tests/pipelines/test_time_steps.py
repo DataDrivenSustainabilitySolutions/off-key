@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from off_key_core.models.dojo_runs import BoundSeries, bind_dataset, series_topic
+from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipeline_prepare import (
     default_suffix,
     prepared_bounds,
@@ -591,8 +591,8 @@ def test_a_replay_measures_time_by_when_its_readings_were_measured():
     try:
         for index in range(12):
             at = start + 60 * index
-            assert run.step(series_topic(0), at, 1.0 + index) is None
-            assert run.step(series_topic(1), at + 0.25, 2.0) is not None
+            assert run.step(f"series-{0}", at, 1.0 + index) is None
+            assert run.step(f"series-{1}", at + 0.25, 2.0) is not None
             # An observation is measured when its latest reading is.
             assert stage.times["clock"] == at + 0.25
         assert stage.rejected == 0

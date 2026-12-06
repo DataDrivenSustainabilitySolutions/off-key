@@ -12,7 +12,6 @@ from off_key_core.models.dojo_runs import (
     BoundSeries,
     bind_dataset,
     calibration_comparison,
-    series_topic,
 )
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline
@@ -92,7 +91,7 @@ def replayed(definition, *, compare, steps=LEARNED + 220):
     try:
         for index in range(steps):
             for slot, value in enumerate(signal(index)):
-                row = run.step(series_topic(slot), START + index, value)
+                row = run.step(f"series-{slot}", START + index, value)
                 if row is not None:
                     rows.append(row)
     finally:

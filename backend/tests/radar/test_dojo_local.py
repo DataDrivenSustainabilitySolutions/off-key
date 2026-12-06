@@ -58,7 +58,7 @@ def test_a_file_replays_exactly_as_the_worker_replays():
     worker = Replay(detection_config(execution, RunAlignment(), 1024))
     try:
         expected = [
-            worker.step(execution.bindings[0].accepted_topic, T0 + 60 * i, value(i))
+            worker.step(execution.bindings[0].reading_id, T0 + 60 * i, value(i))
             for i in range(POINTS)
         ]
     finally:

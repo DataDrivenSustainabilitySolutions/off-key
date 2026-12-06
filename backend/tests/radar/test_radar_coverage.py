@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
 from off_key_mqtt_radar.health_monitor import HealthMonitor
 from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import MQTTMessage
+from off_key_mqtt_radar.models import Reading
 
 
 def test_coverage_counters_are_thread_safe_and_checkpoint_round_trips():
@@ -39,28 +40,36 @@ def test_coverage_counters_are_thread_safe_and_checkpoint_round_trips():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("payload", "reason"),
-    [
-        (b"not-json", "invalid_payload"),
-        # Valid JSON that is not an object is malformed input, not a crash.
-        (b"[1, 2]", "invalid_payload"),
-        (b"42", "invalid_payload"),
-        (b'{"value": "no-number"}', "invalid_features"),
-    ],
+    ("reading_id", "value"),
+    [("reading", None), ("reading", float("nan")), ("unbound", 1.0)],
 )
-async def test_invalid_observations_record_coverage_losses(payload, reason):
+async def test_invalid_observations_record_coverage_losses(reading_id, value):
     tracker = CoverageTracker()
     processor = MessageProcessor(
         detector=None,
         feature_validator=TelemetryFeatureValidator(),
         memory_manager=None,
+        inputs=[
+            BoundInput(
+                slot_id="x",
+                reading_id="reading",
+                entity_id="entity",
+                accepted_topic="telemetry/entity/reading",
+                input_key="reading",
+            )
+        ],
         coverage=tracker,
     )
-    result = processor.process_message_sync(
-        MQTTMessage(topic="telemetry/entity/reading", payload=payload)
+    result = processor.process(
+        Reading(
+            reading_id=reading_id,
+            value=value,
+            received_at=datetime.now(UTC),
+            received_monotonic=0.0,
+        )
     )
     assert result is None
-    assert tracker.snapshot().dropped_by_reason == {reason: 1}
+    assert tracker.snapshot().dropped_by_reason == {"invalid_features": 1}
 
 
 def test_resumed_traffic_does_not_clear_monitoring_coverage_alert():

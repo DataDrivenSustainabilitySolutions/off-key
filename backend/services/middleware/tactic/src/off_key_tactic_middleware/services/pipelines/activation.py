@@ -71,6 +71,7 @@ from ..orchestration.radar_status import (
     heartbeat_age_seconds,
 )
 from ..orchestration.radar_workloads import RadarWorkloadManager
+from . import activation_transitions as transitions
 from .history import record
 from .library import require_authoring
 from .preflight import PipelinePreflight, PreflightRejected
@@ -91,15 +92,9 @@ def activation_view(row):
     )
 
 
-# Once retirement starts the predecessor is gone; cancelling would leave nothing.
-RETIRED_PREDECESSOR_PHASES = frozenset({"retiring", "starting", "awaiting_heartbeat"})
 RETIRED_PREDECESSOR = (
     "The monitor being replaced has already stopped, so cancelling now would leave "
     "nothing running. Let the replacement finish starting, then stop it if needed."
-)
-# Open phases bounded by pipeline_phase_timeout_seconds.
-DEADLINE_PHASES = frozenset(
-    {"requested", "preflighting", "validated", "retiring", "starting"}
 )
 
 
@@ -573,7 +568,9 @@ class PipelineActivations:
         await lock_collection_configuration(self.session)
         await require_application_writes(self.session)
         row = await self._row(identifier, lock=True)
-        if row.retirement_started and row.phase in RETIRED_PREDECESSOR_PHASES:
+        if transitions.cancel_refused(
+            phase=row.phase, retirement_started=row.retirement_started
+        ):
             await self.session.rollback()
             raise ConflictError(RETIRED_PREDECESSOR)
         if row.phase not in TERMINAL_ACTIVATION_PHASES:
@@ -600,22 +597,20 @@ class PipelineActivations:
         )
         started_phase, started_error = row.phase, row.error
         run = await self.session.get(PipelineRun, row.run_id, populate_existing=True)
-        if run.ended_at is not None:
-            row.cancel_requested = True
-            row.error = run.error or row.error
-        elif not row.cancel_requested and self._phase_expired(row, now):
-            # A phase that cannot finish must not hold its claims and block
-            # releases indefinitely; awaiting_heartbeat keeps its own deadline.
-            row.cancel_requested = True
-            row.error = (
-                f"Activation did not finish {row.phase.replace('_', ' ')} within "
-                f"{int(get_tactic_settings().config.pipeline_phase_timeout_seconds)} "
-                "seconds"
-            )
-        if row.cancel_requested:
-            self._enter_phase(row, "cancelling")
-        elif row.phase == "requested":
-            self._enter_phase(row, "preflighting")
+        budget = get_tactic_settings().config.pipeline_phase_timeout_seconds
+        self._apply(
+            row,
+            transitions.leased(
+                row.phase,
+                cancel_requested=row.cancel_requested,
+                run_ended=run.ended_at is not None,
+                run_error=run.error,
+                expired=transitions.phase_expired(
+                    row.phase, row.phase_entered_at or row.created_at, now, budget
+                ),
+                budget_seconds=budget,
+            ),
+        )
         phase = row.phase
         await self.session.commit()
         try:
@@ -654,13 +649,16 @@ class PipelineActivations:
             row.phase = phase
             row.phase_entered_at = row.updated_at = datetime.now(UTC)
 
-    @staticmethod
-    def _phase_expired(row, now):
-        if row.phase not in DEADLINE_PHASES:
-            return False
-        entered = row.phase_entered_at or row.created_at
-        budget = get_tactic_settings().config.pipeline_phase_timeout_seconds
-        return entered is not None and now - entered >= timedelta(seconds=budget)
+    @classmethod
+    def _apply(cls, row, transition: transitions.Transition, run=None):
+        """Record a transition on the activation and, if it says so, its run."""
+        if transition.cancel:
+            row.cancel_requested = True
+        if transition.record_error:
+            row.error = transition.error
+        cls._enter_phase(row, transition.phase)
+        if run is not None and transition.run_status is not None:
+            run.status = transition.run_status
 
     def _record_progress(self, row, started_phase, started_error):
         """One run event per phase change or new error; retries add none."""
@@ -684,17 +682,16 @@ class PipelineActivations:
             current = await self._owned_row(identifier, token, phase)
         except ActivationOwnershipLost:
             return
-        current.error = (str(error) if reject else f"{type(error).__name__}: {error}")[
-            :4000
-        ]
+        message = (str(error) if reject else f"{type(error).__name__}: {error}")[:4000]
         if reject:
             if isinstance(error, PreflightRejected) and error.issues:
                 current.preflight = {
                     "ok": False,
                     "issues": [issue.model_dump(mode="json") for issue in error.issues],
                 }
-            current.cancel_requested = True
-            self._enter_phase(current, "cancelling")
+            self._apply(current, transitions.rejected(message))
+        else:
+            current.error = message
         await self.session.commit()
         if not reject:
             logger.exception(
@@ -728,13 +725,12 @@ class PipelineActivations:
         )
         if fingerprint != row.collection_fingerprint:
             raise PreflightRejected("Inputs changed after runtime preflight")
-        self._enter_phase(
+        self._apply(
             row,
-            "cancelling"
-            if row.cancel_requested
-            else "retiring"
-            if row.predecessor_service_id
-            else "starting",
+            transitions.validated(
+                cancel_requested=row.cancel_requested,
+                has_predecessor=row.predecessor_service_id is not None,
+            ),
         )
         await self.session.commit()
 
@@ -767,37 +763,29 @@ class PipelineActivations:
                 "Inputs or runtime catalogue changed during preflight"
             )
         row.preflight = report
-        row.error = None
-        self._enter_phase(row, "cancelling" if row.cancel_requested else "validated")
+        self._apply(row, transitions.preflighted(cancel_requested=row.cancel_requested))
         await self.session.commit()
 
     async def _retire(self, row, token):
         row = await self._owned_row(row.id, token, "retiring")
-        if row.cancel_requested:
-            self._enter_phase(row, "cancelling")
+        if early := transitions.retiring(cancel_requested=row.cancel_requested):
+            self._apply(row, early)
             await self.session.commit()
             return
         predecessor = await self.session.get(
             MonitoringService, row.predecessor_service_id
         )
-        if not row.retirement_started:
-            if (
-                predecessor is None
-                or predecessor.lifecycle_version != row.predecessor_lifecycle_version
-                or predecessor.desired_state != "running"
-                or predecessor.stop_requested_at is not None
-            ):
-                raise PreflightRejected(
-                    "The predecessor changed after activation was requested"
-                )
-            row.retirement_started = True
-        elif predecessor is not None and (
-            predecessor.lifecycle_version != row.predecessor_lifecycle_version + 1
-            or predecessor.desired_state != "deleted"
-        ):
-            raise PreflightRejected(
-                "A newer lifecycle request superseded predecessor retirement"
-            )
+        refusal = transitions.retirement_refusal(
+            retirement_started=row.retirement_started,
+            exists=predecessor is not None,
+            lifecycle_version=predecessor and predecessor.lifecycle_version,
+            expected_version=row.predecessor_lifecycle_version,
+            desired_state=predecessor and predecessor.desired_state,
+            stop_requested=bool(predecessor and predecessor.stop_requested_at),
+        )
+        if refusal is not None:
+            raise PreflightRejected(refusal)
+        row.retirement_started = True
         if predecessor is not None:
             orchestration = self._orchestration()
             if not await orchestration.retire_service(predecessor):
@@ -806,8 +794,7 @@ class PipelineActivations:
             await self.session.commit()
             await self.workloads.remove_intent(row.predecessor_service_id, None)
         row = await self._owned_row(row.id, token, "retiring")
-        self._enter_phase(row, "cancelling" if row.cancel_requested else "starting")
-        row.error = None
+        self._apply(row, transitions.retired(cancel_requested=row.cancel_requested))
         await self.session.commit()
 
     async def _start(self, row, token):
@@ -819,22 +806,21 @@ class PipelineActivations:
             config, activation_id=row.id, execution_service_id=row.service_id
         )
         row = await self._owned_row(row.id, token, "starting")
-        self._enter_phase(
-            row, "cancelling" if row.cancel_requested else "awaiting_heartbeat"
-        )
         row.heartbeat_deadline = datetime.now(UTC) + timedelta(
             seconds=get_tactic_settings().config.pipeline_heartbeat_timeout_seconds
         )
-        row.error = None
         run = await self.session.get(
             PipelineRun, row.run_id, with_for_update=True, populate_existing=True
         )
-        if run.ended_at is None and run.status != "failed":
-            run.status = "starting"
-        else:
-            row.cancel_requested = True
-            self._enter_phase(row, "cancelling")
-            row.error = run.error or "Successor execution ended during startup"
+        self._apply(
+            row,
+            transitions.started(
+                cancel_requested=row.cancel_requested,
+                run_live=run.ended_at is None and run.status != "failed",
+                run_error=run.error,
+            ),
+            run,
+        )
         await self.session.commit()
 
     async def _verify(self, row, token):
@@ -870,33 +856,26 @@ class PipelineActivations:
                 or first_heartbeat <= row.heartbeat_deadline
             )
         )
-        if (
-            service is None
-            or run.ended_at is not None
-            or service.desired_state != "running"
-            or service.stop_requested_at is not None
-        ):
-            row.cancel_requested = True
-            self._enter_phase(row, "cancelling")
-        elif service.operational_stage == "failed":
-            row.error = "Successor reported a failed runtime"
-            row.cancel_requested = True
-            self._enter_phase(row, "cancelling")
-        elif healthy:
-            self._enter_phase(row, "succeeded")
-            row.error = None
-            run.status = "running"
-            if row.predecessor_service_id:
+        transition = transitions.verified(
+            transitions.Heartbeat(
+                service_exists=service is not None,
+                run_ended=run.ended_at is not None,
+                desired_running=service is not None
+                and service.desired_state == "running",
+                stop_requested=service is not None
+                and service.stop_requested_at is not None,
+                failed=service is not None and service.operational_stage == "failed",
+                healthy=healthy,
+                deadline_passed=row.heartbeat_deadline is not None
+                and now >= row.heartbeat_deadline,
+            )
+        )
+        if transition is not None:
+            self._apply(row, transition, run)
+            if transition.phase == "succeeded" and row.predecessor_service_id:
                 await carry_monitor_favorites(
                     self.session, row.predecessor_service_id, row.service_id
                 )
-        elif row.heartbeat_deadline is not None and now >= row.heartbeat_deadline:
-            row.error = (
-                "Successor did not report a healthy heartbeat "
-                "before its startup deadline"
-            )
-            row.cancel_requested = True
-            self._enter_phase(row, "cancelling")
         await self.session.commit()
 
     async def _cancel(self, row, token):
@@ -905,7 +884,7 @@ class PipelineActivations:
             PipelineRun, row.run_id, with_for_update=True, populate_existing=True
         )
         if run.ended_at is None and run.status != "failed":
-            run.status = "failed" if row.error else "cancelled"
+            run.status = transitions.run_end_status(error=row.error)
             run.error = row.error
             run.ended_at = datetime.now(UTC)
             service = await self.session.get(MonitoringService, row.service_id)
@@ -926,5 +905,5 @@ class PipelineActivations:
         # cancelling, with the reason, until its owner removes it.
         await PipelinePreflight(self.workloads).remove_for(row.id)
         row = await self._owned_row(row.id, token, "cancelling")
-        self._enter_phase(row, "failed" if row.error else "cancelled")
+        self._apply(row, transitions.ended(error=row.error))
         await self.session.commit()

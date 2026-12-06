@@ -36,6 +36,7 @@ from off_key_tactic_middleware.services.pipelines.preflight import PipelinePrefl
 from off_key_tactic_middleware.services.pipelines.preflight_cleanup import (
     PreflightOrphans,
 )
+from sqlalchemy import select
 
 from tests.support.form_pipeline import form_pipeline
 from tests.support.mqtt import mqtt_broker
@@ -276,3 +277,82 @@ async def test_real_preflight_handoff_recovery_and_newer_stop(
         ).delete_radar_service(second.service_id)
     await drive_activation(sessions, workloads, fourth.id, until="cancelled")
     assert await workloads.find(fourth.service_id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(120)
+async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
+    activation_runtime, monkeypatch
+):
+    """The workload exists but the controller dies before it records
+    awaiting_heartbeat. The next controller repeats the start and arrives at the
+    same successor, which keeps its input claims throughout."""
+    sessions, workloads, owned = activation_runtime
+    async with sessions() as session:
+        library = PipelineLibrary(session)
+        design = await library.create(
+            PipelineCreate(
+                name="Lost controller",
+                definition=pipeline_catalog().templates[1].definition,
+            )
+        )
+        revision = await library.publish(design.id, PipelinePublish(expected_version=1))
+    activation = await submit_activation(sessions, workloads, owned, revision.id)
+    await drive_activation(sessions, workloads, activation.id, until="starting")
+
+    create = RadarOrchestrationService.create_radar_service
+    created = []
+
+    async def create_then_lose_the_controller(self, *args, **kwargs):
+        created.append(await create(self, *args, **kwargs))
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(
+        RadarOrchestrationService,
+        "create_radar_service",
+        create_then_lose_the_controller,
+    )
+    async with sessions() as session:
+        with pytest.raises(asyncio.CancelledError):
+            await PipelineActivations(session, workloads=workloads).advance(
+                activation.id
+            )
+    monkeypatch.setattr(RadarOrchestrationService, "create_radar_service", create)
+
+    async with sessions() as session:
+        row = await session.get(PipelineActivation, activation.id)
+        assert row.phase == "starting" and row.controller_token is None
+        with pytest.raises(
+            ValueError, match=r"pending pipeline activation|overlaps active service"
+        ):
+            await RadarOrchestrationService(
+                session, workloads=workloads
+            )._assert_topics_available(
+                mqtt_topics=row.launch_config["mqtt_topics"],
+                container_name="competing-legacy",
+            )
+
+    await drive_activation(sessions, workloads, activation.id)
+    async with sessions() as session:
+        services = list(
+            await session.scalars(
+                select(MonitoringService.id).where(
+                    MonitoringService.container_name == created[0].container_name
+                )
+            )
+        )
+        monitors = list(
+            await session.scalars(
+                select(RadarWorkload.id).where(RadarWorkload.kind == "monitor")
+            )
+        )
+        with pytest.raises(ValueError, match="overlaps active service"):
+            await RadarOrchestrationService(
+                session, workloads=workloads
+            )._assert_topics_available(
+                mqtt_topics=created[0].mqtt_topic,
+                container_name="competing-legacy",
+            )
+    assert services == [activation.service_id]
+    assert len(monitors) == 1
+    assert (await workloads.find(activation.service_id)).state == "running"

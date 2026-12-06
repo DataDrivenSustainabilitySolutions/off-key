@@ -10,8 +10,8 @@ import numpy as np
 from off_key_core.models.pipeline_scope import is_scoped, step_scope
 
 from ..execution_errors import FatalExecutionError
-from .components import BATCH_PASSTHROUGH, batch_component
 from .plan import ExecutionPlan
+from .steps import batch_component
 
 
 class NonFiniteFeatures(FatalExecutionError):
@@ -47,10 +47,9 @@ class BatchFeatureGraph:
         else:
             needed = frozenset().union(*(plan.reads(item) for item in detector_ids))
             self.nodes = [node for node in plan.learned_nodes if node.id in needed]
+        built = {node.id: batch_component(node) for node in self.nodes}
         self.components = {
-            node.id: batch_component(node)
-            for node in self.nodes
-            if node.component not in BATCH_PASSTHROUGH
+            key: component for key, component in built.items() if component is not None
         }
         self.scopes = {
             node.id: step_scope(

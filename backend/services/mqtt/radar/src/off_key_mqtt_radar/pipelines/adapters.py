@@ -3,8 +3,9 @@
 from aberrant.catalog import DetectorConfig, ResolvedDetectorConfig
 from aberrant.compose import INPUT, GraphNode, GraphPipeline, MergeNode
 
-from .components import Prepared, online_component
+from .components import Prepared
 from .plan import ExecutionPlan
+from .steps import online_component
 
 
 def resolved_detector_config(

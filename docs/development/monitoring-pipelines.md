@@ -689,6 +689,13 @@ PCA have different implementation identities. Scalers and random projections als
 have strategy-specific identities. Changing preprocessing coordinates online does
 not re-express geometry already retained by an adaptive detector.
 
+Every learned feature step has one RADAR entry in `STEPS`
+(`off_key_mqtt_radar/pipelines/steps.py`): how a graph fitted once builds it,
+how the streaming graph builds it, and, for a step whose state grows with its
+settings, the estimate of that state the memory budget counts. A new step is
+added there and to core's catalog; `test_pipeline_runtime_registry.py` fails
+while the two disagree.
+
 Raw branches, selection and explicit renaming retain lineage. Ordered merges join
 branches from the same aligned observation. Name collisions fail validation;
 projection features are scoped by their node ID. Selection uses stable slot IDs,
@@ -736,7 +743,7 @@ later step rejects the observation. Scoring reads the fit before the
 observation is learned; in a learning pass Aberrant transforms after the update,
 as for every online step, so the detector learns the residual of the updated
 fit. `forgetting` defaults to 1, because the covariance of a fit that forgets
-grows without bound while its inputs stop varying. `STATE_ESTIMATORS` counts a
+grows without bound while its inputs stop varying. Its state estimate counts a
 weight and a centre per used feature for the static step and eight covariance
 matrices for the online one.
 

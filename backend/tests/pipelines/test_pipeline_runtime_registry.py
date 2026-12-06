@@ -10,14 +10,11 @@ from off_key_core.models.pipeline_prepare import (
     kernel,
 )
 from off_key_core.models.pipeline_scope import EXPECTATIONS
-from off_key_mqtt_radar.pipelines.components import (
-    BATCH_BUILDERS,
-    BATCH_PASSTHROUGH,
-    ONLINE_BUILDERS,
+from off_key_mqtt_radar.pipelines.steps import (
+    STEPS,
     batch_component,
     online_component,
 )
-from off_key_mqtt_radar.pipelines.resources import STATE_ESTIMATORS
 
 FEATURE_COMPONENTS = [
     item for item in pipeline_components() if item.kind in {"transform", "merge"}
@@ -53,23 +50,20 @@ def test_the_runtime_can_build_every_feature_component_the_catalog_offers(compon
             settings = ROW_SETTINGS[component.id]
             assert row_step(component.id, settings, ["a", "b"]) is not None
         return
-    # A step that learns nothing runs beside either kind of detector.
-    if component.learning in ("none", "batch"):
-        assert component.id in BATCH_PASSTHROUGH | BATCH_BUILDERS.keys()
-    if component.learning in ("none", "online"):
-        assert component.id == "features.merge" or component.id in ONLINE_BUILDERS
+    # A step that learns nothing runs beside either kind of detector, and a
+    # step runs only where its learning fits.
+    step = STEPS[component.id]
+    assert step.runs_fitted_once == (component.learning in ("none", "batch"))
+    assert step.runs_streaming == (component.learning in ("none", "online"))
 
 
-def test_runtime_registries_hold_no_component_the_catalog_lacks():
-    offered = {item.id for item in FEATURE_COMPONENTS}
-    assert BATCH_PASSTHROUGH | BATCH_BUILDERS.keys() <= offered
-    assert ONLINE_BUILDERS.keys() <= offered
+def test_the_registry_holds_no_step_the_catalog_lacks():
+    assert STEPS.keys() <= {item.id for item in FEATURE_COMPONENTS}
 
 
 def test_every_step_that_keeps_a_matrix_or_a_window_has_a_state_estimate():
-    assert set(STATE_ESTIMATORS) == (
-        PROJECTIONS | EXPECTATIONS | {"adaptive.robust_scaler"}
-    )
+    estimated = {key for key, step in STEPS.items() if step.state is not None}
+    assert estimated == PROJECTIONS | EXPECTATIONS | {"adaptive.robust_scaler"}
 
 
 def test_unknown_components_keep_their_strategy_specific_errors():

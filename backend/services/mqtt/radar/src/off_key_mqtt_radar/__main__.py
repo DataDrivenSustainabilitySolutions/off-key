@@ -5,6 +5,7 @@ launch (``MonitorLaunch`` as JSON) to its standard input.
 """
 
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
@@ -13,6 +14,13 @@ from off_key_core.config.logs import bind_log_context, logger
 
 from .config.config import get_radar_config, read_radar_launch
 from .service import get_radar_service
+
+LOGGER = "off_key_mqtt_radar"
+
+
+def use_launch_log_level(level: str) -> None:
+    """Log at the level the launch names, whatever the pool's default is."""
+    logging.getLogger(LOGGER).setLevel(level)
 
 
 async def main():
@@ -26,6 +34,7 @@ async def main():
         context="RADAR service configuration",
     )
     cfg = get_radar_config()
+    use_launch_log_level(cfg.log_level)
     # Every later line names its run, so one filter finds a run's whole log.
     bind_log_context(
         service_id=cfg.service_id,

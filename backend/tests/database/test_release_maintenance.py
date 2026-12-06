@@ -218,9 +218,9 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
         removed.append(identifier)
         return True
 
-    async def create(identifier, environment):
-        created.append(identifier)
-        return SimpleNamespace(id="new-" + identifier)
+    async def create(launch):
+        created.append(launch.service_id)
+        return SimpleNamespace(id="new-" + launch.service_id)
 
     workloads.remove = remove
     workloads.create = create

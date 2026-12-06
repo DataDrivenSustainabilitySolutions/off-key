@@ -1,6 +1,7 @@
 """A monitor runs the launch the pool writes to its standard input."""
 
 import io
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -48,6 +49,25 @@ async def test_the_service_runs_the_launch_read_from_standard_input(
     assert config.silence_after_seconds == {"sine": 60}
     assert (config.checkpoint_interval, config.db_batch_size) == (500, 7)
     assert config.pipeline == launch.pipeline
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["DEBUG", "ERROR"])
+async def test_the_monitor_logs_at_the_level_its_launch_names(
+    monkeypatch, quiet_bootstrap, level
+):
+    launch = form_monitor_launch(limits=RadarLimits(log_level=level))
+    monkeypatch.setattr("sys.stdin", io.StringIO(launch.model_dump_json()))
+    monkeypatch.setattr(
+        entrypoint, "get_radar_service", lambda: SimpleNamespace(run=AsyncMock())
+    )
+    radar_logger = logging.getLogger(entrypoint.LOGGER)
+    previous = radar_logger.level
+    try:
+        await entrypoint.main()
+        assert radar_logger.level == logging.getLevelNamesMapping()[level]
+    finally:
+        radar_logger.setLevel(previous)
 
 
 @pytest.mark.asyncio

@@ -55,6 +55,8 @@ class RuntimeCheckpoint(BaseModel):
     # The last telemetry log position this state includes; replay continues
     # after it.
     log_position: int = Field(ge=0)
+    # Receipt timestamp of log_position, used to bound TimescaleDB chunk scans.
+    log_watermark: datetime | None = None
 
 
 class CheckpointHeader(BaseModel):

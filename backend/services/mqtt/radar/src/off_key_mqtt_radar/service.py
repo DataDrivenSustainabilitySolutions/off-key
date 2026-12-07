@@ -6,6 +6,7 @@ import signal
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from off_key_core.config.logs import logger
@@ -53,6 +54,7 @@ class RestoredRuntime:
     coverage: dict = field(default_factory=dict)
     observation_watermarks: dict[str, dict[str, float]] = field(default_factory=dict)
     log_position: int | None = None
+    log_watermark: datetime | None = None
     restored: bool = False
 
 
@@ -170,7 +172,9 @@ class RadarService:
                 restored.observation_watermarks
             )
 
-            await self._setup_telemetry_log(restored.log_position)
+            await self._setup_telemetry_log(
+                restored.log_position, restored.log_watermark
+            )
             await self._checkpoint_if_due(force=True)
             await started(self.telemetry_log).start()
             self._checkpoint_task = asyncio.create_task(self._checkpoint_loop())
@@ -323,6 +327,7 @@ class RadarService:
                     coverage=snapshot.coverage.data,
                     observation_watermarks=snapshot.observation_watermarks,
                     log_position=snapshot.log_position,
+                    log_watermark=snapshot.log_watermark,
                     restored=True,
                 )
                 self.recovery_status.update(
@@ -367,7 +372,9 @@ class RadarService:
 
         logger.info("Database writer setup complete")
 
-    async def _setup_telemetry_log(self, position: int | None) -> None:
+    async def _setup_telemetry_log(
+        self, position: int | None, watermark: datetime | None = None
+    ) -> None:
         """Place the reader at the restored position, or the newest row."""
         self.telemetry_log = TelemetryLogReader(
             get_radar_async_session_factory(),
@@ -378,7 +385,7 @@ class RadarService:
             batch_size=self.config.log_batch_size,
         )
         self.telemetry_log.set_handler(self._handle_reading)
-        await self.telemetry_log.place(position)
+        await self.telemetry_log.place(position, watermark_timestamp=watermark)
 
     async def _handle_reading(self, reading: Reading):
         """Process one logged reading under the processing lock."""
@@ -410,7 +417,9 @@ class RadarService:
                 # Under the processing lock, before any checkpoint: the saved
                 # position always matches the readings the state contains.
                 if reading.log_seq is not None:
-                    started(self.telemetry_log).record_processed(reading.log_seq)
+                    started(self.telemetry_log).record_processed(
+                        reading.log_seq, reading.received_at
+                    )
 
             if result:
                 # Record processing time in health monitor
@@ -575,6 +584,7 @@ class RadarService:
                     self.message_processor
                 ).export_observation_watermarks(),
                 log_position=started(self.telemetry_log).processed_position(),
+                log_watermark=started(self.telemetry_log).processed_watermark(),
             )
         )
         return checkpoint, processor, phase, gap

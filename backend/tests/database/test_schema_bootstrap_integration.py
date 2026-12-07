@@ -270,11 +270,13 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
         await bootstrap(TELEMETRY_RETENTION_DAYS="14", TELEMETRY_STORAGE_CAP_GB="")
         async with engine.begin() as connection:
             assert await _job_id(connection, "off_key_storage_cap") is None
+            assert await _job_id(connection, "off_key_anomaly_retention") is None
             intervals = await connection.execute(
                 text(
                     "SELECT hypertable_name, time_interval "
                     "FROM timescaledb_information.dimensions "
-                    "WHERE hypertable_name IN ('telemetry', 'monitoring_evidence')"
+                    "WHERE hypertable_name IN "
+                    "('telemetry', 'monitoring_evidence', 'anomalies')"
                 )
             )
             assert {row[1] for row in intervals} == {timedelta(days=1)}
@@ -300,7 +302,18 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
                 ],
             )
 
-        await run("off_key_anomaly_retention")
+        async with engine.connect() as connection:
+            await connection.execution_options(isolation_level="AUTOCOMMIT")
+            anomaly_job = await connection.scalar(
+                text(
+                    "SELECT job_id FROM timescaledb_information.jobs "
+                    "WHERE hypertable_schema = 'public' "
+                    "AND hypertable_name = 'anomalies' "
+                    "AND proc_name = 'policy_retention'"
+                )
+            )
+            assert anomaly_job is not None
+            await connection.execute(text("CALL run_job(:id)"), {"id": anomaly_job})
         async with engine.connect() as connection:
             remaining = await connection.scalars(
                 select(Anomaly.anomaly_value).where(
@@ -345,6 +358,101 @@ async def test_anomaly_retention_and_storage_cap(disposable_database, monkeypatc
             )
             await connection.execute(
                 delete(Telemetry).where(Telemetry.reading_id == "retention-cap")
+            )
+        get_telemetry_settings.cache_clear()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_telemetry_compression_keeps_the_log_readable(
+    disposable_database, monkeypatch
+):
+    from sqlalchemy import func
+    from sqlalchemy.dialects.postgresql import insert as postgres_insert
+
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+
+    async def bootstrap(**env):
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        get_telemetry_settings.cache_clear()
+        async with engine.begin() as connection:
+            await connection.run_sync(bootstrap_schema)
+
+    async def policy(connection):
+        return await connection.scalar(
+            text(
+                "SELECT config ->> 'compress_after' FROM timescaledb_information.jobs "
+                "WHERE hypertable_name = 'telemetry' "
+                "AND proc_name = 'policy_compression'"
+            )
+        )
+
+    now = datetime.now(UTC)
+    try:
+        await bootstrap()
+        async with engine.connect() as connection:
+            assert await policy(connection) in {"24 hours", "24:00:00"}
+
+        await bootstrap(TELEMETRY_COMPRESS_AFTER_HOURS="72")
+        async with engine.begin() as connection:
+            assert await policy(connection) in {"72 hours", "72:00:00"}
+            await connection.execute(
+                insert(Telemetry),
+                [
+                    {
+                        "reading_id": "compression-test",
+                        "timestamp": now - timedelta(days=age),
+                        "value": float(age),
+                    }
+                    for age in (5, 4, 0)
+                ],
+            )
+            compressed = await connection.scalar(
+                text(
+                    "SELECT count(compress_chunk(chunk)) FROM show_chunks("
+                    "'telemetry', older_than => INTERVAL '3 days') AS chunk"
+                )
+            )
+            assert compressed == 2
+
+        async with engine.begin() as connection:
+            # A monitor replaying its stream reads compressed rows in log order.
+            rows = await connection.execute(
+                select(Telemetry.value, Telemetry.log_seq)
+                .where(
+                    Telemetry.reading_id == "compression-test",
+                    Telemetry.log_seq > 0,
+                )
+                .order_by(Telemetry.log_seq)
+            )
+            assert [value for value, _ in rows] == [5.0, 4.0, 0.0]
+            # A late reading lands in a compressed chunk and ON CONFLICT works.
+            late = {
+                "reading_id": "compression-test",
+                "timestamp": now - timedelta(days=4, hours=1),
+                "value": 41.0,
+            }
+            statement = postgres_insert(Telemetry).values(late)
+            await connection.execute(
+                statement.on_conflict_do_nothing(
+                    index_elements=["reading_id", "timestamp"]
+                )
+            )
+            assert (
+                await connection.scalar(
+                    select(func.count()).where(
+                        Telemetry.reading_id == "compression-test"
+                    )
+                )
+                == 4
+            )
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                delete(Telemetry).where(Telemetry.reading_id == "compression-test")
             )
         get_telemetry_settings.cache_clear()
         await engine.dispose()

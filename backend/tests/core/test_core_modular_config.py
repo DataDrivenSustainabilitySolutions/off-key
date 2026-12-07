@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import off_key_core.config as core_config
+import pytest
 from off_key_core.config import (
     get_auth_settings,
     get_database_settings,
@@ -59,6 +60,23 @@ def test_telemetry_settings_does_not_use_sync_alias(monkeypatch):
     telemetry = get_telemetry_settings()
 
     assert telemetry.retention_days == 14
+
+
+def test_telemetry_compress_after_hours_validation(monkeypatch):
+    monkeypatch.delenv("TELEMETRY_COMPRESS_AFTER_HOURS", raising=False)
+    get_telemetry_settings.cache_clear()
+    assert get_telemetry_settings().compress_after == "24 hours"
+
+    monkeypatch.setenv("TELEMETRY_COMPRESS_AFTER_HOURS", "72")
+    get_telemetry_settings.cache_clear()
+    assert get_telemetry_settings().compress_after == "72 hours"
+
+    for invalid in ("12", "9000"):
+        monkeypatch.setenv("TELEMETRY_COMPRESS_AFTER_HOURS", invalid)
+        get_telemetry_settings.cache_clear()
+        with pytest.raises(ValueError, match="between 24 and 8760"):
+            get_telemetry_settings()
+    get_telemetry_settings.cache_clear()
 
 
 def test_db_engine_is_lazily_cached(monkeypatch):

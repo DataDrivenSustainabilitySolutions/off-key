@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
-FROM python:3.14-slim-trixie AS builder
+FROM python:3.15-slim-trixie AS builder
 
 # Build context MUST be backend/
 
@@ -100,7 +100,7 @@ RUN --mount=type=bind,source=scripts/split_runtime_layers.py,target=/tmp/split_r
     python /tmp/split_runtime_layers.py /app /code /application
 
 ########################################################################################################################
-FROM python:3.14-slim-trixie
+FROM python:3.15-slim-trixie
 
 # Optional: add the application virtualenv to search path.
 ENV PATH=/app/bin:$PATH

@@ -9,18 +9,36 @@ from functools import cache
 
 import psutil
 
+RSS_CACHE_SECONDS = 1.0
+_rss_cached_mb: float = 0.0
+_rss_cached_at: float = float("-inf")
+
+
+def clear_rss_cache() -> None:
+    """Reset the cached RSS reading (intended for tests)."""
+    global _rss_cached_mb, _rss_cached_at
+    _rss_cached_mb = 0.0
+    _rss_cached_at = float("-inf")
+
 
 @cache
 def _current_process() -> psutil.Process:
     return psutil.Process(os.getpid())
 
 
-def process_rss_mb() -> float:
-    """Resident memory of this process, or 0.0 when the OS refuses the read."""
+def process_rss_mb(*, fresh: bool = False) -> float:
+    """Resident memory of this process, cached briefly to avoid per-reading syscalls."""
+    global _rss_cached_mb, _rss_cached_at
+    now = time.monotonic()
+    if not fresh and now - _rss_cached_at < RSS_CACHE_SECONDS:
+        return _rss_cached_mb
     try:
-        return _current_process().memory_info().rss / 1024 / 1024
+        value = _current_process().memory_info().rss / 1024 / 1024
     except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
-        return 0.0
+        value = 0.0
+    _rss_cached_mb = value
+    _rss_cached_at = now
+    return value
 
 
 # A process rarely hands memory back to the system, so it can stay above the
@@ -44,11 +62,11 @@ class MemoryManager:
         self.interval_seconds = interval_seconds
         self.clock = clock
         self._last_cleanup: float | None = None
-        self.process = psutil.Process(os.getpid())
+        self.process = _current_process()
         self.logger = logging.getLogger(__name__)
 
-    def get_memory_usage(self) -> float:
-        return self.process.memory_info().rss / 1024 / 1024
+    def get_memory_usage(self, *, fresh: bool = False) -> float:
+        return process_rss_mb(fresh=fresh)
 
     def should_cleanup(self) -> bool:
         """Whether memory is above the threshold and no collection ran just now."""
@@ -59,9 +77,9 @@ class MemoryManager:
 
     def force_cleanup(self) -> float:
         self._last_cleanup = self.clock()
-        before_memory = self.get_memory_usage()
+        before_memory = self.get_memory_usage(fresh=True)
         collected = gc.collect()
-        freed_memory = before_memory - self.get_memory_usage()
+        freed_memory = before_memory - self.get_memory_usage(fresh=True)
         self.logger.debug(
             "event=radar.memory_cleanup freed_mb=%.1f collected=%s",
             freed_memory,

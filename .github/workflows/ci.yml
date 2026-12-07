@@ -230,6 +230,14 @@ jobs:
           uv run --project backend python backend/scripts/generate_pipeline_types.py --check
           uv run --project backend python -m off_key_mqtt_radar.catalog --check
 
+      - name: Check toolchain and platform image pins
+        working-directory: infra
+        run: |
+          uv sync --frozen
+          uv run --frozen python -m unittest -q test_toolchain test_platform_pins
+        env:
+          PYTHONPATH: tests
+
   # Tests that read documentation or frontend sources, for plans that skip the
   # full backend and infrastructure suites, which include them.
   contracts:

@@ -150,3 +150,79 @@ async def test_diagnostic_failure_preserves_inference_and_original_exception(
     finally:
         await runtime.stop()
         detector.shutdown()
+
+
+async def test_runtime_throttles_health_snapshots_and_forces_refresh_on_fatal_error(
+    monkeypatch,
+):
+    from off_key_mqtt_radar import detector_runtime as runtime_module
+    from off_key_mqtt_radar.execution_errors import FatalExecutionError
+
+    now = [100.0]
+    monkeypatch.setattr(runtime_module.time, "monotonic", lambda: now[0])
+
+    health_calls = 0
+    refresh_bg_calls = 0
+    count = [0]
+
+    def get_health():
+        nonlocal health_calls
+        health_calls += 1
+        return {
+            "state": "healthy",
+            "primary_service_stats": {"processed_count": count[0]},
+        }
+
+    def refresh_bg():
+        nonlocal refresh_bg_calls
+        refresh_bg_calls += 1
+
+    detector = SimpleNamespace(
+        get_health_info=get_health,
+        primary_service=SimpleNamespace(
+            refresh_background_state=refresh_bg,
+            get_pipeline_state=lambda: {"phase": "operational"},
+        ),
+    )
+    runtime = DetectorRuntime(detector, snapshot_interval_seconds=1.0)
+    try:
+        # First call populates the snapshot.
+        await runtime.refresh()
+        assert health_calls == 1
+        assert refresh_bg_calls == 1
+
+        # Rapid subsequent calls within 1.0s skip health deepcopy, but still refresh bg.
+        for _ in range(5):
+            now[0] += 0.1
+            await runtime.call(lambda: count.__setitem__(0, count[0] + 1))
+        assert health_calls == 1
+        assert refresh_bg_calls == 6
+
+        # Passing the interval refreshes the snapshot.
+        now[0] += 1.0
+        await runtime.call(lambda: count.__setitem__(0, count[0] + 1))
+        assert health_calls == 2
+        assert (
+            runtime.get_health_info()["primary_service_stats"]["processed_count"] == 6
+        )
+
+        # Explicit refresh() always bypasses the throttle.
+        now[0] += 0.05
+        await runtime.refresh()
+        assert health_calls == 3
+
+        # FatalExecutionError bypasses the throttle so final state stays visible.
+        now[0] += 0.05
+
+        def explode():
+            count[0] += 1
+            raise FatalExecutionError("corrupted state")
+
+        with pytest.raises(FatalExecutionError, match="corrupted state"):
+            await runtime.call(explode)
+        assert health_calls == 4
+        assert (
+            runtime.get_health_info()["primary_service_stats"]["processed_count"] == 7
+        )
+    finally:
+        await runtime.stop()

@@ -74,6 +74,8 @@ CI = [
         "test_ci_plan",
         "test_ci_workflow",
         "test_docs",
+        "test_toolchain",
+        "test_platform_pins",
     ],
 ]
 
@@ -119,7 +121,11 @@ def changed():
 
 def suites(paths, everything, browser=False):
     frontend = everything or any(p.startswith("frontend/") for p in paths)
-    ci = everything or any(p.startswith((".github/", "infra/", "docs/")) for p in paths)
+    ci = everything or any(
+        p.startswith((".github/", "infra/", "docs/", "docker-compose"))
+        or p.endswith("Dockerfile")
+        for p in paths
+    )
     backend = everything or any(
         not p.startswith(("frontend/", "docs/")) and not p.endswith(".md")
         for p in paths

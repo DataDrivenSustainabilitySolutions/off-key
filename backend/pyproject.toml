@@ -43,7 +43,7 @@ lint = [
     "pre-commit",
 ]
 typing = [
-    "ty==0.0.112",
+    "ty==1.1.0",
 ]
 
 [tool.uv.workspace]

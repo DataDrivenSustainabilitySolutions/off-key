@@ -49,7 +49,7 @@ typing = [
 [tool.uv.workspace]
 members = [
     "libs/*",
-    "services/api/*",
+    "services/core",
     "services/db/*",
     "services/forecast/*",
     "services/mqtt/*",
@@ -133,7 +133,8 @@ python-version = "3.12"
 include = [
     "libs/core/src",
     "libs/domain/src",
-    "services/api/gateway/src",
+    "libs/gateway/src",
+    "services/core/src",
     "services/db/sync/src",
     "services/middleware/tactic/src",
     "services/mqtt/radar/src",

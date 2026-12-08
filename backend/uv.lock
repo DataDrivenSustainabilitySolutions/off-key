@@ -14,6 +14,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "aberration-core",
     "off-key",
     "off-key-api-gateway",
     "off-key-core",
@@ -30,6 +31,29 @@ version = "2.0.0"
 source = { git = "https://github.com/OliverHennhoefer/aberrant.git?rev=1afc99dd0728f8353cc51f914af5e9fb0517e534#1afc99dd0728f8353cc51f914af5e9fb0517e534" }
 dependencies = [
     { name = "numpy" },
+]
+
+[[package]]
+name = "aberration-core"
+version = "0.1.0"
+source = { editable = "services/core" }
+dependencies = [
+    { name = "bcrypt" },
+    { name = "fastapi" },
+    { name = "off-key-api-gateway" },
+    { name = "off-key-core", extra = ["auth", "mail", "web"] },
+    { name = "off-key-domain" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bcrypt", specifier = ">=4.0.1" },
+    { name = "fastapi", specifier = ">=0.115.8" },
+    { name = "off-key-api-gateway", editable = "libs/gateway" },
+    { name = "off-key-core", extras = ["web", "mail", "auth"], editable = "libs/core" },
+    { name = "off-key-domain", editable = "libs/domain" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.25.0" },
 ]
 
 [[package]]
@@ -1643,7 +1667,7 @@ typing = [{ name = "ty", specifier = "==1.1.0" }]
 [[package]]
 name = "off-key-api-gateway"
 version = "0.1.0"
-source = { editable = "services/api/gateway" }
+source = { editable = "libs/gateway" }
 dependencies = [
     { name = "fastapi" },
     { name = "mcp" },

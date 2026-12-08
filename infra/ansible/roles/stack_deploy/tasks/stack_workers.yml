@@ -8,10 +8,10 @@
   register: tactic_cluster_services
   changed_when: false
 
-- name: Read this stack's broker network
+- name: Read this stack's application network
   command:
-    argv: [docker, network, inspect, --format, "{% raw %}{{.Id}}{% endraw %}", "{{ stack_name }}_emqx-network"]
-  register: stack_broker_network
+    argv: [docker, network, inspect, --format, "{% raw %}{{.Id}}{% endraw %}", "{{ stack_name }}_app-network"]
+  register: stack_app_network
   changed_when: false
   failed_when: false
 
@@ -23,7 +23,7 @@
   no_log: true
   when: tactic_cluster_services.stdout_lines | length > 0
 
-- name: Keep the services on this stack's broker network
+- name: Keep the services on this stack's application network
   set_fact:
     stack_tactic_workers: >-
       {%- set kept = namespace(specs=[]) -%}
@@ -36,6 +36,6 @@
       {{ kept.specs }}
   vars:
     own_networks: >-
-      {{ [stack_name ~ '_emqx-network']
-         + ([stack_broker_network.stdout | trim] if stack_broker_network.rc == 0 else []) }}
+      {{ [stack_name ~ '_app-network']
+         + ([stack_app_network.stdout | trim] if stack_app_network.rc == 0 else []) }}
   no_log: true

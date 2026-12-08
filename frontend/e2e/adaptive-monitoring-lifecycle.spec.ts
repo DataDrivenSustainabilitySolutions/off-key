@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { connectAsync, type MqttClient } from "mqtt";
-import { ingressOptions } from "./helpers/mqtt";
 
 import { addTestCharger, removeTestCharger, fixtureTarget, fixtureReadingId } from "./helpers/collection";
 import { zoomChart } from "./helpers/chart";
@@ -13,45 +12,24 @@ import {
 } from "./helpers/pipelineNavigation";
 import { openPipelineWorkspace } from "./helpers/pipelines";
 
-const publish = async (
-  client: MqttClient,
-  topic: string,
-  value: number,
-  timestamp: string,
-) => {
-  const payload = JSON.stringify({
-    payload: JSON.stringify(value),
-    received_at: Date.parse(timestamp),
-    upstream_retained: false,
+const publish = async (client: MqttClient, topic: string, value: number) => {
+  await client.publishAsync(topic, JSON.stringify(value), {
+    qos: 1,
+    retain: false,
   });
-  await client.publishAsync(topic, payload, { qos: 0, retain: false });
 };
 
-type InputTimestamps = Record<"L1" | "L2", string>;
+type InputTopics = Record<"L1" | "L2", string>;
 
 const publishCycle = async (
   client: MqttClient,
-  topics: InputTimestamps,
+  topics: InputTopics,
   index: number,
-  l1Time: number = Date.now(),
-): Promise<InputTimestamps> => {
-  const inputTimestamps = {
-    L1: new Date(l1Time).toISOString(),
-    L2: new Date(l1Time + 75).toISOString(),
-  };
-  await publish(
-    client,
-    topics.L1,
-    index === 35 ? 100 : 1 + index / 100,
-    inputTimestamps.L1,
-  );
-  await publish(
-    client,
-    topics.L2,
-    index === 35 ? 50 : 2 + index / 100,
-    inputTimestamps.L2,
-  );
-  return inputTimestamps;
+): Promise<void> => {
+  await publish(client, topics.L1, index === 35 ? 100 : 1 + index / 100);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  await publish(client, topics.L2, index === 35 ? 50 : 2 + index / 100);
+  await new Promise((resolve) => setTimeout(resolve, 25));
 };
 
 interface ChartEvidence {
@@ -61,6 +39,11 @@ interface ChartEvidence {
   anomaly_score: number | null;
   threshold: number;
   input_timestamps: Record<string, string>;
+}
+
+interface ReadingMeasurement {
+  timestamp: string;
+  value: number;
 }
 
 test.describe("adaptive monitoring production lifecycle", () => {
@@ -76,7 +59,6 @@ test.describe("adaptive monitoring production lifecycle", () => {
     let serviceId: string | undefined;
     let authToken: string | null = null;
     let publisher: MqttClient | undefined;
-    let eventTimeCursor = Date.now();
     const api = await playwright.request.newContext({
       baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
       timeout: 210_000,
@@ -84,15 +66,13 @@ test.describe("adaptive monitoring production lifecycle", () => {
 
     try {
       const activePublisher = await connectAsync(
-        process.env.MQTT_INGRESS_URL ?? "mqtt://127.0.0.1:1883",
-        { ...ingressOptions(), clientId: `playwright-${deviceId}` },
+        process.env.MQTT_SOURCE_URL ?? "mqtt://127.0.0.1:1884",
+        { clientId: `playwright-${deviceId}` },
       );
       publisher = activePublisher;
       await openPipelineWorkspace(page);
       authToken = await accessToken(page);
       expect(authToken).toBeTruthy();
-      // Inject broker envelopes for precise delayed timestamps; the separate
-      // ingress spec exercises actual scalar messages through EMQX sources.
       const inputs = await addTestCharger(
         api,
         authToken!,
@@ -129,16 +109,21 @@ test.describe("adaptive monitoring production lifecycle", () => {
       };
       const measurementsPath = (readingId: string) =>
         `/v1/readings/${encodeURIComponent(readingId)}/measurements`;
+      const readMeasurements = async (readingId: string) =>
+        readJson<ReadingMeasurement[]>(
+          `/api${measurementsPath(readingId)}?limit=1000`,
+        );
       const readRecordedReadings = async () =>
         (await Promise.all(expectedReadings.map(async (readingId) =>
           (await readJson<unknown[]>(`/api${measurementsPath(readingId)}?limit=1`)).length > 0
             ? [readingId] : []))).flat();
-      const hasTelemetryAt = async (readingId: string, timestamp: string) =>
-        (
-          await readJson<Array<{ timestamp: string }>>(
-            `/api${measurementsPath(readingId)}?limit=1000`,
-          )
-        ).some((row) => Date.parse(row.timestamp) === Date.parse(timestamp));
+      const findMeasurementTimestamp = async (
+        readingId: string,
+        expectedValue: number,
+      ): Promise<string | undefined> =>
+        (await readMeasurements(readingId)).find(
+          (row) => row.value === expectedValue,
+        )?.timestamp;
       const readServiceEvidence = async () =>
         (
           await readJson<ChartEvidence[]>(
@@ -154,14 +139,8 @@ test.describe("adaptive monitoring production lifecycle", () => {
           async () => {
             const readings = await readRecordedReadings();
             if (!hasExpectedReadings(readings) && retryPublishIndex < 5) {
-              eventTimeCursor = Math.max(Date.now(), eventTimeCursor + 100);
               retryPublishIndex += 1;
-              await publishCycle(
-                activePublisher,
-                topics,
-                retryPublishIndex,
-                eventTimeCursor,
-              );
+              await publishCycle(activePublisher, topics, retryPublishIndex);
             }
             return readings;
           },
@@ -222,12 +201,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
         return services.find((service) => service.id === serviceId)
           ?.operational_status;
       };
-      const publishNextCycle = async (index: number) => {
-        eventTimeCursor = Math.max(Date.now(), eventTimeCursor + 100);
-        return publishCycle(activePublisher, topics, index, eventTimeCursor);
-      };
 
-      const publishedCycles: InputTimestamps[] = [];
       await expect
         .poll(async () => (await readServiceStatus())?.stage, {
           timeout: 240_000,
@@ -235,8 +209,20 @@ test.describe("adaptive monitoring production lifecycle", () => {
         })
         .toBe("waiting_for_data");
 
-      for (let index = 0; index < 40; index += 1) {
-        publishedCycles.push(await publishNextCycle(index));
+      const baselineL1 = new Set(
+        (await readMeasurements(l1Reading)).map((row) =>
+          new Date(row.timestamp).toISOString(),
+        ),
+      );
+      const baselineL2 = new Set(
+        (await readMeasurements(l2Reading)).map((row) =>
+          new Date(row.timestamp).toISOString(),
+        ),
+      );
+
+      const cycleCount = 40;
+      for (let index = 0; index < cycleCount; index += 1) {
+        await publishCycle(activePublisher, topics, index);
       }
       await expect
         .poll(
@@ -245,7 +231,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
             return {
               operational: status?.stage === "operational",
               allMessagesConsumed:
-                (status?.message_count ?? 0) >= publishedCycles.length * 2,
+                (status?.message_count ?? 0) >= cycleCount * 2,
             };
           },
           { timeout: 120_000, intervals: [5_000] },
@@ -255,11 +241,20 @@ test.describe("adaptive monitoring production lifecycle", () => {
           allMessagesConsumed: true,
         });
 
+      const recordedL1 = (await readMeasurements(l1Reading))
+        .map((row) => new Date(row.timestamp).toISOString())
+        .filter((ts) => !baselineL1.has(ts))
+        .sort((a, b) => Date.parse(a) - Date.parse(b));
+      const recordedL2 = (await readMeasurements(l2Reading))
+        .map((row) => new Date(row.timestamp).toISOString())
+        .filter((ts) => !baselineL2.has(ts))
+        .sort((a, b) => Date.parse(a) - Date.parse(b));
+      expect(recordedL1.length).toBeGreaterThanOrEqual(cycleCount);
+      expect(recordedL2.length).toBeGreaterThanOrEqual(cycleCount);
+      const lastRecordedL1 = recordedL1[recordedL1.length - 1]!;
+      const lastRecordedL2 = recordedL2[recordedL2.length - 1]!;
+
       let operationalEvidence: ChartEvidence[] = [];
-      const lastPublishedCycle = publishedCycles[publishedCycles.length - 1];
-      if (!lastPublishedCycle) {
-        throw new Error("No telemetry cycles were published");
-      }
       // The last cycle's L2 may wait for an L1 that is never published: L1 is
       // due again before L2 is, so alignment holds the refreshed pair back. The
       // last cycle counts as scored once its L1 is, with the held or new L2.
@@ -274,7 +269,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
                   Number.isFinite(row.anomaly_score) &&
                   Number.isFinite(row.threshold) &&
                   Date.parse(row.input_timestamps[l1Reading]!) ===
-                    Date.parse(lastPublishedCycle.L1),
+                    Date.parse(lastRecordedL1),
               );
             },
             { timeout: 120_000, intervals: [5_000] },
@@ -285,7 +280,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
         // cycle was never scored or only scored with other input timestamps.
         console.log(
           JSON.stringify({
-            expected: lastPublishedCycle,
+            expected: { L1: lastRecordedL1, L2: lastRecordedL2 },
             status: await readServiceStatus().catch(String),
             lastEvidence: operationalEvidence.slice(-4).map((row) => ({
               strategy: row.strategy,
@@ -298,19 +293,12 @@ test.describe("adaptive monitoring production lifecycle", () => {
         throw error;
       }
 
-      // publishCycle sends L1 before L2. The monitor may score the intermediate
-      // snapshot with the previous L2 as well as the fully refreshed pair.
-      const expectedObservations = publishedCycles.flatMap((cycle, index) => {
-        const previous = publishedCycles[index - 1];
-        return previous ? [{ L1: cycle.L1, L2: previous.L2 }, cycle] : [cycle];
-      });
+      const validL1 = new Set([...baselineL1, ...recordedL1]);
+      const validL2 = new Set([...baselineL2, ...recordedL2]);
       for (const row of operationalEvidence) {
         expect(Object.keys(row.input_timestamps).sort()).toEqual(expectedReadings);
-        const normalizedInputs = {
-          L1: new Date(row.input_timestamps[l1Reading]!).toISOString(),
-          L2: new Date(row.input_timestamps[l2Reading]!).toISOString(),
-        };
-        expect(expectedObservations).toContainEqual(normalizedInputs);
+        expect(validL1.has(new Date(row.input_timestamps[l1Reading]!).toISOString())).toBe(true);
+        expect(validL2.has(new Date(row.input_timestamps[l2Reading]!).toISOString())).toBe(true);
         expect(Date.parse(row.timestamp)).toBe(
           Math.max(
             Date.parse(row.input_timestamps[l1Reading]!),
@@ -339,11 +327,16 @@ test.describe("adaptive monitoring production lifecycle", () => {
         l1Card.getByRole("button", { name: "Return to live" }),
       ).toBeVisible();
 
-      eventTimeCursor = Math.max(Date.now() + 1_000, eventTimeCursor + 100);
-      const refreshedL1 = new Date(eventTimeCursor).toISOString();
-      await publish(activePublisher, topics.L1, 123, refreshedL1);
+      await publish(activePublisher, topics.L1, 123);
+      let refreshedL1: string | undefined;
       await expect
-        .poll(() => hasTelemetryAt(l1Reading, refreshedL1), { timeout: 60_000 })
+        .poll(
+          async () => {
+            refreshedL1 = await findMeasurementTimestamp(l1Reading, 123);
+            return refreshedL1 !== undefined;
+          },
+          { timeout: 60_000 },
+        )
         .toBe(true);
 
       // L2's next value is overdue after opening and zooming the charts. The
@@ -354,8 +347,8 @@ test.describe("adaptive monitoring production lifecycle", () => {
           async () => {
             heldEvidence = (await readServiceEvidence()).find(
               (row) =>
-                Date.parse(row.input_timestamps[l1Reading]!) === Date.parse(refreshedL1) &&
-                Date.parse(row.input_timestamps[l2Reading]!) === Date.parse(lastPublishedCycle.L2),
+                Date.parse(row.input_timestamps[l1Reading]!) === Date.parse(refreshedL1!) &&
+                Date.parse(row.input_timestamps[l2Reading]!) === Date.parse(lastRecordedL2),
             );
             return heldEvidence !== undefined;
           },
@@ -365,7 +358,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
       expect(heldEvidence!.strategy).toBe("adaptive_stream");
       expect(Number.isFinite(heldEvidence!.anomaly_score)).toBe(true);
       expect(Number.isFinite(heldEvidence!.threshold)).toBe(true);
-      expect(Date.parse(heldEvidence!.timestamp)).toBe(Date.parse(refreshedL1));
+      expect(Date.parse(heldEvidence!.timestamp)).toBe(Date.parse(refreshedL1!));
 
       const telemetryRefresh = page.waitForResponse((response) => {
         const url = new URL(response.url());
@@ -390,16 +383,25 @@ test.describe("adaptive monitoring production lifecycle", () => {
         l1Card.getByRole("button", { name: "Return to live" }),
       ).toBeVisible();
 
-      const refreshedL2 = new Date(Date.parse(refreshedL1) + 75).toISOString();
-      await publish(activePublisher, topics.L2, 456, refreshedL2);
+      await publish(activePublisher, topics.L2, 456);
+      let refreshedL2: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            refreshedL2 = await findMeasurementTimestamp(l2Reading, 456);
+            return refreshedL2 !== undefined;
+          },
+          { timeout: 120_000 },
+        )
+        .toBe(true);
       let delayedEvidence: ChartEvidence | undefined;
       await expect
         .poll(
           async () => {
             delayedEvidence = (await readServiceEvidence()).find(
               (row) =>
-                Date.parse(row.input_timestamps[l1Reading]!) === Date.parse(refreshedL1) &&
-                Date.parse(row.input_timestamps[l2Reading]!) === Date.parse(refreshedL2),
+                Date.parse(row.input_timestamps[l1Reading]!) === Date.parse(refreshedL1!) &&
+                Date.parse(row.input_timestamps[l2Reading]!) === Date.parse(refreshedL2!),
             );
             return delayedEvidence !== undefined;
           },
@@ -407,14 +409,10 @@ test.describe("adaptive monitoring production lifecycle", () => {
         )
         .toBe(true);
       expect(Date.parse(delayedEvidence!.timestamp)).toBe(
-        Date.parse(refreshedL2),
+        Date.parse(refreshedL2!),
       );
       expect(Number.isFinite(delayedEvidence!.anomaly_score)).toBe(true);
       expect(Number.isFinite(delayedEvidence!.threshold)).toBe(true);
-
-      await expect
-        .poll(() => hasTelemetryAt(l2Reading, refreshedL2), { timeout: 120_000 })
-        .toBe(true);
 
       const evidenceRefresh = page.waitForResponse((response) => {
         const url = new URL(response.url());

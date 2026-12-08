@@ -65,7 +65,7 @@
     swarm_task_history_limit: 2
     application_images: >-
       {{ release.images | dict2items
-         | selectattr('key', 'in', ['api', 'frontend', 'docs', 'tactic', 'mqtt_proxy', 'mqtt_radar', 'db_sync', 'forecast'])
+         | selectattr('key', 'in', ['api', 'frontend', 'docs', 'tactic', 'mqtt_radar', 'db_sync', 'forecast'])
          | map(attribute='value') | list }}
   tasks:
     # Swarm keeps exited task containers per slot (5 by default), and each one pins

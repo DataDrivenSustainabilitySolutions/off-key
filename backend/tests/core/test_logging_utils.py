@@ -178,7 +178,7 @@ def test_expand_env_vars_resolves_nested_fallback_chain(monkeypatch):
 def test_load_yaml_config_applies_root_fallback(monkeypatch):
     service_config = (
         Path(__file__).resolve().parents[2]
-        / "services/mqtt/proxy/src/off_key_mqtt_proxy/config/logging.yaml"
+        / "services/middleware/tactic/src/off_key_tactic_middleware/logging.yaml"
     )
     assert service_config.exists()
 
@@ -203,13 +203,13 @@ def test_load_yaml_config_applies_root_fallback(monkeypatch):
 def test_module_logger_and_service_logger_both_emit_when_configured(monkeypatch):
     service_config = (
         Path(__file__).resolve().parents[2]
-        / "services/mqtt/proxy/src/off_key_mqtt_proxy/config/logging.yaml"
+        / "services/middleware/tactic/src/off_key_tactic_middleware/logging.yaml"
     )
     assert service_config.exists()
 
     root_logger = logging.getLogger()
-    service_logger = logging.getLogger("off_key_mqtt_proxy")
-    module_logger = logging.getLogger("off_key_mqtt_proxy.router")
+    service_logger = logging.getLogger("off_key_tactic_middleware")
+    module_logger = logging.getLogger("off_key_tactic_middleware.router")
     original_root_handlers = list(root_logger.handlers)
     original_root_level = root_logger.level
     original_service_handlers = list(service_logger.handlers)

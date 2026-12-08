@@ -57,14 +57,6 @@ jobs:
               SERVICE_NAME=off-key-mqtt-radar
               SERVICE_ROOT=services/mqtt/radar
             target: ""
-          - service: mqtt-proxy
-            image_name: off-key-mqtt-proxy
-            context: ./backend
-            file: ./backend/Dockerfile
-            build_args: |
-              SERVICE_NAME=off-key-mqtt-proxy
-              SERVICE_ROOT=services/mqtt/proxy
-            target: ""
           - service: db-sync
             image_name: off-key-db-sync
             context: ./backend

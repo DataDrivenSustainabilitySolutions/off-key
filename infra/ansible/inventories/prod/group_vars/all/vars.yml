@@ -2,7 +2,6 @@
 application_release_revision: "{{ lookup('env', 'OFFKEY_RELEASE_REVISION') | default('latest', true) }}"
 api_image: "{{ release.images.api }}"
 frontend_image: "{{ release.images.frontend }}"
-mqtt_proxy_image: "{{ release.images.mqtt_proxy }}"
 tactic_image: "{{ release.images.tactic }}"
 mqtt_radar_image: "{{ release.images.mqtt_radar }}"
 db_sync_image: "{{ release.images.db_sync }}"
@@ -37,7 +36,7 @@ tactic_radar_workload_lifecycle: persistent
 # Swarm stack) -> services. aberration.app serves the public landing page;
 # dashboard.aberration.app serves the frontend, with /api/* -> api:8000
 # (prefix stripped by the api-strip middleware).
-# The emqx. and traefik. dashboards are protected by oauth2-proxy; publishing either
+# The traefik. and grafana. dashboards are protected by oauth2-proxy; publishing either
 # requires the auth. hostname for login. These are browser-facing values: the public
 # hostname, never an internal service name. Frontend and API share the dashboard origin.
 #
@@ -57,7 +56,7 @@ docs_hostname:                        "docs.aberration.app"
 docs_base_url:                        "https://{{ docs_hostname }}"
 
 # ── oauth2-proxy (ingress auth) ───────────────────────────────────────────────
-# GitHub OAuth gate in front of emqx./traefik. Secrets (client id/secret, cookie secret)
+# GitHub OAuth gate in front of traefik./grafana. Secrets (client id/secret, cookie secret)
 # live in vault.yml; these are the non-secret knobs. See docs/operations/production.md.
 #
 # Access gate: GitHub ORG membership and/or an explicit username allowlist. At least ONE of
@@ -138,7 +137,12 @@ stack_retired_secret_keys:
   - ambibox_api_bootstrap
   - ambibox_gost_password
   - ambibox_gost_config
-stack_retired_files: [docker-compose.ambibox.yml]
+  - emqx_ca_cert
+  - emqx_server_cert
+  - emqx_server_key
+  - emqx_auth_users
+  - mqtt_proxy_password
+stack_retired_files: [docker-compose.ambibox.yml, emqx-security.hocon]
 
 # ── Persistence ──────────────────────────────────────────────────────────────────────────
 # Which stateful paths are volume-backed. Flipping any of these is a data-visibility change,
@@ -146,47 +150,14 @@ stack_retired_files: [docker-compose.ambibox.yml]
 # without -e persistence_switch_confirm=true. See docs/operations/production.md and
 # docs/operations/recovery.md.
 #
-# Prod persists everything: with no volume, ANY change to a value in .env rewrites the
+# Prod persists postgres: with no volume, ANY change to a value in .env rewrites the
 # service spec, Swarm recreates the task, and the database starts empty.
 
 persist_postgres:  true
-persist_emqx_data: true
-persist_emqx_log:  true
 
 # Restore the backup taken at the moment of the flip. Per-service override available as
 # persist_<service>_restore.
 persistence_restore_on_switch: true
-
-# ── EMQX ─────────────────────────────────────────────────────────────────────
-
-emqx_dashboard_username: ddss
-
-# ── MQTT — internal EMQX listener (TLS, username/password auth) ─────────────
-
-mqtt_broker_host:               emqx-main
-mqtt_broker_port:               "8883"
-mqtt_use_tls:                   "true"
-mqtt_transport:                 tcp
-mqtt_client_id_prefix:          offkey-backend
-mqtt_use_auth:                  "true"
-mqtt_local_proxy_username:      offkey-proxy
-# mqtt_proxy_password comes from vault.yml and is mounted only in mqtt-proxy.
-mqtt_telemetry_enabled:         "true"
-mqtt_batch_size:                "100"
-mqtt_max_message_queue_size:    "10000"
-mqtt_batch_timeout:             "5"
-mqtt_graceful_shutdown_timeout: "30.0"
-mqtt_retry_base_delay:          "0.1"
-mqtt_retry_max_delay:           "5.0"
-mqtt_retry_exponential_base:    "2.0"
-mqtt_retry_jitter_enabled:      "true"
-mqtt_retry_jitter_magnitude:    "0.2"
-mqtt_health_monitor_interval:   "30.0"
-
-# ── RADAR ─────────────────────────────────────────────────────────────────────
-# TACTIC configures each worker; this is the EMQX user workers log in as.
-
-radar_mqtt_username:          offkey-radar
 
 # ── TACTIC ───────────────────────────────────────────────────────────────────
 
@@ -202,12 +173,12 @@ radar_pool_capacity: "8"
 radar_pool_memory_limit: 4G
 tactic_pool_memory_limit: 512m
 tactic_radar_max_active_monitors: "20"
-tactic_radar_default_mqtt_broker_host:      emqx-main
-tactic_radar_default_mqtt_broker_port:      "8883"
-tactic_radar_default_mqtt_use_tls:          "true"
+tactic_radar_default_mqtt_broker_host:      localhost
+tactic_radar_default_mqtt_broker_port:      "1883"
+tactic_radar_default_mqtt_use_tls:          "false"
 tactic_radar_default_mqtt_client_id_prefix: radar
-tactic_radar_default_mqtt_use_auth:         "true"
-tactic_radar_default_mqtt_username:         "{{ radar_mqtt_username }}"
+tactic_radar_default_mqtt_use_auth:         "false"
+tactic_radar_default_mqtt_username:         ""
 tactic_radar_default_mqtt_qos:              "0"
 tactic_radar_default_memory_limit_mb:       "384"
 tactic_radar_default_max_queue_size: "256"

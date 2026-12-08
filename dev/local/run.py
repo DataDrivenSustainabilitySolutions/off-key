@@ -52,11 +52,6 @@ PORTS = {
     "LOCAL_POSTGRES_PORT": 5433,
     "LOCAL_MAILPIT_PORT": 8026,
     "LOCAL_SMTP_PORT": 1026,
-    "LOCAL_MQTT_PORT": 1885,
-    "LOCAL_MQTT_WS_PORT": 8085,
-    "LOCAL_MQTT_WSS_PORT": 8086,
-    "LOCAL_MQTT_TLS_PORT": 8885,
-    "LOCAL_EMQX_PORT": 18084,
     "LOCAL_SOURCE_MQTT_PORT": 1886,
 }
 
@@ -119,8 +114,6 @@ def initialize(args: argparse.Namespace) -> None:
         "JWT_SECRET",
         "POSTGRES_PASSWORD",
         "EMAIL_PASSWORD",
-        "EMQX_DASHBOARD_PASSWORD",
-        "EMQX_NODE_COOKIE",
     ):
         values[key] = secrets.token_hex(32)
     for key, service in (
@@ -129,7 +122,6 @@ def initialize(args: argparse.Namespace) -> None:
         ("TACTIC_MIDDLEWARE_IMAGE", "tactic-middleware"),
         ("DB_SYNC_IMAGE", "db-sync"),
         ("MQTT_RADAR_IMAGE", "mqtt-radar"),
-        ("MQTT_PROXY_IMAGE", "mqtt-proxy"),
         ("FORECAST_IMAGE", "forecast"),
     ):
         values[key] = f"{project}-{service}:dev"

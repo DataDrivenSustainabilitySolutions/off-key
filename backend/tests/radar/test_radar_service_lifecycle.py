@@ -436,6 +436,7 @@ async def test_checkpoint_if_due_skips_export_and_dispatch_when_not_due(monkeypa
     )
     radar_service.telemetry_log = SimpleNamespace(
         processed_position=lambda: 1,
+        processed_watermark=lambda: None,
         position=1,
     )
     radar_service.database_writer = SimpleNamespace(

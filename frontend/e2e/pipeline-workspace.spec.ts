@@ -7,7 +7,6 @@ import {
   fixtureTarget,
   removeTestCharger,
 } from "./helpers/collection";
-import { ingressOptions } from "./helpers/mqtt";
 import { archivePipelines, bareCatalog, openPipelineWorkspace } from "./helpers/pipelines";
 import {
   choosePipelineDetector,
@@ -162,8 +161,8 @@ test.describe("visual pipeline real infrastructure", () => {
           "unused",
         ]);
         publisher = await connectAsync(
-          process.env.MQTT_INGRESS_URL ?? "mqtt://127.0.0.1:1883",
-          { ...ingressOptions(), clientId: `pipeline-e2e-${deviceId}` },
+          process.env.MQTT_SOURCE_URL ?? "mqtt://127.0.0.1:1884",
+          { clientId: `pipeline-e2e-${deviceId}` },
         );
         await page.setViewportSize({ width: 1600, height: 1100 });
         await page.goto(`/?create=monitoring&target=${encodeURIComponent(fixtureTarget(deviceId))}`);

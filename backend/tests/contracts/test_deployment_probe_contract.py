@@ -16,7 +16,6 @@ from off_key_core.schemas.collection_status import (
     COLLECTION_APPLIED,
     COLLECTION_APPLYING,
     COLLECTION_ERROR,
-    COLLECTION_PREPARED,
     INGRESS_APPLIED,
     INGRESS_CONNECTING,
     is_applied,
@@ -101,7 +100,6 @@ def test_probe_skips_brokers_before_the_first_save():
     [
         (COLLECTION_APPLIED, INGRESS_APPLIED, True),
         (COLLECTION_APPLYING, INGRESS_APPLIED, False),
-        (COLLECTION_PREPARED, INGRESS_APPLIED, False),
         (COLLECTION_ERROR, INGRESS_APPLIED, False),
         (COLLECTION_APPLIED, INGRESS_CONNECTING, False),
     ],

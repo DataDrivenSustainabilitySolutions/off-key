@@ -3,7 +3,7 @@
 It runs the real hand-off between the two services that own time:
 
   TACTIC ingress envelope (received_at = TACTIC wall clock)
-    -> mqtt-proxy CollectionBuffer (sample policy, keeps the original receive time)
+    -> direct CollectionBuffer (sample policy, keeps the original receive time)
     -> accepted topic {"value", "timestamp"}
     -> RADAR MessageProcessor + SensorStateCache (strict barrier, PerformanceConfig())
 
@@ -33,8 +33,7 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     build_bindings,
 )
-from off_key_mqtt_proxy.client.models import MQTTMessage as ProxyMessage
-from off_key_mqtt_proxy.collection_buffer import CollectionBuffer
+from off_key_domain.services.collection.buffer import CollectionBuffer
 from off_key_mqtt_radar.activity import ActivityTracker, evaluate_activity
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
@@ -42,7 +41,7 @@ from off_key_mqtt_radar.message_processor import MessageProcessor
 from off_key_mqtt_radar.models import AnomalyResult, Reading
 
 HOUR = 3600.0
-TICK = 0.1  # mqtt-proxy's emit loop period (proxy.py: asyncio.sleep(0.1))
+TICK = 0.1  # collector emit period
 
 
 def _device(readings: dict[str, int]) -> SystemCollectionDefinition:
@@ -125,25 +124,13 @@ def _run_one_hour(publishes: dict[str, tuple[float, float]], intervals: dict[str
     steps = int(HOUR / TICK)
     for step in range(steps + 1):
         now[0] = round(step * TICK, 6)
-        # 1. Sources publish; TACTIC stamps its wall-clock receipt into the envelope.
+        # 1. Sources publish; the collector stamps wall-clock receipt time.
         for reading, (period, _) in publishes.items():
             if now[0] + 1e-9 >= due[reading]:
                 due[reading] += period
                 received = datetime.fromtimestamp(wall(), UTC)
-                proxy.receive(
-                    ProxyMessage(
-                        streams[reading].ingress_topic,
-                        {
-                            "payload": json.dumps(230.0),
-                            "received_at": int(wall() * 1000),
-                            "upstream_retained": False,
-                        },
-                        received,
-                        0,
-                        False,
-                    )
-                )
-        # 2. mqtt-proxy's emit loop logs due samples of the selected readings.
+                proxy.receive(reading, json.dumps(230.0), received, retained=False)
+        # 2. The collector's emit loop logs due samples of the selected readings.
         for observation in proxy.take(now=now[0]):
             forwarded += 1
             # 3. RADAR reads it from the log (the write treated as instantaneous).

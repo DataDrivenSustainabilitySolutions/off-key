@@ -2,7 +2,7 @@
   "id": null,
   "uid": "aberration-collection",
   "title": "02 · Collection & persistence",
-  "description": "Source collection, MQTT transport and persistence diagnostics.",
+  "description": "Source collection, transport and persistence diagnostics.",
   "tags": [
     "aberration",
     "operations",
@@ -138,7 +138,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Follow the data path:** source broker → TACTIC ingress → internal EMQX → MQTT proxy → TimescaleDB and accepted topics. Source retry logs, broker warnings and writer errors identify the failing hop.\n\nCollection counters and storage capacity are not exported to Loki. Successful write detail is DEBUG-only; these panels report **failure signals and slow-write samples**, not ingest throughput, data completeness or disk space."
+        "content": "**Follow the data path:** external MQTT / HTTP source → TACTIC direct collector → TimescaleDB (`telemetry` + `collection_state`). Source retry logs, route warnings and writer errors identify the failing hop.\n\nCollection counters and storage capacity are not exported to Loki. Successful write detail is DEBUG-only; these panels report **failure signals and slow-write samples**, not ingest throughput, data completeness or disk space."
       },
       "transparent": true
     },
@@ -160,7 +160,7 @@
       "id": 3,
       "type": "stat",
       "title": "Collector errors",
-      "description": "Observed collector/ingress exception records; retries can create several records for one outage.",
+      "description": "Observed direct-collector exception records; retries can create several records for one outage.",
       "gridPos": {
         "x": 0,
         "y": 6,
@@ -179,7 +179,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy|tactic)`} |~ `Collection failed|System ingress interrupted; retrying` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy|tactic)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -248,7 +248,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(db_writer[.](batch_failed|shutdown_unwritten|record_rejected))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_failed|shutdown_unwritten|record_rejected))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -297,8 +297,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Broker errors",
-      "description": "Error-level messages from EMQX or the source broker route. Worker collection excludes manager-hosted services.",
+      "title": "Route errors",
+      "description": "Error-level messages from the external source broker route sidecar.",
       "gridPos": {
         "x": 12,
         "y": 6,
@@ -317,7 +317,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(emqx-main|emqx-worker|broker-route)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(emqx-main|emqx-worker|broker-route)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(broker-route)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(broker-route)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -435,7 +435,7 @@
     {
       "id": 7,
       "type": "row",
-      "title": "Source and MQTT transport",
+      "title": "Source and route transport",
       "description": "",
       "gridPos": {
         "x": 0,
@@ -469,7 +469,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy|tactic)`} |~ `Collection failed|System ingress interrupted; retrying` | drop msg [$__interval]))",
+          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__interval]))",
           "queryType": "range",
           "legendFormat": "{{service}}"
         }
@@ -524,8 +524,8 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "MQTT / route warnings and errors",
-      "description": "Transport diagnostics by service. Unexpected disconnects are relevant even when no readings were selected.",
+      "title": "Broker route warnings and errors",
+      "description": "External route sidecar diagnostics by service.",
       "gridPos": {
         "x": 12,
         "y": 11,
@@ -544,7 +544,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(emqx-main|emqx-worker|broker-route)`} | detected_level=~\"warn|warning|error|critical|fatal|panic\" | drop msg [$__interval]))",
+          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(broker-route)`} | detected_level=~\"warn|warning|error|critical|fatal|panic\" | drop msg [$__interval]))",
           "queryType": "range",
           "legendFormat": "{{service}}"
         }
@@ -619,7 +619,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy|tactic)`} |~ `Collection failed|System ingress interrupted; retrying`",
+          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying`",
           "queryType": "range",
           "legendFormat": "",
           "maxLines": 200,
@@ -673,7 +673,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(db_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
+              "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
               "queryType": "range",
               "legendFormat": "{{event}}"
             }
@@ -748,7 +748,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "max_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(db_writer[.]batch_slow)( .*|$)` | line_format `{{.msg}}` | logfmt write_latency_s | __error__=\"\" | drop msg | unwrap write_latency_s | __error__=\"\" [$__interval]) by (service)",
+              "expr": "max_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.]batch_slow)( .*|$)` | line_format `{{.msg}}` | logfmt write_latency_s | __error__=\"\" | drop msg | unwrap write_latency_s | __error__=\"\" [$__interval]) by (service)",
               "queryType": "range",
               "legendFormat": "{{service}}"
             }
@@ -823,7 +823,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(mqtt-proxy)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(db_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)`",
+              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)`",
               "queryType": "range",
               "legendFormat": "",
               "maxLines": 200,

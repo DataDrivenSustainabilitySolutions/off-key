@@ -145,9 +145,6 @@ class CiWorkflowTests(unittest.TestCase):
             self.jobs["changes"]["outputs"]["backend-python"],
             "${{ steps.plan.outputs.backend-python }}",
         )
-        self.assertEqual(
-            self.jobs["collection"]["strategy"]["matrix"]["emqx"], ["5.8.9"]
-        )
 
     def test_mocked_browser_rejects_a_changed_build_before_extracting_it(self):
         step = next(

@@ -20,7 +20,6 @@ def _healthy():
             "selected_sensors": 1,
             "checked_at": checked,
             "diagnostics": {
-                "mqtt_connected": True,
                 "window_seconds": 30,
                 "rates": {
                     "received": 10,
@@ -62,7 +61,6 @@ CHECKS = [
     ("collecting", lambda state: None),
     ("not_configured", _set("revision", 0)),
     ("paused", _set("collection.selected_sensors", 0)),
-    ("disconnected", _set("collection.diagnostics.mqtt_connected", False)),
     ("waiting_for_measurements", lambda state: state["collection"].pop("diagnostics")),
     ("collection_error", _set("collection.status", "error")),
     ("applying_changes", _set("collection.revision", 0)),
@@ -79,15 +77,11 @@ CHECKS = [
     ("worker_not_reporting", lambda state: state["collection"].pop("checked_at")),
 ]
 
-# The broker controller only matters once the collector has prepared a revision.
+# Source route checks run once the collector itself is healthy and configured.
 ROUTE_BLOCKERS = [
     ("ingress_disabled", _set("ingress.status", "disabled")),
     ("broker_routes_failed", _set("ingress.status", "error")),
     ("broker_routes_not_ready", _set("ingress.revision", 0)),
-    (
-        "broker_controller_not_reporting",
-        _set("ingress.checked_at", datetime(1970, 1, 1, tzinfo=UTC).isoformat()),
-    ),
 ]
 
 
@@ -99,9 +93,9 @@ def test_the_first_failing_check_is_the_diagnosis(code, change):
 
 
 @pytest.mark.parametrize(("code", "change"), ROUTE_BLOCKERS)
-def test_a_prepared_collector_shows_what_blocks_the_broker_routes(code, change):
+def test_an_applying_collector_shows_what_blocks_the_broker_routes(code, change):
     state = _healthy()
-    state["collection"]["status"] = "prepared"
+    state["collection"]["status"] = "applying"
     change(state)
     assert _diagnose(state).code == code
 

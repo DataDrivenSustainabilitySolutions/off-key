@@ -101,11 +101,6 @@ class SystemCollectionStream:
         return self.definition.value_type
 
     @property
-    def ingress_topic(self):
-        key = stable_key("reading", self.definition.id)
-        return f"ingress/system/{self.generation}/{key}"
-
-    @property
     def accepted_topic(self):
         return self.binding.accepted_topic
 

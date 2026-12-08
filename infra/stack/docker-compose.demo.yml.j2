@@ -13,29 +13,28 @@ services:
       - source: demo_viewer_password
         target: DEMO_VIEWER_PASSWORD
   demo-broker:
-    image: "${EMQX_IMAGE}"
-    environment:
-      EMQX_NODE__COOKIE: "{{ emqx_node_cookie }}"
+    image: "${DEMO_BROKER_IMAGE:-eclipse-mosquitto:2.0}"
+    command: [mosquitto, -c, /mosquitto/config/mosquitto.conf]
     configs:
       - source: demo_broker_config
-        target: /opt/emqx/etc/base.hocon
+        target: /mosquitto/config/mosquitto.conf
     networks: [demo-source-network]
     healthcheck:
-      test: [CMD, emqx, ctl, status]
+      test: [CMD, mosquitto_pub, -h, localhost, -t, _demo/health, -n]
       interval: 15s
-      timeout: 10s
+      timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 15s
     deploy:
       replicas: 1
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
       resources:
-        limits: {cpus: '0.5', memory: 512M}
+        limits: {cpus: '0.25', memory: 128M}
       restart_policy: {condition: any}
   demo-relay:
-    image: "${MQTT_PROXY_IMAGE}"
-    command: [/app/bin/python, -m, off_key_mqtt_proxy.demo.relay]
+    image: "${TACTIC_IMAGE}"
+    command: [/app/bin/python, -m, off_key_domain.demo.relay]
     networks: [demo-source-network, public-network]
     deploy:
       replicas: 1

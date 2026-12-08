@@ -3,7 +3,6 @@ and polled HTTP APIs, for temporary observation and for recording."""
 
 import base64
 import json
-from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -148,18 +147,6 @@ class BrokerRoute(BaseModel):
         )
 
 
-@dataclass(frozen=True)
-class CollectionOutputEndpoint:
-    """Where TACTIC publishes accepted readings for mqtt-proxy to store."""
-
-    host: str
-    port: int
-    use_tls: bool
-    ca_file: str | None
-    username: str | None = None
-    password: SecretStr | None = field(default=None, repr=False)
-
-
 class SystemLiveSettings(BaseSettings):
     model_config = SettingsConfigDict(
         case_sensitive=True,
@@ -169,9 +156,6 @@ class SystemLiveSettings(BaseSettings):
 
     SYSTEM_LIVE_ENABLED: bool = False
     SYSTEM_COLLECTION_ENABLED: bool = True
-    SYSTEM_COLLECTION_MQTT_USERNAME: str = ""
-    SYSTEM_COLLECTION_MQTT_API_KEY: SecretStr = SecretStr("")
-    SYSTEM_COLLECTION_MQTT_CA_FILE: str | None = None
     # A recorded broker unreachable this long is reported unavailable and its
     # client stopped; quiet retries then back off from the first to the max delay.
     SYSTEM_COLLECTION_CONNECT_TIMEOUT_SECONDS: int = Field(default=60, ge=5, le=600)
@@ -206,23 +190,15 @@ class SystemLiveSettings(BaseSettings):
     )
     # No request path is polled more often than this, whatever its readings ask.
     SYSTEM_HTTP_MIN_POLL_SECONDS: int = Field(default=1, ge=1, le=3600)
-
-    def collection_output_endpoint(self, radar_defaults) -> CollectionOutputEndpoint:
-        """The broker mqtt-proxy subscribes on, reached with the managed RADAR
-        broker defaults; the collection account falls back to RADAR's user."""
-        auth = radar_defaults.mqtt_use_auth
-        return CollectionOutputEndpoint(
-            host=radar_defaults.mqtt_broker_host,
-            port=radar_defaults.mqtt_broker_port,
-            use_tls=radar_defaults.mqtt_use_tls,
-            ca_file=self.SYSTEM_COLLECTION_MQTT_CA_FILE,
-            username=(
-                self.SYSTEM_COLLECTION_MQTT_USERNAME or radar_defaults.mqtt_username
-                if auth
-                else None
-            ),
-            password=self.SYSTEM_COLLECTION_MQTT_API_KEY if auth else None,
-        )
+    # Direct-to-TimescaleDB collector batching and DB-outage backpressure tuning.
+    COLLECTION_BATCH_SIZE: int = Field(default=100, ge=1, le=2000)
+    COLLECTION_FLUSH_INTERVAL_SECONDS: float = Field(default=1.0, gt=0, le=30.0)
+    COLLECTION_ORIGINAL_CAPACITY: int = Field(default=10_000, ge=64, le=200_000)
+    COLLECTION_DB_RETRY_BASE_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
+    COLLECTION_DB_RETRY_MAX_SECONDS: float = Field(default=30.0, gt=0, le=300.0)
+    COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS: float = Field(
+        default=10.0, ge=1.0, le=120.0
+    )
 
     @field_validator(
         "SYSTEM_LIVE_CREDENTIALS",

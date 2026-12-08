@@ -1,15 +1,16 @@
-"""Real generic MQTT -> EMQX -> opt-in collector -> history integration."""
+"""Real external MQTT -> direct SystemCollector -> TimescaleDB integration."""
 
 import asyncio
 import json
 from contextlib import asynccontextmanager
 from functools import partial
-from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
 from off_key_core.db.collection_runtime import read_collection_runtime
+from off_key_core.db.locks import SYSTEM_INGRESS_LOCK
 from off_key_core.db.models import CollectionState, Telemetry
+from off_key_core.db.worker_ownership import WorkerOwnership, WorkerOwnershipLost
 from off_key_core.schemas.collection_policy import CollectionPolicy
 from off_key_core.schemas.collection_rules import (
     CollectionRuleEdit,
@@ -22,13 +23,10 @@ from off_key_domain.config.system_live import SystemLiveSettings
 from off_key_domain.services.catalogue import (
     system_collection as collection_module,
 )
-from off_key_domain.services.catalogue import (
-    system_ingress as ingress_module,
-)
 from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.catalogue.system_live import SystemLiveService
-from off_key_mqtt_proxy import proxy as proxy_module
-from off_key_mqtt_proxy.config.config import MQTTSettings
+from off_key_domain.services.collection import collector as collector_module
+from off_key_domain.services.collection.collector import SystemCollector
 from paho.mqtt.publish import multiple, single
 from sqlalchemy import func, select
 
@@ -111,14 +109,18 @@ async def database_session(monkeypatch):
         yield value
 
 
-async def collection_applied(sessions, ingress, *, idle=False):
+async def collection_applied(sessions, collector: SystemCollector, *, idle=False):
     async with sessions() as session:
         runtime = await read_collection_runtime(session)
         return (
             runtime.collection.get("revision") == runtime.revision
             and runtime.collection.get("status") == "applied"
-            and (not ingress.workers if idle else bool(ingress.workers))
-            and all(state["state"] == "connected" for state in ingress.states.values())
+            and runtime.ingress.get("revision") == runtime.revision
+            and runtime.ingress.get("status") == "applied"
+            and (not collector.workers if idle else bool(collector.workers))
+            and all(
+                state["state"] == "connected" for state in collector.states.values()
+            )
         )
 
 
@@ -128,40 +130,13 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
 ):
     engine, sessions = database_session
     settings = SystemLiveSettings(
-        SYSTEM_LIVE_ENABLED=True, SYSTEM_LIVE_ALLOWED_HOSTS=["127.0.0.1"]
+        SYSTEM_LIVE_ENABLED=True,
+        SYSTEM_LIVE_ALLOWED_HOSTS=["127.0.0.1"],
+        COLLECTION_FLUSH_INTERVAL_SECONDS=0.1,
     )
-    for module in (proxy_module, ingress_module):
-        monkeypatch.setattr(module, "get_async_engine", lambda: engine)
-        monkeypatch.setattr(module, "get_async_session_local", lambda: sessions)
-    for module in (collection_module, ingress_module):
-        monkeypatch.setattr(module, "get_system_live_settings", lambda: settings)
-    monkeypatch.setattr(
-        ingress_module,
-        "get_tactic_settings",
-        lambda: SimpleNamespace(
-            config=SimpleNamespace(
-                radar_defaults=SimpleNamespace(
-                    mqtt_broker_host="127.0.0.1",
-                    mqtt_broker_port=28883,
-                    mqtt_use_auth=False,
-                    mqtt_use_tls=False,
-                )
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        proxy_module,
-        "get_mqtt_settings",
-        lambda: MQTTSettings(
-            MQTT_BROKER_HOST="127.0.0.1",
-            MQTT_BROKER_PORT=28883,
-            MQTT_USE_AUTH=False,
-            MQTT_USE_TLS=False,
-            ENVIRONMENT="development",
-            MQTT_BATCH_TIMEOUT=0.1,
-            MQTT_CONNECTION_TIMEOUT=5,
-        ),
-    )
+    monkeypatch.setattr(collector_module, "get_async_engine", lambda: engine)
+    monkeypatch.setattr(collector_module, "get_async_session_local", lambda: sessions)
+    monkeypatch.setattr(collection_module, "get_system_live_settings", lambda: settings)
     doc = SystemDocument.model_validate(
         {
             "connections": [
@@ -209,8 +184,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             SystemChange(expected_revision=0, document=doc),
             actor="integration@example.com",
         )
-    collector = proxy_module.MQTTProxyService()
-    ingress = ingress_module.SystemIngress()
+    collector = SystemCollector(settings=settings, session_factory=sessions)
     viewer = SystemLiveService(settings)
 
     async def rows():
@@ -242,7 +216,6 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             )
 
     try:
-        await ingress.start()
         # A temporary live view receives data without creating recorded telemetry.
         lease = await viewer.acquire(saved, 1, saved.revision, ["temperature"])
         await asyncio.sleep(0.3)
@@ -281,7 +254,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
                 actor="integration@example.com",
             )
         await collector.start()
-        await until(lambda: collection_applied(sessions, ingress))
+        await until(lambda: collection_applied(sessions, collector))
         for value in range(5):
             await publish(25 + value)
             await asyncio.sleep(0.25)
@@ -312,7 +285,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             )
             assert snapshot.runtime.bindings["voltage"]["policy"]["mode"] == "off"
             assert snapshot.runtime.bindings["voltage"]["policy_origin"]["needs_review"]
-        await until(lambda: collection_applied(sessions, ingress))
+        await until(lambda: collection_applied(sessions, collector))
         await publish(31)
         await asyncio.sleep(1.2)
         assert all(reading != "voltage" for reading, _ in await recorded())
@@ -336,12 +309,12 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
                 ),
                 actor="integration@example.com",
             )
-        await until(lambda: collection_applied(sessions, ingress))
+        await until(lambda: collection_applied(sessions, collector))
         await publish(32)
 
         await until(lambda: voltage_recorded(sessions, recorded))
         await policy(["voltage"], "off")
-        await until(lambda: collection_applied(sessions, ingress))
+        await until(lambda: collection_applied(sessions, collector))
         # Browser is closed; the selected collector remains active.
         before = await rows()
         for value in range(5):
@@ -349,7 +322,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
             await asyncio.sleep(0.3)
         assert await rows() > before
         await policy(["temperature"], "original")
-        await until(lambda: collection_applied(sessions, ingress))
+        await until(lambda: collection_applied(sessions, collector))
         before = await rows()
         # One persistent connection sends fresh observations as fast as QoS 1
         # acknowledgements allow, without artificial spacing that hides bursts.
@@ -358,7 +331,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         assert await rows() == before + 8
         saved = await policy(["temperature", "running"], "off")
 
-        await until(lambda: collection_applied(sessions, ingress, idle=True))
+        await until(lambda: collection_applied(sessions, collector, idle=True))
         before = await rows()
         for _ in range(4):
             await publish(99)
@@ -371,8 +344,97 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         }
     finally:
         await viewer.close()
-        await ingress.stop()
         await collector.stop()
+
+
+@pytest.mark.asyncio
+async def test_live_timescaledb_ownership_fencing_and_idempotent_dedup(
+    database_session,
+):
+    """Real PostgreSQL fencing blocks stale writers; duplicates dedup cleanly."""
+    from datetime import UTC, datetime
+
+    from off_key_domain.services.collection.models import (
+        CollectionStateUpdate,
+        CollectionWriteItem,
+        TelemetryRecord,
+    )
+    from off_key_domain.services.collection.writer import TelemetryWriter
+
+    engine, sessions = database_session
+    ts = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+    item = CollectionWriteItem(
+        telemetry=TelemetryRecord(
+            reading_id="fence-reading", timestamp=ts, value=42.5, created=ts
+        ),
+        state=CollectionStateUpdate(
+            reading_id="fence-reading", value=42.5, received_at=ts, is_snapshot=False
+        ),
+    )
+
+    async with engine.connect() as conn_a, engine.connect() as conn_b:
+        lease_a = await WorkerOwnership.acquire(conn_a, SYSTEM_INGRESS_LOCK)
+        assert lease_a is not None
+        assert await WorkerOwnership.acquire(conn_b, SYSTEM_INGRESS_LOCK) is None
+
+        writer = TelemetryWriter(sessions, batch_size=10, batch_timeout=0.05)
+        writer.ownership = lease_a
+        await writer.start()
+        try:
+            # Duplicate writes of the same (reading_id, timestamp) commit once.
+            await writer.write_items([item, item])
+            await writer.drain()
+        finally:
+            await writer.stop(drain=True)
+
+        async with sessions() as session:
+            count = await session.scalar(
+                select(func.count())
+                .select_from(Telemetry)
+                .where(Telemetry.reading_id == "fence-reading")
+            )
+            state = await session.get(CollectionState, "fence-reading")
+            assert count == 1
+            assert state is not None and state.value == 42.5
+
+        # Release lease_a and let conn_b take over; stale writer MUST fail.
+        await lease_a.release(conn_a)
+        lease_b = await WorkerOwnership.acquire(conn_b, SYSTEM_INGRESS_LOCK)
+        assert lease_b is not None
+
+        stale_writer = TelemetryWriter(sessions, batch_size=1, batch_timeout=0.05)
+        stale_writer.ownership = lease_a
+        ts2 = datetime(2026, 6, 1, 12, 0, 5, tzinfo=UTC)
+        stale_item = CollectionWriteItem(
+            telemetry=TelemetryRecord(
+                reading_id="fence-reading", timestamp=ts2, value=99.0, created=ts2
+            ),
+            state=CollectionStateUpdate(
+                reading_id="fence-reading",
+                value=99.0,
+                received_at=ts2,
+                is_snapshot=False,
+            ),
+        )
+        await stale_writer.start()
+        try:
+            await stale_writer.write_item(stale_item)
+            with pytest.raises(WorkerOwnershipLost):
+                await stale_writer.drain()
+        finally:
+            await stale_writer.stop(drain=False)
+            await lease_b.release(conn_b)
+
+        # Neither telemetry nor collection_state changed from the fenced write!
+        async with sessions() as session:
+            count = await session.scalar(
+                select(func.count())
+                .select_from(Telemetry)
+                .where(Telemetry.reading_id == "fence-reading")
+            )
+            state = await session.get(CollectionState, "fence-reading")
+            assert count == 1
+            assert state is not None and state.value == 42.5
 
 
 async def recorded_log(sessions):

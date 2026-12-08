@@ -1,6 +1,6 @@
 """Subscribe to public providers; publish selected readings to a private broker.
 
-Run with ``python -m off_key_mqtt_proxy.demo.relay``. The same selection builds
+Run with ``python -m off_key_domain.demo.relay``. The same selection builds
 the importable catalogue with ``--catalogue``. No credentials enter that file.
 """
 

@@ -22,7 +22,7 @@ from off_key_domain.config.config import (
 )
 from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.services.catalogue.broker_access import BrokerRouteAccess
-from off_key_domain.services.catalogue.system_ingress import SystemIngress
+from off_key_domain.services.collection.collector import SystemCollector
 from off_key_domain.services.orchestration.radar import RadarOrchestrationService
 from off_key_domain.services.orchestration.radar_workloads import RadarWorkloadManager
 from off_key_domain.services.orchestration.reconciliation import (
@@ -69,7 +69,7 @@ async def _shutdown_services(app: FastAPI, config: TacticConfig) -> None:
     """Best-effort shutdown for every service initialized during startup."""
     for attribute in (
         "pipeline_activation_supervisor",
-        "system_ingress",
+        "system_collector",
         "reconciliation_service",
     ):
         service = getattr(app.state, attribute, None)
@@ -98,7 +98,7 @@ async def lifespan(app: FastAPI):
     app.state.ready = False
     app.state.reconciliation_service = None
     app.state.pipeline_activation_supervisor = None
-    app.state.system_ingress = None
+    app.state.system_collector = None
 
     try:
         if config.radar_workload_lifecycle == RadarWorkloadLifecycle.EPHEMERAL:
@@ -113,10 +113,10 @@ async def lifespan(app: FastAPI):
             RadarWorkloadManager()
         )
         await app.state.pipeline_activation_supervisor.start()
-        app.state.system_ingress = SystemIngress(
+        app.state.system_collector = SystemCollector(
             access_resolver=BrokerRouteAccess(get_system_live_settings()),
         )
-        await app.state.system_ingress.start()
+        await app.state.system_collector.start()
         app.state.ready = True
         yield
     finally:

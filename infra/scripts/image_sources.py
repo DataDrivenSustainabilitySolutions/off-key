@@ -17,7 +17,6 @@ COMMON = (".github", "infra/scripts", "infra/tests/rehearsal_releases.py")
 INPUTS = {
     "api": ("backend",),
     "tactic": ("backend",),
-    "mqtt_proxy": ("backend",),
     "mqtt_radar": ("backend",),
     "db_sync": ("backend",),
     "forecast": ("backend",),
@@ -27,7 +26,6 @@ INPUTS = {
 NAMES = {
     "api-gateway": "api",
     "tactic-middleware": "tactic",
-    "mqtt-proxy": "mqtt_proxy",
     "mqtt-radar": "mqtt_radar",
     "db-sync": "db_sync",
 }

@@ -437,18 +437,12 @@ jobs:
         run: make -C infra check-deploy
 
   collection:
-    name: collection (${{ matrix.emqx }})
+    name: collection
     needs: [changes, lint]
     if: fromJSON(needs.changes.outputs.plan).collection
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # Production EMQX only: 5.9+ is not open source (docs/operations/emqx-license.md).
-        emqx: ["5.8.9"]
     env:
-      EMQX_TEST_IMAGE: emqx/emqx:${{ matrix.emqx }}
       OFFKEY_COLLECTION_INTEGRATION: "1"
       COMPOSE_FILE: backend/tests/collection_integration/compose.yml
     steps:
@@ -817,8 +811,6 @@ jobs:
           RUN_ADAPTIVE_E2E: "1"
           OFFKEY_DEPLOYMENT_REHEARSAL: "1"
           E2E_GATEWAY_URL: http://localhost:8000
-          E2E_MQTT_HOST: localhost
-          E2E_MQTT_PORT: "8883"
           SUPERUSER_MAIL: admin@example.com
           E2E_AUTH_PASSWORD: PlaywrightPass123!
         run: |
@@ -832,10 +824,6 @@ jobs:
           E2E_AUTH_TOKEN="$(curl --fail --silent --show-error -X POST -H 'X-Off-Key-Session: 1' -H "Cookie: off_key_remembered_session=$E2E_SESSION_COOKIE" http://localhost:8000/v1/auth/refresh | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"], end="")')"
           echo "::add-mask::$E2E_AUTH_TOKEN"
           export E2E_AUTH_TOKEN
-          export E2E_MQTT_CA_FILE="$OFFKEY_REHEARSAL_DIR/ca.crt"
-          export E2E_MQTT_USERNAME=offkey-radar
-          E2E_MQTT_PASSWORD="$(python3 -c 'import json, os; from pathlib import Path; print(json.loads((Path(os.environ["OFFKEY_REHEARSAL_DIR"])/"inputs.json").read_text())["mqtt_radar_password"])')"
-          export E2E_MQTT_PASSWORD
           # The marker alone selects them, so a new deployment test cannot fall outside this lane.
           uv run --frozen --project backend python -m pytest -m deployment -q --tb=short --junitxml="$OFFKEY_REHEARSAL_DIR/deployment-results.xml"
           python3 .github/scripts/require_executed_tests.py "$OFFKEY_REHEARSAL_DIR/deployment-results.xml" "deployment"

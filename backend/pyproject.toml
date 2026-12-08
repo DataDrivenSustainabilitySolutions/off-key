@@ -136,7 +136,6 @@ include = [
     "services/api/gateway/src",
     "services/db/sync/src",
     "services/middleware/tactic/src",
-    "services/mqtt/proxy/src",
     "services/mqtt/radar/src",
 ]
 # The two remaining detection engines give way to one graph executor, typed from the start.

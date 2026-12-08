@@ -8,9 +8,9 @@ import pytest
 from off_key_core.demo.catalogue import FeedSelection, catalogue
 from off_key_core.demo.sources import public_sources
 from off_key_core.schemas.system import SystemDocument
-from off_key_mqtt_proxy.demo import probe as live_probe
-from off_key_mqtt_proxy.demo.normalize import MAX_AGE, Normalizer
-from off_key_mqtt_proxy.demo.relay import feeds
+from off_key_domain.demo import probe as live_probe
+from off_key_domain.demo.normalize import MAX_AGE, Normalizer
+from off_key_domain.demo.relay import feeds
 
 NOW = 1_794_475_800.0
 SELECTION = FeedSelection()

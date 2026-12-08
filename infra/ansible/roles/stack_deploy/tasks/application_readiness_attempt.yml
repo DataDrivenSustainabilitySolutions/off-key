@@ -8,7 +8,7 @@
         name: swarm_task
         tasks_from: resolve
       vars:
-        svc: mqtt-proxy
+        svc: tactic
 
     - name: Keep the current task resolution failure
       set_fact:

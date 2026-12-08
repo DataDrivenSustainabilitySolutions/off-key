@@ -58,7 +58,7 @@ class ImageSourceTests(unittest.TestCase):
         backend = self.commit("backend")
         expected.update(
             dict.fromkeys(
-                {"api", "tactic", "mqtt_proxy", "mqtt_radar", "db_sync", "forecast"},
+                {"api", "tactic", "mqtt_radar", "db_sync", "forecast"},
                 backend,
             )
         )

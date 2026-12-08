@@ -11,22 +11,18 @@ allowlists, TLS requirements and private network routes stay with the operator.
 
 ```mermaid
 flowchart LR
-  B[Configured MQTT brokers and HTTP APIs] --> I[Selected TACTIC subscriptions and polls]
-  I --> E[Internal EMQX envelopes]
-  E --> C[Bounded opt-in collector]
-  C --> H[Numeric history and latest state]
-  C --> R[Accepted telemetry topics]
-  R --> M[Monitoring services]
+  B[Configured MQTT brokers and HTTP APIs] --> C[TACTIC direct collector & bounded buffer]
+  C --> H[TimescaleDB telemetry log & collection_state]
+  H --> M[Monitoring services]
 ```
 
 Upstream topics are arbitrary concrete MQTT paths. Several readings may extract
 different JSON Pointer fields from one topic. Catalogue IDs identify definitions;
 saved runtime bindings identify their entity and reading in storage. Rename a
 definition without changing its ID to retain its binding and monitor association.
-Accepted numeric observations are appended to the `telemetry` log; monitors read
-them from there by `log_seq`. A monitor still names each input by its accepted
-topic, `telemetry/<entity>/<reading>`, but nothing is published on it: the
-internal broker carries only the ingress envelopes.
+Accepted numeric observations are committed atomically with `collection_state` to
+the `telemetry` log; monitors read them from there by `log_seq`. A monitor still
+names each input by its accepted stream name, `telemetry/<entity>/<reading>`.
 
 Persistent subscriptions run independently of views and login sessions. Temporary
 **Connect** previews use bounded memory and do not enable recording. Opening a
@@ -56,7 +52,8 @@ percent-encode those characters.
 - **Source timestamp:** many APIs repeat their latest measurement until a new
   one exists. Give the reading the JSON Pointer of the time the reply states,
   such as `/observed_at`, and a poll that repeats that time is not recorded
-  again. The recorded time stays the time of the poll that first saw the value.
+  again. The recorded time stays the time of the poll that first saw the value,
+  and deduplication stamps advance only after the database commit succeeds.
   Previews show every poll.
 - **Refusals:** `401` and `403` stop the source at once. So does a source whose
   every path answers a redirect or another client error. It reports the answer
@@ -113,8 +110,8 @@ applying; their settings remain available for restart.
 
 - **Off:** no persistent subscription, storage or accepted output for the input.
 - **Original rate:** fresh numeric observations enter a bounded queue. Overload
-  drops new observations and increments the drop counter. This is best-effort
-  telemetry rather than a durable lossless transport.
+  drops new observations and increments the drop and coverage-gap counters. This
+  is best-effort telemetry rather than a durable lossless transport.
 - **Sample:** emit the latest pending observation when its interval becomes due,
   retaining its observation timestamp. Quiet streams are not filled or repeated.
 - **Boolean, text and identifier:** persist latest state only; original-rate
@@ -122,17 +119,13 @@ applying; their settings remain available for restart.
   history or the detector feed.
 - **Retained snapshots:** update latest state without becoming fresh history or
   detector input. Only fresh admitted observations update entity contact status.
-  Ingress retains the latest envelope per selected input inside EMQX. Activation
-  and reconnect replay it as a snapshot, including when its original delivery
-  arrived while the collector was paused. Retired generation topics are cleared
-  when ingress applies the next configuration.
 
 The initial definition limits are 128 brokers, 2,048 entities, 4,096 readings,
 128 groups and 1 MiB. The original-rate queue defaults to 10,000 observations.
-Decode, coalescing and overload counters are visible in diagnostics. Database
-backpressure retains bounded pending batches. Process loss can lose memory queues;
-accepted MQTT output is not transactionally coupled to a database commit.
-Ingress also bounds its forwarding queue to 512 messages and 8 MiB. Device online
+Decode, coalescing, overload and coverage-gap counters are visible in diagnostics.
+Database backpressure retains bounded pending batches and pauses draining until
+writer capacity is available. Process loss can lose buffered in-memory queues,
+while committed rows and state updates are durable together. Device online
 status requires current collection workers and recent fresh receipts; stored
 contact timestamps alone do not keep a silent device online.
 
@@ -143,25 +136,18 @@ receive a conflict. Monitor starts use the same lock to prevent changes racing
 with input claims. Monitor stop intent commits before workload removal; completed
 stops remain durable even if a later stop or catalogue save fails.
 
-The collector pauses admission, drains pending database and MQTT output, installs
-the new subscriptions and reports `prepared`. TACTIC then establishes selected
-broker subscriptions for that configuration generation. After matching ingress
-is applied, the collector enables admission. Failure remains visible and retries;
-an empty selection is healthy idle. Old queued generations cannot enter a new
-mapping. Turning an input Off preserves previously recorded history.
+When the active catalogue or collection revision changes, TACTIC's direct
+collector pauses admission, drains pending database writes, reconfigures its
+buffer and upstream broker/HTTP workers for the new generation, and updates
+`collection_status` and `ingress_status` atomically. Failure remains visible and
+retries; an empty selection is healthy idle. Old queued generations cannot enter
+a new mapping. Turning an input Off preserves previously recorded history.
 
-Ingress and collection each retain a database ownership connection. Every write
-and publication batch takes a transaction fence and verifies that owner; takeover
-waits for outstanding fences. MQTT fences remain held through acknowledgement,
-and uncertain publications close their transport before releasing the fence.
-Callbacks and queued messages from replaced upstream clients are rejected.
-
-The collector's reconciliation loop is the only reconnect owner for the local
-broker. When the connection drops it pauses admission, reports `error` and
-reconnects on its next poll, about every two seconds, without an attempt
-cutoff; the MQTT client itself never retries. A new connection is a new
-subscription generation, so the collector reinstalls its subscriptions and
-re-requests retained snapshots before admitting again.
+The direct collector retains a PostgreSQL ownership connection (`SYSTEM_INGRESS_LOCK`).
+Every database write batch takes a transaction fence and verifies ownership before
+committing `telemetry` and `collection_state` together; takeover waits for
+outstanding fences, and callbacks or queued messages from replaced upstream
+clients are rejected.
 
 ## Upgrades
 
@@ -177,15 +163,11 @@ APIs, provider-specific imports and old accepted topics are not supported.
 
 ## Operator access and retention
 
-`SYSTEM_COLLECTION_ENABLED` controls persistent ingress independently of
+`SYSTEM_COLLECTION_ENABLED` controls persistent collection independently of
 `SYSTEM_LIVE_ENABLED`. Broker allowlists, HTTP origins, credential references,
 SOCKS routes and broker routes are private operator configuration; the
 application model names no source. Catalogue exports contain no credentials.
-
-Internal publishing uses the configured EMQX TLS/authentication defaults and the
-private `SYSTEM_COLLECTION_MQTT_USERNAME`, `SYSTEM_COLLECTION_MQTT_API_KEY` and
-`SYSTEM_COLLECTION_MQTT_CA_FILE`. Production mounts its publisher credential and
-CA as TACTIC secrets. System status reports ingress/collector revisions and diagnostics.
+System status reports unified collector revisions and diagnostics.
 
 Storage diagnostics are under **System status** in the sidebar's account menu (`?settings=status`; `/system/status` still opens it). `TELEMETRY_RETENTION_DAYS` (1–365,
 default 14) controls managed TimescaleDB retention for telemetry, monitoring

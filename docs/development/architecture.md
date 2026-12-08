@@ -20,7 +20,6 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 - `tactic-middleware`: the background worker. It records sources, runs pipeline
   activations and keeps RADAR workloads in step; it serves only `/health` and `/ready`.
 - `db-sync`: schema initialization and readiness API.
-- `mqtt-proxy`: selected collection, sampling and accepted MQTT publishing.
 - `mqtt-radar`: anomaly workload image; TACTIC launches one workload per monitor.
 - `dojo-worker`: replays Dojo runs from the RADAR image; each replica runs one
   run at a time.
@@ -28,7 +27,6 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
   workers ask it for forecasts. Opt-in locally (the `forecast` Compose profile);
   see [Forecast service](../operations/forecast-service.md).
 - `timescaledb` (PostgreSQL + TimescaleDB): operational persistence.
-- `emqx-main`, plus optional `emqx-worker`: internal broker.
 - `source-broker`: deterministic local source telemetry broker.
 - `mailpit`: local mail capture for authentication flows.
 
@@ -38,10 +36,8 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 | --- | --- | --- | --- | --- |
 | Frontend | User workflows and UI state | API Gateway `/v1` | Browser state | API Gateway, reached through `/api` on the frontend's own origin |
 | API Gateway | The route contract, membership, catalogue, monitors, live views and broker checks | Database, brokers, model catalogue | Database, monitor stops and removals | Database |
-| TACTIC worker | Source recording, pipeline activations and RADAR reconciliation | Database, brokers | Database, including RADAR workload rows | Database |
+| TACTIC worker | Direct source collection, sampling, atomic telemetry persistence, pipeline activations and RADAR reconciliation | Database, external MQTT brokers and HTTP sources | Database (`telemetry`, `collection_state`, RADAR workload rows) | Database |
 | DB Sync | Schema bootstrap and readiness | Database | Database schema | Database availability |
-| MQTT Proxy | Selected admission, sampling and batching | Source-scoped raw EMQX topics | Numeric history (the telemetry log) and latest state | Catalog, internal EMQX and database |
-| EMQX | Internal ingress bus | TACTIC's raw envelopes | The collector's subscriptions | Broker health and authentication settings |
 | MQTT RADAR | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
 | Dojo worker | Offline replay of queued Dojo runs | Dojo datasets and run configuration | Run status, progress and results | Database |
 | TimescaleDB | Relational and time-series persistence | Write-capable services | Query results | Storage and schema readiness |
@@ -60,8 +56,8 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 
 1. A member with `manage_sources` saves broker, entity, topic and payload-field definitions through Sources. A broker entry is an MQTT broker or an HTTP API with request paths in place of topics.
 2. Collection is explicitly enabled for chosen readings; saving definitions alone does not select them.
-3. TACTIC subscribes to selected upstream topics, or polls selected request paths with `GET`, using operator-provisioned networking and credentials. It forwards both as generation-scoped envelopes through internal EMQX, so every later step is the same for either protocol.
-4. MQTT Proxy decodes admitted readings, applies collection policy and stores numeric history (the telemetry log) and latest state. It publishes nothing back to the broker.
+3. TACTIC subscribes to selected upstream MQTT topics, or polls selected HTTP request paths with `GET`, using operator-provisioned networking and credentials.
+4. TACTIC's in-process direct collector decodes admitted readings, applies collection policy in a bounded buffer, and commits numeric history (the telemetry log) and latest state atomically to TimescaleDB.
 5. RADAR reads each monitor's readings from the telemetry log by `log_seq`; a `telemetry/<entity>/<reading>` name identifies the stored stream. Gateway serves stored history and live monitoring evidence to the UI.
 
 See [Collection](../operations/system-collection.md) for revision transitions and limits.
@@ -110,17 +106,16 @@ completed monitor stops remain durable.
 ## Startup order and readiness
 
 Local Compose starts everything with one command; its `depends_on` health
-conditions form two chains:
+conditions form one chain:
 
 - `timescaledb` → `db-sync` (`/ready/schema`) → `api-gateway` (`/health`) →
-  `frontend`, with `tactic-middleware` (`/ready`) beside the API.
-- `timescaledb`, `db-sync` and `emqx-main` → `mqtt-proxy` (`/ready` once the
-  collection revision is applied).
+  `frontend`, with `tactic-middleware` (`/ready` once its background services
+  and direct collector have started) beside the API.
 
 Production Swarm has no start order; the release gates on
 `infra/scripts/check_application.py` instead.
 
-API liveness says nothing about the database; TACTIC readiness says its background services started.
+API liveness says nothing about the database; TACTIC readiness says its background services and collector started.
 
 ## Service-to-service HTTP contracts
 
@@ -129,9 +124,8 @@ API liveness says nothing about the database; TACTIC readiness says its backgrou
 | Frontend | API Gateway | `/v1/auth/*`, `/v1/catalogue*`, `/v1/devices*`, `/v1/readings/*`, `/v1/monitors/*`, `/v1/pipelines/*`, `/v1/pipeline-*`, `/v1/detectors`, `/v1/evidence*`, `/v1/alarms*` | Primary user contract |
 | API Gateway (startup) | DB Sync | `/health` | Waits for the schema service before serving |
 | Health tooling | API Gateway | `/health` | Gateway liveness |
-| Health tooling | TACTIC | `/health`, `/ready` | Orchestration and registry readiness |
+| Health tooling | TACTIC | `/health`, `/ready` | Orchestration, direct collection and registry readiness |
 | Internal checks | DB Sync | `/health`, `/ready/schema` | Schema readiness |
-| Internal checks | MQTT Proxy | `/health`, `/ready` | Collection readiness |
 | Release gate | Every service | `infra/scripts/check_application.py` | Production readiness after deployment |
 
 The frontend's types of what the API reads and answers come from the API's own

@@ -57,7 +57,6 @@ def test_init_preserves_private_configuration(launcher):
         for key in (
             "JWT_SECRET",
             "POSTGRES_PASSWORD",
-            "EMQX_DASHBOARD_PASSWORD",
         )
     ]
     assert len(set(secrets)) == len(secrets)
@@ -91,7 +90,7 @@ def test_commands_ignore_exported_credentials_and_unconfigured_optional_secrets(
     calls = []
     monkeypatch.setenv("POSTGRES_PASSWORD", "exported-production-password")
     monkeypatch.setenv("JWT_SECRET", "exported-production-jwt")
-    monkeypatch.setenv("MQTT_APIKEY", "exported-production-mqtt")
+    monkeypatch.setenv("EMAIL_PASSWORD", "exported-production-email")
     monkeypatch.setenv("COMPOSE_PROFILES", "radar-image")
     monkeypatch.setenv("DOCKER_HOST", "unix:///var/run/docker.sock")
     monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
@@ -105,7 +104,7 @@ def test_commands_ignore_exported_credentials_and_unconfigured_optional_secrets(
     assert options["cwd"] == launcher.ROOT
     assert options["check"] is True
     assert (
-        not {"POSTGRES_PASSWORD", "JWT_SECRET", "MQTT_APIKEY", "COMPOSE_PROFILES"}
+        not {"POSTGRES_PASSWORD", "JWT_SECRET", "EMAIL_PASSWORD", "COMPOSE_PROFILES"}
         & options["env"].keys()
     )
     assert "--env-file" in command

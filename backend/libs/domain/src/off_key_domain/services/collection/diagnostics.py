@@ -1,23 +1,21 @@
-"""Bounded recent-rate measurements for collection, independent of UI polling."""
+"""Bounded recent-rate measurements for direct collection, independent of UI polling."""
 
 import time
 from collections import deque
-from datetime import datetime
 
 from off_key_core.schemas.collection_status import CollectionDiagnosticsState
 
-from .collection_buffer import CollectionBuffer
-from .telemetry import DatabaseWriter
+from .buffer import CollectionBuffer
+from .writer import TelemetryWriter
 
 
 class CollectionDiagnostics:
-    def __init__(self, buffer: CollectionBuffer, writer: DatabaseWriter):
+    def __init__(self, buffer: CollectionBuffer, writer: TelemetryWriter):
         self.buffer = buffer
         self.writer = writer
-        self.last_state_write_at: datetime | None = None
         self._samples: deque[tuple[float, dict[str, int]]] = deque(maxlen=32)
 
-    def snapshot(self, *, connected: bool) -> CollectionDiagnosticsState:
+    def snapshot(self) -> CollectionDiagnosticsState:
         now = time.monotonic()
         counters = self.buffer.metrics()
         totals = {
@@ -38,26 +36,20 @@ class CollectionDiagnostics:
             else None
             for key, value in totals.items()
         }
-        writes = [
-            timestamp
-            for timestamp in (
-                self.last_state_write_at,
-                self.writer.last_successful_write_at,
-            )
-            if timestamp is not None
-        ]
+        last_write = self.writer.last_successful_write_at
         return {
-            "mqtt_connected": connected,
             "window_seconds": round(elapsed, 1),
             "rates": rates,
             "last_received_at": self.buffer.last_received_at.isoformat()
             if self.buffer.last_received_at
             else None,
-            "last_database_write_at": max(writes).isoformat() if writes else None,
+            "last_database_write_at": last_write.isoformat() if last_write else None,
             "original_queue": counters["original_queue"],
             "original_capacity": counters["original_capacity"],
             "sample_slots": counters["sample_slots"],
             "database_queue": self.writer.queued_records,
             "database_capacity": self.writer.queue_capacity,
             "database_retrying": self.writer.is_retrying,
+            "coverage_gaps": counters["coverage_gaps"],
+            "last_gap_at": counters["last_gap_at"],
         }

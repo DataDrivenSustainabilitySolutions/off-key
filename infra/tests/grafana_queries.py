@@ -121,28 +121,28 @@ def verify_queries(directory, stack, request):
         ),
         ("api", "fresh", 16, {"level": "INFO", "event": "http.request_failed"}),
         ("api", "fresh", 17, "not json: event=http.request_failed"),
-        ("mqtt-proxy", "fresh", 10, {"level": "ERROR", "message": "Collection failed"}),
+        ("tactic", "fresh", 11, {"level": "ERROR", "message": "Collection failed"}),
         (
-            "mqtt-proxy",
-            "fresh",
-            11,
-            {
-                "level": "WARNING",
-                "message": "event=db_writer.batch_retry batch_id=fixture batch_size=12",
-            },
-        ),
-        (
-            "mqtt-proxy",
+            "tactic",
             "fresh",
             12,
             {
                 "level": "WARNING",
-                "message": "event=db_writer.batch_slow batch_size=12 write_latency_s=1.5",
+                "message": "event=telemetry_writer.batch_retry batch_id=fixture batch_size=12",
+            },
+        ),
+        (
+            "tactic",
+            "fresh",
+            13,
+            {
+                "level": "WARNING",
+                "message": "event=telemetry_writer.batch_slow batch_size=12 write_latency_s=1.5",
             },
         ),
         ("postgres", "fresh", 10, "ERROR: synthetic database error"),
         (
-            "emqx-main",
+            "broker-route",
             "fresh",
             10,
             {"level": "warning", "message": "synthetic disconnect"},
@@ -151,7 +151,7 @@ def verify_queries(directory, stack, request):
             "tactic",
             "fresh",
             10,
-            {"level": "ERROR", "message": "System ingress interrupted; retrying"},
+            {"level": "ERROR", "message": "System collector interrupted; retrying"},
         ),
         (
             "radar",

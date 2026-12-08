@@ -5,7 +5,6 @@ from off_key_core.schemas.radar import (
     StaticMartingaleConfig,
 )
 from off_key_core.schemas.radar_launch import MonitorLaunch
-from off_key_mqtt_proxy.config.config import MQTTConfig, MQTTSettings
 from off_key_mqtt_radar.config.config import RadarConfig, radar_config
 from pydantic import ValidationError
 
@@ -23,47 +22,6 @@ def _run(monitoring=None, **fields) -> RadarConfig:
 @pytest.fixture(autouse=True)
 def _isolated_topic_environment(monkeypatch):
     monkeypatch.delenv("MQTT_SOURCE_TOPICS", raising=False)
-
-
-def _base_mqtt_config() -> dict:
-    return {
-        "broker_host": "localhost",
-        "broker_port": 1883,
-        "use_tls": False,
-        "transport": "tcp",
-        "client_id_prefix": "proxy",
-        "use_auth": True,
-        "mqtt_username": "user",
-        "mqtt_api_key": "secret-key-123",
-        "enabled": True,
-        "batch_size": 100,
-        "batch_timeout": 5.0,
-        "connection_timeout": 30.0,
-        "max_message_queue_size": 10000,
-    }
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("broker_port", 0),
-        ("transport", "udp"),
-        ("client_id_prefix", "invalid prefix"),
-        ("batch_size", 0),
-        ("max_message_queue_size", 99),
-        ("retry_jitter_magnitude", 0.6),
-    ],
-)
-def test_mqtt_config_rejects_invalid_primitive_constraints(field, value):
-    with pytest.raises(ValidationError, match=field):
-        MQTTConfig(**{**_base_mqtt_config(), field: value})
-
-
-def test_mqtt_settings_validate_primitive_constraints(monkeypatch):
-    monkeypatch.setenv("MQTT_BATCH_SIZE", "0")
-
-    with pytest.raises(ValidationError, match="MQTT_BATCH_SIZE"):
-        MQTTSettings()
 
 
 def test_mqtt_radar_config_mutable_defaults_are_isolated():
@@ -313,36 +271,3 @@ def test_static_martingale_automatic_threshold_constraints():
 def test_static_baseline_rejects_removed_fdr_config():
     with pytest.raises(ValidationError, match="fdr_config"):
         StaticBaselineConfig(fdr_config={})
-
-
-def test_mqtt_settings_require_secure_mqtt_in_production(monkeypatch):
-    monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("MQTT_USE_TLS", "false")
-    monkeypatch.setenv("MQTT_USE_AUTH", "false")
-
-    with pytest.raises(ValidationError, match="MQTT_USE_TLS"):
-        MQTTSettings()
-
-
-def test_mqtt_settings_allow_insecure_mqtt_in_development(monkeypatch):
-    monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("MQTT_USE_TLS", "false")
-    monkeypatch.setenv("MQTT_USE_AUTH", "false")
-    settings = MQTTSettings()
-    assert settings.MQTT_USE_TLS is False
-    assert settings.MQTT_USE_AUTH is False
-
-
-def test_mqtt_settings_read_swarm_mqtt_password(tmp_path, monkeypatch):
-    monkeypatch.delenv("MQTT_APIKEY", raising=False)
-    (tmp_path / "MQTT_APIKEY").write_text("proxy-password-123456")
-    settings = MQTTSettings(
-        ENVIRONMENT="production",
-        MQTT_USE_TLS=True,
-        MQTT_USE_AUTH=True,
-        MQTT_USERNAME="offkey-proxy",
-        MQTT_CA_FILE="/run/secrets/EMQX_CA_CERT",
-        _secrets_dir=tmp_path,
-    )
-    assert settings.config.mqtt_api_key == "proxy-password-123456"
-    assert settings.config.ca_file == "/run/secrets/EMQX_CA_CERT"

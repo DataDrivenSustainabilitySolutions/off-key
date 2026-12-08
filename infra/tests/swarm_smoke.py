@@ -86,7 +86,7 @@ def ready(directory):
             "docker",
             "exec",
             "-i",
-            container("mqtt-proxy"),
+            container("tactic"),
             "/app/bin/python",
             "-",
             input=(ROOT / "scripts/check_application.py").read_text(),
@@ -193,7 +193,6 @@ def expose_rehearsal_ports(model):
         ("frontend", 5173, 5173, "host"),
         ("api", 8000, int(os.getenv("OFFKEY_REHEARSAL_API_PORT", "8000")), "host"),
         ("tactic", 8001, 8001, "host"),
-        ("emqx-main", 8883, 8883, "host"),
         ("smtp-fixture", 8025, 8025, "host"),
     ):
         model["services"][service]["ports"] = [
@@ -253,74 +252,13 @@ def prepare(directory):
         json.dumps({"release": release}, indent=2)
     )
 
-    run(
-        "openssl",
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "2",
-        "-subj",
-        "/CN=offkey-smoke-ca",
-        "-addext",
-        "basicConstraints=critical,CA:TRUE",
-        "-addext",
-        "keyUsage=critical,keyCertSign,cRLSign",
-        "-keyout",
-        directory / "ca.key",
-        "-out",
-        directory / "ca.crt",
-    )
-    run(
-        "openssl",
-        "req",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-subj",
-        "/CN=emqx-main",
-        "-keyout",
-        directory / "broker.key",
-        "-out",
-        directory / "broker.csr",
-    )
-    (directory / "certificate.ext").write_text(
-        "basicConstraints=critical,CA:FALSE\n"
-        "keyUsage=critical,digitalSignature,keyEncipherment\n"
-        "extendedKeyUsage=serverAuth\n"
-        "subjectAltName=DNS:emqx-main,DNS:localhost,IP:127.0.0.1\n"
-    )
-    run(
-        "openssl",
-        "x509",
-        "-req",
-        "-days",
-        "2",
-        "-in",
-        directory / "broker.csr",
-        "-CA",
-        directory / "ca.crt",
-        "-CAkey",
-        directory / "ca.key",
-        "-CAcreateserial",
-        "-extfile",
-        directory / "certificate.ext",
-        "-out",
-        directory / "broker.crt",
-    )
-    result, inputs = render(
+    result, _inputs = render(
         directory,
         "prod",
         release=release,
         stack_name=STACK,
         jwt_secret="synthetic-smoke-signing-secret-123456789",
         postgres_password="synthetic-smoke-database-password",
-        emqx_dashboard_password="synthetic-smoke-dashboard-password",
-        emqx_ca_cert=(directory / "ca.crt").read_text(),
-        emqx_server_cert=(directory / "broker.crt").read_text(),
-        emqx_server_key=(directory / "broker.key").read_text(),
         frontend_base_url="http://localhost:5173",
         cors_allowed_origins='["http://localhost:5173"]',
         smtp_server="smtp-fixture",
@@ -369,12 +307,12 @@ def prepare(directory):
     model["services"]["broker-route"] = {
         "image": release["images"]["gost"],
         "command": ["-L", "socks5://:1055"],
-        "networks": ["broker-route-network", "emqx-network"],
+        "networks": ["broker-route-network", "app-network"],
         "deploy": {"replicas": 1},
     }
     model["services"]["source-broker"] = {
         "image": pin("eclipse-mosquitto:2.0"),
-        "networks": ["emqx-network"],
+        "networks": ["app-network"],
         "configs": [
             {
                 "source": "source-broker-config",
@@ -473,10 +411,9 @@ def prepare(directory):
     print(f"::add-mask::{invitation}", flush=True)
     (directory / "smoke.env").write_text(
         f"E2E_BOOTSTRAP_URL={invitation}\nSUPERUSER_MAIL=admin@example.com\n"
-        "MQTT_SOURCE_URL=mqtt://localhost:1884\nMQTT_INGRESS_URL=mqtts://localhost:8883\n"
+        "MQTT_SOURCE_URL=mqtt://localhost:1884\n"
         "MAILPIT_BASE_URL=http://127.0.0.1:8025\n"
-        "E2E_MQTT_CA_FILE=/smoke/ca.crt\nE2E_MQTT_USERNAME=offkey-radar\n"
-        f"E2E_MQTT_PASSWORD={inputs['mqtt_radar_password']}\nPLAYWRIGHT_BASE_URL=http://localhost:5173\n"
+        "PLAYWRIGHT_BASE_URL=http://localhost:5173\n"
     )
     deploy(directory, "verify")
     print("Production Swarm is ready for the existing E2E suite", flush=True)

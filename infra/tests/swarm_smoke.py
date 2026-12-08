@@ -124,7 +124,7 @@ def deploy(directory, phase, **overrides):
         | {
             "rehearsal_phase": phase,
             "ansible_become": False,
-            "release_public_urls": ["http://localhost:5173", "http://localhost:8087"],
+            "release_public_urls": ["http://localhost:5173"],
             "persistence_backup_dir": str(directory / "backups"),
             "deployment_secret_names": json.loads(
                 (directory / "stack/validation.json").read_text()

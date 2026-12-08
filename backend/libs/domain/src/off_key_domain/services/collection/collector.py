@@ -1,0 +1,757 @@
+"""Unified direct-to-TimescaleDB telemetry collector for MQTT and HTTP sources.
+
+Replaces the legacy two-worker ``tactic -> emqx-main -> mqtt-proxy`` relay with
+one fenced worker that connects to external MQTT brokers and HTTP APIs, applies
+catalogue sampling/admission policies in ``CollectionBuffer``, and commits
+``telemetry`` plus ``collection_state`` atomically via ``TelemetryWriter``.
+"""
+
+import asyncio
+import json
+import time
+from collections.abc import Callable
+from contextlib import suppress
+from datetime import UTC, datetime
+from threading import RLock
+from typing import Any
+
+from off_key_core.config.logs import logger
+from off_key_core.db.base import get_async_engine, get_async_session_local
+from off_key_core.db.locks import SYSTEM_INGRESS_LOCK
+from off_key_core.db.models import CollectionState
+from off_key_core.db.system import SystemCollectionConfiguration
+from off_key_core.db.worker_ownership import WorkerOwnership
+from off_key_core.schemas.collection_policy import CollectionPolicy
+from off_key_core.schemas.collection_status import (
+    COLLECTION_APPLIED,
+    COLLECTION_APPLYING,
+    COLLECTION_DISABLED,
+    COLLECTION_ERROR,
+    COLLECTION_STARTING,
+    INGRESS_APPLIED,
+    INGRESS_CONNECTING,
+    CollectionWorkerState,
+    IngressWorkerState,
+)
+from off_key_core.schemas.system_collection import (
+    SystemCollectionDefinition,
+    runtime_fingerprint,
+)
+from off_key_core.utils.arrival_cadence import ArrivalCadence
+from off_key_core.utils.payload_decode import MAX_PAYLOAD_BYTES, resolve_pointer
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...config.system_live import SystemLiveSettings, get_system_live_settings
+from ..catalogue.broker_access import ResolvedHttpSource, peer, resolve_broker
+from ..catalogue.system_live_http import HttpPollWorker
+from ..catalogue.system_live_mqtt import LiveMqttWorker
+from .buffer import CollectionBuffer
+from .diagnostics import CollectionDiagnostics
+from .models import CollectionWriteItem, SourceStampToken
+from .writer import TelemetryWriter
+
+# A deadline that has always passed: the source client gave up after a refusal.
+REFUSED = float("-inf")
+# The API asks the collector to retry a broker now by notifying this channel.
+RECONNECT_CHANNEL = "off_key_ingress_reconnect"
+RETRY_HINT = "It is retried automatically; reconnect to try again now."
+
+
+class SystemCollector:
+    """Single-owner direct collector from external sources to TimescaleDB."""
+
+    def __init__(
+        self,
+        *,
+        access_resolver=None,
+        clock: Callable[[], float] = time.monotonic,
+        settings: SystemLiveSettings | None = None,
+        session_factory: Callable[[], AsyncSession] | None = None,
+    ) -> None:
+        self.settings = settings or get_system_live_settings()
+        self.access_resolver = access_resolver
+        self.clock = clock
+        self._session_factory = (
+            session_factory
+            if session_factory is not None
+            else (lambda: get_async_session_local()())
+        )
+        self.guard = RLock()
+
+        self.buffer = CollectionBuffer(self.settings.COLLECTION_ORIGINAL_CAPACITY)
+        self.writer = TelemetryWriter(
+            self._session_factory,
+            batch_size=self.settings.COLLECTION_BATCH_SIZE,
+            batch_timeout=self.settings.COLLECTION_FLUSH_INTERVAL_SECONDS,
+            retry_base_delay=self.settings.COLLECTION_DB_RETRY_BASE_SECONDS,
+            retry_max_delay=self.settings.COLLECTION_DB_RETRY_MAX_SECONDS,
+            graceful_shutdown_timeout=self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS,
+            on_committed=self._on_committed,
+            on_rejected=self._on_rejected,
+        )
+        self.diagnostics = CollectionDiagnostics(self.buffer, self.writer)
+
+        self.workers: list[Any] = []
+        self.states: dict[str, dict[str, Any]] = {}
+        self.sources: dict[str, tuple[Any, dict[str, list[Any]]]] = {}
+        self.source_workers: dict[str, Any] = {}
+        self.attempts: dict[str, object] = {}
+        self.deadlines: dict[str, float] = {}
+        self.retries: dict[str, float] = {}
+        self.failures: dict[str, int] = {}
+        self.quiet: set[str] = set()
+        self.bindings: dict[str, dict[str, list[Any]]] = {}
+        self.readings: dict[str, dict[str, Any]] = {}
+        self.cadences: dict[str, ArrivalCadence] = {}
+        self._received_at_us: dict[tuple[str, str], int] = {}
+
+        # Ack-after-commit tracking for HTTP timestamp_pointer deduplication:
+        # _committed_stamps holds the last durably committed stamp per reading;
+        # _waiting_stamps holds the newest in-flight token awaiting DB commit.
+        self._committed_stamps: dict[str, str | int | float] = {}
+        self._waiting_stamps: dict[str, SourceStampToken] = {}
+        self._next_token_id = 0
+
+        self.revision = -1
+        self.generation: str | None = None
+        self._applied_fingerprint: list[Any] | None = None
+        self.collection_state: CollectionWorkerState = {"status": COLLECTION_STARTING}
+        self.last_commit_at: str | None = None
+        self.dropped = 0
+
+        self.ownership: WorkerOwnership | None = None
+        self.task: asyncio.Task[None] | None = None
+        self.effects = asyncio.Lock()
+        self.reconnects: set[asyncio.Task[Any]] = set()
+        self._shutdown = asyncio.Event()
+
+    async def start(self) -> None:
+        self._shutdown.clear()
+        if self.settings.SYSTEM_COLLECTION_ENABLED:
+            self.task = asyncio.create_task(self._run(), name="system-direct-collector")
+        else:
+            self.collection_state = {"status": COLLECTION_DISABLED}
+
+    async def stop(self) -> None:
+        self._shutdown.set()
+        if self.task:
+            self.task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.task
+            self.task = None
+        await self._stop_workers()
+        uncommitted = await self.writer.stop(drain=False)
+        self._release_uncommitted_items(uncommitted)
+
+    async def _stop_workers(self) -> None:
+        with self.guard:
+            workers, self.workers = self.workers, []
+            self.generation = None
+            self.bindings = {}
+            self.states = {}
+            self.sources = {}
+            self.source_workers = {}
+            self.attempts = {}
+            self.deadlines = {}
+            self.retries = {}
+            self.failures = {}
+            self.quiet = set()
+            self.readings = {}
+            self.cadences = {}
+            dropped_tokens = self.buffer.pause()
+            self._release_stamp_tokens(dropped_tokens)
+        await asyncio.gather(
+            *(asyncio.to_thread(item.stop) for item in workers),
+            return_exceptions=True,
+        )
+
+    def _release_stamp_tokens(self, tokens: list[SourceStampToken]) -> None:
+        with self.guard:
+            for token in tokens:
+                waiting = self._waiting_stamps.get(token.reading_id)
+                if waiting is not None and waiting.token_id == token.token_id:
+                    del self._waiting_stamps[token.reading_id]
+
+    def _release_uncommitted_items(self, items: list[CollectionWriteItem]) -> None:
+        tokens = [item.stamp_token for item in items if item.stamp_token is not None]
+        self._release_stamp_tokens(tokens)
+
+    def _on_committed(self, items: list[CollectionWriteItem]) -> None:
+        """Advance HTTP timestamp_pointer dedup strictly after DB commit."""
+        now_iso = datetime.now(UTC).isoformat()
+        with self.guard:
+            self.last_commit_at = now_iso
+            for item in items:
+                token = item.stamp_token
+                if token is None:
+                    continue
+                waiting = self._waiting_stamps.get(token.reading_id)
+                if waiting is not None and waiting.token_id == token.token_id:
+                    del self._waiting_stamps[token.reading_id]
+                if token.stamp is None:
+                    self._committed_stamps.pop(token.reading_id, None)
+                else:
+                    self._committed_stamps[token.reading_id] = token.stamp
+
+    def _on_rejected(self, item: CollectionWriteItem) -> None:
+        """Clear in-flight stamp token if a row was permanently rejected by DB."""
+        if item.stamp_token is not None:
+            self._release_stamp_tokens([item.stamp_token])
+
+    async def _apply(
+        self, row: SystemCollectionConfiguration, definition: SystemCollectionDefinition
+    ) -> None:
+        await self._stop_workers()
+        selected = definition.streams(selected_only=True)
+        self.collection_state = {
+            "revision": row.revision,
+            "status": COLLECTION_APPLYING,
+            "selected_sensors": len(selected),
+            "idle": not selected,
+        }
+        await self._save_status(row.revision, definition)
+
+        async with asyncio.timeout(
+            self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
+        ):
+            await self.writer.drain()
+
+        # Clear state cache under the ownership fence so removed or remapped
+        # readings cannot expose values from an earlier revision.
+        async with self._session_factory() as session:
+            if self.ownership is not None:
+                await self.ownership.fence(session)
+            await session.execute(delete(CollectionState))
+            await session.commit()
+
+        self._configure_sources(definition)
+        self.revision = row.revision
+        self._applied_fingerprint = runtime_fingerprint(definition)
+        self.collection_state = {
+            "revision": row.revision,
+            "status": COLLECTION_APPLIED,
+            "selected_sensors": len(selected),
+            "idle": not selected,
+        }
+
+    def _configure_sources(self, definition: SystemCollectionDefinition) -> None:
+        with self.guard:
+            dropped = self.buffer.configure(definition)
+            self._release_stamp_tokens(dropped)
+            self.generation = definition.generation
+            selected = definition.streams(selected_only=True)
+            for stream in selected:
+                self.bindings.setdefault(stream.source_id, {}).setdefault(
+                    stream.definition.topic, []
+                ).append(stream)
+            self._received_at_us = {
+                key: timestamp
+                for key, timestamp in self._received_at_us.items()
+                if key[1] in self.bindings.get(key[0], {})
+            }
+            stamped = {
+                stream.definition.id
+                for stream in selected
+                if stream.definition.timestamp_pointer is not None
+            }
+            self._committed_stamps = {
+                key: stamp
+                for key, stamp in self._committed_stamps.items()
+                if key in stamped
+            }
+            self._waiting_stamps = {
+                key: token
+                for key, token in self._waiting_stamps.items()
+                if key in stamped
+            }
+            for connection in definition.document.connections:
+                topics = self.bindings.get(connection.id)
+                if not topics:
+                    continue
+                self._connect(connection, topics, definition.generation)
+
+    def _connect(self, connection, topics, generation, *, quiet: bool = False) -> None:
+        """Start one external source client; quiet retries keep prior failure text."""
+        source = peer(connection).capitalize()
+        access = self.access_resolver(connection) if self.access_resolver else None
+        self.sources[connection.id] = (connection, topics)
+        if quiet and connection.id in self.states:
+            self.quiet.add(connection.id)
+            state = self.states[connection.id]
+        else:
+            state = {"state": "connecting", "message": None}
+            self.states[connection.id] = state
+        resolved = resolve_broker(self.settings, connection, access)
+        if resolved == "host_not_allowed":
+            state.update(
+                state="blocked",
+                message=f"{source} access is not configured by the operator.",
+            )
+            return
+        if resolved == "credential_missing":
+            state.update(
+                state="blocked",
+                message=f"{source} credentials are not configured by the operator.",
+            )
+            return
+        connection = resolved.connection
+        attempt = object()
+
+        def receive(topic, payload, retained):
+            self._receive(generation, connection.id, topic, payload, retained, attempt)
+
+        def report(phase, message):
+            self._state(generation, connection.id, phase, message, attempt)
+
+        try:
+            if isinstance(resolved, ResolvedHttpSource):
+                worker = HttpPollWorker(
+                    connection,
+                    self._poll_intervals(topics),
+                    resolved.credential,
+                    receive,
+                    report,
+                    proxy=resolved.proxy,
+                )
+            else:
+                worker = LiveMqttWorker(
+                    connection,
+                    list(topics),
+                    resolved.credential,
+                    receive,
+                    report,
+                    proxy=resolved.proxy,
+                )
+            self.workers.append(worker)
+            self.source_workers[connection.id] = worker
+            self.attempts[connection.id] = attempt
+            self.deadlines[connection.id] = (
+                self.clock() + self.settings.SYSTEM_COLLECTION_CONNECT_TIMEOUT_SECONDS
+            )
+            worker.start()
+        except Exception:
+            self.quiet.discard(connection.id)
+            self.deadlines.pop(connection.id, None)
+            state.update(
+                state="error",
+                message=f"{source} connection could not be initialized.",
+            )
+
+    def _poll_intervals(self, topics: dict[str, list[Any]]) -> dict[str, int]:
+        fallback = CollectionPolicy().interval_seconds
+        return {
+            address: max(
+                self.settings.SYSTEM_HTTP_MIN_POLL_SECONDS,
+                min(stream.policy.cadence or fallback for stream in streams),
+            )
+            for address, streams in topics.items()
+        }
+
+    def _state(self, generation, connection_id, phase, message, attempt=None) -> None:
+        with self.guard:
+            if (
+                generation != self.generation
+                or self.attempts.get(connection_id) is not attempt
+            ):
+                return
+            if phase == "connected":
+                self.deadlines.pop(connection_id, None)
+                self.failures.pop(connection_id, None)
+                self.quiet.discard(connection_id)
+            elif phase in {"connecting", "reconnecting"}:
+                self.deadlines.setdefault(
+                    connection_id,
+                    self.clock()
+                    + self.settings.SYSTEM_COLLECTION_CONNECT_TIMEOUT_SECONDS,
+                )
+                if connection_id in self.quiet:
+                    return
+            else:
+                self.deadlines[connection_id] = REFUSED
+                self.quiet.discard(connection_id)
+            self.states[connection_id].update(state=phase, message=message)
+
+    def _detach(self, connection_id: str):
+        worker = self.source_workers.pop(connection_id, None)
+        self.attempts.pop(connection_id, None)
+        self.deadlines.pop(connection_id, None)
+        self.quiet.discard(connection_id)
+        if worker is not None:
+            self.workers.remove(worker)
+        return worker
+
+    async def _supervise(self) -> None:
+        """Retire sources past their outage deadline; start due backoff retries."""
+        now = self.clock()
+        timeout = self.settings.SYSTEM_COLLECTION_CONNECT_TIMEOUT_SECONDS
+        retired = []
+        with self.guard:
+            for connection_id, deadline in list(self.deadlines.items()):
+                if now < deadline:
+                    continue
+                refused = deadline == REFUSED
+                worker = self._detach(connection_id)
+                if worker is not None:
+                    retired.append(worker)
+                failures = self.failures.get(connection_id, 0) + 1
+                self.failures[connection_id] = failures
+                self.retries[connection_id] = now + min(
+                    self.settings.SYSTEM_COLLECTION_RETRY_SECONDS
+                    * 2 ** min(failures - 1, 16),
+                    self.settings.SYSTEM_COLLECTION_RETRY_MAX_SECONDS,
+                )
+                state = self.states[connection_id]
+                source = peer(self.sources[connection_id][0])
+                if refused:
+                    fallback = f"The {source} refused the connection."
+                    message = f"{state['message'] or fallback} {RETRY_HINT}"
+                else:
+                    message = (
+                        f"Could not reach the {source} within {timeout} seconds, "
+                        f"so recording from it is paused. {RETRY_HINT}"
+                    )
+                state.update(state="error", message=message)
+            for connection_id, due in list(self.retries.items()):
+                if now >= due and connection_id in self.sources:
+                    del self.retries[connection_id]
+                    connection, topics = self.sources[connection_id]
+                    self._connect(connection, topics, self.generation, quiet=True)
+        await asyncio.gather(
+            *(asyncio.to_thread(item.stop) for item in retired),
+            return_exceptions=True,
+        )
+
+    async def reconnect(self, connection_id: str) -> bool:
+        """Replace a recorded source's client now, resetting its backoff."""
+        with self.guard:
+            source = self.sources.get(connection_id)
+            if source is None or self.generation is None:
+                return False
+            worker = self._detach(connection_id)
+            self.retries.pop(connection_id, None)
+            self.failures.pop(connection_id, None)
+            self._connect(*source, self.generation)
+        if worker is not None:
+            await asyncio.to_thread(worker.stop)
+        return True
+
+    def _admit_stream(
+        self,
+        stream: Any,
+        payload: bytes,
+        received_at: datetime,
+        received_at_seconds: float,
+        retained: bool,
+        stamps: dict[str, str | int | float | None],
+    ) -> None:
+        reading_id = stream.definition.id
+        token: SourceStampToken | None = None
+        if reading_id in stamps:
+            self._next_token_id += 1
+            token = SourceStampToken(
+                reading_id=reading_id,
+                stamp=stamps[reading_id],
+                token_id=self._next_token_id,
+            )
+        accepted = self.buffer.receive(
+            reading_id,
+            payload,
+            received_at,
+            retained=retained,
+            stamp_token=token,
+        )
+        if not accepted:
+            self.dropped += 1
+            return
+        if token is not None:
+            self._waiting_stamps[reading_id] = token
+        if not retained:
+            self._record_arrival(reading_id, received_at_seconds)
+
+    def _receive(
+        self,
+        generation: str,
+        connection_id: str,
+        topic: str,
+        payload: bytes,
+        retained: bool,
+        attempt: object = None,
+    ) -> None:
+        with self.guard:
+            if (
+                generation != self.generation
+                or self.attempts.get(connection_id) is not attempt
+            ):
+                return
+            if len(payload) > MAX_PAYLOAD_BYTES:
+                self.dropped += 1
+                return
+            streams = self.bindings.get(connection_id, {}).get(topic, [])
+            if not streams:
+                return
+            try:
+                decoded = payload.decode("utf-8")
+            except UnicodeError:
+                self.dropped += 1
+                return
+
+            key = (connection_id, topic)
+            # PostgreSQL stores microseconds. Preserve separate arrivals even
+            # when a network-thread burst shares one clock tick; all readings
+            # from the same upstream message share one receipt timestamp.
+            received_at_us = max(
+                time.time_ns() // 1000, self._received_at_us.get(key, 0) + 1
+            )
+            self._received_at_us[key] = received_at_us
+            received_at_seconds = received_at_us / 1_000_000
+            received_at = datetime.fromtimestamp(received_at_seconds, UTC)
+
+            unchanged, stamps = self._source_stamps(decoded, streams)
+            if len(unchanged) == len(streams):
+                return
+
+            for stream in streams:
+                if stream.definition.id not in unchanged:
+                    self._admit_stream(
+                        stream,
+                        payload,
+                        received_at,
+                        received_at_seconds,
+                        retained,
+                        stamps,
+                    )
+
+    def _source_stamps(
+        self, decoded: str, streams: list[Any]
+    ) -> tuple[frozenset[str], dict[str, str | int | float | None]]:
+        """Readings whose source stamp matches the last committed or waiting reply."""
+        stamped = [
+            stream
+            for stream in streams
+            if stream.definition.timestamp_pointer is not None
+        ]
+        if not stamped:
+            return frozenset(), {}
+        try:
+            document = json.loads(decoded)
+        except (ValueError, RecursionError):
+            return frozenset(), {}
+        unchanged: set[str] = set()
+        stamps: dict[str, str | int | float | None] = {}
+        for stream in stamped:
+            identity = stream.definition.id
+            try:
+                stamp = resolve_pointer(document, stream.definition.timestamp_pointer)
+            except (KeyError, IndexError, TypeError, ValueError):
+                stamp = None
+            if isinstance(stamp, bool) or not isinstance(stamp, (str, int, float)):
+                stamp = None
+            waiting = self._waiting_stamps.get(identity)
+            last = (
+                self._committed_stamps.get(identity)
+                if waiting is None
+                else waiting.stamp
+            )
+            if stamp is not None and stamp == last:
+                unchanged.add(identity)
+            else:
+                stamps[identity] = stamp
+        return frozenset(unchanged), stamps
+
+    def _record_arrival(self, reading_id: str, received_at_seconds: float) -> None:
+        cadence = self.cadences.get(reading_id)
+        if cadence is None:
+            cadence = ArrivalCadence()
+            self.cadences[reading_id] = cadence
+        cadence.add(received_at_seconds)
+        self.readings[reading_id] = {
+            "fresh_received_at": datetime.fromtimestamp(
+                received_at_seconds, UTC
+            ).isoformat(),
+            "typical_interval_seconds": cadence.typical_seconds,
+        }
+
+    async def _emit_once(self) -> int:
+        """Move due observations into TelemetryWriter when pending capacity exists."""
+        space = self.writer.available_capacity
+        if space <= 0:
+            with suppress(TimeoutError):
+                async with asyncio.timeout(0.05):
+                    space = await self.writer.wait_for_capacity()
+        if space <= 0:
+            return 0
+        observations = self.buffer.take(limit=min(500, space))
+        if not observations:
+            return 0
+        items = [obs.to_write_item() for obs in observations]
+        await self.writer.write_items(items)
+        return len(items)
+
+    async def _emit_forever(self) -> None:
+        while not self._shutdown.is_set():
+            emitted = await self._emit_once()
+            if emitted == 0:
+                await asyncio.sleep(0.02)
+
+    async def _run(self) -> None:
+        while not self._shutdown.is_set():
+            try:
+                await self._run_owned()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await self._stop_workers()
+                logger.exception("System collector interrupted; retrying")
+            if not self._shutdown.is_set():
+                await asyncio.sleep(5)
+
+    async def _run_owned(self) -> None:
+        async with get_async_engine().connect() as ownership:
+            lease = await WorkerOwnership.acquire(ownership, SYSTEM_INGRESS_LOCK)
+            if lease is None:
+                return
+            self.ownership = self.writer.ownership = lease
+            stop_listening = await self._listen_for_reconnects(ownership)
+            completed = False
+            try:
+                await self.writer.start()
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(self._emit_forever(), name="collector-emit")
+                    tasks.create_task(
+                        self._poll_owned(ownership), name="collector-poll"
+                    )
+                completed = True
+            finally:
+                with suppress(Exception):
+                    await stop_listening()
+                await self._stop_workers()
+                uncommitted = await self.writer.stop(drain=completed)
+                self._release_uncommitted_items(uncommitted)
+                self.ownership = self.writer.ownership = None
+                with suppress(Exception):
+                    await lease.release(ownership)
+
+    async def _listen_for_reconnects(self, ownership):
+        driver = (await ownership.get_raw_connection()).driver_connection
+        loop = asyncio.get_running_loop()
+
+        def requested(_connection, _pid, _channel, connection_id):
+            task = loop.create_task(self.reconnect(connection_id))
+            self.reconnects.add(task)
+            task.add_done_callback(self.reconnects.discard)
+
+        await driver.add_listener(RECONNECT_CHANNEL, requested)
+
+        async def stop_listening():
+            await driver.remove_listener(RECONNECT_CHANNEL, requested)
+
+        return stop_listening
+
+    def _build_status_documents(
+        self, revision: int | None, definition: SystemCollectionDefinition | None
+    ) -> tuple[CollectionWorkerState, IngressWorkerState]:
+        now_iso = datetime.now(UTC).isoformat()
+        collection: CollectionWorkerState = {
+            **self.collection_state,
+            "checked_at": now_iso,
+            "counters": self.buffer.metrics(),
+            "records_written": self.writer.total_records_written,
+            "diagnostics": self.diagnostics.snapshot(),
+        }
+        with self.guard:
+            sources = {key: dict(value) for key, value in self.states.items()}
+            readings = {key: dict(value) for key, value in self.readings.items()}
+            ingress_status = self._ingress_status(definition)
+            ingress: IngressWorkerState = {
+                "revision": revision or 0,
+                "generation": self.generation,
+                "status": ingress_status,
+                "sources": sources,
+                "readings": readings,
+                "checked_at": now_iso,
+                "last_publish_at": self.last_commit_at,
+                "dropped": self.dropped,
+            }
+        return collection, ingress
+
+    def _ingress_status(self, definition: SystemCollectionDefinition | None) -> str:
+        if definition is None:
+            return INGRESS_CONNECTING
+        configured = self.generation == definition.generation or not any(
+            True for _ in definition.streams(selected_only=True)
+        )
+        return INGRESS_APPLIED if configured else INGRESS_CONNECTING
+
+    async def _save_status(
+        self, revision: int | None, definition: SystemCollectionDefinition | None
+    ) -> None:
+        collection, ingress = self._build_status_documents(revision, definition)
+        async with self._session_factory() as session:
+            if self.ownership is not None:
+                await self.ownership.fence(session)
+            await session.execute(
+                update(SystemCollectionConfiguration)
+                .where(
+                    SystemCollectionConfiguration.id == 1,
+                    SystemCollectionConfiguration.revision == revision,
+                )
+                .values(collection_status=collection, ingress_status=ingress)
+            )
+            await session.commit()
+
+    async def _reconcile_row(
+        self, row: SystemCollectionConfiguration
+    ) -> SystemCollectionDefinition:
+        definition = SystemCollectionDefinition.model_validate(row.document)
+        fingerprint = runtime_fingerprint(definition)
+        if (
+            self.revision >= 0
+            and self.revision != row.revision
+            and self._applied_fingerprint == fingerprint
+        ):
+            # Label/cosmetic changes do not alter streams, topics or sampling.
+            self.revision = row.revision
+            self.collection_state["revision"] = row.revision
+            return definition
+        if self.revision != row.revision or self.generation != definition.generation:
+            await self._apply(row, definition)
+        return definition
+
+    async def _poll_owned(self, ownership) -> None:
+        lease = self.ownership
+        if lease is None:
+            raise RuntimeError("Collector has no ownership lease")
+        while not self._shutdown.is_set():
+            await ownership.execute(text("SELECT 1"))
+            await ownership.commit()
+            if self.writer.fatal_error is not None:
+                raise self.writer.fatal_error
+            async with self.effects:
+                async with self._session_factory() as session:
+                    await lease.fence(session)
+                    row = await session.scalar(
+                        select(SystemCollectionConfiguration).where(
+                            SystemCollectionConfiguration.id == 1
+                        )
+                    )
+                if row is not None:
+                    try:
+                        definition = await self._reconcile_row(row)
+                        await self._supervise()
+                        await self._save_status(row.revision, definition)
+                    except Exception:
+                        await self._stop_workers()
+                        self.revision = -1
+                        self._applied_fingerprint = None
+                        self.collection_state = {
+                            "revision": row.revision,
+                            "status": COLLECTION_ERROR,
+                            "error": (
+                                "Collection could not be applied or written; retrying"
+                            ),
+                        }
+                        with suppress(Exception):
+                            await self._save_status(row.revision, None)
+                        raise
+            await asyncio.sleep(2)

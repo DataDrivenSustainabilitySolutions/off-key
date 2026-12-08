@@ -93,13 +93,13 @@ def _record_lifecycle(monkeypatch):
     supervisor = SimpleNamespace(
         start=recorder("supervisor.start"), stop=recorder("supervisor.stop")
     )
-    ingress = SimpleNamespace(
-        start=recorder("ingress.start"), stop=recorder("ingress.stop")
+    collector = SimpleNamespace(
+        start=recorder("collector.start"), stop=recorder("collector.stop")
     )
     monkeypatch.setattr(
         tactic_main, "PipelineActivationSupervisor", lambda workloads: supervisor
     )
-    monkeypatch.setattr(tactic_main, "SystemIngress", lambda **kwargs: ingress)
+    monkeypatch.setattr(tactic_main, "SystemCollector", lambda **kwargs: collector)
     monkeypatch.setattr(tactic_main, "BrokerRouteAccess", lambda settings: object())
     monkeypatch.setattr(tactic_main, "get_system_live_settings", lambda: None)
     return calls
@@ -116,10 +116,10 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     assert calls == [
         "teardown.startup",
         "supervisor.start",
-        "ingress.start",
+        "collector.start",
         "serving",
         "supervisor.stop",
-        "ingress.stop",
+        "collector.stop",
         "reconciliation.stop",
         "teardown.shutdown",
     ]
@@ -127,7 +127,7 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     for attribute in (
         "reconciliation_service",
         "pipeline_activation_supervisor",
-        "system_ingress",
+        "system_collector",
     ):
         assert getattr(app.state, attribute) is None
 

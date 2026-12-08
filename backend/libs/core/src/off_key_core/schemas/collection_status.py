@@ -31,6 +31,8 @@ class CollectionDiagnosticsState(TypedDict, total=False):
     database_queue: int
     database_capacity: int
     database_retrying: bool
+    coverage_gaps: int
+    last_gap_at: str | None
 
 
 class CollectionWorkerState(TypedDict, total=False):

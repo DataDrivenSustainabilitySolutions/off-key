@@ -206,6 +206,15 @@ class SystemLiveSettings(BaseSettings):
     )
     # No request path is polled more often than this, whatever its readings ask.
     SYSTEM_HTTP_MIN_POLL_SECONDS: int = Field(default=1, ge=1, le=3600)
+    # Direct-to-TimescaleDB collector batching and DB-outage backpressure tuning.
+    COLLECTION_BATCH_SIZE: int = Field(default=100, ge=1, le=2000)
+    COLLECTION_FLUSH_INTERVAL_SECONDS: float = Field(default=1.0, gt=0, le=30.0)
+    COLLECTION_ORIGINAL_CAPACITY: int = Field(default=10_000, ge=64, le=200_000)
+    COLLECTION_DB_RETRY_BASE_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
+    COLLECTION_DB_RETRY_MAX_SECONDS: float = Field(default=30.0, gt=0, le=300.0)
+    COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS: float = Field(
+        default=10.0, ge=1.0, le=120.0
+    )
 
     def collection_output_endpoint(self, radar_defaults) -> CollectionOutputEndpoint:
         """The broker mqtt-proxy subscribes on, reached with the managed RADAR

@@ -39,15 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - site: landing
-            project: aberration-landing
-          - site: docs
-            project: aberration-docs
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.target == 'all' ||
-      inputs.target == matrix.site
+        site: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.target != 'all' && format('["{0}"]', inputs.target) || '["landing", "docs"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,5 +91,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx --yes wrangler@4 pages deploy "$RUNNER_TEMP/pages-${{ matrix.site }}" \
-            --project-name "${{ matrix.project }}" \
+            --project-name "aberration-${{ matrix.site }}" \
             --branch main

@@ -1,4 +1,4 @@
-import type { TelemetryDataPoint, TelemetryTypeData } from "@/types/charger";
+import type { TelemetryDataPoint, TelemetryTypeData } from "@/types/telemetry";
 import { epochMicroseconds, epochMilliseconds } from "@/lib/timestamps";
 
 export type TimeValue = [epochMilliseconds: number, value: number];

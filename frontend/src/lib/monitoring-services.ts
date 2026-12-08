@@ -1,5 +1,5 @@
 import type { ActiveService } from "@/types/monitoring";
-import type { TelemetryTypeData } from "@/types/charger";
+import type { TelemetryTypeData } from "@/types/telemetry";
 
 /** A service that runs, reports itself operational and reported recently: its scores keep coming. */
 export const isScoring = (service: Pick<ActiveService, "active" | "operational_status">) =>

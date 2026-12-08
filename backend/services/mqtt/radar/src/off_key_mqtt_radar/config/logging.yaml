@@ -7,9 +7,3 @@ loggers:
     level: ${SERVICE_LOG_LEVEL:${LOG_LEVEL:INFO}}
     handlers: [console]
     propagate: false
-
-  # MQTT library logger
-  paho.mqtt:
-    level: ${MQTT_LOG_LEVEL:WARNING}
-    handlers: [console_truncated]
-    propagate: false

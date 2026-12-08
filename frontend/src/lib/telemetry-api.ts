@@ -13,7 +13,7 @@ import type {
   TelemetryDataPoint,
   TelemetryCursor,
   TelemetryTypeData,
-} from "@/types/charger";
+} from "@/types/telemetry";
 import type { SystemStream } from "@/types/system";
 import type { HistoryRequest, TelemetryHistory } from "@/types/telemetry-history";
 

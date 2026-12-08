@@ -1,5 +1,5 @@
 import type { CollectionPolicy } from "./collection";
-import type { CollectionRule, SystemDocument } from "./api.generated";
+import type { CollectionRule, CollectionRuleScope, SystemDocument } from "./api.generated";
 export type { CollectionRule, SystemConnection, SystemConnectionCheck, SystemDevice, SystemDocument, SystemGroup, SystemStream } from "./api.generated";
 
 
@@ -49,7 +49,7 @@ export type SystemSnapshot = {
   updated_by?: string | null;
 };
 
-export type RuleScope = { kind: "broker" | "topic" | "reading"; broker_id: string; topic_prefix?: string | null; reading_id?: string | null };
+export type RuleScope = CollectionRuleScope;
 export type RuleEdit =
   | { scope: RuleScope; operation: "set"; policy: CollectionPolicy; include_future_readings?: boolean }
   | { scope: RuleScope; operation: "inherit" }

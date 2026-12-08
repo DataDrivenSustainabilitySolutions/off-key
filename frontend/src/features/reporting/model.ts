@@ -1,4 +1,4 @@
-import type { Alarm } from '@/types/charger';
+import type { Alarm } from '@/types/telemetry';
 import type { ChartEvidence } from '@/types/monitoring';
 import type { SystemDocument } from '@/types/system';
 import { alarmSource, detailsHref } from '@/features/workspace/reporting-scope';

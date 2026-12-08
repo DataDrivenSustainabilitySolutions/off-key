@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useServiceHistory } from "@/features/monitoring/useServiceHistory";
 import { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
-import { getTelemetryData } from "@/lib/charger-api";
+import { getTelemetryData } from "@/lib/telemetry-api";
 import { apiUtils } from "@/lib/api-client";
 import type { ChartEvidence } from "@/types/monitoring";
-import type { TelemetryDataPoint } from "@/types/charger";
+import type { TelemetryDataPoint } from "@/types/telemetry";
 import { mqttConnection } from "./support/fixtures/system";
 import { noDetail } from "./support/fixtures/monitoring";
 
-vi.mock("@/lib/charger-api", async original => ({ ...await original<typeof import("@/lib/charger-api")>(), getTelemetryData: vi.fn() }));
+vi.mock("@/lib/telemetry-api", async original => ({ ...await original<typeof import("@/lib/telemetry-api")>(), getTelemetryData: vi.fn() }));
 vi.mock("@/lib/api-client", async original => ({ ...await original<typeof import("@/lib/api-client")>(), apiUtils: { get: vi.fn() } }));
 const connection = mqttConnection({ id: "broker", label: "Broker", host: "example.test" });
 const inputs: MonitoringInput[] = ["temperature", "humidity"].map(id => ({

@@ -87,3 +87,25 @@ def test_an_absence_assertion_needs_no_text(check, tmp_path):
     lost = removed(check, 'data-testid="application-header"', "")
 
     assert check.broken(lost, sources="") == []
+
+
+def test_removing_a_unit_test_file_does_not_count_as_removed_app_text(
+    check, monkeypatch
+):
+    monkeypatch.setattr(check, "base_revision", lambda: "base")
+    monkeypatch.setattr(
+        check,
+        "git",
+        lambda *args: (
+            "frontend/src/Tests/Old.test.tsx\n"
+            if args[:2] == ("diff", "--name-only")
+            else ""
+        ),
+    )
+    monkeypatch.setattr(
+        check,
+        "committed",
+        lambda _rev, _path: 'expect(screen.getByText("Max Feature Cache Size"))',
+    )
+
+    assert check.removed_by_branch() == set()

@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import type { Alarm, TelemetryCursor, TelemetryDataPoint } from "@/types/charger";
+import type { Alarm, TelemetryCursor, TelemetryDataPoint } from "@/types/telemetry";
 import type { ChartEvidence, MonitoringEvidenceCursor } from "@/types/monitoring";
 import type { ReadingMonitoringBinding } from "./readingMonitoring";
 import type { SystemConnection, SystemReadingBinding, SystemStream } from "@/types/system";

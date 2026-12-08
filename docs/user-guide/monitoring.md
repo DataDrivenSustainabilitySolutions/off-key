@@ -22,19 +22,8 @@ Use this page when starting, validating, or stopping monitoring workloads from t
 pipeline workbench described below. A reading's **Configure monitoring** link
 opens it with that reading preselected.
 
-When an operator sets `TACTIC_PIPELINE_AUTHORING_ENABLED=false` (also the
-root `docker-compose.yml` fallback when `.env` omits it), Create shows the
-form-based setup instead:
-
-1. Select one or more currently unclaimed numeric readings.
-2. Choose a monitoring strategy and model.
-3. Keep the defaults for a first-run validation; tune parameters only when the baseline is understood.
-4. Start monitoring. The form's configuration becomes the equivalent pipeline,
-   so the started monitor is inspected, stopped and replaced like any other.
-5. Observe the monitor stage, monitoring evidence, and resulting anomalies.
-
-Either way, every selected reading must already be collected as a numeric
-reading in **Sources**.
+Every selected reading must already be collected as a numeric reading in
+**Sources**.
 
 ## Monitor health and coverage
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { queryAlarms } from '@/lib/charger-api';
+import { queryAlarms } from '@/lib/telemetry-api';
 import { getErrorMessage } from '@/lib/errors';
-import type { AlarmPage, AlarmQuery } from '@/types/charger';
+import type { AlarmPage, AlarmQuery } from '@/types/telemetry';
 
 type Result = { key: string; query: AlarmQuery; page: AlarmPage; updatedAt: string };
 

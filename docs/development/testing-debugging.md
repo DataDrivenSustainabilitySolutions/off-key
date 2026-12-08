@@ -105,12 +105,12 @@ The build type-checks the application, Node tooling, unit tests and Playwright
 tests before producing the Vite bundle. `npm --prefix frontend run test:coverage`
 writes an HTML coverage report to `frontend/coverage/`.
 
-Run the browser journeys against a running Compose stack, in two invocations
-because they need different TACTIC settings:
+Run the browser journeys against a running Compose stack (with
+`TACTIC_PIPELINE_AUTHORING_ENABLED=true`):
 
 | Command | Covers | Requires |
 | --- | --- | --- |
-| `npm --prefix frontend run test:e2e` | Default lanes | `TACTIC_PIPELINE_AUTHORING_ENABLED=false` |
+| `npm --prefix frontend run test:e2e` | Core workspace & mocked lanes | `TACTIC_PIPELINE_AUTHORING_ENABLED=true` |
 | `npm --prefix frontend run test:e2e:pipelines` | Visual-pipeline lane | `TACTIC_PIPELINE_AUTHORING_ENABLED=true` and the session `auth-setup` saved |
 
 The browser lane of the deployment smoke runs both, one after the other. A run
@@ -118,11 +118,11 @@ signs in once: the `auth-setup` project accepts the operator invitation, signs i
 and saves the remembered session to `frontend/playwright/.auth/user.json`, and
 every authenticated journey starts from that saved state. The gateway's login
 limit of 10 per account a minute therefore stays the production value. The
-pipeline invocation reuses the file the first one saved while authoring was still
-disabled, and writes to `test-results/pipelines`, because Playwright empties its
-output folder before a run and the first invocation's evidence must stay. The
-rehearsal lane runs only `npx playwright test --project=auth-setup` before its
-deployment tests, which take their access token from the same file.
+pipeline invocation reuses the file the first one saved, and writes to
+`test-results/pipelines`, because Playwright empties its output folder before a
+run and the first invocation's evidence must stay. The rehearsal lane runs only
+`npx playwright test --project=auth-setup` before its deployment tests, which
+take their access token from the same file.
 
 CI browser journeys retain one retry for diagnostic evidence. Any test that passes
 only on retry is classified as flaky and fails CI.

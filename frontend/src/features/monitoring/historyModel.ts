@@ -1,5 +1,5 @@
 import { epochMilliseconds } from "@/lib/timestamps";
-import type { TelemetryDataPoint } from "@/types/charger";
+import type { TelemetryDataPoint } from "@/types/telemetry";
 import type { ChartEvidence } from "@/types/monitoring";
 import type { MonitoringChartModel } from "@/features/charts/telemetry-chart";
 import { normalizeTelemetry } from "@/features/charts/telemetry-data";

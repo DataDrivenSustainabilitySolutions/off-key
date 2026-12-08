@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { Card, CardContent } from "@/components/ui/card";
 import { HelpTooltip } from "@/components/HelpTooltip";
 import { cn } from "@/lib/utils";
 
@@ -56,48 +55,6 @@ export function PageHeader({
       </div>
       {actions ? <div className="flex max-w-full shrink-0 flex-wrap gap-2">{actions}</div> : null}
     </div>
-  );
-}
-
-type SectionPanelProps = {
-  title?: ReactNode;
-  description?: ReactNode;
-  help?: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  contentClassName?: string;
-};
-
-export function SectionPanel({
-  title,
-  description,
-  help,
-  actions,
-  children,
-  className,
-  contentClassName,
-}: SectionPanelProps) {
-  return (
-    <Card className={cn("gap-0 overflow-hidden py-0", className)}>
-      {(title || description || actions) && (
-        <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="min-w-0">
-            {title ? (
-              <div className="flex items-center gap-1">
-                <h2 className="text-[length:var(--text-title3)] font-medium leading-[var(--leading-title3)]">{title}</h2>
-                {help && <HelpTooltip label={typeof title === "string" ? title : "this section"}>{help}</HelpTooltip>}
-              </div>
-            ) : null}
-            {description ? (
-              <div className="mt-1 text-sm text-muted-foreground">{description}</div>
-            ) : null}
-          </div>
-          {actions ? <div className="flex max-w-full shrink-0 flex-wrap gap-2">{actions}</div> : null}
-        </div>
-      )}
-      <CardContent className={cn("p-5 sm:p-6", contentClassName)}>{children}</CardContent>
-    </Card>
   );
 }
 

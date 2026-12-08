@@ -6,6 +6,7 @@ import { addTestCharger, removeTestCharger, waitForCollectionReady } from "./hel
 import { openCatalogueSettings, setAppearance } from "./helpers/appearance";
 import { accessToken } from "./helpers/auth";
 import { expectNoHorizontalScroll } from "./helpers/layout";
+import { choosePipelineDetector, openPipelineInput, openPipelineSettings } from "./helpers/pipelineNavigation";
 
 test.setTimeout(300_000);
 // A missing UI control should fail with a trace before the enclosing CI step
@@ -143,24 +144,26 @@ test("records only an opted-in reading and restores its history in the mobile wo
     for (const readingId of unrecorded) expect(await measured(readingId)).toEqual([]);
 
     await page.goto(`/?create=monitoring&reading=${encodeURIComponent(stream.id)}`);
-    await expect(page.getByRole("region", { name: "Create monitor", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Monitoring workbench", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Monitor name", exact: true }).fill("Workspace monitor");
-    await page.getByRole("spinbutton", { name: "Max Leaf Samples", exact: true }).fill("1");
-    await page.getByLabel("Warm-up samples", { exact: true }).fill("2");
-    await page.getByLabel("Calibration samples", { exact: true }).fill("2");
+    await choosePipelineDetector(page);
+    await openPipelineSettings(page, "Service");
+    await page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true }).fill("2");
+    await page.getByRole("spinbutton", { name: "Calibration observations", exact: true }).fill("2");
+    await openPipelineInput(page);
     await page.getByRole("link", { name: "Review recording in Sources", exact: true }).click();
     await expect(page.getByRole("main", { name: "Sources workspace", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     await workspaces.getByRole("link", { name: "Monitoring", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Monitor name", exact: true })).toHaveValue("Workspace monitor");
-    await expect(page.getByLabel("Warm-up samples", { exact: true })).toHaveValue("2");
-    await expect(page.getByLabel("Calibration samples", { exact: true })).toHaveValue("2");
-    const startedResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/v1/monitors") && response.request().method() === "POST");
-    await page.getByRole("button", { name: "Start adaptive monitoring", exact: true }).click();
+    await openPipelineSettings(page, "Service");
+    await expect(page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true })).toHaveValue("2");
+    await expect(page.getByRole("spinbutton", { name: "Calibration observations", exact: true })).toHaveValue("2");
+    const startedResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/v1/pipelines/apply") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Start monitoring", exact: true }).click();
     const started = await startedResponse;
     expect(started.ok(), await started.text()).toBeTruthy();
     serviceId = ((await started.json()) as { monitor_id: string }).monitor_id;
-    // The form opens the service once its pipeline activation created the workload.
     await expect(page.getByRole("region", { name: "Monitor details", exact: true })).toBeVisible({ timeout: 240_000 });
     await page.getByRole("button", { name: "Rename monitor", exact: true }).click();
     const serviceName = page.getByRole("textbox", { name: "Rename monitor", exact: true });

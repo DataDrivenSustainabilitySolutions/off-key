@@ -19,7 +19,7 @@ import { useAlarmDeletion } from '@/features/reporting/useAlarmDeletion';
 import { compactRecency } from '@/features/reporting/model';
 
 const updatedText = (recency: string) => recency === 'now' ? 'Updated just now' : `Updated ${recency}`;
-import type { Alarm, AlarmQuery } from '@/types/charger';
+import type { Alarm, AlarmQuery } from '@/types/telemetry';
 import '@/features/reporting/reporting.css';
 import { LOCALE } from "@/lib/locale";
 

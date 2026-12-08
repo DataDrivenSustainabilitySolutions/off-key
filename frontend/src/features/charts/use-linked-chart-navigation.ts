@@ -6,7 +6,7 @@ import {
   type ChartNavigationState,
 } from "./telemetry-chart";
 import { getTelemetryExtent } from "./telemetry-data";
-import type { TelemetryTypeData } from "@/types/charger";
+import type { TelemetryTypeData } from "@/types/telemetry";
 
 const CHART_LINK_PREFERENCE_KEY = "off-key:details:chart-navigation";
 

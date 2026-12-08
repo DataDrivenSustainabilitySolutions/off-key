@@ -1,4 +1,4 @@
-import type { TelemetryDataPoint } from "@/types/charger";
+import type { TelemetryDataPoint } from "@/types/telemetry";
 import { epochMicroseconds } from "@/lib/timestamps";
 
 /** A catalogue reading that records, so it has history to poll. */

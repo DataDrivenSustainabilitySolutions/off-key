@@ -16,28 +16,21 @@ import { useTheme } from "@/components/theme-provider";
 import type { StepChange } from "./comparison";
 import type { PipelineBlock, PipelineComponent, PipelineValidation } from "./contracts";
 import { plural } from "./scope";
-import { addBlockAfter, blockChain, blockChoices, blockedBy, insertBlock, placeBlock, type BlockOutcome } from "./blocks";
+import { blockChoices, insertBlock } from "./blocks";
 import {
-  copySteps, duplicateSteps, fragmentSize, heldSteps, holdSteps, pastedNote, pasteSteps, type Pasted, type StepFragment,
-} from "./clipboard";
-import {
-  addAfter, addBlocker, afterBlocker, connectNodes, connectionIssue, disconnectEdge, disconnectNode, duplicateBlocker,
-  insertBlocker, insertOnEdge, nodeOptionLabeler, occupiedInput, removeElements, retitle, snap,
+  connectNodes, connectionIssue, insertBlocker, insertOnEdge,
+  nodeOptionLabeler, occupiedInput, removeElements, retitle,
   type GraphDocument, type Link,
 } from "./model";
 import { PipelineContextMenu } from "./PipelineContextMenu";
 import { PipelineDetectorSlot } from "./PipelineDetectorSlot";
 import { PipelineShortcuts } from "./PipelineShortcuts";
 import { detectorSlot } from "./detectorSlot";
-import { stepMenu, type Menu, type MenuItem } from "./contextMenu";
-import { SHORTCUTS } from "./shortcuts";
-import { useStepShortcuts } from "./useStepShortcuts";
-import { edgeId, NODE_SIZE, nodePosition, SNAP_GRID, switchedOff } from "./semantics";
-import { switchOffBlocker, switchSteps } from "./stepSwitch";
+import { edgeId, NODE_SIZE, nodePosition, SNAP_GRID } from "./semantics";
 import { presentGraph } from "./graphPresentation";
 import { PipelineNodeCard } from "./PipelineNodeCard";
-import { PipelineNotes, type NoteWriting } from "./PipelineNotes";
-import { addNote, moveNote, noteBlocker, notesOf, removeNote, setNoteText } from "./notes";
+import { PipelineNotes } from "./PipelineNotes";
+import { moveNote, removeNote } from "./notes";
 import { PipelineGrid } from "./PipelineGrid";
 import { FIT_ROOM, fitReadableView, revealNode, smallestZoom, VIEW_MARGIN, type CoveredEdges } from "./viewport";
 import type { CanvasNode, HistoryMode, PlacementRequest } from "./types";
@@ -46,6 +39,9 @@ import { PipelineToolbox } from "./PipelineToolbox";
 import { routeConnections, routeHandles, type ConnectionRoute } from "./routing";
 import { WireActionsContext, type WireActions } from "./wireActions";
 import { CardActionsContext, type CardActions } from "./cardActions";
+import { useCanvasClipboard } from "./useCanvasClipboard";
+import { useCanvasMenu } from "./useCanvasMenu";
+import { useCanvasNotes } from "./useCanvasNotes";
 import "@xyflow/react/dist/style.css";
 
 const nodeTypes = { component: PipelineNodeCard };
@@ -113,16 +109,6 @@ type Props = {
   /** Asks to keep the steps from one step on as a block; a card's menu offers it where this is given. */
   onSaveBlock?: (from: string) => void;
 };
-
-/** What a right-click, long-press or the menu key was aimed at. */
-type MenuTarget =
-  | { kind: "pane"; position: { x: number; y: number } }
-  | { kind: "node"; id: string }
-  | { kind: "note"; id: string }
-  | { kind: "edge"; link: Link };
-/** A touch held this long without moving opens the menu, as a right-click does. */
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP = 10;
 
 export default function PipelineCanvas({
   document,
@@ -410,123 +396,6 @@ export default function PipelineCanvas({
       blocks={blockChoices(blocks, components, (block) => insertBlock(document, link, block, components))}
       onPlace={(placed) => { setOpenWire(undefined); setSelectedEdges([]); applied(placed); }} />,
   };
-  // Card centred under the pointer, its corner snapped to the grid as a drop is.
-  const placeAt = (clientX: number, clientY: number) => {
-    const center = flow?.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false }) ?? { x: clientX, y: clientY };
-    const position = { x: center.x - NODE_SIZE.width / 2, y: center.y - NODE_SIZE.height / 2 };
-    return snapToGrid ? { x: snap(position.x), y: snap(position.y) } : position;
-  };
-  // Where the pointer is over the canvas; steps pasted by key land there.
-  const pointer = useRef<{ x: number; y: number }>(undefined);
-  /** The pointer over the canvas, or the middle of the part of it that nothing covers, on the screen. */
-  const aimOnScreen = () => {
-    const box = surface.current?.getBoundingClientRect();
-    return pointer.current ?? (box ? {
-      x: (box.left + (insets?.left ?? 0) + box.right - (insets?.right ?? 0)) / 2,
-      y: (box.top + (insets?.top ?? 0) + box.bottom - (insets?.bottom ?? 0)) / 2,
-    } : { x: 0, y: 0 });
-  };
-  /** The same place on the graph. */
-  const aim = () => {
-    const point = aimOnScreen();
-    return flow?.screenToFlowPosition(point, { snapToGrid: false }) ?? point;
-  };
-  /** Show what a paste or a duplicate added: the settings of one step, or the steps as a group. */
-  const placed = (verb: string, result: Pasted | undefined) => {
-    if (!result) return false;
-    setFeedback(pastedNote(verb, result));
-    const [first, ...others] = result.ids;
-    if (!first) return true;
-    onChange(result.document);
-    setSelectedEdges([]);
-    if (others.length) onSelectionChange(result.ids);
-    else onSelect(first);
-    setInserted(result.ids);
-    return true;
-  };
-  /** Steps as text for the clipboard, the chosen ones unless others are named; a cut takes them out of the design. */
-  const copy = (cut = false, ids = selection) => {
-    const fragment = cut && readOnly ? undefined : copySteps(document, ids);
-    if (!fragment) return undefined;
-    const text = holdSteps(fragment);
-    if (cut) {
-      onChange(removeElements(document, { nodeIds: ids }));
-      onSelect(undefined);
-    }
-    setFeedback(`${cut ? "Cut" : "Copied"} ${plural(fragment.steps.length, "step")}.`);
-    return text;
-  };
-  /** A menu has no clipboard event to write to, so it asks the browser; Paste in the menu works without it. */
-  const copyFromMenu = (cut = false, ids = selection) => {
-    const text = copy(cut, ids);
-    if (text) void navigator.clipboard?.writeText(text).catch(() => {});
-  };
-  /** Add steps centred on a place of the graph. */
-  const paste = (fragment: StepFragment, centre: { x: number; y: number }) => {
-    if (readOnly) return;
-    const size = fragmentSize(fragment);
-    placed("Pasted", pasteSteps(document, fragment, components, { x: centre.x - size.width / 2, y: centre.y - size.height / 2 }));
-  };
-  const duplicate = (ids = selection) => !readOnly && placed("Duplicated", duplicateSteps(document, ids, components));
-  /** Switch steps off, or on again when none of them is on. Steps that cannot stand aside stay as they are. */
-  const switchChosen = (ids = selection) => {
-    if (readOnly || !ids.length) return false;
-    const turned = switchSteps(document, ids, components);
-    if (turned) onChange(turned.document);
-    setFeedback(turned ? `Switched ${turned.off ? "off" : "on"} ${plural(turned.ids.length, "step")}.`
-      : "Only a step that changes features can be switched off.");
-    return true;
-  };
-  useStepShortcuts(surface, {
-    copy: (cut) => copy(cut),
-    paste: (fragment) => paste(fragment, aim()),
-    duplicate,
-    switch: switchChosen,
-    selectAll: () => {
-      const ids = document.definition.nodes.map((node) => node.id);
-      if (ids.length) onSelectionChange(ids);
-      return ids.length > 0;
-    },
-  });
-  // The note being written on the canvas: one of the design's, or a new one that joins it once it says something.
-  const [noteWriting, setNoteWriting] = useState<NoteWriting>();
-  const notes = notesOf(document);
-  /** Start a note at the place a card would take there: as wide as the card, its first line where the card's middle would be. */
-  const writeNote = (card: { x: number; y: number }) => {
-    if (readOnly) return;
-    const blocker = noteBlocker(document);
-    setFeedback(blocker ?? "");
-    const top = card.y + NODE_SIZE.height / 2 - SNAP_GRID[1];
-    if (!blocker) setNoteWriting({ at: { x: card.x, y: snapToGrid ? snap(top) : top } });
-  };
-  const keepNote = (text: string | undefined, byKey: boolean) => {
-    const writing = noteWriting;
-    setNoteWriting(undefined);
-    if (!writing) return;
-    let id = "id" in writing ? writing.id : undefined;
-    if (text !== undefined && "id" in writing) {
-      const next = setNoteText(document, writing.id, text);
-      if (next !== document) onChange(next);
-    } else if (text !== undefined && "at" in writing) {
-      const added = addNote(document, writing.at, text);
-      if (added) onChange(added.document);
-      id = added?.id;
-    }
-    // The keys stay with the note that was written, or with the canvas when there is none.
-    if (byKey) requestAnimationFrame(() => {
-      const element = surface.current;
-      ((id && element?.querySelector<HTMLElement>(`[data-note="${CSS.escape(id)}"]`)) || element)?.focus({ preventScroll: true });
-    });
-  };
-  // A menu belongs to the graph it was opened on; any edit closes it, as a wire's menu does.
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; target: MenuTarget;
-    definition: GraphDocument["definition"]; returnFocus: Element | null }>();
-  const shownMenu = contextMenu?.definition === document.definition ? contextMenu : undefined;
-  const openMenu = (x: number, y: number, target: MenuTarget) => {
-    if (readOnly || !flow) return;
-    setOpenWire(undefined);
-    setContextMenu({ x, y, target, definition: document.definition, returnFocus: window.document.activeElement });
-  };
   const applied = (result: { document: GraphDocument; id: string } | undefined) => {
     if (!result) return;
     setFeedback("");
@@ -534,116 +403,79 @@ export default function PipelineCanvas({
     onSelect(result.id);
     setInserted([result.id]);
   };
-  /** Every block as a menu entry; one that cannot be added here stays listed and says why. */
-  const blockItems = (add: (block: PipelineBlock) => BlockOutcome): MenuItem[] =>
-    blockChoices(blocks, components, add).map(({ block, detail, outcome }) => ({
-      key: `block:${block.id}`, label: block.name, detail, blocked: blockedBy(outcome),
-      run: () => { if (!("blocked" in outcome)) applied(outcome); },
-    }));
-  const anyFits = (items: MenuItem[]) => items.some((item) => !item.blocked);
-  const menuFor = (target: MenuTarget): Menu => {
-    if (target.kind === "pane") {
-      const add = stepMenu("Add a step",
-        components.filter((component) => !addBlocker(document.definition, component)),
-        (component) => onAdd(component.id, target.position),
-        "No step can be added. The design has reached its limit.",
-        blockItems((block) => placeBlock(document, block, components, target.position)));
-      const held = heldSteps();
-      // The card a new step would get stands centred on the place; a note and pasted steps are centred there too.
-      return { ...add, items: [...add.items,
-        { key: "note", label: "Add a note", keys: SHORTCUTS.note, separated: true,
-          blocked: noteBlocker(document), run: () => writeNote(target.position) },
-        ...(held ? [{ key: "paste", label: "Paste", detail: plural(held.steps.length, "step"), keys: SHORTCUTS.paste,
-          run: () => paste(held, { x: target.position.x + NODE_SIZE.width / 2, y: target.position.y + NODE_SIZE.height / 2 }) }] : []),
-      ] };
-    }
-    if (target.kind === "edge") {
-      const between = `${nodeName(document, components, target.link.source)} and ${nodeName(document, components, target.link.target)}`;
-      const fitting = components.filter((component) => !insertBlocker(document.definition, target.link, component, components));
-      const offered = blockItems((block) => insertBlock(document, target.link, block, components));
-      return { label: `Connection between ${between}`, items: [
-        { key: "insert", label: "Insert here",
-          blocked: fitting.length || anyFits(offered) ? undefined : "No step fits this connection.",
-          submenu: stepMenu("Insert a step", fitting,
-            (component) => applied(insertOnEdge(document, target.link, component, components)), "No step fits this connection.",
-            offered) },
-        { key: "delete", label: "Delete connection", destructive: true, separated: true,
-          run: () => { setSelectedEdges([]); onChange({ ...document, definition: disconnectEdge(document.definition, target.link) }); } },
-      ] };
-    }
-    if (target.kind === "note") return { label: "Note", items: [
-      { key: "edit", label: "Edit", run: () => setNoteWriting({ id: target.id }) },
-      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
-        run: () => onChange(removeNote(document, target.id)) },
-    ] };
-    const { id } = target;
-    // A step chosen with others answers for all of them.
-    if (selection.length > 1 && selection.includes(id)) {
-      const turn = switchSteps(document, selection, components);
-      return { label: plural(selection.length, "step"), items: [
-      { key: "duplicate", label: "Duplicate", keys: SHORTCUTS.duplicate, run: () => { duplicate(); } },
-      { key: "copy", label: "Copy", keys: SHORTCUTS.copy, run: () => copyFromMenu() },
-      { key: "cut", label: "Cut", keys: SHORTCUTS.cut, run: () => copyFromMenu(true) },
-      { key: "switch", label: turn?.off === false ? "Switch on" : "Switch off",
-        detail: turn && turn.ids.length < selection.length ? plural(turn.ids.length, "step") : undefined, keys: SHORTCUTS.switch,
-        blocked: turn ? undefined : "None of these steps changes features.", run: () => { switchChosen(); } },
-      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
-        run: () => { onChange(removeElements(document, { nodeIds: selection })); onSelect(undefined); } },
-      ] };
-    }
-    const connected = document.definition.edges.some((edge) => edge.source === id || edge.target === id);
-    const after = components.filter((component) => !afterBlocker(document, id, component, components));
-    const node = document.definition.nodes.find((item) => item.id === id);
-    const off = !!switchedOff(document.layout, node);
-    const blocksAfter = blockItems((block) => addBlockAfter(document, id, block, components));
-    return { label: nodeName(document, components, id), items: [
-      { key: "rename", label: "Rename", keys: SHORTCUTS.rename, run: () => setRenaming(id) },
-      { key: "configure", label: "Configure", run: () => (onConfigure ?? onSelect)(id) },
-      { key: "after", label: "Add after", separated: true,
-        blocked: node?.kind === "output" ? "Evidence output is the last step."
-          : after.length || anyFits(blocksAfter) ? undefined : "No step takes this step's output.",
-        submenu: stepMenu("Add after", after, (component) => applied(addAfter(document, id, component, components)),
-          "No step takes this step's output.", blocksAfter) },
-      { key: "duplicate", label: "Duplicate", keys: SHORTCUTS.duplicate,
-        blocked: duplicateBlocker(document.definition, id, components), run: () => { duplicate([id]); } },
-      { key: "copy", label: "Copy", keys: SHORTCUTS.copy, run: () => copyFromMenu(false, [id]) },
-      // Listed for the steps it is for; elsewhere it would only say that it cannot be done.
-      ...(node?.kind === "transform" ? [{ key: "switch", label: off ? "Switch on" : "Switch off",
-        keys: SHORTCUTS.switch, blocked: off ? undefined : switchOffBlocker(document, id, components),
-        run: () => { switchChosen([id]); } }] : []),
-      ...(onSaveBlock ? [{ key: "block", label: "Save as block",
-        blocked: blockChain(document.definition, id).length ? undefined : "A block holds steps between the input and a detector.",
-        run: () => onSaveBlock(id) }] : []),
-      { key: "disconnect", label: "Disconnect", blocked: connected ? undefined : "This step has no connections.",
-        run: () => onChange(disconnectNode(document, id)) },
-      { key: "delete", label: "Delete", keys: SHORTCUTS.remove, destructive: true, separated: true,
-        run: () => { onChange(removeElements(document, { nodeIds: [id] })); onSelect(undefined); } },
-    ] };
-  };
-  // Touch has no right button: holding still on the canvas opens the same menu.
-  const press = useRef<{ timer?: number; x: number; y: number; target: Element; fired: boolean }>(undefined);
-  const targetAt = (element: Element | null, clientX: number, clientY: number): MenuTarget | undefined => {
-    const node = element?.closest(".react-flow__node")?.getAttribute("data-id");
-    if (node) return { kind: "node", id: node };
-    const note = element?.closest("[data-note]")?.getAttribute("data-note");
-    if (note) return { kind: "note", id: note };
-    const edge = element?.closest(".react-flow__edge")?.getAttribute("data-id");
-    const link = edge ? document.definition.edges.find((item) => edgeId(item) === edge) : undefined;
-    if (link) return { kind: "edge", link: { source: link.source, target: link.target } };
-    if (element?.closest(".react-flow__pane")) return { kind: "pane", position: placeAt(clientX, clientY) };
-  };
-  const contextMenuAt = (event: { clientX: number; clientY: number; preventDefault: () => void }, target: MenuTarget) => {
-    if (readOnly) return;
-    event.preventDefault();
-    // A touch device may report its own long-press after ours; one gesture opens one menu.
-    if (press.current) {
-      window.clearTimeout(press.current.timer);
-      if (press.current.fired) return;
-      press.current.fired = true;
-    }
-    openMenu(event.clientX, event.clientY, target);
-  };
-  const endPress = () => { if (press.current) window.clearTimeout(press.current.timer); };
+  const {
+    trackPointer,
+    placeAt,
+    aimOnScreen,
+    copyFromMenu,
+    paste,
+    duplicate,
+    switchChosen,
+  } = useCanvasClipboard({
+    surface,
+    flow,
+    document,
+    components,
+    selection,
+    readOnly: !!readOnly,
+    snapToGrid,
+    insets,
+    onChange,
+    onSelect,
+    onSelectionChange,
+    setSelectedEdges,
+    setInserted,
+    setFeedback,
+  });
+  const {
+    notes,
+    noteWriting,
+    setNoteWriting,
+    writeNote,
+    keepNote,
+  } = useCanvasNotes({
+    surface,
+    document,
+    readOnly: !!readOnly,
+    snapToGrid,
+    onChange,
+    setFeedback,
+  });
+  const {
+    shownMenu,
+    openMenu,
+    closeMenu,
+    menuFor,
+    targetAt,
+    contextMenuAt,
+    endPress,
+    startTouchPress,
+    moveTouchPress,
+    consumeTouchClick,
+  } = useCanvasMenu({
+    document,
+    components,
+    blocks,
+    selection,
+    readOnly: !!readOnly,
+    flow,
+    placeAt,
+    applied,
+    onAdd,
+    onChange,
+    onSelect,
+    onConfigure,
+    onSaveBlock,
+    setOpenWire,
+    setSelectedEdges,
+    setRenaming,
+    setNoteWriting,
+    writeNote,
+    paste,
+    duplicate,
+    copyFromMenu,
+    switchChosen,
+  });
   const drop = (event: DragEvent) => {
     event.preventDefault();
     if (readOnly || !flow) return;
@@ -698,33 +530,17 @@ export default function PipelineCanvas({
         event.preventDefault();
         openMenu(box.left + Math.min(box.width / 2, 48), box.top + Math.min(box.height / 2, 32), target);
       }}
-      onPointerDown={(event) => {
-        if (readOnly || event.pointerType !== "touch") return;
-        endPress();
-        const target = event.target as Element;
-        const { clientX: x, clientY: y } = event;
-        press.current = { x, y, target, fired: false, timer: window.setTimeout(() => {
-          const aimed = targetAt(target, x, y);
-          if (!aimed || !press.current || press.current.fired) return;
-          press.current.fired = true;
-          openMenu(x, y, aimed);
-        }, LONG_PRESS_MS) };
-      }}
+      onPointerDown={startTouchPress}
       onPointerDownCapture={(event) => { additive.current = additiveKeys(event); pressed.current = true; }}
       onKeyDownCapture={(event) => { additive.current = additiveKeys(event); }}
-      onPointerLeave={() => { pointer.current = undefined; }}
+      onPointerLeave={() => trackPointer(undefined)}
       onPointerMove={(event) => {
-        pointer.current = surface.current?.contains(event.target as Node) ? { x: event.clientX, y: event.clientY } : undefined;
-        const current = press.current;
-        if (current && !current.fired && Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP) endPress();
+        trackPointer(surface.current?.contains(event.target as Node) ? { x: event.clientX, y: event.clientY } : undefined);
+        moveTouchPress(event.clientX, event.clientY);
       }}
       onPointerUp={endPress}
       onPointerCancel={endPress}
-      onClickCapture={(event) => {
-        // Lifting the finger after a long-press does not also select or connect.
-        if (press.current?.fired) { event.stopPropagation(); event.preventDefault(); }
-        press.current = undefined;
-      }}
+      onClickCapture={consumeTouchClick}
       onDoubleClick={(event) => {
         // A double-click on empty canvas adds a step there.
         if (readOnly || !(event.target as Element).classList.contains("react-flow__pane")) return;
@@ -750,7 +566,7 @@ export default function PipelineCanvas({
           maxZoom={2}
           // A double-click on empty canvas adds a step; the wheel, the buttons and the keys zoom.
           zoomOnDoubleClick={false}
-          onMoveStart={() => { setOpenWire(undefined); setContextMenu(undefined); }}
+          onMoveStart={() => { setOpenWire(undefined); closeMenu(false); }}
           onNodeDoubleClick={readOnly ? undefined : (event, node) => {
             // A double-click on the title renames the step in place.
             if ((event.target as Element).closest(".pl-node-title > strong")) setRenaming(node.id);
@@ -953,10 +769,7 @@ export default function PipelineCanvas({
         </CardActionsContext.Provider>
       </div>
       {shownMenu && <PipelineContextMenu x={shownMenu.x} y={shownMenu.y} menu={menuFor(shownMenu.target)}
-        onClose={(restore) => {
-          setContextMenu(undefined);
-          if (restore && shownMenu.returnFocus instanceof HTMLElement) shownMenu.returnFocus.focus({ preventScroll: true });
-        }} />}
+        onClose={(restore) => closeMenu(restore)} />}
       {/* The rings on the cards show a group; this says it to those who cannot see them. */}
       <span className="ex-sr-only" aria-live="polite">{selection.length > 1 ? `${plural(selection.length, "step")} chosen` : ""}</span>
       {(feedback || blocked) && (

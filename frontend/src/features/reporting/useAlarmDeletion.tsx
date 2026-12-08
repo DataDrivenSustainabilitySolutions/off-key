@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { previewAlarmDeletion, deleteAlarmSelection } from '@/lib/charger-api';
+import { previewAlarmDeletion, deleteAlarmSelection } from '@/lib/telemetry-api';
 import { getErrorMessage } from '@/lib/errors';
-import type { AlarmDeletionPreview, AlarmSelection } from '@/types/charger';
+import type { AlarmDeletionPreview, AlarmSelection } from '@/types/telemetry';
 import { LOCALE } from "@/lib/locale";
 
 export function useAlarmDeletion(onDeleted: () => Promise<void>) {

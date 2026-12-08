@@ -6,6 +6,7 @@ import { ingressOptions } from "./helpers/mqtt";
 import { addTestCharger, removeTestCharger, fixtureTarget, fixtureReadingId } from "./helpers/collection";
 import { zoomChart } from "./helpers/chart";
 import { accessToken } from "./helpers/auth";
+import { choosePipelineDetector, openPipelineSettings } from "./helpers/pipelineNavigation";
 
 const publish = async (
   client: MqttClient,
@@ -163,30 +164,37 @@ test.describe("adaptive monitoring production lifecycle", () => {
         .toEqual(expectedReadings);
       await page.goto(`/?create=monitoring&target=${encodeURIComponent(fixtureTarget(deviceId))}`);
 
+      await expect(
+        page.getByRole("region", { name: "Monitoring workbench", exact: true }),
+      ).toBeVisible();
       await expect(page.getByText("L1", { exact: true }).first()).toBeVisible({
         timeout: 30_000,
       });
       await expect(page.getByText("L2", { exact: true }).first()).toBeVisible({
         timeout: 30_000,
       });
-      await page.getByRole("button", { name: /Adaptive stream/i }).click();
-      await expect(
-        page.getByRole("heading", { name: "Configure adaptive monitoring", exact: true }),
-      ).toBeVisible();
-      await page.getByRole("spinbutton", { name: "Max Leaf Samples", exact: true }).fill("8");
-      await page.getByLabel("Warm-up samples").fill("32");
-      await page.getByLabel("Calibration samples").fill("1");
+      await choosePipelineDetector(page);
+      await openPipelineSettings(page, "Service");
+      await page
+        .getByRole("spinbutton", {
+          name: "Detector learning updates before calibration",
+          exact: true,
+        })
+        .fill("20");
+      await page
+        .getByRole("spinbutton", { name: "Calibration observations", exact: true })
+        .fill("8");
 
       const startResponsePromise = page.waitForResponse(
         (response) =>
-          new URL(response.url()).pathname.endsWith("/v1/monitors") &&
+          new URL(response.url()).pathname.endsWith("/v1/pipelines/apply") &&
           response.request().method() === "POST",
       );
       await page
-        .getByRole("button", { name: /start adaptive monitoring/i })
+        .getByRole("button", { name: "Start monitoring", exact: true })
         .click();
       const startResponse = await startResponsePromise;
-      expect(startResponse.ok()).toBeTruthy();
+      expect(startResponse.ok(), await startResponse.text()).toBeTruthy();
       const started = (await startResponse.json()) as { monitor_id: string };
       serviceId = started.monitor_id;
 

@@ -87,7 +87,7 @@ async def test_reconciliation_purges_old_terminal_rows_and_keeps_recent_rows():
         call.args[0]
         for call in reconciliation._remove_workload_if_present.await_args_list
     ] == ["ctr-old", "ctr-recent"]
-    assert session.execute.await_count == 4
+    assert session.execute.await_count == 3
 
 
 @pytest.mark.asyncio

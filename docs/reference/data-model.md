@@ -25,7 +25,6 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `services` | `id` | Monitoring workload, topics, saved launch configuration, lifecycle, and operational stage |
 | `deployment_maintenance` | `id` (singleton) | Durable release phase and monitor restart plan |
 | `off_key_schema_migrations` | `version` | The schema baseline and the reviewed SQL migrations after it, with checksums and application times |
-| `mqtt_topics` | `id` | Service-to-topic mappings |
 | `member_favorites` | `(user_id, kind, item_id)` | Catalogue devices, catalogue readings and monitors each member starred |
 | `anomalies` | `(alarm_id, timestamp)` | Alarms, each with its own id and the catalogue readings it is about |
 | `monitoring_evidence` | `(service_id, timestamp, sequence_number)` | Per-inference strategy evidence used by charts and alarms |
@@ -80,7 +79,6 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 - `users.role → member_roles.id`. `admin` (Administrator) and `user` (Member) are built in; `admin` always holds every permission, and a role cannot be deleted while a member holds it.
 - `member_favorites.user_id → users.id`, removed with the member. `item_id` is a catalogue device id, a catalogue reading id or a monitor id by `kind` (`device`, `reading` or `monitor`), and is not a foreign key.
-- `mqtt_topics.service_id → services.id`
 - `monitoring_evidence.service_id` identifies the monitoring service that produced the inference record.
 - `monitoring_pipeline_run_events.run_id → monitoring_pipeline_runs.id`; a run also keeps `final_status`, the runtime status it ended with.
 - `dojo_dataset_series.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_points.series_id` names its series without a foreign key, which would slow large imports; the Dojo service deletes points with their dataset. `dojo_datasets.created_by → users.id` is cleared when the member is removed.

@@ -24,7 +24,7 @@ SOURCES = {
         ROOT / "assets/landing/hero-irrigation-span-v2.webp",
     ),
 }
-DESTINATION = ROOT / "infra/stack/landing-assets.json"
+DESTINATION = ROOT / "sites/landing/landing-assets.json"
 PRODUCT_IMAGES = {
     "COMPOSER": (
         "product-composer-v2.webp",
@@ -42,11 +42,11 @@ PRODUCT_IMAGES = {
         ),
     ),
 }
-LANDING_HTML = ROOT / "infra/stack/landing.html.j2"
+LANDING_HTML = ROOT / "sites/landing/landing.html.j2"
 
 
 def product_screenshots(parser, check):
-    """Keep the small captures inside the existing versioned HTML config."""
+    """Keep the small captures inside the landing HTML template."""
     original = LANDING_HTML.read_text()
     updated = original
     for name, (filename, description) in PRODUCT_IMAGES.items():
@@ -87,7 +87,7 @@ def main():
     for name, (mime_type, source) in SOURCES.items():
         data = source.read_bytes()
         if not data or len(data) >= 500_000:
-            parser.exit(1, f"Empty or oversized Swarm image config: {source}\n")
+            parser.exit(1, f"Empty or oversized landing hero image: {source}\n")
         assets.append(
             {
                 "name": name,

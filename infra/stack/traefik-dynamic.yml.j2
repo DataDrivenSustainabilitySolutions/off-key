@@ -19,29 +19,6 @@
 
 http:
   routers:
-{% if public_site_enabled | default(true) | bool %}
-    docs:
-      rule: "Host(`{{ docs_hostname }}`)"
-      entryPoints: [web]
-      middlewares: [public-content]
-      service: docs
-
-    landing:
-      rule: "Host(`{{ ingress_base_domain }}`)"
-      entryPoints: [web]
-      priority: 1
-      middlewares: [landing-headers]
-      service: landing
-
-    # Preserve existing bookmarks and verification/reset links, including their query strings.
-    legacy-app:
-      rule: "Host(`{{ ingress_base_domain }}`) && PathRegexp(`^/(login|register|verify|forgot-password|reset-password|details|monitoring|services|favourites|account|anomalies)(/|$)`)"
-      entryPoints: [web]
-      priority: 10
-      middlewares: [dashboard-redirect]
-      service: noop@internal
-
-{% endif %}
     frontend:
       rule: "Host(`{{ frontend_hostname }}`)"
       entryPoints: [web]
@@ -82,16 +59,6 @@ http:
 {% endif %}
 
   services:
-{% if public_site_enabled | default(true) | bool %}
-    docs:
-      loadBalancer:
-        servers:
-          - url: "http://{{ stack_name }}_docs:80"
-    landing:
-      loadBalancer:
-        servers:
-          - url: "http://{{ stack_name }}_landing:80"
-{% endif %}
     frontend:
       loadBalancer:
         servers:
@@ -121,21 +88,6 @@ http:
           Cookie: ""
           Authorization: ""
 
-    dashboard-redirect:
-      redirectRegex:
-        regex: '^https?://[^/]+/(.*)'
-        replacement: '{{ frontend_base_url }}/${1}'
-        permanent: true
-
-    landing-headers:
-      headers:
-        # Admin SSO still uses a parent-domain cookie. Do not forward it to the public site.
-        customRequestHeaders:
-          Cookie: ""
-          Authorization: ""
-        contentTypeNosniff: true
-        referrerPolicy: no-referrer
-        contentSecurityPolicy: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     api-strip:
       stripPrefix:
         prefixes:

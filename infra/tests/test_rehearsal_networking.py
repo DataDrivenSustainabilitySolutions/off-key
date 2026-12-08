@@ -9,26 +9,19 @@ from swarm_smoke import expose_rehearsal_ports
 
 
 class RehearsalNetworkingTests(unittest.TestCase):
-    def test_documentation_replacements_can_share_the_single_rehearsal_node(self):
-        production = yaml.safe_load(
-            (ROOT / "stack/docker-compose.docs.yml").read_text()
-        )["services"]["docs"]
-        services = {name: {} for name in ("frontend", "core", "smtp-fixture")}
-        services["docs"] = deepcopy(production)
+    def test_start_first_services_never_bind_host_ports_on_the_rehearsal_node(self):
+        swarm = yaml.safe_load((ROOT / "stack/docker-compose.swarm.yml").read_text())[
+            "services"
+        ]
+        services = {name: deepcopy(spec) for name, spec in swarm.items()}
+        services["smtp-fixture"] = {}
         model = {"services": services}
 
         expose_rehearsal_ports(model)
 
-        docs = model["services"]["docs"]
         self.assertEqual(
-            {key: value for key, value in docs.items() if key != "ports"}, production
-        )
-        self.assertEqual(docs["deploy"]["update_config"]["order"], "start-first")
-        self.assertTrue(
-            any(
-                port["target"] == 80 and port["published"] == 8087
-                for port in docs["ports"]
-            )
+            model["services"]["mqtt-radar"]["deploy"]["update_config"]["order"],
+            "start-first",
         )
         for name, service in model["services"].items():
             if (

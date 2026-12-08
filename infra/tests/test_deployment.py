@@ -243,8 +243,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_public_content_drops_credentials_without_changing_auth_routes(self):
         routes = self.results["prod"]["routes"]
-        for name in ("docs", "frontend"):
-            self.assertIn("public-content", routes["routers"][name]["middlewares"])
+        self.assertIn("public-content", routes["routers"]["frontend"]["middlewares"])
         headers = routes["middlewares"]["public-content"]["headers"][
             "customRequestHeaders"
         ]
@@ -255,22 +254,13 @@ class DeploymentTests(unittest.TestCase):
                     "public-content", routes["routers"][name].get("middlewares", [])
                 )
 
-    def test_docs_are_public_and_isolated_from_application_credentials(self):
+    def test_static_sites_are_offloaded_from_production_swarm(self):
         result = self.results["prod"]
-        docs = result["config"]["services"]["docs"]
-        self.assertEqual(set(docs["networks"]), {"public-network"})
-        self.assertFalse(docs.get("environment"))
-        self.assertFalse(docs.get("secrets"))
-        self.assertFalse(docs.get("ports"))
-        self.assertEqual(docs["image"], fixture_release()["images"]["docs"])
-        route = result["routes"]["routers"]["docs"]
-        self.assertEqual(route["rule"], "Host(`docs.aberration.app`)")
-        self.assertEqual(route["service"], "docs")
-        self.assertEqual(route.get("middlewares"), ["public-content"])
-        self.assertEqual(
-            result["routes"]["services"]["docs"]["loadBalancer"]["servers"],
-            [{"url": "http://off-key_docs:80"}],
-        )
+        for retired in ("docs", "landing"):
+            self.assertNotIn(retired, result["config"]["services"])
+            self.assertNotIn(retired, result["routes"]["routers"])
+            self.assertNotIn(retired, result["routes"]["services"])
+        self.assertNotIn("legacy-app", result["routes"]["routers"])
 
     def test_every_production_image_is_immutable_and_radar_matches_runtime(self):
         config = self.results["prod"]["config"]
@@ -363,6 +353,8 @@ class DeploymentTests(unittest.TestCase):
                 "off-key_db-sync",
                 "off-key_emqx-main",
                 "off-key_mqtt-proxy",
+                "off-key_landing",
+                "off-key_docs",
             }
             original = [
                 "off-key_core",
@@ -371,6 +363,8 @@ class DeploymentTests(unittest.TestCase):
                 "off-key_db-sync",
                 "off-key_emqx-main",
                 "off-key_mqtt-proxy",
+                "off-key_landing",
+                "off-key_docs",
                 "off-key_mailpit",
                 "off-key_mailpit-other",
                 "off-key_tailscale-dev-proxy",
@@ -782,8 +776,6 @@ class DeploymentTests(unittest.TestCase):
         routes = result["routes"]
         routers = routes["routers"]
         dashboard = "https://dashboard.aberration.app"
-        self.assertEqual(routers["landing"]["rule"], "Host(`aberration.app`)")
-        self.assertEqual(routers["landing"]["service"], "landing")
         self.assertEqual(
             routers["frontend"]["rule"], "Host(`dashboard.aberration.app`)"
         )
@@ -791,65 +783,49 @@ class DeploymentTests(unittest.TestCase):
             routers["api"]["rule"],
             "Host(`dashboard.aberration.app`) && PathPrefix(`/api`)",
         )
-        for path_router, fallback in (("api", "frontend"), ("legacy-app", "landing")):
-            # Traefik uses rule length when priority is omitted.
-            self.assertGreater(
-                routers[path_router].get("priority", len(routers[path_router]["rule"])),
-                routers[fallback].get("priority", len(routers[fallback]["rule"])),
-            )
+        # Traefik uses rule length when priority is omitted.
+        self.assertGreater(
+            routers["api"].get("priority", len(routers["api"]["rule"])),
+            routers["frontend"].get("priority", len(routers["frontend"]["rule"])),
+        )
         api_env = config["services"]["core"]["environment"]
         self.assertEqual(api_env["FRONTEND_BASE_URL"], dashboard)
         self.assertEqual(json.loads(api_env["CORS_ALLOWED_ORIGINS"]), [dashboard])
         self.assertEqual(api_env["DEMO_MODE"], "false")
-        self.assertIn(f'href="{dashboard}/"', result["landing_html"])
-        self.assertNotIn("{{", result["landing_html"])
-        self.assertIn(
-            'href="https://demo.aberration.app/sources">Demo ',
-            result["landing_html"],
-        )
 
-        landing = config["services"]["landing"]
-        self.assertEqual(set(landing["networks"]), {"public-network"})
-        self.assertFalse(landing.get("environment"))
-        self.assertFalse(landing.get("secrets"))
-        assets = json.loads((ROOT / "stack/landing-assets.json").read_text())
-        self.assertEqual(
-            {item["source"]: item["target"] for item in landing["configs"]},
-            {
-                "landing_page": "/usr/share/nginx/html/index.html",
-                "landing_markdown": "/usr/share/nginx/html/index.md",
-                "landing_llms": "/usr/share/nginx/html/llms.txt",
-                "landing_nginx": "/etc/nginx/conf.d/default.conf",
-                **{
-                    f"landing_{asset['name']}": "/usr/share/nginx/html/assets/"
-                    + asset["file"]
-                    for asset in assets
-                },
-            },
-        )
-        for name in ("page", "markdown", "llms", "nginx", *[a["name"] for a in assets]):
-            self.assertRegex(
-                config["configs"][f"landing_{name}"]["name"],
-                rf"^landing_{name}_[0-9a-f]{{12}}$",
+        with tempfile.TemporaryDirectory() as directory:
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location(
+                "landing_build", ROOT.parent / "sites/landing/build.py"
             )
-        for asset in assets:
-            with self.subTest(image=asset["file"]):
-                image = Path(config["configs"][f"landing_{asset['name']}"]["file"])
-                data = image.read_bytes()
-                self.assertLess(len(data), 500_000)
-                self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])
-
-        shown = re.findall(r'<img\b[^>]*src="/assets/([^"]+)"', result["landing_html"])
-        self.assertTrue(shown)
-        self.assertLessEqual(set(shown), {asset["file"] for asset in assets})
-        self.assertNotIn("hero-pipes-v1.webp", shown)
-
-        headers = routes["middlewares"]["landing-headers"]["headers"]
-        self.assertEqual(
-            headers["customRequestHeaders"], {"Cookie": "", "Authorization": ""}
-        )
-        self.assertIn("default-src 'none'", headers["contentSecurityPolicy"])
-        self.assertIn("img-src 'self' data:", headers["contentSecurityPolicy"])
+            builder = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(builder)
+            built = builder.build_landing(Path(directory) / "landing")
+            landing_html = (built / "index.html").read_text()
+            self.assertIn(f'href="{dashboard}/"', landing_html)
+            self.assertNotIn("{{", landing_html)
+            self.assertIn(
+                'href="https://demo.aberration.app/sources">Demo ',
+                landing_html,
+            )
+            assets = json.loads(
+                (ROOT.parent / "sites/landing/landing-assets.json").read_text()
+            )
+            for asset in assets:
+                with self.subTest(image=asset["file"]):
+                    data = (built / "assets" / asset["file"]).read_bytes()
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])
+            shown = re.findall(r'<img\b[^>]*src="/assets/([^"]+)"', landing_html)
+            self.assertTrue(shown)
+            self.assertLessEqual(set(shown), {asset["file"] for asset in assets})
+            self.assertNotIn("hero-pipes-v1.webp", shown)
+            headers = (built / "_headers").read_text()
+            self.assertIn("default-src 'none'", headers)
+            self.assertIn("img-src 'self' data:", headers)
+            self.assertIn("Vary: Accept", headers)
+            function = (built / "functions/index.js").read_text()
+            self.assertIn("text\\/markdown", function)
 
     def test_grafana_sits_behind_the_admin_gate_on_its_own_network(self):
         result = self.results["prod"]
@@ -873,7 +849,7 @@ class DeploymentTests(unittest.TestCase):
             "observability-network", config["services"]["traefik"]["networks"]
         )
         self.assertTrue(config["networks"]["observability-network"]["internal"])
-        for public in ("cloudflared", "frontend", "landing", "oauth2-proxy"):
+        for public in ("cloudflared", "frontend", "oauth2-proxy"):
             self.assertNotIn(
                 "observability-network", config["services"][public]["networks"]
             )
@@ -919,8 +895,18 @@ class DeploymentTests(unittest.TestCase):
             )
 
     def test_landing_page_publishes_llms_txt_and_markdown(self):
-        result = self.results["prod"]
-        llms, markdown = result["landing_llms"], result["landing_markdown"]
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "landing_build", ROOT.parent / "sites/landing/build.py"
+        )
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as directory:
+            built = builder.build_landing(Path(directory) / "landing")
+            llms = (built / "llms.txt").read_text()
+            markdown = (built / "index.md").read_text()
+            html = (built / "index.html").read_text()
         # llmstxt.org: an H1 name, then a blockquote summary.
         self.assertTrue(llms.startswith("# Aberration\n\n> "))
         for text in (llms, markdown):
@@ -932,28 +918,35 @@ class DeploymentTests(unittest.TestCase):
             "https://docs.aberration.app/llms.txt",
             llms,
         )
-        html = result["landing_html"]
         self.assertIn('href="/llms.txt"', html)
         self.assertIn('type="text/markdown" href="/index.md"', html)
 
     def test_old_account_links_redirect_to_the_dashboard(self):
-        routes = self.results["prod"]["routes"]
-        router = routes["routers"]["legacy-app"]
-        self.assertEqual(router["middlewares"], ["dashboard-redirect"])
-        pattern = re.search(r"PathRegexp\(`(.*?)`\)", router["rule"]).group(1)
-        for path in ("/login", "/verify", "/reset-password", "/details/charger-1"):
-            self.assertIsNotNone(re.search(pattern, path))
-        for path in ("/", "/api/v1/auth/login", "/assets/index.js", "/verification"):
-            self.assertIsNone(re.search(pattern, path))
-        redirect = routes["middlewares"]["dashboard-redirect"]["redirectRegex"]
-        self.assertEqual(
-            redirect["replacement"], "https://dashboard.aberration.app/${1}"
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "landing_build", ROOT.parent / "sites/landing/build.py"
         )
-        match = re.search(
-            redirect["regex"], "https://aberration.app/verify?token=a%2Fb&next=%2F"
-        )
-        self.assertEqual(match.group(1), "verify?token=a%2Fb&next=%2F")
-        self.assertTrue(redirect["permanent"])
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as directory:
+            built = builder.build_landing(Path(directory) / "landing")
+            redirects = (built / "_redirects").read_text()
+        for prefix in (
+            "login",
+            "verify",
+            "reset-password",
+            "details",
+            "monitoring",
+            "anomalies",
+        ):
+            self.assertIn(
+                f"/{prefix} https://dashboard.aberration.app/{prefix} 301", redirects
+            )
+            self.assertIn(
+                f"/{prefix}/* https://dashboard.aberration.app/{prefix}/:splat 301",
+                redirects,
+            )
 
     def test_production_collection_and_radar_use_targeted_secrets(self):
         config = self.results["prod"]["config"]

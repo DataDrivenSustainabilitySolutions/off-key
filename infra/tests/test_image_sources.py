@@ -52,7 +52,6 @@ class ImageSourceTests(unittest.TestCase):
         self.assertEqual(sources.revisions(frontend, self.project), expected)
         self.write("docs/index.md", "new docs\n")
         docs = self.commit("docs")
-        expected["docs"] = docs
         self.assertEqual(sources.revisions(docs, self.project), expected)
         self.write("backend/app.py", "new backend\n")
         backend = self.commit("backend")

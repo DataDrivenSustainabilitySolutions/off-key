@@ -9,7 +9,6 @@ frontend_hostname: demo.aberration.app
 frontend_base_url: "https://{{ frontend_hostname }}"
 ingress_base_domain: demo.aberration.app
 cors_allowed_origins: '["https://demo.aberration.app"]'
-public_site_enabled: false
 admin_ingress_enabled: false
 observability_enabled: false
 broker_route_enabled: false

@@ -27,7 +27,6 @@ from pathlib import Path
 
 PACKAGES = (
     "off-key-frontend",
-    "off-key-docs",
     "off-key-core",
     "off-key-mqtt-radar",
     "off-key-forecast",

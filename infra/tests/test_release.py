@@ -271,8 +271,8 @@ class ReleaseTests(unittest.TestCase):
             changes = [
                 ("revision", "b" * 40),
                 (
-                    "docs",
-                    "ghcr.io/datadrivensustainabilitysolutions/off-key-docs:latest",
+                    "frontend",
+                    "ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:latest",
                 ),
                 ("core", "ghcr.io/attacker/core@sha256:" + "b" * 64),
                 (

@@ -24,6 +24,8 @@
     - db-sync
     - emqx-main
     - mqtt-proxy
+    - landing
+    - docs
   when:
     - (stack_name ~ '_' ~ item) in production_stack_services.stdout_lines
 

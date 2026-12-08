@@ -26,8 +26,7 @@ def load(name):
 plan = load("ci_plan")
 gate = load("ci_gate")
 FULL_NON_PUSH = {
-    job: job not in {"contracts", "publish", "static", "static-release"}
-    for job in plan.JOBS
+    job: job not in {"contracts", "publish", "static"} for job in plan.JOBS
 }
 
 
@@ -85,26 +84,27 @@ class ClassificationTests(unittest.TestCase):
     def test_paths_select_the_narrowest_safe_mode(self):
         cases = {
             ("README.md",): "docs",
-            ("dev/docs/llms.py", "zensical.toml", "README.md"): "full",
+            ("dev/docs/llms.py", "zensical.toml", "README.md"): "published-docs",
             ("docs/guide.md",): "published-docs",
             ("docs/guide.md", "README.md", "zensical.toml"): "published-docs",
-            ("infra/stack/landing.html.j2", "assets/landing/export.py"): "landing",
+            ("sites/docs/build.py", "requirements-docs.txt"): "published-docs",
+            ("sites/landing/landing.html.j2", "assets/landing/export.py"): "landing",
             (
                 "assets/landing/export.py",
-                "infra/stack/landing-assets.json",
-                "infra/stack/landing.html.j2",
-                "infra/stack/landing.md.j2",
+                "sites/landing/build.py",
+                "sites/landing/landing-assets.json",
+                "sites/landing/landing.html.j2",
+                "sites/landing/landing.md.j2",
             ): "landing",
             (
                 "assets/landing/hero-v15.jpg",
                 "assets/landing/hero-v15.source.txt",
             ): "landing",
-            ("docs/guide.md", "infra/stack/landing.md.j2"): "static",
+            ("docs/guide.md", "sites/landing/landing.md.j2"): "static",
             ("docs/guide.md", "frontend/src/App.tsx"): "full",
             ("infra/stack/landing-nginx.conf.j2",): "full",
             ("infra/stack/other-assets.json",): "full",
             ("assets/landing/new-build.py",): "full",
-            ("dev/docs/Dockerfile",): "full",
             ("frontend/src/App.tsx", "README.md"): "frontend",
             (
                 "frontend/e2e/journey.spec.ts",
@@ -119,14 +119,13 @@ class ClassificationTests(unittest.TestCase):
             ("frontend/.npmrc",): "full",
             ("backend/uv.lock",): "full",
             ("infra/uv.lock",): "full",
-            ("requirements-docs.txt",): "full",
             ("backend/pyproject.toml",): "full",
             # Dockerfiles, infrastructure and CI.
             ("frontend/Dockerfile",): "full",
             ("frontend/.dockerignore",): "full",
             ("backend/Dockerfile",): "full",
             ("infra/README.md",): "full",
-            ("infra/stack/landing.md.j2",): "landing",
+            ("sites/landing/landing.md.j2",): "landing",
             (".github/workflows/ci.yml",): "full",
             (".github/scripts/ci_plan.py",): "full",
             (".github/dependabot.yml",): "full",
@@ -146,13 +145,9 @@ class ClassificationTests(unittest.TestCase):
                 self.assertEqual(plan.mode_for(list(paths)), mode)
 
     def test_each_mode_selects_its_jobs_and_one_image_job_per_event(self):
-        docs = plan.plan_for("docs", "pull_request")
-        self.assertEqual(selected(docs), {"static"})
-        for mode in plan.STATIC_RELEASE_MODES:
-            self.assertEqual(selected(plan.plan_for(mode, "pull_request")), {"static"})
-            self.assertEqual(
-                selected(plan.plan_for(mode, "push")), {"static", "static-release"}
-            )
+        for mode in ("docs", "landing", "published-docs", "static"):
+            for event in ("pull_request", "push"):
+                self.assertEqual(selected(plan.plan_for(mode, event)), {"static"})
         frontend = plan.plan_for("frontend", "pull_request")
         self.assertEqual(
             selected(frontend),
@@ -187,7 +182,7 @@ class ClassificationTests(unittest.TestCase):
         # The full plan runs every suite; contracts are already inside them.
         self.assertEqual(
             selected(push),
-            set(plan.JOBS) - {"contracts", "images", "static", "static-release"},
+            set(plan.JOBS) - {"contracts", "images", "static"},
         )
         for mode in plan.SELECTED:
             self.assertEqual(set(plan.plan_for(mode, "push")), set(plan.JOBS))
@@ -220,7 +215,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(mode, "docs")
         self.assertEqual(selected(jobs), {"static"})
 
-    def test_published_documentation_runs_the_release_pipeline(self):
+    def test_published_documentation_runs_static_validation_only(self):
         self.repo.write("docs/guide.md", "Published documentation change\n")
         head = self.repo.commit("published docs")
         evidence = [{"name": "production-release", "expired": False}]
@@ -229,7 +224,7 @@ class ComparisonTests(unittest.TestCase):
             "push", {"ref": "refs/heads/main"}, head, api=api
         )
         self.assertEqual(mode, "published-docs")
-        self.assertEqual(selected(jobs), {"static", "static-release"})
+        self.assertEqual(selected(jobs), {"static"})
 
     def test_deletions_and_renames_classify_both_paths(self):
         # Renaming a backend file into the docs tree still touches the backend.
@@ -385,7 +380,7 @@ class ComparisonTests(unittest.TestCase):
     def test_landing_push_cannot_hide_a_cancelled_backend_change(self):
         self.repo.write("backend/app.py", "changed backend\n")
         self.repo.commit("cancelled backend run")
-        self.repo.write("infra/stack/landing.html.j2", "new landing\n")
+        self.repo.write("sites/landing/landing.html.j2", "new landing\n")
         head = self.repo.commit("landing")
         api = self.main_push(
             [self.run_for(1, self.repo.base)],

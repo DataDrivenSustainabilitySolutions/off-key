@@ -27,7 +27,6 @@ class PublicDemoTests(unittest.TestCase):
             "missing-gate": (200, None, True, False),
             "wrong-mitigation": (403, "block", True, False),
             "upstream-error": (503, "challenge", True, False),
-            "docs-redirect": (302, None, False, False),
         }
 
         class Handler(BaseHTTPRequestHandler):
@@ -78,7 +77,6 @@ class PublicDemoTests(unittest.TestCase):
                                     ],
                                     "ingress_base_domain": "unused.example.org",
                                     "frontend_base_url": f"{base}/public",
-                                    "docs_base_url": f"{base}/docs-redirect",
                                 },
                                 "tasks": [
                                     probe,
@@ -109,7 +107,8 @@ class PublicDemoTests(unittest.TestCase):
 
     def test_public_link_precedes_dashboard_and_is_not_hidden_on_mobile(self):
         templates = Environment(
-            loader=FileSystemLoader(ROOT / "stack"), undefined=StrictUndefined
+            loader=FileSystemLoader(ROOT.parent / "sites/landing"),
+            undefined=StrictUndefined,
         )
         context = {
             "ingress_base_domain": "example.org",

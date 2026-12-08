@@ -140,7 +140,15 @@ stack_retired_secret_keys:
   - emqx_server_key
   - emqx_auth_users
   - mqtt_proxy_password
-stack_retired_files: [docker-compose.ambibox.yml, emqx-security.hocon]
+stack_retired_files:
+  - docker-compose.ambibox.yml
+  - emqx-security.hocon
+  - docker-compose.landing.yml
+  - docker-compose.docs.yml
+  - landing.html
+  - landing.md
+  - landing-llms.txt
+  - landing-nginx.conf
 
 # ── Persistence ──────────────────────────────────────────────────────────────────────────
 # Which stateful paths are volume-backed. Flipping any of these is a data-visibility change,

@@ -153,7 +153,6 @@ stack_interpolation_environment:
   STACK_NAME: "{{ stack_name }}"
   CORE_IMAGE: "{{ core_image }}"
   FRONTEND_IMAGE: "{{ frontend_image }}"
-  DOCS_IMAGE: "{{ release.images.docs }}"
   MQTT_RADAR_IMAGE: "{{ mqtt_radar_image }}"
   RADAR_POOL_REPLICAS: "{{ radar_pool_replicas | default(1) }}"
   RADAR_POOL_MEMORY_LIMIT: "{{ radar_pool_memory_limit | default('4G') }}"
@@ -163,7 +162,6 @@ stack_interpolation_environment:
   FORECAST_MEMORY_RESERVATION: "{{ forecast_memory_reservation }}"
   FORECAST_CPU_RESERVATION: "{{ forecast_cpu_reservation }}"
   TRAEFIK_DYNAMIC_HASH: "{{ (lookup('template', stack_source_dir ~ '/traefik-dynamic.yml.j2') | hash('sha1'))[:12] }}"
-  LANDING_PAGE_HASH: "{{ ((lookup('template', stack_source_dir ~ '/landing.html.j2') ~ lookup('template', stack_source_dir ~ '/landing.md.j2') ~ lookup('template', stack_source_dir ~ '/landing-llms.txt.j2') ~ lookup('file', stack_source_dir ~ '/landing-nginx.conf') ~ lookup('file', stack_source_dir ~ '/landing-assets.json')) | hash('sha1'))[:12] }}"
   CONFIG_NAME_PREFIX: "{{ stack_config_prefix }}"
   BROKER_ROUTE_NFS_ADDR: "{{ broker_route_nfs_addr | default('') }}"
   BROKER_ROUTE_NFS_EXPORT: "{{ broker_route_state_dir }}"
@@ -175,7 +173,6 @@ stack_interpolation_environment:
   TRAEFIK_IMAGE: "{{ release.images.traefik }}"
   OAUTH2_IMAGE: "{{ release.images.oauth2 }}"
   CLOUDFLARED_IMAGE: "{{ release.images.cloudflared }}"
-  LANDING_IMAGE: "{{ release.images.landing }}"
   # Placement. An inventory sharing a Swarm with another stack can pin all of its
   # services to one labelled node.
   BACKEND_CONSTRAINT: "{{ stack_backend_constraint | default('node.labels.backend == true') }}"

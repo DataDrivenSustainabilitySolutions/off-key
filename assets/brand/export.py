@@ -45,7 +45,7 @@ def exports() -> dict[Path, str]:
         ROOT / "docs/assets/brand/favicon.svg": favicon,
         ROOT / "docs/overrides/.icons/brand/aberration.svg": icon,
     }
-    landing = ROOT / "infra/stack/landing.html.j2"
+    landing = ROOT / "sites/landing/landing.html.j2"
     template = landing.read_text(encoding="utf-8")
     encoded_favicon = quote(favicon, safe="")
     template, icons = re.subn(

@@ -376,3 +376,190 @@ async def test_readings_after_a_fatal_error_are_dropped_unprocessed(monkeypatch)
     await radar_service._handle_reading(SimpleNamespace(reading_id="r"))
 
     process.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_if_due_skips_export_and_dispatch_when_not_due(monkeypatch):
+    """Readings that do not trigger a checkpoint must neither dispatch nor export."""
+    from off_key_mqtt_radar.coverage import CoverageTracker
+    from off_key_mqtt_radar.runtime_checkpoint import ProcessorCheckpoint
+
+    radar_service = _radar_service(monkeypatch)
+    radar_service.config.checkpoint_interval = 10
+
+    export_calls = 0
+    snapshot_calls = 0
+    runtime_calls = 0
+    refresh_calls = 0
+
+    class _Primary:
+        processed_count = 1
+        last_checkpoint = 0
+        state = SimpleNamespace(value="warming_up")
+
+        def checkpoint_phase(self):
+            return self.state.value
+
+        def refresh_background_state(self):
+            nonlocal refresh_calls
+            refresh_calls += 1
+
+        def export_checkpoint(self):
+            nonlocal export_calls
+            export_calls += 1
+            return {"adaptive_state": self.state.value}
+
+    primary = _Primary()
+    coverage = CoverageTracker()
+    orig_snapshot_json = coverage.snapshot_json
+
+    def counted_snapshot_json():
+        nonlocal snapshot_calls
+        snapshot_calls += 1
+        return orig_snapshot_json()
+
+    monkeypatch.setattr(coverage, "snapshot_json", counted_snapshot_json)
+
+    class _Runtime:
+        async def call(self, operation, *args):
+            nonlocal runtime_calls
+            runtime_calls += 1
+            return operation(*args)
+
+    radar_service.detector = SimpleNamespace(primary_service=primary)
+    radar_service._detector_runtime = _Runtime()
+    radar_service.coverage = coverage
+    radar_service.message_processor = SimpleNamespace(
+        received_message_count=1,
+        export_counters=lambda: ProcessorCheckpoint(received_message_count=1),
+        export_observation_watermarks=dict,
+    )
+    radar_service.telemetry_log = SimpleNamespace(
+        processed_position=lambda: 1,
+        position=1,
+    )
+    radar_service.database_writer = SimpleNamespace(
+        raise_if_fenced=lambda: None,
+        commit_checkpoint=AsyncMock(),
+    )
+    radar_service._checkpoint_codec = SimpleNamespace(
+        encode=lambda _cp: {
+            "processed_count": primary.processed_count,
+            "saved_at": SimpleNamespace(isoformat=lambda: "2026-01-01T00:00:00+00:00"),
+        }
+    )
+    radar_service._checkpoint_ready = True
+    radar_service._checkpoint_phase = "warming_up"
+    radar_service._checkpoint_saved_monotonic = time.monotonic()
+    radar_service._checkpoint_received_count = 1
+    radar_service._checkpoint_gap = (0, 0, None)
+
+    # Not due: neither _checkpoint_if_due nor direct _freeze_checkpoint may export.
+    await radar_service._checkpoint_if_due()
+    assert runtime_calls == 0
+    assert export_calls == 0
+    assert snapshot_calls == 0
+
+    assert radar_service._freeze_checkpoint(force=False) is None
+    assert export_calls == 0
+    assert snapshot_calls == 0
+    assert refresh_calls == 1
+
+    # Due by interval: dispatches once, exports once, commits once.
+    primary.processed_count = 10
+    await radar_service._checkpoint_if_due()
+    assert runtime_calls == 1
+    assert export_calls == 1
+    assert snapshot_calls == 1
+    assert radar_service.database_writer.commit_checkpoint.await_count == 1
+
+    # Due by phase transition: dispatches and exports immediately.
+    primary.state = SimpleNamespace(value="operational")
+    await radar_service._checkpoint_if_due()
+    assert runtime_calls == 2
+    assert export_calls == 2
+    assert radar_service.database_writer.commit_checkpoint.await_count == 2
+
+    # Due by coverage gap: dispatches and exports immediately.
+    coverage.record_drop("stale_reading")
+    await radar_service._checkpoint_if_due()
+    assert runtime_calls == 3
+    assert export_calls == 3
+    assert radar_service.database_writer.commit_checkpoint.await_count == 3
+
+
+def test_process_rss_mb_caches_within_ttl_and_fresh_bypasses(monkeypatch):
+    from off_key_mqtt_radar import memory as memory_module
+
+    reads = 0
+    now = [100.0]
+
+    class _FakeProc:
+        def memory_info(self):
+            nonlocal reads
+            reads += 1
+            return SimpleNamespace(rss=(10 + reads) * 1024 * 1024)
+
+    monkeypatch.setattr(memory_module, "_current_process", lambda: _FakeProc())
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    memory_module.clear_rss_cache()
+
+    first = memory_module.process_rss_mb()
+    second = memory_module.process_rss_mb()
+    assert first == second == 11.0
+    assert reads == 1
+
+    # Bypassing the cache forces an immediate OS read.
+    fresh = memory_module.process_rss_mb(fresh=True)
+    assert fresh == 12.0
+    assert reads == 2
+
+    # Advancing past the TTL refreshes automatically.
+    now[0] += memory_module.RSS_CACHE_SECONDS + 0.1
+    expired = memory_module.process_rss_mb()
+    assert expired == 13.0
+    assert reads == 3
+
+
+@pytest.mark.parametrize("strategy", ["adaptive_stream", "static_baseline"])
+def test_process_data_point_uses_lightweight_model_info(strategy, monkeypatch):
+    from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
+    from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
+    from off_key_mqtt_radar.config.config import RadarConfig
+    from off_key_mqtt_radar.detector import StaticConformalDetectionService
+
+    from tests.support.form_pipeline import form_radar_config
+
+    monitoring = (
+        AdaptiveStreamConfig(
+            model_type="aberrant_knn",
+            model_params={"k": 1, "window_size": 8},
+            training_window_size=2,
+            calibration_window_size=2,
+        )
+        if strategy == "adaptive_stream"
+        else StaticBaselineConfig(
+            model_params={"n_estimators": 8},
+            training_window_size=20,
+            calibration_window_size=8,
+        )
+    )
+    config = form_radar_config(monitoring, ["telemetry/entity/x"], RadarConfig)
+    service = (
+        AdaptiveStreamDetectionService(config)
+        if strategy == "adaptive_stream"
+        else StaticConformalDetectionService(config)
+    )
+    try:
+        monkeypatch.setattr(
+            service,
+            "get_model_info",
+            lambda: pytest.fail("get_model_info must not run per observation"),
+        )
+        result = service.process_data_point(
+            {"x": 1.0}, topic="telemetry/entity/x", charger_id="entity"
+        )
+        assert result.model_info["strategy"] == strategy
+        assert result.model_info["model_type"] == config.monitoring.model_type
+    finally:
+        service.shutdown()

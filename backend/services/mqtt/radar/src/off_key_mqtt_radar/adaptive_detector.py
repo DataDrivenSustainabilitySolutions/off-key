@@ -1025,7 +1025,10 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
             is_anomaly=is_anomaly,
             severity=severity,
             timestamp=datetime.now(UTC),
-            model_info=self.get_model_info(),
+            model_info={
+                "strategy": "adaptive_stream",
+                "model_type": self.adaptive_config.model_type,
+            },
             raw_data=data,
             processed_features=None,
             topic=topic,
@@ -1070,6 +1073,10 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
                 },
             },
         )
+
+    def checkpoint_phase(self) -> str:
+        """Current lifecycle phase, read without exporting detector state."""
+        return self.state.value
 
     def export_checkpoint(self) -> dict[str, Any]:
         """Export state without I/O for the managed persistence barrier."""

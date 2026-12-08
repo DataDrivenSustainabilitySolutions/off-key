@@ -127,7 +127,13 @@ class CiWorkflowTests(unittest.TestCase):
     def test_version_independent_checks_run_once(self):
         lint = [step.get("run", "") for step in self.jobs["lint"]["steps"]]
         backend = [step.get("run", "") for step in self.jobs["backend"]["steps"]]
-        for command in ("pre-commit run", "ty check", "generate_pipeline_types.py"):
+        for command in (
+            "pre-commit run",
+            "ty check",
+            "generate_pipeline_types.py",
+            "test_toolchain",
+            "test_platform_pins",
+        ):
             self.assertTrue(any(command in run for run in lint), command)
             self.assertFalse(any(command in run for run in backend), command)
         # The planner names the interpreters (ci_plan.PYTHONS) for each run.

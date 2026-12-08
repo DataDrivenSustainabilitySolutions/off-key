@@ -54,6 +54,16 @@ class CoverageTracker:
         with self._lock:
             return self._state.model_copy(deep=True)
 
+    def gap_signature(self) -> tuple[int, int, str | None]:
+        """Cheap tuple showing whether any coverage gap occurred."""
+        with self._lock:
+            last = self._state.last_gap_at
+            return (
+                self._state.dropped_message_count,
+                self._state.possible_gap_count,
+                last.isoformat() if last is not None else None,
+            )
+
     def snapshot_json(self) -> dict[str, Any]:
         """Serialize the counters directly; the dump is already a fresh copy."""
         with self._lock:

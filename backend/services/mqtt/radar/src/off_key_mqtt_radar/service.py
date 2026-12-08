@@ -146,7 +146,9 @@ class RadarService:
             restored = await self._setup_anomaly_detection()
             self.detector = DetectorHandle(restored.service)
             self._checkpoint_ready = self._checkpoint_codec is not None
-            self._detector_runtime = DetectorRuntime(self.detector)
+            self._detector_runtime = DetectorRuntime(
+                self.detector, snapshot_interval_seconds=1.0
+            )
             await self._detector_runtime.refresh()
 
             # One coverage ledger per start, shared by the log reader and processor.
@@ -497,7 +499,33 @@ class RadarService:
     def _detector_service_class(config):
         return detector_service_class(config)
 
-    async def _checkpoint_if_due(self, *, force: bool = False) -> None:
+    def _checkpoint_due(
+        self, *, force: bool
+    ) -> tuple[bool, str, tuple[int, int, str | None]]:
+        primary = started(self.detector).primary_service
+        phase = primary.checkpoint_phase()
+        gap = started(self.coverage).gap_signature()
+        if force or phase != self._checkpoint_phase or gap != self._checkpoint_gap:
+            return True, phase, gap
+        if (
+            primary.processed_count - primary.last_checkpoint
+            >= self.config.checkpoint_interval
+        ):
+            return True, phase, gap
+        runtime = get_radar_checkpoint_settings()
+        time_due = (
+            time.monotonic() - self._checkpoint_saved_monotonic
+            >= runtime.RADAR_CHECKPOINT_MAX_INTERVAL_SECONDS
+        ) and (
+            primary.processed_count != primary.last_checkpoint
+            or started(self.message_processor).received_message_count
+            != self._checkpoint_received_count
+        )
+        return time_due, phase, gap
+
+    async def _checkpoint_if_due(
+        self, *, force: bool = False, refresh_background: bool = False
+    ) -> None:
         if (
             self._checkpoint_codec is None
             or not self._checkpoint_ready
@@ -505,6 +533,10 @@ class RadarService:
         ):
             return
         started(self.database_writer).raise_if_fenced()
+        if not force and not refresh_background:
+            needed, _, _ = self._checkpoint_due(force=False)
+            if not needed:
+                return
         captured = await started(self._detector_runtime).call(
             self._freeze_checkpoint, force
         )
@@ -536,35 +568,11 @@ class RadarService:
         codec = self._checkpoint_codec
         primary = started(self.detector).primary_service
         primary.refresh_background_state()
-        state = primary.export_checkpoint()
-        phase = state.get("static_state", state.get("adaptive_state"))
-        due = (
-            primary.processed_count - primary.last_checkpoint
-            >= self.config.checkpoint_interval
-        )
-        coverage_state = started(self.coverage).snapshot_json()
-        gap = (
-            coverage_state.get("dropped_message_count", 0),
-            coverage_state.get("possible_gap_count", 0),
-            coverage_state.get("last_gap_at"),
-        )
-        runtime = get_radar_checkpoint_settings()
-        time_due = (
-            time.monotonic() - self._checkpoint_saved_monotonic
-            >= runtime.RADAR_CHECKPOINT_MAX_INTERVAL_SECONDS
-        ) and (
-            primary.processed_count != primary.last_checkpoint
-            or started(self.message_processor).received_message_count
-            != self._checkpoint_received_count
-        )
-        if not (
-            force
-            or due
-            or time_due
-            or gap != self._checkpoint_gap
-            or phase != self._checkpoint_phase
-        ):
+        needed, phase, gap = self._checkpoint_due(force=force)
+        if not needed:
             return None
+        state = primary.export_checkpoint()
+        coverage_state = started(self.coverage).snapshot_json()
         processor = started(self.message_processor).export_counters()
         checkpoint = started(codec).encode(
             RuntimeCheckpoint(
@@ -586,7 +594,7 @@ class RadarService:
                 await asyncio.sleep(min(self.config.health_check_interval, 5.0))
                 async with self._processing_lock:
                     if self._checkpoint_codec is not None:
-                        await self._checkpoint_if_due()
+                        await self._checkpoint_if_due(refresh_background=True)
                     elif self._detector_runtime is not None:
                         await self._detector_runtime.refresh()
         except FatalExecutionError as error:

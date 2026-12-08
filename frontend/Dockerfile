@@ -1,5 +1,5 @@
 # syntax=docker.io/docker/dockerfile:1
-FROM node:26-alpine AS dependencies
+FROM node:24-alpine AS dependencies
 
 WORKDIR /src
 ENV NPM_CONFIG_CACHE=/home/node/.npm

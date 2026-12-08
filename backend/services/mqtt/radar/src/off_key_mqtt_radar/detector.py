@@ -752,13 +752,20 @@ class StaticConformalDetectionService(PipelineExecutionMixin):
             is_anomaly=is_anomaly,
             severity=severity,
             timestamp=datetime.now(UTC),
-            model_info=self.get_model_info(),
+            model_info={
+                "strategy": "static_baseline",
+                "model_type": self.config.monitoring.model_type,
+            },
             raw_data=data,
             processed_features=processed_features,
             topic=topic,
             charger_id=charger_id,
             context=context,
         )
+
+    def checkpoint_phase(self) -> str:
+        """Current lifecycle phase, read without exporting detector state."""
+        return self.state.value
 
     def export_checkpoint(self) -> dict[str, Any]:
         """Export state without performing I/O; the caller freezes model bytes."""

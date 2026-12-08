@@ -793,8 +793,8 @@ jobs:
           set -euo pipefail
           # auth-setup accepts the operator invitation and saves the remembered session
           # that the deployment tests below take their access token from.
-          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=false "offkey-smoke_$service" > /dev/null; done
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8001/ready > /dev/null
+          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=false offkey-smoke_core > /dev/null
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
           docker run --rm --network host --ipc host \
@@ -815,8 +815,8 @@ jobs:
           E2E_AUTH_PASSWORD: PlaywrightPass123!
         run: |
           set -euo pipefail
-          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true "offkey-smoke_$service" > /dev/null; done
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8001/ready > /dev/null
+          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true offkey-smoke_core > /dev/null
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           # Remembered sessions keep access tokens in memory; mint one from the cookie.
           E2E_SESSION_COOKIE="$(node -e "const state=require('./frontend/playwright/.auth/user.json'); const cookie=state.cookies.find(({name})=>name==='off_key_remembered_session')?.value; if (!cookie) { console.error('No remembered session cookie in the auth state'); process.exit(1); } process.stdout.write(cookie)")"
@@ -833,8 +833,8 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
-          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true "offkey-smoke_$service" > /dev/null; done
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8001/ready > /dev/null
+          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true offkey-smoke_core > /dev/null
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
           docker run --rm --network host --ipc host \

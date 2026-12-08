@@ -19,6 +19,11 @@
   loop:
     - mailpit
     - tailscale-dev-proxy
+    - api
+    - tactic
+    - db-sync
+    - emqx-main
+    - mqtt-proxy
   when:
     - (stack_name ~ '_' ~ item) in production_stack_services.stdout_lines
 

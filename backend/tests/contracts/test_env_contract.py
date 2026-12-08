@@ -13,12 +13,10 @@ from tests.support.compose import environment_keys, load_compose
 
 ROOT = Path(__file__).resolve().parents[3]
 BACKEND = ROOT / "backend"
-# The API and TACTIC both run the domain library.
+# Core composes the gateway, domain, and runtime CLI.
 SERVICES = {
-    "api-gateway": ("services/api/gateway", "libs/domain"),
-    "tactic-middleware": ("services/middleware/tactic", "libs/domain"),
+    "core": ("services/core", "libs/gateway", "libs/domain"),
     "mqtt-radar": ("services/mqtt/radar",),
-    "db-sync": ("services/db/sync",),
     "forecast": ("services/forecast/service",),
 }
 COMPOSE_FILES = ("docker-compose.yml", "dev/local/compose.yml")

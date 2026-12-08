@@ -86,7 +86,7 @@ def ready(directory):
             "docker",
             "exec",
             "-i",
-            container("tactic"),
+            container("core"),
             "/app/bin/python",
             "-",
             input=(ROOT / "scripts/check_application.py").read_text(),
@@ -191,8 +191,7 @@ def expose_rehearsal_ports(model):
     for service, port, published, mode in (
         ("docs", 80, 8087, "ingress"),
         ("frontend", 5173, 5173, "host"),
-        ("api", 8000, int(os.getenv("OFFKEY_REHEARSAL_API_PORT", "8000")), "host"),
-        ("tactic", 8001, 8001, "host"),
+        ("core", 8000, int(os.getenv("OFFKEY_REHEARSAL_API_PORT", "8000")), "host"),
         ("smtp-fixture", 8025, 8025, "host"),
     ):
         model["services"][service]["ports"] = [
@@ -272,7 +271,6 @@ def prepare(directory):
         anomaly_alert_recipients="admin@example.com",
         access_token_expire_minutes="120",
         log_level="INFO",
-        tactic_log_level="INFO",
         # Cutovers must recover existing graph runs with authoring disabled.
         # The workflow enables authoring separately for creation/browser tests.
         tactic_pipeline_authoring_enabled=False,
@@ -403,10 +401,10 @@ def prepare(directory):
     invitation = run(
         "docker",
         "exec",
-        container("tactic"),
+        container("core"),
         "/app/bin/python",
         "-m",
-        "off_key_tactic_middleware.bootstrap_admin",
+        "aberration_core.bootstrap_admin",
     ).stdout.splitlines()[-1]
     print(f"::add-mask::{invitation}", flush=True)
     (directory / "smoke.env").write_text(

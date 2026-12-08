@@ -19,33 +19,18 @@ services:
         - action: rebuild
           path: ./frontend/package-lock.json
 
-  api-gateway:
-    container_name: api_gateway
+  core:
+    container_name: aberration_core
     ports:
       - "${BACKEND_PORT}:8000"
-    command: ["uvicorn", "off_key_api_gateway.main:app",
-              "--reload", "--reload-dir", "/app/lib/python3.14/site-packages/off_key_api_gateway",
-              "--host", "0.0.0.0", "--port", "8000"]
     develop:
       watch:
         - action: sync
-          path: backend/services/api/gateway/src/off_key_api_gateway
+          path: backend/libs/gateway/src/off_key_api_gateway
           target: /app/lib/python3.14/site-packages/off_key_api_gateway
-        - action: rebuild
-          path: ./backend/uv.lock
-
-  tactic-middleware:
-    container_name: tactic_middleware
-    ports:
-      - "127.0.0.1:8001:8000"
-
-  db-sync:
-    container_name: db_sync
-    develop:
-      watch:
         - action: sync
-          path: backend/services/db/sync/src/off_key_db_sync
-          target: /app/lib/python3.14/site-packages/off_key_db_sync
+          path: backend/services/core/src/aberration_core
+          target: /app/lib/python3.14/site-packages/aberration_core
         - action: rebuild
           path: ./backend/uv.lock
 

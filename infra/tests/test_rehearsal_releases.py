@@ -27,22 +27,20 @@ class RehearsalReleaseTests(unittest.TestCase):
         )
 
     def test_rehearsal_builds_only_read_the_ci_image_caches(self):
-        current = rehearsal_releases.build_cache_options(
-            "off-key-api-gateway", "a" * 40
-        )
+        current = rehearsal_releases.build_cache_options("off-key-core", "a" * 40)
         self.assertNotIn("--cache-to", current)
-        self.assertIn("type=gha,version=2,scope=docker-validate-api-gateway", current)
-        self.assertIn("type=gha,version=2,scope=docker-publish-api-gateway", current)
+        self.assertIn("type=gha,version=2,scope=docker-validate-core", current)
+        self.assertIn("type=gha,version=2,scope=docker-publish-core", current)
 
     def test_cached_and_local_builds_keep_the_same_production_inputs(self):
         revision = "a" * 40
-        service = "off-key-api-gateway"
+        service = "off-key-core"
         reference = f"localhost:5010/{service}:sha-{revision[:12]}"
         digest = reference.rsplit(":", 1)[0] + "@sha256:" + "b" * 64
         with (
             patch.object(rehearsal_releases, "start_registry"),
             patch.object(
-                rehearsal_releases, "BUILDS", {"api": (service, "services/api/gateway")}
+                rehearsal_releases, "BUILDS", {"core": (service, "services/core")}
             ),
             patch.object(
                 rehearsal_releases,
@@ -69,13 +67,13 @@ class RehearsalReleaseTests(unittest.TestCase):
                     self.assertEqual("--load" in build, bool(cache))
                     for argument in (
                         f"GIT_COMMIT={revision}",
-                        f"SERVICE_NAME={service}",
-                        "SERVICE_ROOT=services/api/gateway",
+                        "SERVICE_NAME=aberration-core",
+                        "SERVICE_ROOT=services/core",
                         reference,
                     ):
                         self.assertIn(argument, build)
                     self.assertEqual(build[-1], "/source/backend")
-                    self.assertEqual(release["images"], {"api": digest})
+                    self.assertEqual(release["images"], {"core": digest})
 
     def test_foreign_registry_name_is_never_deleted_even_after_prepare_rejection(self):
         inspected = SimpleNamespace(
@@ -132,14 +130,14 @@ class RehearsalReleaseTests(unittest.TestCase):
             selected["services"]["postgres"], snapshot["services"]["postgres"]
         )
         self.assertEqual(
-            selected["services"]["tactic"]["environment"],
+            selected["services"]["core"]["environment"],
             {
                 "KEEP": "unchanged",
                 "TACTIC_RADAR_IMAGE": release["images"]["mqtt_radar"],
             },
         )
         self.assertEqual(
-            selected["services"]["db-sync"]["image"], release["images"]["db_sync"]
+            selected["services"]["core"]["image"], release["images"]["core"]
         )
         # The pool claims only workloads pinned to its own image.
         self.assertEqual(

@@ -3,12 +3,12 @@
 - name: Probe the current collection worker until application readiness succeeds
   when: application_readiness.rc != 0
   block:
-    - name: Locate the collection worker's task
+    - name: Locate the core service task
       include_role:
         name: swarm_task
         tasks_from: resolve
       vars:
-        svc: tactic
+        svc: core
 
     - name: Keep the current task resolution failure
       set_fact:

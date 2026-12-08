@@ -1,20 +1,19 @@
 """Current-schema bootstrap and database declaration checks."""
 
-import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from aberration_core.roles import wait_and_bootstrap_schema
 from off_key_core.db.models import MonitoringEvidence, MonitoringService
 from off_key_core.db.schema import bootstrap_schema, validate_existing_schema
-from off_key_db_sync.service import SyncService
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [None, RuntimeError("obsolete schema")])
-async def test_bootstrap_controls_readiness(failure):
+async def test_bootstrap_runs_schema_bootstrap_and_propagates_errors(failure):
     connection = AsyncMock()
     connection.run_sync.side_effect = failure
 
@@ -24,10 +23,12 @@ async def test_bootstrap_controls_readiness(failure):
 
     engine = MagicMock()
     engine.begin = begin
-    service = SyncService()
-    with patch("off_key_db_sync.service.get_async_engine", return_value=engine):
-        assert await service._initialize_database() is (failure is None)
-    assert service.schema_ready is (failure is None)
+    with patch("aberration_core.roles.get_async_engine", return_value=engine):
+        if failure is None:
+            await wait_and_bootstrap_schema(max_retries=1, delay=0)
+        else:
+            with pytest.raises(RuntimeError, match="obsolete schema"):
+                await wait_and_bootstrap_schema(max_retries=1, delay=0)
     connection.run_sync.assert_awaited_once_with(bootstrap_schema)
 
 
@@ -100,71 +101,40 @@ def test_monitoring_evidence_strategy_payload_ddl_supports_both_lanes():
 
 
 @pytest.mark.asyncio
-async def test_database_wait_retries_until_the_connection_answers(monkeypatch):
-    service = SyncService()
-    answers = AsyncMock(side_effect=[False, False, True])
+async def test_database_wait_retries_until_the_connection_answers():
+    attempts = 0
+    connection = AsyncMock()
+
+    @asynccontextmanager
+    async def begin():
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise ConnectionError("not ready")
+        yield connection
+
+    engine = MagicMock()
+    engine.begin = begin
     sleep = AsyncMock()
-    monkeypatch.setattr(service, "_check_database_connection", answers)
-    monkeypatch.setattr("off_key_db_sync.service.asyncio.sleep", sleep)
-
-    assert await service._wait_for_database(max_retries=3, delay=2) is True
-    assert answers.await_count == 3
-    assert sleep.await_args_list == [((2,),), ((2,),)]
-
-    answers = AsyncMock(return_value=False)
-    monkeypatch.setattr(service, "_check_database_connection", answers)
-    assert await service._wait_for_database(max_retries=2, delay=0) is False
-    assert answers.await_count == 2
+    with patch("aberration_core.roles.get_async_engine", return_value=engine):
+        await wait_and_bootstrap_schema(max_retries=3, delay=2.0, sleep=sleep)
+    assert sleep.await_args_list == [((2.0,),), ((2.0,),)]
+    connection.run_sync.assert_awaited_once_with(bootstrap_schema)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("available", "initialised", "error"),
-    [
-        (False, True, "Database not available"),
-        (True, False, "Database initialization failed"),
-    ],
-)
-async def test_failed_start_raises_and_reports_stopped(
-    monkeypatch, available, initialised, error
-):
-    service = SyncService()
-    monkeypatch.setattr(
-        service, "_wait_for_database", AsyncMock(return_value=available)
-    )
-    monkeypatch.setattr(
-        service, "_initialize_database", AsyncMock(return_value=initialised)
-    )
+async def test_database_wait_raises_after_exhausting_retries():
+    @asynccontextmanager
+    async def begin():
+        raise ConnectionError("offline")
+        yield  # pragma: no cover
 
-    with pytest.raises(RuntimeError, match=error):
-        await service.start()
-    assert service.get_health_status() == {
-        "status": "stopped",
-        "schema_ready": False,
-        "initial_sync_complete": False,
-    }
-
-
-@pytest.mark.asyncio
-async def test_run_serves_until_shutdown_then_stops(monkeypatch):
-    service = SyncService()
-    observed = []
-
-    def shutdown():
-        observed.append(service.get_health_status()["status"])
-        service.shutdown_event.set()
-
-    async def ready():
-        service.schema_ready = True
-        # Runs once start() has returned and run() waits for the signal.
-        asyncio.get_running_loop().call_soon(shutdown)
-        return True
-
-    monkeypatch.setattr(service, "_wait_for_database", AsyncMock(return_value=True))
-    monkeypatch.setattr(service, "_initialize_database", ready)
-    monkeypatch.setattr("off_key_db_sync.service.signal.signal", MagicMock())
-
-    await service.run()
-
-    assert observed == ["healthy"]
-    assert service.get_health_status()["status"] == "stopped"
+    engine = MagicMock()
+    engine.begin = begin
+    sleep = AsyncMock()
+    with (
+        patch("aberration_core.roles.get_async_engine", return_value=engine),
+        pytest.raises(RuntimeError, match="Database not available after 2 attempts"),
+    ):
+        await wait_and_bootstrap_schema(max_retries=2, delay=0.5, sleep=sleep)
+    assert sleep.await_args_list == [((0.5,),)]

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from off_key_tactic_middleware import deployment
+from aberration_core import deployment
 
 
 @pytest.mark.asyncio

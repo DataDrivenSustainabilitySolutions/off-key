@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from aberration_core.deployment import reserve
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.models import (
     MonitoringPipeline,
@@ -40,7 +41,6 @@ from off_key_mqtt_radar.admission import (
 )
 from off_key_mqtt_radar.config.config import RadarConfig
 from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_tactic_middleware.deployment import reserve
 from sqlalchemy import delete, select
 
 from tests.support.pipeline_database import published_design

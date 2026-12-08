@@ -274,10 +274,10 @@ class ReleaseTests(unittest.TestCase):
                     "docs",
                     "ghcr.io/datadrivensustainabilitysolutions/off-key-docs:latest",
                 ),
-                ("api", "ghcr.io/attacker/api@sha256:" + "b" * 64),
+                ("core", "ghcr.io/attacker/core@sha256:" + "b" * 64),
                 (
-                    "api",
-                    "ghcr.io/datadrivensustainabilitysolutions/off-key-api-gateway:latest",
+                    "core",
+                    "ghcr.io/datadrivensustainabilitysolutions/off-key-core:latest",
                 ),
                 (
                     "postgres",

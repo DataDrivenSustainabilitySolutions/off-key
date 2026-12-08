@@ -1,8 +1,8 @@
 services:
-  # Live views, broker checks and the composer's model list run in the API; the
-  # worker records sources and submits RADAR workloads. Both read the same credentials.
-  api:
-    secrets: &domain_secrets
+  # Core serves live views, broker checks, the composer's model list, source
+  # collection, and RADAR workload submission.
+  core:
+    secrets:
       # Asked which models the forecast service holds, for the composer.
       - source: forecast_api_token
         target: FORECAST_API_TOKEN
@@ -10,9 +10,6 @@ services:
       - source: system_broker_routes
         target: SYSTEM_BROKER_ROUTES
 {% endif %}
-
-  tactic:
-    secrets: *domain_secrets
 
   # Monitors read the stored telemetry log, so the pool holds no broker login.
   mqtt-radar:

@@ -36,7 +36,7 @@ LABEL org.opencontainers.image.source="https://github.com/DataDrivenSustainabili
       org.opencontainers.image.description="Production image for the Off-Key frontend" \
       org.opencontainers.image.licenses="MIT"
 
-ENV API_UPSTREAM=api-gateway:8000 \
+ENV API_UPSTREAM=core:8000 \
     NGINX_ENVSUBST_FILTER=API_UPSTREAM
 
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template

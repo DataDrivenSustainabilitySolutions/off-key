@@ -201,11 +201,11 @@ class CDTests(unittest.TestCase):
                             "become": False,
                             "vars": {
                                 "stack_name": "off-key",
-                                "tactic_image": "fixture/tactic@sha256:abc",
+                                "core_image": "fixture/core@sha256:abc",
                                 "release": {"application_revision": "a" * 40},
                                 "stack_compose_model": {
                                     "services": {
-                                        "tactic": {
+                                        "core": {
                                             "environment": {
                                                 "POSTGRES_PASSWORD": password,
                                             }
@@ -251,7 +251,7 @@ class CDTests(unittest.TestCase):
             self.assertNotIn("--user", arguments)
             self.assertEqual(
                 arguments[-4:],
-                ["-m", "off_key_tactic_middleware.deployment", "status", "a" * 40],
+                ["-m", "aberration_core.deployment", "status", "a" * 40],
             )
             self.assertNotIn(password, result.stdout + result.stderr)
 

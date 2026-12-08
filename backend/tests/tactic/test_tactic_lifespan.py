@@ -1,14 +1,13 @@
-"""The TACTIC worker starts and stops its background resources reliably."""
+"""The core control and ingest roles start and stop background resources reliably."""
 
-from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aberration_core import cli as core_cli
+from aberration_core import roles as core_roles
 from fastapi import FastAPI
 from off_key_domain.config import RadarWorkloadLifecycle
-
-tactic_main = import_module("off_key_tactic_middleware.main")
 
 
 def _config() -> SimpleNamespace:
@@ -26,22 +25,32 @@ def _install_lifecycle_fakes(monkeypatch):
     reconciliation.start = AsyncMock()
     reconciliation.stop = AsyncMock()
     teardown = AsyncMock()
+    supervisor = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
+    collector = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
 
     monkeypatch.setattr(
-        tactic_main,
+        core_roles,
         "get_tactic_settings",
         lambda: SimpleNamespace(config=config),
     )
     monkeypatch.setattr(
-        tactic_main,
+        core_roles,
         "RadarStatusReconciliationService",
         lambda **_kwargs: reconciliation,
     )
     monkeypatch.setattr(
-        tactic_main,
+        core_roles,
         "_teardown_ephemeral_radar_workloads",
         teardown,
     )
+    monkeypatch.setattr(
+        core_roles,
+        "PipelineActivationSupervisor",
+        lambda _workloads: supervisor,
+    )
+    monkeypatch.setattr(core_roles, "SystemCollector", lambda **_kwargs: collector)
+    monkeypatch.setattr(core_roles, "BrokerRouteAccess", lambda _settings: object())
+    monkeypatch.setattr(core_roles, "get_system_live_settings", lambda: None)
     return reconciliation, teardown
 
 
@@ -49,9 +58,13 @@ def _install_lifecycle_fakes(monkeypatch):
 async def test_lifespan_releases_resources_when_serving_raises(monkeypatch):
     reconciliation, teardown = _install_lifecycle_fakes(monkeypatch)
     app = FastAPI()
+    lifespan = core_roles._compose_lifespan(
+        frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
+        bootstrap_schema_on_start=False,
+    )
 
     with pytest.raises(RuntimeError, match="request handling failed"):
-        async with tactic_main.lifespan(app):
+        async with lifespan(app):
             assert app.state.ready is True
             raise RuntimeError("request handling failed")
 
@@ -69,9 +82,13 @@ async def test_a_failed_startup_is_never_ready_and_tears_nothing_down_twice(
     reconciliation, teardown = _install_lifecycle_fakes(monkeypatch)
     teardown.side_effect = ConnectionError("database unavailable")
     app = FastAPI()
+    lifespan = core_roles._compose_lifespan(
+        frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
+        bootstrap_schema_on_start=False,
+    )
 
     with pytest.raises(ConnectionError, match="database unavailable"):
-        async with tactic_main.lifespan(app):
+        async with lifespan(app):
             pytest.fail("startup should not complete")
 
     reconciliation.start.assert_not_awaited()
@@ -88,7 +105,7 @@ def _record_lifecycle(monkeypatch):
         return AsyncMock(side_effect=lambda *args, **kwargs: calls.append(name))
 
     reconciliation.stop = recorder("reconciliation.stop")
-    teardown.side_effect = lambda app, phase: calls.append(f"teardown.{phase}")
+    teardown.side_effect = lambda phase: calls.append(f"teardown.{phase}")
 
     supervisor = SimpleNamespace(
         start=recorder("supervisor.start"), stop=recorder("supervisor.stop")
@@ -97,11 +114,11 @@ def _record_lifecycle(monkeypatch):
         start=recorder("collector.start"), stop=recorder("collector.stop")
     )
     monkeypatch.setattr(
-        tactic_main, "PipelineActivationSupervisor", lambda workloads: supervisor
+        core_roles, "PipelineActivationSupervisor", lambda workloads: supervisor
     )
-    monkeypatch.setattr(tactic_main, "SystemCollector", lambda **kwargs: collector)
-    monkeypatch.setattr(tactic_main, "BrokerRouteAccess", lambda settings: object())
-    monkeypatch.setattr(tactic_main, "get_system_live_settings", lambda: None)
+    monkeypatch.setattr(core_roles, "SystemCollector", lambda **kwargs: collector)
+    monkeypatch.setattr(core_roles, "BrokerRouteAccess", lambda settings: object())
+    monkeypatch.setattr(core_roles, "get_system_live_settings", lambda: None)
     return calls
 
 
@@ -109,8 +126,12 @@ def _record_lifecycle(monkeypatch):
 async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     calls = _record_lifecycle(monkeypatch)
     app = FastAPI()
+    lifespan = core_roles._compose_lifespan(
+        frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
+        bootstrap_schema_on_start=False,
+    )
 
-    async with tactic_main.lifespan(app):
+    async with lifespan(app):
         calls.append("serving")
 
     assert calls == [
@@ -118,8 +139,8 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
         "supervisor.start",
         "collector.start",
         "serving",
-        "supervisor.stop",
         "collector.stop",
+        "supervisor.stop",
         "reconciliation.stop",
         "teardown.shutdown",
     ]
@@ -134,25 +155,24 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
 
 def test_main_keeps_the_service_logging_config(monkeypatch):
     """uvicorn must not replace the YAML handlers with its default config."""
-    config = SimpleNamespace(
-        service_name="tactic",
-        service_version="test",
-        host="127.0.0.1",
-        port=8001,
-        log_level="WARNING",
-    )
     app = object()
     run = MagicMock()
-    for name, value in {
-        "start_service": lambda *args, **kwargs: None,
-        "get_tactic_settings": lambda: SimpleNamespace(config=config),
-        "create_app": lambda: app,
-    }.items():
-        monkeypatch.setattr(tactic_main, name, value)
-    monkeypatch.setattr(tactic_main.uvicorn, "run", run)
+    monkeypatch.setattr(core_cli, "start_service", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        core_cli,
+        "get_logging_settings",
+        lambda: SimpleNamespace(LOG_LEVEL="WARNING"),
+    )
+    monkeypatch.setattr(core_cli, "build_role_app", lambda *args, **kwargs: app)
+    monkeypatch.setattr(core_cli.uvicorn, "run", run)
 
-    tactic_main.main()
+    core_cli.main(["--role", "control,ingest", "--host", "127.0.0.1", "--port", "8001"])
 
     run.assert_called_once_with(
-        app, host="127.0.0.1", port=8001, log_level="warning", log_config=None
+        app,
+        host="127.0.0.1",
+        port=8001,
+        root_path="",
+        log_level="warning",
+        log_config=None,
     )

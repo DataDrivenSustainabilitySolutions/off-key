@@ -23,17 +23,18 @@ services:
       restart_policy:
         condition: any
 
-  api:
-    image: "${API_IMAGE:-off-key-api-gateway:latest}"
-    # Live views and broker checks reach external brokers.
+  core:
+    image: "${CORE_IMAGE:-off-key-core:latest}"
+    # Runs schema bootstrap, API/MCP, control loops, and direct telemetry collection.
     networks:
       app-network:
         aliases:
+          - core
           - api-gateway
     # Clients reach the API under /api, which the proxy strips; the root path
     # puts that prefix in the OpenAPI `servers` entry and keeps /api/docs working.
-    command: ["uvicorn", "off_key_api_gateway.main:app",
-              "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
+    command: ["/app/bin/python", "-m", "aberration_core",
+              "--role", "all", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
     # Liveness only: Swarm replaces a task that stops answering. The long start
     # period covers slow starts such as a migration holding the database lock.
     healthcheck:
@@ -42,32 +43,12 @@ services:
       timeout: 10s
       retries: 4
       start_period: 5m
+    stop_grace_period: 30s
     deploy:
       mode: replicated
       replicas: 1
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
-      restart_policy:
-        condition: any
-
-  tactic:
-    image: "${TACTIC_IMAGE:-off-key-tactic-middleware:latest}"
-    # Direct collector + RADAR workload orchestration. No Docker access.
-    networks:
-      - app-network
-    command: [ "/app/bin/python", "-m", "off_key_tactic_middleware" ]
-    # Liveness only: Swarm replaces a task that stops answering. The long start
-    # period covers slow starts such as a migration holding the database lock.
-    healthcheck:
-      test: ["CMD", "/app/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=5)"]
-      interval: 15s
-      timeout: 10s
-      retries: 4
-      start_period: 5m
-    deploy:
-      replicas: 1
-      placement:
-        constraints: ["${FRONTEND_CONSTRAINT:-node.labels.frontend == true}"]
       restart_policy:
         condition: any
 
@@ -81,25 +62,6 @@ services:
       replicas: 1
       placement:
         constraints: ["${FRONTEND_CONSTRAINT:-node.labels.frontend == true}"]
-      restart_policy:
-        condition: any
-
-  db-sync:
-    image: "${DB_SYNC_IMAGE:-off-key-db-sync:latest}"
-    command: [ "/app/bin/python", "-m", "off_key_db_sync" ]
-    networks:
-      - app-network
-    healthcheck:
-      test: [ "CMD", "/app/bin/python", "-c",
-              "import urllib.request; urllib.request.urlopen('http://localhost:8009/ready/schema', timeout=2)" ]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 10s
-    deploy:
-      replicas: 1
-      placement:
-        constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
       restart_policy:
         condition: any
 

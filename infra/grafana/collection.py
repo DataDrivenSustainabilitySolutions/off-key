@@ -4,10 +4,10 @@ from .common import ERRORS, Dashboard, count, events, fields, level, series, ser
 
 
 def build():
-    source = services("tactic")
+    source = services("core")
     broker = services("broker-route")
-    database = services("postgres|db-sync")
-    writer = services("tactic")
+    database = services("postgres|core")
+    writer = services("core")
     collection_failures = (
         source + " |~ `Collection failed|System collector interrupted; retrying`"
     )
@@ -22,7 +22,7 @@ def build():
         "collection", "Source collection, transport and persistence diagnostics."
     )
     d.note(
-        "**Follow the data path:** external MQTT / HTTP source → TACTIC direct collector → "
+        "**Follow the data path:** external MQTT / HTTP source → core direct collector → "
         "TimescaleDB (`telemetry` + `collection_state`). Source retry logs, route warnings and writer errors identify the failing hop.\n\n"
         "Collection counters and storage capacity are not exported to Loki. Successful write detail is DEBUG-only; "
         "these panels report **failure signals and slow-write samples**, not ingest throughput, data completeness or disk space."
@@ -47,7 +47,7 @@ def build():
             ),
             (
                 "Database errors",
-                "PostgreSQL and db-sync error records; this does not poll database availability.",
+                "PostgreSQL and core database error records; this does not poll database availability.",
                 count(level(database, ERRORS), database),
             ),
         )
@@ -98,7 +98,7 @@ def build():
     d.y += 9
     d.logs(
         "Database and schema warnings / errors",
-        "For retention or initialization context, open Log investigation and select postgres or db-sync with Level = All.",
+        "For retention or initialization context, open Log investigation and select postgres or core with Level = All.",
         level(database),
     )
     d.collapse_since(row_id)

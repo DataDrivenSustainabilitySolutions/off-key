@@ -79,7 +79,7 @@ for deployment, administrator setup and source attribution.
 | `FRONTEND_PORT` | `5173` | Frontend host port |
 | `FRONTEND_BASE_URL` | `http://localhost:5173` | Base URL used in emailed links |
 | `CORS_ALLOWED_ORIGINS` | Local frontend and Gateway origins | Valid JSON array of allowed origins |
-| `API_PROXY_TARGET` | `http://api-gateway:8000` | Development only: where the Vite dev server proxies `/api`; use `http://localhost:8000` for host-run Vite. The old name `VITE_API_URL` is still read. Built images always call `/api` on their own origin |
+| `API_PROXY_TARGET` | `http://core:8000` | Development only: where the Vite dev server proxies `/api`; use `http://localhost:8000` for host-run Vite. The old name `VITE_API_URL` is still read. Built images always call `/api` on their own origin |
 
 ## Authentication
 
@@ -202,11 +202,10 @@ ask the service which models it holds for the composer.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `SYNC_API_HOST` | `0.0.0.0` | DB Sync bind address |
-| `SYNC_API_PORT` | `8009` | DB Sync internal API port |
-| `TELEMETRY_RETENTION_DAYS` | `14` | Retention for telemetry, monitoring evidence and anomalies; integer `1–365`. DB Sync reconciles existing policies at startup; restart/redeploy it after changing this value. |
-| `TELEMETRY_STORAGE_CAP_GB` | empty | Optional storage ceiling for telemetry and monitoring evidence, `0.1–100000` GB (decimal). Every 15 minutes, while over the cap, the oldest completed daily chunk is dropped, even if it is inside the retention window. Empty disables the cap. Restart/redeploy DB Sync after changing it. |
-| `TELEMETRY_COMPRESS_AFTER_HOURS` | `24` | Age in hours (`24–8760`) after which TimescaleDB compresses completed `telemetry` chunks by `reading_id`. Raise this if monitors routinely replay outages longer than a day. Restart/redeploy DB Sync after changing it. |
+| `ABERRATION_ROLE` | `all` | Default role(s) for `aberration-core` when `--role` is omitted (`all`, `api`, `control`, `ingest`, `migrate`, or comma-separated server roles such as `control,ingest`) |
+| `TELEMETRY_RETENTION_DAYS` | `14` | Retention for telemetry, monitoring evidence and anomalies; integer `1–365`. `aberration-core` reconciles existing policies during schema bootstrap; restart/redeploy `core` after changing this value. |
+| `TELEMETRY_STORAGE_CAP_GB` | empty | Optional storage ceiling for telemetry and monitoring evidence, `0.1–100000` GB (decimal). Every 15 minutes, while over the cap, the oldest completed daily chunk is dropped, even if it is inside the retention window. Empty disables the cap. Restart/redeploy `core` after changing it. |
+| `TELEMETRY_COMPRESS_AFTER_HOURS` | `24` | Age in hours (`24–8760`) after which TimescaleDB compresses completed `telemetry` chunks by `reading_id`. Raise this if monitors routinely replay outages longer than a day. Restart/redeploy `core` after changing it. |
 | `DOJO_BENCHMARK_MIRROR` | empty | Optional base URL the API gateway downloads Dojo benchmark files from, instead of each collection's pinned mirror. Every file is still checked against the SHA-256 the catalogue records, so a mirror must serve identical files. The gateway needs outbound HTTPS to it. |
 | `LOG_LEVEL` | `INFO` | Standard log-level token |
 | `LOG_FORMAT` | `simple` | `simple` writes text lines that end with any `extra=` context as `key=value` pairs; `json` writes one object per line with that context under `extra` |

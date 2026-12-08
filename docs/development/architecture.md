@@ -15,12 +15,14 @@ Visual monitor designs, numerical compilation, activation claims and recovery
 contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 
 - `frontend` (React): user-facing UI.
-- `api-gateway` (FastAPI): the one API under `/v1`; it serves every request in
-  process, with the domain services and the database.
-- `tactic-middleware`: the background worker. It records sources, runs pipeline
-  activations and keeps RADAR workloads in step; it serves only `/health` and `/ready`.
-- `db-sync`: schema initialization and readiness API.
-- `mqtt-radar`: anomaly workload image; TACTIC launches one workload per monitor.
+- `core` (`aberration-core`, FastAPI): the consolidated backend runtime with
+  composable `--role all | api | control | ingest | migrate` modes. By default
+  (`--role all`), it bootstraps the schema on startup, serves the HTTP/MCP API
+  under `/v1`, runs direct telemetry collection, runs pipeline activations, and
+  keeps RADAR workloads in step. Worker-only roles (`control`, `ingest`) serve
+  only `/health`, `/ready`, and `/ready/schema`.
+- `mqtt-radar`: anomaly workload image; the RADAR pool leases monitor rows from
+  the database and runs each as a child process.
 - `dojo-worker`: replays Dojo runs from the RADAR image; each replica runs one
   run at a time.
 - `forecast`: pretrained forecasting models for forecaster steps; RADAR and Dojo
@@ -34,10 +36,8 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 
 | Service | Owns | Reads from | Writes to | Critical dependencies |
 | --- | --- | --- | --- | --- |
-| Frontend | User workflows and UI state | API Gateway `/v1` | Browser state | API Gateway, reached through `/api` on the frontend's own origin |
-| API Gateway | The route contract, membership, catalogue, monitors, live views and broker checks | Database, brokers, model catalogue | Database, monitor stops and removals | Database |
-| TACTIC worker | Direct source collection, sampling, atomic telemetry persistence, pipeline activations and RADAR reconciliation | Database, external MQTT brokers and HTTP sources | Database (`telemetry`, `collection_state`, RADAR workload rows) | Database |
-| DB Sync | Schema bootstrap and readiness | Database | Database schema | Database availability |
+| Frontend | User workflows and UI state | Core API `/v1` | Browser state | `core`, reached through `/api` on the frontend's own origin |
+| Core (`aberration-core`) | Schema bootstrap, HTTP/MCP route contract, membership, catalogue, live views, direct source collection, pipeline activations and RADAR reconciliation | Database, external MQTT brokers, HTTP sources, model catalogue | Database schema, `telemetry`, `collection_state`, RADAR workload rows | Database |
 | MQTT RADAR | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
 | Dojo worker | Offline replay of queued Dojo runs | Dojo datasets and run configuration | Run status, progress and results | Database |
 | TimescaleDB | Relational and time-series persistence | Write-capable services | Query results | Storage and schema readiness |
@@ -108,24 +108,20 @@ completed monitor stops remain durable.
 Local Compose starts everything with one command; its `depends_on` health
 conditions form one chain:
 
-- `timescaledb` → `db-sync` (`/ready/schema`) → `api-gateway` (`/health`) →
-  `frontend`, with `tactic-middleware` (`/ready` once its background services
-  and direct collector have started) beside the API.
+- `timescaledb` → `core` (`/ready` once schema bootstrap, control loops, direct
+  collector, and API have started) → `frontend`, `mqtt-radar`, and `dojo-worker`.
 
 Production Swarm has no start order; the release gates on
 `infra/scripts/check_application.py` instead.
 
-API liveness says nothing about the database; TACTIC readiness says its background services and collector started.
+Core `/health` reports liveness; `/ready/schema` reports schema bootstrap completion; `/ready` reports full role startup readiness.
 
 ## Service-to-service HTTP contracts
 
 | Caller | Callee | Critical paths | Purpose |
 | --- | --- | --- | --- |
-| Frontend | API Gateway | `/v1/auth/*`, `/v1/catalogue*`, `/v1/devices*`, `/v1/readings/*`, `/v1/monitors/*`, `/v1/pipelines/*`, `/v1/pipeline-*`, `/v1/detectors`, `/v1/evidence*`, `/v1/alarms*` | Primary user contract |
-| API Gateway (startup) | DB Sync | `/health` | Waits for the schema service before serving |
-| Health tooling | API Gateway | `/health` | Gateway liveness |
-| Health tooling | TACTIC | `/health`, `/ready` | Orchestration, direct collection and registry readiness |
-| Internal checks | DB Sync | `/health`, `/ready/schema` | Schema readiness |
+| Frontend | Core API | `/v1/auth/*`, `/v1/catalogue*`, `/v1/devices*`, `/v1/readings/*`, `/v1/monitors/*`, `/v1/pipelines/*`, `/v1/pipeline-*`, `/v1/detectors`, `/v1/evidence*`, `/v1/alarms*` | Primary user contract |
+| Health tooling | Core | `/health`, `/ready`, `/ready/schema` | Process liveness, schema readiness, and full role readiness |
 | Release gate | Every service | `infra/scripts/check_application.py` | Production readiness after deployment |
 
 The frontend's types of what the API reads and answers come from the API's own

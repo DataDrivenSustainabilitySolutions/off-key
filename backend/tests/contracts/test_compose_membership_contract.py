@@ -18,7 +18,7 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
     source = ROOT / "docker-compose.yml"
     fixture = {
         "TACTIC_RADAR_DEFAULT_MQTT_USERNAME": "fixture-managed-radar",
-        "SYNC_API_PORT": "9009",
+        "TELEMETRY_RETENTION_DAYS": "30",
     }
     env_file = tmp_path / ".env"
     env_file.write_text(
@@ -56,21 +56,19 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
             name
             for name, service in services.items()
             if key in service.get("environment", {})
-        } >= {"api-gateway", "tactic-middleware"}
+        } >= {"core"}
     for key in ("JWT_SECRET", "EMAIL_PASSWORD"):
         assert {
             name
             for name, service in services.items()
             if key in service.get("environment", {})
-        } == {"api-gateway", "tactic-middleware"}
+        } == {"core"}
     assert all(
         key in {"API_PROXY_TARGET", "API_UPSTREAM"}
         for key in services["frontend"]["environment"]
     )
     expected = {
-        "api-gateway": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME",),
-        "db-sync": ("SYNC_API_PORT",),
-        "tactic-middleware": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME",),
+        "core": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME", "TELEMETRY_RETENTION_DAYS"),
     }
     for service, keys in expected.items():
         for key in keys:

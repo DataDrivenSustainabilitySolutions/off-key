@@ -211,13 +211,13 @@ Choose other `DEMO_FRONTEND_PORT` / `DEMO_MAIL_PORT` values if needed.
 
 ```sh
 docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml up -d --build
-docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec tactic-middleware /app/bin/python -m off_key_tactic_middleware.bootstrap_admin --send-email
+docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec core /app/bin/python -m aberration_core.bootstrap_admin --send-email
 ```
 
 Open the invitation in Mailpit, accept it on the local demo, then initialize:
 
 ```sh
-docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec tactic-middleware /app/bin/python -m off_key_tactic_middleware.bootstrap_demo
+docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec core /app/bin/python -m aberration_core.bootstrap_demo
 ```
 
 The demo uses project-scoped volumes and networks. RADAR workloads use persistent

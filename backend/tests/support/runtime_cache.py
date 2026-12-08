@@ -12,7 +12,6 @@ from off_key_core.config.logging import get_logging_settings
 from off_key_core.config.runtime import get_runtime_settings
 from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.base import reset_db_runtime_caches
-from off_key_db_sync.config.config import get_sync_settings
 from off_key_domain.config.config import clear_tactic_settings_caches
 from off_key_domain.config.system_live import get_system_live_settings
 from off_key_mqtt_radar.config.config import use_radar_config
@@ -28,7 +27,6 @@ SETTINGS_GETTERS = (
     get_runtime_settings,
     get_telemetry_settings,
     get_system_live_settings,
-    get_sync_settings,
 )
 
 

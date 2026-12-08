@@ -28,10 +28,8 @@ from pathlib import Path
 PACKAGES = (
     "off-key-frontend",
     "off-key-docs",
-    "off-key-api-gateway",
-    "off-key-tactic-middleware",
+    "off-key-core",
     "off-key-mqtt-radar",
-    "off-key-db-sync",
     "off-key-forecast",
 )
 RELEASE = (

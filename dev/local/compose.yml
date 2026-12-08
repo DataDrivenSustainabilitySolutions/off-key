@@ -24,13 +24,12 @@ services:
       args:
         VITE_LOCAL_ADMIN_EMAIL: "${SUPERUSER_MAIL:-admin@example.com}"
     environment: !override
-      API_UPSTREAM: api-gateway:8000
+      API_UPSTREAM: core:8000
     ports:
       - "127.0.0.1:${LOCAL_FRONTEND_PORT:-5174}:5173"
 
-  api-gateway:
-    # Live views and broker checks run in the API; it reads the worker's settings.
-    environment: &local-domain-env
+  core:
+    environment:
       # Monitors keep running across a restart of the local stack.
       TACTIC_RADAR_WORKLOAD_LIFECYCLE: persistent
       SYSTEM_LIVE_ENABLED: "${SYSTEM_LIVE_ENABLED:-true}"
@@ -38,11 +37,6 @@ services:
       SYSTEM_HTTP_ALLOWED_ORIGINS: '${SYSTEM_HTTP_ALLOWED_ORIGINS:-["http://fixture-api:8080"]}'
     ports:
       - "127.0.0.1:${LOCAL_API_PORT:-8002}:8000"
-
-  tactic-middleware:
-    environment: *local-domain-env
-    ports:
-      - "127.0.0.1:${LOCAL_TACTIC_PORT:-8003}:8000"
 
   timescaledb:
     ports:
@@ -80,8 +74,8 @@ services:
     <<: *broker-fixture-broker
 
   fixture-api:
-    # A small HTTP API to poll; the TACTIC image supplies its Python.
-    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
+    # A small HTTP API to poll; the core image supplies its Python.
+    image: "${CORE_IMAGE:-off-key-core:latest}"
     command: ["/app/bin/python", "/opt/api_fixture.py", "--serve"]
     volumes:
       - ./dev/local/api_fixture.py:/opt/api_fixture.py:ro
@@ -104,10 +98,10 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-tactic-middleware
-        SERVICE_ROOT: services/middleware/tactic
-    # The TACTIC image supplies Python and Paho for the fixture publisher.
-    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
+        SERVICE_NAME: aberration-core
+        SERVICE_ROOT: services/core
+    # The core image supplies Python and Paho for the fixture publisher.
+    image: "${CORE_IMAGE:-off-key-core:latest}"
     command: ["/app/bin/python", "/opt/broker_fixture.py", "--publish"]
     volumes:
       - ./dev/local/broker_fixture.py:/opt/broker_fixture.py:ro

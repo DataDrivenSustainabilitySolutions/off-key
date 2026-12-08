@@ -72,7 +72,7 @@ uv run --project backend python -m pytest -q
 
 | Concern                  | Host runtime            | Container runtime                          |
 | ------------------------ | ----------------------- | ------------------------------------------ |
-| Gateway URL for frontend | `http://localhost:8000` | `http://api-gateway:8000`                  |
+| Gateway URL for frontend | `http://localhost:8000` | `http://core:8000`                         |
 | Database host            | Host-mapped address     | Compose service name such as `timescaledb` |
 | Log access               | Process standard output | `docker compose logs -f <service>`         |
 | Networking               | Published ports         | Compose service DNS                        |
@@ -81,10 +81,10 @@ If requests fail after switching modes, check `API_PROXY_TARGET` (the Vite dev p
 
 ## Debug patterns
 
-Follow the main backend services:
+Follow the main backend service:
 
 ```bash
-docker compose logs -f api-gateway tactic-middleware db-sync
+docker compose logs -f core
 ```
 
 Run a focused backend test from the root:
@@ -112,8 +112,8 @@ npm --prefix frontend run build
 | Symptom                                     | Likely cause                                             | First action                                        |
 | ------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------- |
 | Frontend cannot call the API in host mode   | `API_PROXY_TARGET` still uses container DNS              | Set it to `http://localhost:8000`                   |
-| Gateway restarts during boot                | Database schema is not ready                             | Wait, then inspect `db-sync` and gateway logs       |
-| Monitors stay pending or fail to start | TACTIC is not ready, or no `mqtt-radar` pool replica runs the pinned image or has room | Check <http://localhost:8001/ready>, TACTIC and `mqtt-radar` logs |
+| Core restarts during boot                   | Database schema is not ready                             | Wait, then inspect `core` and `timescaledb` logs    |
+| Monitors stay pending or fail to start | Core is not ready, or no `mqtt-radar` pool replica runs the pinned image or has room | Check <http://localhost:8000/ready>, `core` and `mqtt-radar` logs |
 | Pre-commit fails unexpectedly               | Dependencies differ from the lockfiles                   | Re-run the frozen dependency installs               |
 
 ## Related pages

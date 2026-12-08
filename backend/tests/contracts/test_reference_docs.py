@@ -5,6 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from aberration_core.roles import Role, build_role_app
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from off_key_api_gateway.api.v1.routes import router
@@ -15,7 +16,6 @@ from off_key_core.schemas.pipelines import (
     PipelineCreate,
     PipelineDesignFile,
 )
-from off_key_tactic_middleware.main import create_app
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 REFERENCE = REPOSITORY / "docs/reference"
@@ -87,7 +87,7 @@ def gateway_routes() -> set[tuple[str, str]]:
 
 def documented_gateway_routes() -> tuple[set[tuple[str, str]], set[str]]:
     text = page("backend-api.md")
-    section = text.split("## Gateway API", 1)[1].split("## TACTIC worker", 1)[0]
+    section = text.split("## Gateway API", 1)[1].split("## Core worker probes", 1)[0]
     rows = {
         (method, normalise(path))
         for method, path in re.findall(
@@ -118,16 +118,23 @@ def test_api_page_documents_every_gateway_route_and_no_other():
 
 
 def test_api_page_documents_the_workers_probes_and_no_other():
+    worker = build_role_app(
+        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
+    )
     routes = {
         (method, route.path)
-        for route in create_app().routes
+        for route in worker.routes
         if isinstance(route, APIRoute)
         for method in route.methods
     }
-    section = page("backend-api.md").split("## TACTIC worker", 1)[1]
+    section = page("backend-api.md").split("## Core worker probes", 1)[1]
     section = section.split("## Error model", 1)[0]
     rows = re.findall(r"^\| `([A-Z]+)` \| `(/[^`]*)` \|", section, re.M)
-    assert sorted(rows) == sorted(routes) == [("GET", "/health"), ("GET", "/ready")]
+    assert (
+        sorted(rows)
+        == sorted(routes)
+        == [("GET", "/health"), ("GET", "/ready"), ("GET", "/ready/schema")]
+    )
 
 
 def test_design_file_page_shows_a_design_that_runs_and_publishes_its_schema():

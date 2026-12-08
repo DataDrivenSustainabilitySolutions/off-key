@@ -38,8 +38,8 @@ step passed (convergence, readiness, restarted monitors and public routes), comp
 that release's operation through trusted SSH instead:
 
 1. Set `AUTO_DEPLOY_ENABLED=false`.
-2. On the node running the stack's TACTIC task, run
-   `docker exec <container> /app/bin/python -m off_key_tactic_middleware.deployment status <SHA>`.
+2. On the node running the stack's `core` task, run
+   `docker exec <container> /app/bin/python -m aberration_core.deployment status <SHA>`.
    It must report that SHA in phase `restarted`.
 3. Run the same command with `finish`. It verifies every restarted monitor again,
    then opens catalog and monitor changes.
@@ -55,8 +55,8 @@ neither a retry nor `finish` can succeed, abandon its operation instead of leavi
 catalog and monitor changes blocked:
 
 1. Set `AUTO_DEPLOY_ENABLED=false`.
-2. On the node running the stack's TACTIC task, run
-   `docker exec <container> /app/bin/python -m off_key_tactic_middleware.deployment abort <SHA>`.
+2. On the node running the stack's `core` task, run
+   `docker exec <container> /app/bin/python -m aberration_core.deployment abort <SHA>`.
    Monitors the release restarted keep running as they are; the output lists them
    under `restarted`. Monitors it stopped but did not restart stay stopped and are
    listed under `not_restarted`; start them again from the workbench.

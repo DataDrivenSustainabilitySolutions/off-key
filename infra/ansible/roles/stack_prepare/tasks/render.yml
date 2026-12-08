@@ -42,9 +42,9 @@
   assert:
     that:
       - release.application_revision is match('^[0-9a-f]{40}$')
-      - release.images.keys() | sort == ['alloy', 'api', 'cloudflared', 'db_sync', 'demo_broker', 'docs', 'forecast', 'frontend', 'gost', 'grafana', 'landing', 'loki', 'mqtt_radar', 'oauth2', 'postgres', 'socket_proxy', 'tailscale', 'tactic', 'traefik'] | sort
+      - release.images.keys() | sort == ['alloy', 'cloudflared', 'core', 'demo_broker', 'docs', 'forecast', 'frontend', 'gost', 'grafana', 'landing', 'loki', 'mqtt_radar', 'oauth2', 'postgres', 'socket_proxy', 'tailscale', 'traefik'] | sort
       - release.images.values() | reject('match', '^.+@sha256:[0-9a-f]{64}$') | list | length == 0
-      - '[api_image, frontend_image, tactic_image, mqtt_radar_image, db_sync_image, forecast_image] | difference(release.images.values()) | length == 0'
+      - '[core_image, frontend_image, mqtt_radar_image, forecast_image] | difference(release.images.values()) | length == 0'
     fail_msg: The resolved production release must contain the complete set of immutable image references.
 
 - name: Require the existing Cloudflare Tunnel token in production (vault cloudflare_tunnel_token)

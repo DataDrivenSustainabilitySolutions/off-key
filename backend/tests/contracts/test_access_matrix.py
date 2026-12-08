@@ -14,13 +14,13 @@ for every key and "start" for a key that may start monitoring services.
 from collections import defaultdict
 
 import pytest
+from aberration_core.roles import Role, build_role_app
 from fastapi.routing import iter_route_contexts
 from off_key_api_gateway.api import access
 from off_key_api_gateway.app import build_app
 from off_key_api_gateway.settings import AppSettings
 from off_key_core.auth.agents import AGENT_ACCESS
 from off_key_core.auth.permissions import Permission
-from off_key_tactic_middleware.main import create_app
 
 GATEWAY_ACCESS = {
     "public": {
@@ -365,9 +365,12 @@ def _open_to_keys(app, auth):
 
 
 def test_the_worker_serves_its_probes_and_nothing_else():
-    """Every call from outside reaches the API; the worker only reports health."""
-    found = {route for route, _, _ in _routes(create_app())}
-    assert found == {"GET /health", "GET /ready"}
+    """Every external call reaches the API; worker-only roles serve only probes."""
+    worker = build_role_app(
+        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
+    )
+    found = {route for route, _, _ in _routes(worker)}
+    assert found == {"GET /health", "GET /ready", "GET /ready/schema"}
 
 
 def test_gateway_routes_match_the_access_table():

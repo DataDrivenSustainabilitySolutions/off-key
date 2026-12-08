@@ -50,10 +50,8 @@ typing = [
 members = [
     "libs/*",
     "services/core",
-    "services/db/*",
     "services/forecast/*",
     "services/mqtt/*",
-    "services/middleware/*"
 ]
 
 [project.urls]
@@ -135,8 +133,6 @@ include = [
     "libs/domain/src",
     "libs/gateway/src",
     "services/core/src",
-    "services/db/sync/src",
-    "services/middleware/tactic/src",
     "services/mqtt/radar/src",
 ]
 # The two remaining detection engines give way to one graph executor, typed from the start.

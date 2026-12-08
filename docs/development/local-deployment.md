@@ -294,7 +294,7 @@ telling new workers where it is; `local-stop` stops it.
 
 ```sh
 make local-status
-make local-logs LOCAL_ARGS="api-gateway tactic-middleware"
+make local-logs LOCAL_ARGS="core"
 make local-up
 make local-stop
 ```

@@ -57,15 +57,11 @@ calling each other.
 ```mermaid
 flowchart TB
   browser(["Browser"]) --> frontend
-  agent(["Agent"]) --> gateway
+  agent(["Agent"]) --> core
   sources[("Your sources<br/>MQTT, HTTP")]
 
-  subgraph serve ["Serve people and agents"]
-    frontend["frontend<br/>React app"] -- "/api → /v1" --> gateway["api-gateway<br/>the one HTTP API"]
-  end
-
-  subgraph ingest ["Record telemetry"]
-    tactic["tactic-middleware<br/>background worker & direct collector"]
+  subgraph serve ["Serve, control & record"]
+    frontend["frontend<br/>React app"] -- "/api → /v1" --> core["core (aberration-core)<br/>API/MCP, schema, control & direct collector"]
   end
 
   subgraph detect ["Detect"]
@@ -77,12 +73,9 @@ flowchart TB
   end
 
   db[("timescaledb<br/>PostgreSQL + TimescaleDB")]
-  dbsync["db-sync<br/>schema"] --> db
 
-  sources -- "subscribe / poll" --> tactic
-  gateway -. "broker checks, live previews" .-> sources
-  gateway <--> db
-  tactic -- "telemetry log & state" --> db
+  sources -- "subscribe / poll / previews" --> core
+  core <--> db
   radar <--> db
   dojo <--> db
 ```
@@ -90,19 +83,18 @@ flowchart TB
 | Service | Role | Scales by |
 | --- | --- | --- |
 | `frontend` | The React web app. Calls the API through `/api` on its own origin. | One replica |
-| `api-gateway` | The only HTTP API, under `/v1`, plus an MCP server at `/v1/mcp` for agents. Checks who may do what, then runs the domain logic in process. Also checks brokers and opens short live previews. | One replica; stateless |
-| `tactic-middleware` (TACTIC) | The background worker and direct collector. Keeps subscriptions and polls to sources running, applies the collection policy, appends readings directly to the telemetry log, moves pipeline activations through their phases, and keeps monitor records in step with the RADAR pool. Serves only `/health` and `/ready`. | One replica |
+| `core` (`aberration-core`) | Modular backend runtime (`--role all \| api \| control \| ingest \| migrate`). By default (`--role all`), it bootstraps the schema on startup, serves the HTTP API under `/v1` and MCP at `/v1/mcp`, records selected MQTT/HTTP sources directly into the telemetry log, advances pipeline activations, and keeps monitor records in step with the RADAR pool. | One replica by default; split roles if needed |
 | `mqtt-radar` (RADAR pool) | Runs monitors. Each replica leases monitor rows from the database and runs each as a child process. | More replicas, more monitors |
 | `dojo-worker` | Replays queued Dojo runs, one per replica. Same image as RADAR, so offline and live results match. | More replicas, more parallel runs |
 | `forecast` | Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker. | Optional |
-| `db-sync` | Creates the schema on a fresh database and reports schema readiness. | One replica |
 | `timescaledb` | All state: configuration, telemetry, evidence, alarms, workloads, Dojo data. | One node |
 
 Two things to keep in mind:
 
-- **TACTIC and the API share code.** The API package depends on the domain
-  package and calls its domain services directly. TACTIC is "the API's
-  background half", not a service the API calls over HTTP.
+- **One modular core, strict internal layers.** `aberration-core` composes
+  `libs/gateway`, `libs/domain`, and `libs/core` in process by default, and
+  can also run individual roles (`--role api`, `--role control,ingest`, or
+  one-shot `--role migrate`) from the same image without code changes.
 - **Nothing starts containers at runtime.** A monitor is a row in
   `radar_workloads`, not a container. Adding capacity means adding RADAR
   replicas.
@@ -281,13 +273,14 @@ lint, type checks and tests enforce the boundaries.
 flowchart TB
   subgraph backend ["backend/ (Python, uv workspace)"]
     core["libs/core: off_key_core<br/>DB models, Pydantic schemas,<br/>pipeline compiler, auth, config"]
-    gw["services/api/gateway"] --> tac["services/middleware/tactic<br/>domain services"]
+    domain["libs/domain: off_key_domain<br/>domain services, collector, orchestration"] --> core
+    gw["libs/gateway: off_key_api_gateway<br/>HTTP API, MCP, auth middleware"] --> domain
     gw --> core
-    tac --> core
-    proxy["services/mqtt/proxy"] --> core
+    runtime["services/core: aberration_core<br/>CLI & --role composition"] --> gw
+    runtime --> domain
+    runtime --> core
     radar["services/mqtt/radar<br/>RADAR + Dojo worker"] --> core
     radar --> aberrant[["aberrant"]]
-    sync["services/db/sync"] --> core
     fc["services/forecast/service"]
   end
   subgraph fe ["frontend/src (React, TypeScript)"]
@@ -300,7 +293,8 @@ flowchart TB
 | Rule | Enforced by |
 | --- | --- |
 | Pipeline and Dojo schemas are defined once, as Pydantic models in `off_key_core`. Frontend types and the design-file JSON Schema are generated from them. | `make check` fails while generated files are stale. |
-| A fresh database is built from the ORM models; only existing databases run migrations. | `db-sync` and the release workflow |
+| A fresh database is built from the ORM models; only existing databases run migrations. | `aberration-core` schema bootstrap and the release workflow |
+| Backend library layers only import downward: `aberration_core → off_key_api_gateway → off_key_domain → off_key_core`. | `backend/tests/contracts/test_architecture_boundaries.py` |
 | Frontend folders may only import downward: `app → pages → features → domain → shared`. | ESLint (`frontend/eslint-layers.js`) |
 | The control plane imports no numeric library. | RADAR catalogue snapshot check |
 

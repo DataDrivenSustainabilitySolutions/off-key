@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from aberration_core import bootstrap_admin
 from fastapi import HTTPException
 from off_key_api_gateway.api.access import signed_in_member
 from off_key_core.auth.permissions import ADMIN_ROLE, MEMBER_ROLE, Permission
@@ -29,7 +30,6 @@ from off_key_domain.services.accounts.remembered_sessions import (
     RememberedSessionService,
 )
 from off_key_domain.services.accounts.users import UserService
-from off_key_tactic_middleware import bootstrap_admin
 from sqlalchemy import select
 
 from tests.support.env import set_auth_env

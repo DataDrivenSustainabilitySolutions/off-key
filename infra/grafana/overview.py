@@ -22,7 +22,7 @@ def build():
     d.document["refresh"] = "1m"
     d.note(
         "**Start with log delivery, then investigate the affected service.** "
-        "MQTT sources → TACTIC ingress → MQTT proxy → TimescaleDB / accepted MQTT → RADAR. "
+        "External MQTT / HTTP sources → core (API, control, direct collector) → TimescaleDB → RADAR. "
         "Dojo replays stored datasets. Use the dashboard links above for detail.\n\n"
         "These are **log observations**, not uptime, desired replica counts, queue depth, or an SLO. "
         "A quiet service may be healthy or unavailable. No observations stays empty; zero only means "

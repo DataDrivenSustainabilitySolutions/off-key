@@ -13,6 +13,7 @@ import yaml
 from rehearsal_releases import (
     BUILDS,
     MODEL_SERVICES,
+    PACKAGE_NAMES,
 )
 from support import ROOT, load_script
 from test_platform_pins import ComposeLoader
@@ -40,7 +41,10 @@ def matrix_builds():
         elif entry["context"] == "./frontend":
             builds[entry["image_name"]] = None
         else:
-            assert args["SERVICE_NAME"] == entry["image_name"], entry
+            expected_package = PACKAGE_NAMES.get(
+                entry["image_name"], entry["image_name"]
+            )
+            assert args["SERVICE_NAME"] == expected_package, entry
             builds[entry["image_name"]] = args["SERVICE_ROOT"]
     return builds
 
@@ -53,7 +57,7 @@ def compose_builds(path):
         args = (service.get("build") or {}).get("args") or {}
         if "SERVICE_NAME" in args:
             variable, image = IMAGE_DEFAULT.match(service["image"]).groups()
-            assert image == args["SERVICE_NAME"], service
+            assert args["SERVICE_NAME"] == PACKAGE_NAMES.get(image, image), service
             builds[image] = (args["SERVICE_ROOT"], variable)
     return builds
 
@@ -101,7 +105,13 @@ class ServiceRegistryTests(unittest.TestCase):
             tomllib.loads(path.read_text())["project"]["name"]
             for path in backend.glob("libs/*/pyproject.toml")
         }
-        for path in backend.glob("services/*/*/pyproject.toml"):
+        service_manifests = sorted(
+            path
+            for path in (backend / "services").rglob("pyproject.toml")
+            if ".venv" not in path.parts
+        )
+        self.assertTrue(service_manifests)
+        for path in service_manifests:
             sources = tomllib.loads(path.read_text()).get("tool", {})
             workspace = {
                 name

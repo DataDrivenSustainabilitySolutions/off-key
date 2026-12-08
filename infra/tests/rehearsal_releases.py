@@ -18,7 +18,6 @@ REGISTRY = "offkey-smoke-registry"
 BUILDS = {
     "api": ("off-key-api-gateway", "services/api/gateway"),
     "tactic": ("off-key-tactic-middleware", "services/middleware/tactic"),
-    "mqtt_proxy": ("off-key-mqtt-proxy", "services/mqtt/proxy"),
     "mqtt_radar": ("off-key-mqtt-radar", "services/mqtt/radar"),
     "db_sync": ("off-key-db-sync", "services/db/sync"),
     "forecast": ("off-key-forecast", "services/forecast/service"),
@@ -28,7 +27,6 @@ BUILDS = {
 MODEL_SERVICES = {
     "api": "api",
     "tactic": "tactic",
-    "mqtt_proxy": "mqtt-proxy",
     "mqtt_radar": "mqtt-radar",
     "db_sync": "db-sync",
     "forecast": "forecast",

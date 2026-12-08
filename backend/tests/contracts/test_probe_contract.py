@@ -13,8 +13,6 @@ from off_key_forecast.api import create_app as create_forecast_app
 from off_key_forecast.config.config import ForecastSettings
 from off_key_forecast.providers import naive_providers
 from off_key_forecast.registry import ModelRegistry
-from off_key_mqtt_proxy.config.config import MQTTSettings
-from off_key_mqtt_proxy.health_api import ProxyHealthApp
 from off_key_tactic_middleware.main import create_app
 from pydantic import SecretStr
 
@@ -32,8 +30,7 @@ URL = re.compile(r"https?://[^'\"\s]+")
 # Compose service and deploy-gate host for each probed application.
 SERVICES = {
     "api-gateway": "api",
-    "tactic-middleware": "tactic",
-    "mqtt-proxy": "localhost",
+    "tactic-middleware": "localhost",
     "db-sync": "db-sync",
     "forecast": "forecast",
 }
@@ -46,7 +43,6 @@ LIVENESS_ONLY = {"api-gateway", "forecast"}
 SWARM_SERVICES = {
     "api": "api-gateway",
     "tactic": "tactic-middleware",
-    "mqtt-proxy": "mqtt-proxy",
     "db-sync": "db-sync",
     "forecast": "forecast",
 }
@@ -121,9 +117,6 @@ def test_production_liveness_probes_use_each_service_port():
     assert ports["api-gateway"] == 8000  # The gateway command binds 8000.
     assert ports["tactic-middleware"] == int(variables["tactic_port"])
     assert (
-        ports["mqtt-proxy"] == MQTTSettings.model_fields["MQTT_HEALTH_API_PORT"].default
-    )
-    assert (
         ports["forecast"] == ForecastSettings.model_fields["FORECAST_API_PORT"].default
     )
 
@@ -147,14 +140,10 @@ def applications(monkeypatch, tmp_path):
     reset_runtime_caches_for_tests()
     from off_key_api_gateway.main import app as gateway
 
-    proxy = SimpleNamespace(
-        is_running=True, get_readiness_status=lambda: {"ready": proxy.ready}
-    )
     tactic = create_app()
     readiness = {
         "api-gateway": lambda ready: None,
         "tactic-middleware": lambda ready: setattr(tactic.state, "ready", ready),
-        "mqtt-proxy": lambda ready: setattr(proxy, "ready", ready),
         "db-sync": lambda ready: db_sync_api.set_sync_service(
             SimpleNamespace(schema_ready=ready)
         ),
@@ -168,7 +157,6 @@ def applications(monkeypatch, tmp_path):
         {
             "api-gateway": gateway,
             "tactic-middleware": tactic,
-            "mqtt-proxy": ProxyHealthApp(proxy),
             "db-sync": db_sync_api.app,
             "forecast": forecast,
         },

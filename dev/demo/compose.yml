@@ -30,14 +30,14 @@ services:
     networks: [app-network]
     restart: unless-stopped
   demo-relay:
-    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
+    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
     build:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        SERVICE_NAME: off-key-mqtt-proxy
-        SERVICE_ROOT: services/mqtt/proxy
-    command: [/app/bin/python, -m, off_key_mqtt_proxy.demo.relay]
+        SERVICE_NAME: off-key-tactic-middleware
+        SERVICE_ROOT: services/middleware/tactic
+    command: [/app/bin/python, -m, off_key_domain.demo.relay]
     environment:
       DEMO_FEEDS_JSON: "${DEMO_FEEDS_JSON:-}"
     networks: [app-network]

@@ -103,7 +103,7 @@ function CollectionMeasurements({ snapshot, now, stale }: {
           {data && (
             <p>
               Rates cover the last {data.window_seconds.toLocaleString(LOCALE)} seconds.
-              Incoming counts selected MQTT subscriptions. Accepted includes state and
+              Incoming counts selected source readings. Accepted includes state and
               retained snapshots. Numeric history uses fresh messages. Samples wait for the next interval.
             </p>
           )}

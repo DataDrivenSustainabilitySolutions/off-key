@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import yaml
-from persistence_fixture import DOCKER, EMQX_DOCKER
+from persistence_fixture import DOCKER
 from support import ROOT, ansible, run
 
 
@@ -508,78 +508,6 @@ class PersistenceTests(unittest.TestCase):
                         any("pg_restore" in command for command in commands)
                     )
 
-    def test_emqx_requires_a_successful_fresh_export_even_without_a_volume(self):
-        for mode in ("fresh", "stale", "unready"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                fixture = EMQX_DOCKER
-                (root / "docker").write_text(f"#!{sys.executable}\n" + fixture)
-                (root / "docker").chmod(0o755)
-                (root / "state.json").write_text(
-                    json.dumps(
-                        {
-                            "replicas": {"off-key_emqx-main": 1},
-                            "deployed": False,
-                        }
-                    )
-                )
-                playbook = root / "backup.yml"
-                playbook.write_text(
-                    yaml.safe_dump(
-                        [
-                            {
-                                "hosts": "localhost",
-                                "gather_facts": False,
-                                "tasks": [
-                                    {
-                                        "include_role": {
-                                            "name": "persistence_switch",
-                                            "tasks_from": "backup_emqx",
-                                        }
-                                    }
-                                ],
-                            }
-                        ]
-                    )
-                )
-                variables = {
-                    "ansible_connection": "local",
-                    "ansible_become": False,
-                    "ansible_python_interpreter": sys.executable,
-                    "persistence_switch_confirm": True,
-                    "stack_name": "off-key",
-                    "stack_dir": str(root / "stack"),
-                    "persistence_run_ts": "fixture",
-                    "persistence_backup_dir": str(root / "backups"),
-                }
-                env = os.environ | {
-                    "PATH": str(root) + os.pathsep + os.environ["PATH"],
-                    "DOCKER_FIXTURE": str(root),
-                    "EXPORT_MODE": mode,
-                    "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
-                }
-                result = ansible(
-                    "playbook",
-                    "-i",
-                    "localhost,",
-                    str(playbook),
-                    "-e",
-                    json.dumps(variables),
-                    env=env,
-                    check=False,
-                )
-                archive = root / "backups/emqx/fixture/emqx-export-fresh.tar.gz"
-                if mode == "fresh":
-                    self.assertEqual(
-                        result.returncode, 0, result.stdout + result.stderr
-                    )
-                    self.assertTrue(archive.exists())
-                else:
-                    self.assertNotEqual(
-                        result.returncode, 0, result.stdout + result.stderr
-                    )
-                    self.assertFalse(list((root / "backups").glob("**/*.tar.gz")))
-
     def test_public_restore_initialises_defaults_and_validates_before_stopping_services(
         self,
     ):
@@ -663,7 +591,11 @@ class PersistenceTests(unittest.TestCase):
                 str(playbook),
                 "-e",
                 json.dumps(
-                    variables | {"restore_from": timestamp, "restore_services": "emqx"}
+                    variables
+                    | {
+                        "restore_from": "20200101T000000Z",
+                        "restore_services": "postgres",
+                    }
                 ),
                 env=env,
                 check=False,
@@ -870,16 +802,15 @@ class PersistenceTests(unittest.TestCase):
                 any(command[:2] == ["stack", "deploy"] for command in commands)
             )
 
-    def test_interrupted_multi_service_cutover_requires_whole_original_backup(self):
+    def test_interrupted_cutover_requires_the_original_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "stack").mkdir()
-            (root / "docker").write_text(f"#!{sys.executable}\n" + EMQX_DOCKER)
+            (root / "docker").write_text(f"#!{sys.executable}\n" + DOCKER)
             (root / "docker").chmod(0o755)
             initial = {
                 "replicas": {
                     "off-key_postgres": 1,
-                    "off-key_emqx-main": 1,
                     "off-key_api": 1,
                     "radar-runtime": 2,
                 },
@@ -910,13 +841,11 @@ class PersistenceTests(unittest.TestCase):
                 "postgres_user": "fixture",
                 "stack_dir": str(root / "stack"),
                 "persist_postgres": True,
-                "persist_emqx_data": True,
                 "persistence_backup_dir": str(root / "backups"),
             }
             env = os.environ | {
                 "PATH": str(root) + os.pathsep + os.environ["PATH"],
                 "DOCKER_FIXTURE": str(root),
-                "EXPORT_MODE": "fresh",
                 "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
             }
             cutover = root / "cutover.yml"
@@ -952,8 +881,8 @@ class PersistenceTests(unittest.TestCase):
             pending = root / "stack/recovery-pending.json"
             original_plan = pending.read_text()
             plan = json.loads(original_plan)
-            self.assertEqual(plan["services"], ["emqx", "postgres"])
-            self.assertEqual(sorted(plan["backup_paths"]), ["emqx", "postgres"])
+            self.assertEqual(plan["services"], ["postgres"])
+            self.assertEqual(sorted(plan["backup_paths"]), ["postgres"])
             self.assertEqual(plan["phase"], "restore")
             mounts = {
                 "off-key_postgres": [
@@ -961,13 +890,6 @@ class PersistenceTests(unittest.TestCase):
                         "Type": "volume",
                         "Source": "off-key_postgres_data",
                         "Target": "/var/lib/postgresql/data",
-                    }
-                ],
-                "off-key_emqx-main": [
-                    {
-                        "Type": "volume",
-                        "Source": "off-key_emqx_data",
-                        "Target": "/opt/emqx/data",
                     }
                 ],
             }
@@ -997,9 +919,7 @@ class PersistenceTests(unittest.TestCase):
                 )
             }
 
-            def retry(
-                timestamp=plan["timestamp"], services="postgres,emqx", **environment
-            ):
+            def retry(timestamp=plan["timestamp"], services="postgres", **environment):
                 return ansible(
                     "playbook",
                     "-i",
@@ -1014,18 +934,14 @@ class PersistenceTests(unittest.TestCase):
                     check=False,
                 )
 
-            for timestamp, services in (
-                (plan["timestamp"], "postgres"),
-                ("20260807T120000Z", "postgres,emqx"),
-            ):
-                before = (root / "commands.jsonl").read_text()
-                rejected = retry(timestamp, services)
-                self.assertNotEqual(
-                    rejected.returncode, 0, rejected.stdout + rejected.stderr
-                )
-                self.assertIn("entire service set", rejected.stdout)
-                self.assertEqual(pending.read_text(), original_plan)
-                self.assertEqual((root / "commands.jsonl").read_text(), before)
+            before = (root / "commands.jsonl").read_text()
+            rejected = retry("20260807T120000Z", "postgres")
+            self.assertNotEqual(
+                rejected.returncode, 0, rejected.stdout + rejected.stderr
+            )
+            self.assertIn("entire service set", rejected.stdout)
+            self.assertEqual(pending.read_text(), original_plan)
+            self.assertEqual((root / "commands.jsonl").read_text(), before)
             replacement["replicas"].update({"off-key_api": 1, "radar-new": 1})
             (root / "state.json").write_text(json.dumps(replacement))
             commands = root / "commands.jsonl"
@@ -1065,94 +981,5 @@ class PersistenceTests(unittest.TestCase):
                 completed.returncode, 0, completed.stdout + completed.stderr
             )
             final = json.loads((root / "state.json").read_text())
-            self.assertTrue(final["emqx_restored"])
             self.assertEqual(final["replicas"], initial["replicas"] | {"radar-new": 0})
             self.assertFalse(pending.exists())
-
-    def test_log_only_cutover_preserves_ephemeral_emqx_data(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            fixture = EMQX_DOCKER.replace(
-                "off-key_postgres\\noff-key_api", "off-key_emqx-main\\noff-key_api"
-            ).replace("name == 'off-key_postgres'", "name == 'off-key_emqx-main'")
-            fixture = fixture.replace(
-                "/var/lib/postgresql/data", "/opt/emqx/log"
-            ).replace("off-key_postgres_data", "off-key_emqx_log")
-            (root / "docker").write_text(f"#!{sys.executable}\n" + fixture)
-            (root / "docker").chmod(0o755)
-            initial = {
-                "replicas": {
-                    "off-key_emqx-main": 1,
-                    "off-key_api": 1,
-                    "radar-runtime": 2,
-                },
-                "deployed": False,
-            }
-            (root / "state.json").write_text(json.dumps(initial))
-            replacement = {
-                "replicas": {
-                    "off-key_emqx-main": 1,
-                    "off-key_api": 0,
-                    "radar-runtime": 0,
-                },
-                "deployed": True,
-            }
-            playbook = root / "cutover.yml"
-            playbook.write_text(
-                yaml.safe_dump(
-                    [
-                        {
-                            "hosts": "localhost",
-                            "gather_facts": False,
-                            "tasks": [
-                                {"include_role": {"name": "persistence_switch"}},
-                                {
-                                    "copy": {
-                                        "dest": str(root / "state.json"),
-                                        "content": json.dumps(replacement),
-                                    }
-                                },
-                                {
-                                    "include_role": {
-                                        "name": "persistence_switch",
-                                        "tasks_from": "restore",
-                                    }
-                                },
-                            ],
-                        }
-                    ]
-                )
-            )
-            variables = {
-                "ansible_connection": "local",
-                "ansible_become": False,
-                "ansible_python_interpreter": sys.executable,
-                "persistence_switch_confirm": True,
-                "stack_name": "off-key",
-                "stack_dir": str(root / "stack"),
-                "persist_emqx_log": True,
-                "persistence_backup_dir": str(root / "backups"),
-            }
-            env = os.environ | {
-                "PATH": str(root) + os.pathsep + os.environ["PATH"],
-                "DOCKER_FIXTURE": str(root),
-                "EXPORT_MODE": "fresh",
-                "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
-            }
-            result = ansible(
-                "playbook",
-                "-i",
-                "localhost,",
-                str(playbook),
-                "-e",
-                json.dumps(variables),
-                env=env,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue(
-                json.loads((root / "state.json").read_text())["emqx_restored"]
-            )
-            self.assertEqual(
-                len(list((root / "backups/emqx").glob("*/emqx-export-fresh.tar.gz"))), 1
-            )

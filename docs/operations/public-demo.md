@@ -84,8 +84,8 @@ be out of service. Check
 freshness on the deployment network before launch:
 
 ```sh
-backend/.venv/bin/python -m off_key_mqtt_proxy.demo.probe --discover --seconds 20 > /tmp/demo-selection.json
-backend/.venv/bin/python -m off_key_mqtt_proxy.demo.probe --selection /tmp/demo-selection.json --seconds 20
+backend/.venv/bin/python -m off_key_domain.demo.probe --discover --seconds 20 > /tmp/demo-selection.json
+backend/.venv/bin/python -m off_key_domain.demo.probe --selection /tmp/demo-selection.json --seconds 20
 ```
 
 Discovery subscribes briefly to the documented `weather-v2/#` and `tms-v2/#`
@@ -104,7 +104,7 @@ When changing an asset after launch, update the relay selection and import an
 updated catalogue through normal administration. Generate it with:
 
 ```sh
-backend/.venv/bin/python -m off_key_mqtt_proxy.demo.relay --selection /tmp/demo-selection.json --catalogue > /tmp/demo-catalogue.json
+backend/.venv/bin/python -m off_key_domain.demo.relay --selection /tmp/demo-selection.json --catalogue > /tmp/demo-catalogue.json
 ```
 
 Entity identifiers appear in reading IDs and topics. A different asset therefore

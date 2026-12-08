@@ -30,8 +30,6 @@ with patch.dict(sys.modules, {"check_application": load_script("check_applicatio
 
 MOUNTS = {
     "persist_postgres": ("postgres", "/var/lib/postgresql/data"),
-    "persist_emqx_data": ("emqx-main", "/opt/emqx/data"),
-    "persist_emqx_log": ("emqx-main", "/opt/emqx/log"),
 }
 
 
@@ -121,8 +119,6 @@ class DeploymentTests(unittest.TestCase):
             ("prod-moved", "prod", {"broker_route_nfs_addr": "100.100.10.99"}),
             ("prod-rotated", "prod", {"cloudflare_tunnel_token": TOKEN + "rotated"}),
             ("prod-ephemeral", "prod", all_off),
-            ("prod-mixed", "prod", all_off | {"persist_emqx_log": True}),
-            ("prod-collection-disabled", "prod", {"mqtt_telemetry_enabled": "false"}),
             (
                 "prod-ingress-disabled",
                 "prod",
@@ -147,7 +143,7 @@ class DeploymentTests(unittest.TestCase):
     def test_credentials_remain_literal_through_compose_and_swarm(self):
         result = self.results["literal-credentials"]
         services, inputs = result["swarm_config"]["services"], result["inputs"]
-        for service in ("postgres", "tactic", "db-sync", "mqtt-proxy"):
+        for service in ("postgres", "tactic", "db-sync"):
             self.assertEqual(
                 services[service]["environment"]["POSTGRES_PASSWORD"],
                 inputs["postgres_password"],
@@ -254,7 +250,7 @@ class DeploymentTests(unittest.TestCase):
             "customRequestHeaders"
         ]
         self.assertEqual(headers, {"Cookie": "", "Authorization": ""})
-        for name in ("api", "oauth2", "emqx", "traefik-dashboard", "grafana"):
+        for name in ("api", "oauth2", "traefik-dashboard", "grafana"):
             if name in routes["routers"]:
                 self.assertNotIn(
                     "public-content", routes["routers"][name].get("middlewares", [])
@@ -303,14 +299,12 @@ class DeploymentTests(unittest.TestCase):
                 "api",
                 "tactic",
                 "db-sync",
-                "mqtt-proxy",
                 "mqtt-radar",
                 "dojo-worker",
             },
             "EMAIL_PASSWORD": {"api", "tactic"},
             "OAUTH2_PROXY_CLIENT_SECRET": {"oauth2-proxy"},
             "OAUTH2_PROXY_COOKIE_SECRET": {"oauth2-proxy"},
-            "EMQX_NODE__COOKIE": {"emqx-main"},
         }
         for case, result in self.results.items():
             services = result["config"]["services"]
@@ -486,21 +480,6 @@ class DeploymentTests(unittest.TestCase):
         # say which vault variable to add or correct; values never leave the run.
         same = "same-" + "s" * 32
         for overrides, variable in (
-            ({"emqx_node_cookie": ""}, "emqx_node_cookie"),
-            ({"emqx_node_cookie": "short-cookie"}, "emqx_node_cookie"),
-            (
-                {"emqx_node_cookie": "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_HEX"},
-                "emqx_node_cookie",
-            ),
-            (
-                {"emqx_node_cookie": "cookie with spaces " + "x" * 32},
-                "emqx_node_cookie",
-            ),
-            ({"emqx_server_key": ""}, "emqx_server_key"),
-            (
-                {"mqtt_proxy_password": same, "mqtt_radar_password": same},
-                "mqtt_radar_password",
-            ),
             ({"radar_checkpoint_secret": "short-secret"}, "radar_checkpoint_secret"),
             ({"forecast_api_token": "short-token"}, "forecast_api_token"),
             (
@@ -542,13 +521,7 @@ class DeploymentTests(unittest.TestCase):
                     self.assertRegex(task["name"], rf"\b{variable}\b")
         self.assertLessEqual(
             {
-                "emqx_ca_cert",
-                "emqx_server_cert",
-                "emqx_server_key",
-                "mqtt_proxy_password",
-                "mqtt_radar_password",
                 "radar_checkpoint_secret",
-                "emqx_node_cookie",
             },
             checked,
         )
@@ -592,7 +565,6 @@ class DeploymentTests(unittest.TestCase):
         expected = {
             "prod": set(MOUNTS),
             "prod-ephemeral": set(),
-            "prod-mixed": {"persist_emqx_log"},
         }
         for name, enabled in expected.items():
             with self.subTest(case=name):
@@ -699,15 +671,6 @@ class DeploymentTests(unittest.TestCase):
             "cloudflared": {
                 "cloudflared_tunnel_token": "/run/secrets/cloudflared_tunnel_token",
             },
-            "emqx-main": {
-                "emqx_server_cert": "emqx_server_cert.pem",
-                "emqx_server_key": "emqx_server_key.pem",
-                "emqx_auth_users": "emqx_auth_users.json",
-            },
-            "mqtt-proxy": {
-                "emqx_ca_cert": "EMQX_CA_CERT",
-                "mqtt_proxy_password": "MQTT_APIKEY",
-            },
             "mqtt-radar": {
                 "radar_checkpoint_secret": "RADAR_CHECKPOINT_SECRET",
                 "forecast_api_token": "FORECAST_API_TOKEN",
@@ -715,10 +678,8 @@ class DeploymentTests(unittest.TestCase):
             "dojo-worker": {"forecast_api_token": "FORECAST_API_TOKEN"},
             "forecast": {"forecast_api_token": "FORECAST_API_TOKEN"},
         }
-        # Live views and broker checks run in the API, recording in the worker.
+        # Live views and broker checks run in the API, direct collection in the worker.
         expected["api"] = expected["tactic"] = {
-            "emqx_ca_cert": "EMQX_CA_CERT",
-            "mqtt_proxy_password": "SYSTEM_COLLECTION_MQTT_API_KEY",
             "forecast_api_token": "FORECAST_API_TOKEN",
             "system_broker_routes": "SYSTEM_BROKER_ROUTES",
         }
@@ -990,21 +951,12 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(match.group(1), "verify?token=a%2Fb&next=%2F")
         self.assertTrue(redirect["permanent"])
 
-    def test_production_mqtt_clients_use_tls_and_targeted_secrets(self):
+    def test_production_collection_and_radar_use_targeted_secrets(self):
         config = self.results["prod"]["config"]
-        proxy = config["services"]["mqtt-proxy"]
+        self.assertNotIn("emqx-main", config["services"])
+        self.assertNotIn("mqtt-proxy", config["services"])
         radar = config["services"]["mqtt-radar"]
         tactic = config["services"]["tactic"]
-        broker = config["services"]["emqx-main"]
-        self.assertEqual(proxy["environment"]["ENVIRONMENT"], "production")
-        self.assertEqual(proxy["environment"]["MQTT_BROKER_PORT"], "8883")
-        self.assertEqual(proxy["environment"]["MQTT_USE_TLS"], "true")
-        self.assertEqual(proxy["environment"]["MQTT_USE_AUTH"], "true")
-        self.assertEqual(proxy["environment"]["MQTT_USERNAME"], "offkey-proxy")
-        self.assertNotIn("MQTT_APIKEY", proxy["environment"])
-        self.assertEqual(
-            proxy["environment"]["MQTT_CA_FILE"], "/run/secrets/EMQX_CA_CERT"
-        )
         # Monitors read the stored log; the pool holds no broker login.
         self.assertFalse(
             {key for key in radar["environment"] if key.startswith("RADAR_MQTT")}
@@ -1013,47 +965,13 @@ class DeploymentTests(unittest.TestCase):
             radar["command"], ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
         )
         self.assertEqual(
-            tactic["environment"]["SYSTEM_COLLECTION_MQTT_USERNAME"], "offkey-proxy"
-        )
-        self.assertNotIn("SYSTEM_COLLECTION_MQTT_API_KEY", tactic["environment"])
-        self.assertEqual(
-            tactic["environment"]["SYSTEM_COLLECTION_MQTT_CA_FILE"],
-            "/run/secrets/EMQX_CA_CERT",
-        )
-        self.assertEqual(
-            tactic["environment"]["TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT"], "8883"
-        )
-        self.assertEqual(
-            tactic["environment"]["TACTIC_RADAR_DEFAULT_MQTT_USE_TLS"], "true"
-        )
-        self.assertEqual(
             {secret["target"] for secret in radar["secrets"]},
             {"RADAR_CHECKPOINT_SECRET", "FORECAST_API_TOKEN"},
         )
-        self.assertEqual(
-            {secret["target"] for secret in broker["secrets"]},
-            {
-                "emqx_server_cert.pem",
-                "emqx_server_key.pem",
-                "emqx_auth_users.json",
-            },
-        )
-        # Erlang distribution never falls back to the image's default cookie.
-        self.assertEqual(
-            broker["environment"]["EMQX_NODE__COOKIE"],
-            self.results["prod"]["inputs"]["emqx_node_cookie"],
-        )
-        rendered = json.dumps(config)
-        self.assertNotIn(
-            self.results["prod"]["inputs"]["mqtt_proxy_password"], rendered
-        )
-        self.assertNotIn(
-            self.results["prod"]["inputs"]["mqtt_radar_password"], rendered
-        )
-        controller = config["services"]["tactic"]
-        self.assertIn("emqx-network", controller["networks"])
-        self.assertEqual(controller["environment"]["SYSTEM_LIVE_ENABLED"], "true")
-        # Only TACTIC shares the unauthenticated SOCKS proxy's network.
+        self.assertIn("app-network", tactic["networks"])
+        self.assertEqual(tactic["environment"]["SYSTEM_LIVE_ENABLED"], "true")
+        self.assertEqual(tactic["environment"]["SYSTEM_COLLECTION_ENABLED"], "true")
+        # Only API and TACTIC share the unauthenticated SOCKS proxy's network.
         self.assertEqual(
             set(config["services"]["broker-route"]["networks"]),
             {"broker-route-network"},
@@ -1067,7 +985,6 @@ class DeploymentTests(unittest.TestCase):
             {"broker-route", "api", "tactic"},
         )
         self.assertNotIn("cap_add", config["services"]["broker-route"])
-        self.assertNotIn("MQTT_SOURCE_TOPICS", proxy["environment"])
         self.assertEqual(
             config["services"]["broker-route"]["image"],
             yaml.safe_load(
@@ -1076,6 +993,7 @@ class DeploymentTests(unittest.TestCase):
                 ).read_text()
             )["release"]["images"]["tailscale"],
         )
+        rendered = json.dumps(config)
         for value in self.results["prod"]["inputs"]["broker_route_login"].values():
             self.assertNotIn(value, rendered)
 
@@ -1084,25 +1002,18 @@ class DeploymentTests(unittest.TestCase):
             with self.subTest(environment=environment):
                 config = self.results[environment]["config"]
                 services = config["services"]
+                controller = services["tactic"]
                 self.assertEqual(
-                    services["mqtt-proxy"]["environment"]["MQTT_TELEMETRY_ENABLED"],
+                    controller["environment"]["SYSTEM_COLLECTION_ENABLED"],
                     "true",
                 )
-                controller = services["tactic"]
                 self.assertEqual(
                     {secret["target"] for secret in controller["secrets"]},
                     {
-                        "EMQX_CA_CERT",
                         # For the composer's list of forecast models.
                         "FORECAST_API_TOKEN",
                         "SYSTEM_BROKER_ROUTES",
-                        "SYSTEM_COLLECTION_MQTT_API_KEY",
                     },
-                )
-                # The collection controller needs no EMQX management API.
-                self.assertNotIn(
-                    "EMQX_API_KEY__BOOTSTRAP_FILE",
-                    services["emqx-main"].get("environment", {}),
                 )
                 rendered = json.dumps(config)
                 for value in self.results[environment]["inputs"][
@@ -1114,7 +1025,8 @@ class DeploymentTests(unittest.TestCase):
         """Every key a first-party service receives is read by code it runs."""
         backend = ROOT.parent / "backend"
         sources = {
-            # The API and TACTIC both run the domain library.
+            # The API and TACTIC both run the domain library; the deploy
+            # readiness probe runs inside the tactic container.
             "api": [
                 backend / "services/api/gateway/src",
                 backend / "libs/domain/src",
@@ -1122,15 +1034,11 @@ class DeploymentTests(unittest.TestCase):
             "tactic": [
                 backend / "services/middleware/tactic/src",
                 backend / "libs/domain/src",
+                ROOT / "scripts/check_application.py",
             ],
             "db-sync": [backend / "services/db/sync/src"],
             "dojo-worker": [backend / "services/mqtt/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],
-            # The deploy readiness probe runs inside the proxy container.
-            "mqtt-proxy": [
-                backend / "services/mqtt/proxy/src",
-                ROOT / "scripts/check_application.py",
-            ],
         }
         shared = [backend / "libs/core/src"]
 
@@ -1160,26 +1068,15 @@ class DeploymentTests(unittest.TestCase):
         }
         for url in urls.values():
             self.assertTrue(url.startswith("http://off-key_"), url)
-        swarm = result["swarm_config"]
-        configs = [config["name"] for config in swarm["configs"].values()]
-        self.assertTrue(any(name.startswith("emqx_security_cfg_") for name in configs))
 
-    def test_explicitly_disabled_collection_is_preserved(self):
-        config = self.results["prod-collection-disabled"]["config"]
-        self.assertEqual(
-            config["services"]["mqtt-proxy"]["environment"]["MQTT_TELEMETRY_ENABLED"],
-            "false",
-        )
-
-    def test_readiness_receives_the_same_collection_switch_as_the_controller(self):
+    def test_readiness_receives_the_collection_switch(self):
         for name in ("prod", "prod-ingress-disabled"):
             services = self.results[name]["swarm_config"]["services"]
             expected = "false" if name == "prod-ingress-disabled" else "true"
-            for service in ("tactic", "mqtt-proxy"):
-                self.assertEqual(
-                    services[service]["environment"]["SYSTEM_COLLECTION_ENABLED"],
-                    expected,
-                )
+            self.assertEqual(
+                services["tactic"]["environment"]["SYSTEM_COLLECTION_ENABLED"],
+                expected,
+            )
 
     def test_tactic_cannot_open_more_than_eight_database_connections(self):
         tactic = self.results["prod"]["swarm_config"]["services"]["tactic"]

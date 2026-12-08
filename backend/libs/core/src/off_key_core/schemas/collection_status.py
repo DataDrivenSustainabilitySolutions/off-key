@@ -1,8 +1,8 @@
-"""Status documents the collection workers store on the configuration row.
+"""Status documents the collector stores on the configuration row.
 
-The collector writes ``collection_status`` and TACTIC's ingress writes
-``ingress_status``; each reads the other's to sequence a catalogue revision.
-The shapes are for static typing only and are not validated at runtime.
+The direct collector writes ``collection_status`` and ``ingress_status``
+atomically in one database update. The shapes are for static typing only and
+are not validated at runtime.
 """
 
 from collections.abc import Mapping
@@ -11,7 +11,6 @@ from typing import Any, TypedDict
 COLLECTION_STARTING = "starting"
 COLLECTION_DISABLED = "disabled"
 COLLECTION_APPLYING = "applying"
-COLLECTION_PREPARED = "prepared"
 COLLECTION_APPLIED = "applied"
 COLLECTION_ERROR = "error"
 
@@ -20,7 +19,6 @@ INGRESS_APPLIED = "applied"
 
 
 class CollectionDiagnosticsState(TypedDict, total=False):
-    mqtt_connected: bool
     window_seconds: float
     rates: dict[str, float | None]
     last_received_at: str | None
@@ -59,15 +57,7 @@ class IngressWorkerState(TypedDict, total=False):
 
 
 def is_applied(state: Mapping[str, Any], revision: int) -> bool:
-    """Whether a worker has fully applied this catalogue revision."""
+    """Whether the collector has fully applied this catalogue revision."""
     return (
         state.get("revision") == revision and state.get("status") == COLLECTION_APPLIED
     )
-
-
-def is_prepared_or_applied(state: Mapping[str, Any], revision: int) -> bool:
-    """Whether the collector listens for this revision's ingress generation."""
-    return state.get("revision") == revision and state.get("status") in {
-        COLLECTION_PREPARED,
-        COLLECTION_APPLIED,
-    }

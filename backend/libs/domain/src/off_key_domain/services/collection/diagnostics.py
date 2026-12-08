@@ -38,7 +38,6 @@ class CollectionDiagnostics:
         }
         last_write = self.writer.last_successful_write_at
         return {
-            "mqtt_connected": True,
             "window_seconds": round(elapsed, 1),
             "rates": rates,
             "last_received_at": self.buffer.last_received_at.isoformat()

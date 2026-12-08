@@ -157,7 +157,7 @@ node = "worker-two" if replaced else "worker-one"
 with (root / "commands.jsonl").open("a") as log:
     log.write(json.dumps(args) + "\n")
 if args[:2] == ["service", "ps"]:
-    assert args[2] == "off-key_mqtt-proxy"
+    assert args[2] == "off-key_tactic"
     print(json.dumps({"ID": task_id, "Node": node, "CurrentState": "Running 1 minute ago"}))
     if replacement == "before_container":
         (root / "replaced").touch()
@@ -519,12 +519,12 @@ import json, sys
 args = sys.argv[1:]
 workers = {
     "radar-worker": "network-id-off-key",
-    "radar-preflight": "off-key_emqx-network",
+    "radar-preflight": "off-key_app-network",
     # Another stack's worker on the same cluster is not ours.
     "radar-other": "network-id-other-stack",
 }
 if args[:3] == ["network", "inspect", "--format"]:
-    assert args[-1] == "off-key_emqx-network", args
+    assert args[-1] == "off-key_app-network", args
     print("network-id-off-key")
 elif args[:2] == ["service", "inspect"]:
     print(json.dumps([
@@ -540,9 +540,9 @@ else:
     assert args[:4] == ["service", "ls", "--format", "{{.Name}}"], args
     assert args[5] == "label=com.docker.stack.namespace=off-key", args
     print("\n".join([
-        "off-key_postgres", "off-key_emqx-main", "off-key_cloudflared",
+        "off-key_postgres", "off-key_cloudflared",
         "off-key_traefik", "off-key_landing", "off-key_frontend", "off-key_api",
-        "off-key_tactic", "off-key_db-sync", "off-key_mqtt-proxy", "off-key_retired",
+        "off-key_tactic", "off-key_db-sync", "off-key_retired",
         "off-key_grafana", "off-key_alloy",
     ]))
 """
@@ -551,7 +551,6 @@ else:
             database = {"POSTGRES_HOST": "postgres", "POSTGRES_DB": "postgres"}
             services = {
                 "postgres": {"environment": {"POSTGRES_DB": "postgres"}},
-                "emqx-main": {"environment": {}},
                 "cloudflared": {},
                 "traefik": {},
                 "landing": {},
@@ -559,7 +558,6 @@ else:
                 "api": {"environment": {"LOG_LEVEL": "INFO"}},
                 "tactic": {"environment": database},
                 "db-sync": {"environment": database},
-                "mqtt-proxy": {"environment": database},
             }
             output = directory / "writers.json"
             playbook = directory / "writers.yml"
@@ -610,7 +608,6 @@ else:
                 sorted(json.loads(output.read_text())),
                 [
                     "off-key_db-sync",
-                    "off-key_mqtt-proxy",
                     "off-key_retired",
                     "off-key_tactic",
                     "radar-preflight",

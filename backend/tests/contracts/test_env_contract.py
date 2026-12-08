@@ -17,7 +17,6 @@ BACKEND = ROOT / "backend"
 SERVICES = {
     "api-gateway": ("services/api/gateway", "libs/domain"),
     "tactic-middleware": ("services/middleware/tactic", "libs/domain"),
-    "mqtt-proxy": ("services/mqtt/proxy",),
     "mqtt-radar": ("services/mqtt/radar",),
     "db-sync": ("services/db/sync",),
     "forecast": ("services/forecast/service",),
@@ -30,7 +29,6 @@ DOC_SOURCES = (
     ROOT / "infra/ansible",
     ROOT / "infra/stack",
     ROOT / "docker-compose.yml",
-    ROOT / "docker-compose.cluster.yml",
     ROOT / "dev/local/compose.yml",
     ROOT / ".env.example",
 )

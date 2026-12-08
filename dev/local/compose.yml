@@ -57,18 +57,6 @@ services:
       - "127.0.0.1:${LOCAL_MAILPIT_PORT:-8026}:8025"
       - "127.0.0.1:${LOCAL_SMTP_PORT:-1026}:1025"
 
-  emqx-main:
-    volumes: !override
-      # Renamed when local EMQX moved from 6.x back to 5.8: a 6.x data
-      # directory does not boot on 5.8, so the old volume is left untouched.
-      - local_emqx58_data:/opt/emqx/data
-    ports:
-      - "127.0.0.1:${LOCAL_MQTT_PORT:-1885}:1883"
-      - "127.0.0.1:${LOCAL_MQTT_WS_PORT:-8085}:8083"
-      - "127.0.0.1:${LOCAL_MQTT_WSS_PORT:-8086}:8084"
-      - "127.0.0.1:${LOCAL_MQTT_TLS_PORT:-8885}:8883"
-      - "127.0.0.1:${LOCAL_EMQX_PORT:-18084}:18083"
-
   source-broker:
     ports:
       - "127.0.0.1:${LOCAL_SOURCE_MQTT_PORT:-1886}:1883"
@@ -92,8 +80,8 @@ services:
     <<: *broker-fixture-broker
 
   fixture-api:
-    # A small HTTP API to poll; the proxy image supplies its Python.
-    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
+    # A small HTTP API to poll; the TACTIC image supplies its Python.
+    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
     command: ["/app/bin/python", "/opt/api_fixture.py", "--serve"]
     volumes:
       - ./dev/local/api_fixture.py:/opt/api_fixture.py:ro
@@ -116,10 +104,10 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-mqtt-proxy
-        SERVICE_ROOT: services/mqtt/proxy
-    # The proxy image supplies Python and Paho for the fixture publisher.
-    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
+        SERVICE_NAME: off-key-tactic-middleware
+        SERVICE_ROOT: services/middleware/tactic
+    # The TACTIC image supplies Python and Paho for the fixture publisher.
+    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
     command: ["/app/bin/python", "/opt/broker_fixture.py", "--publish"]
     volumes:
       - ./dev/local/broker_fixture.py:/opt/broker_fixture.py:ro
@@ -154,4 +142,3 @@ services:
 
 volumes:
   local_mailpit_data:
-  local_emqx58_data:

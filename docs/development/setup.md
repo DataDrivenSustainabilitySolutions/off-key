@@ -84,7 +84,7 @@ If requests fail after switching modes, check `API_PROXY_TARGET` (the Vite dev p
 Follow the main backend services:
 
 ```bash
-docker compose logs -f api-gateway tactic-middleware db-sync mqtt-proxy
+docker compose logs -f api-gateway tactic-middleware db-sync
 ```
 
 Run a focused backend test from the root:

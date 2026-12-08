@@ -117,14 +117,14 @@ With private local inventory/vault and a verified management SSH connection:
 ```sh
 make -C infra backup-stack-prod
 make -C infra backup-broker-route-prod
-make -C infra restore-stack-prod TS=<explicit-backup-timestamp> SERVICES=postgres,emqx
+make -C infra restore-stack-prod TS=<explicit-backup-timestamp> SERVICES=postgres
 ```
 
 These explicit operator tools may transfer backups to the ignored local
 `infra/stack/state/prod/` directory. They are separate from automatic releases.
 A persistence restore resumes writers only after it verifies the replacement task
 and restored state. An interrupted persistence recovery must finish before CD retries.
-Backups are staged on the database or broker node only for the transfer and removed
+Backups are staged on the database node only for the transfer and removed
 from it once the control host holds them or the restore finishes.
 
 Restoring the application database from a backup ends every session it carried:
@@ -142,7 +142,7 @@ earlier restore added that key with everything else and stopped at
 backup is complete: only the restore changed, so restore it with the current
 playbooks.
 
-Each PostgreSQL/EMQX backup publishes `manifest.json` last, after every expected
+Each PostgreSQL backup publishes `manifest.json` last, after every expected
 artifact has reached the control host. The manifest records the service, timestamp,
 exact artifact names and SHA-256 checksums. Restore verifies every listed artifact
 before stopping any service and restores only that list. A directory without a
@@ -153,8 +153,7 @@ manifest by guessing which databases should have been captured.
 
 An interrupted cutover's `recovery-pending.json` records its original timestamp,
 complete backup references, required services, writer counts and replacement-task
-checks. Retry with **that timestamp and exactly that service set**. For example, an
-EMQX-only cutover requires `SERVICES=emqx`, including a log-only persistence change.
+checks. Retry with **that timestamp and exactly that service set** (`SERVICES=postgres`).
 An unrelated backup or a subset cannot clear the transaction. A failed retry keeps
 the original plan and writer counts; successful recovery clears it only after the
 entire recorded service set has restored.

@@ -31,8 +31,8 @@ from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError
-from .system_collection import SystemCollectionService
 from ..collection.collector import RECONNECT_CHANNEL
+from .system_collection import SystemCollectionService
 
 
 class SystemService:

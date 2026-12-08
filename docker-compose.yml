@@ -36,9 +36,6 @@ x-tactic-env: &tactic-env
   TACTIC_RADAR_DEFAULT_MQTT_USERNAME: "${TACTIC_RADAR_DEFAULT_MQTT_USERNAME:-}"
   SYSTEM_LIVE_ENABLED: "${SYSTEM_LIVE_ENABLED:-false}"
   SYSTEM_COLLECTION_ENABLED: "${SYSTEM_COLLECTION_ENABLED:-true}"
-  SYSTEM_COLLECTION_MQTT_USERNAME: "${SYSTEM_COLLECTION_MQTT_USERNAME:-}"
-  SYSTEM_COLLECTION_MQTT_API_KEY: "${SYSTEM_COLLECTION_MQTT_API_KEY:-}"
-  SYSTEM_COLLECTION_MQTT_CA_FILE: "${SYSTEM_COLLECTION_MQTT_CA_FILE:-}"
   SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS: "${SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS:-15}"
   SYSTEM_LIVE_ALLOWED_HOSTS: "${SYSTEM_LIVE_ALLOWED_HOSTS:-[]}"
   SYSTEM_LIVE_CREDENTIALS: "${SYSTEM_LIVE_CREDENTIALS:-}"
@@ -115,10 +112,9 @@ services:
         condition: service_healthy
       db-sync:
         condition: service_healthy
-    # Live views and broker checks reach brokers.
+    # Live views and broker checks reach external brokers.
     networks:
       - app-network
-      - emqx-network
     restart: always
     healthcheck:
       <<: *backend-healthcheck
@@ -146,7 +142,6 @@ services:
         condition: service_healthy
     networks:
       - app-network
-      - emqx-network
     environment:
       <<: [*runtime-env, *logging-env, *database-env, *auth-env, *email-env, *tactic-env]
     restart: always
@@ -249,45 +244,6 @@ services:
     profiles:
       - forecast
 
-  mqtt-proxy:
-    build:
-      context: ./backend/
-      args:
-        SERVICE_NAME: off-key-mqtt-proxy
-        SERVICE_ROOT: services/mqtt/proxy
-    image: "${MQTT_PROXY_IMAGE:-off-key-mqtt-proxy:latest}"
-    environment:
-      <<: [*runtime-env, *logging-env, *database-env]
-      MQTT_USERNAME: "${MQTT_USERNAME:-}"
-      MQTT_APIKEY: "${MQTT_APIKEY:-}"
-      MQTT_CA_FILE: "${MQTT_CA_FILE:-}"
-      MQTT_USE_TLS: "${MQTT_USE_TLS}"
-      MQTT_USE_AUTH: "${MQTT_USE_AUTH}"
-      MQTT_BROKER_HOST: "${MQTT_BROKER_HOST:-emqx-main}"
-      MQTT_BROKER_PORT: "${MQTT_BROKER_PORT:-1883}"
-      MQTT_TELEMETRY_ENABLED: "true"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_proxy" ]
-    depends_on:
-      db-sync:
-        condition: service_healthy
-      timescaledb:
-        condition: service_healthy
-      emqx-main:
-        condition: service_healthy
-      source-broker:
-        condition: service_started
-    networks:
-      - app-network
-      - emqx-network
-    restart: always
-    healthcheck:
-      <<: *backend-healthcheck
-      test:
-        - "CMD"
-        - "/app/bin/python"
-        - "-c"
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8010/ready', timeout=2)"
-
   db-sync:
     build:
       context: ./backend/
@@ -346,37 +302,11 @@ services:
     networks:
       - app-network
 
-  emqx-main:
-    image: emqx/emqx:5.8.9 # Apache-2.0; 5.9+ is BSL 1.1, see docs/operations/emqx-license.md
-    hostname: emqx-main
-    environment:
-      # Local single-node default. See docker-compose.cluster.yml for two-node mode.
-      - "EMQX_NODE_NAME=emqx@emqx-main"
-      - "EMQX_NODE__COOKIE=${EMQX_NODE_COOKIE:-off-key-emqx-cookie-change-me}"
-      - "EMQX_CLUSTER__DISCOVERY_STRATEGY=static"
-      - "EMQX_CLUSTER__STATIC__SEEDS=[emqx@emqx-main]"
-      # See https://github.com/emqx/emqx/issues/8627#issuecomment-2833234761
-      # Only works on fresh boot (no data volume!)
-      - "EMQX_DASHBOARD__DEFAULT_USERNAME=${EMQX_DASHBOARD_USERNAME:-admin}"
-      - "EMQX_DASHBOARD__DEFAULT_PASSWORD=${EMQX_DASHBOARD_PASSWORD:?EMQX_DASHBOARD_PASSWORD must be set}"
-    healthcheck:
-      test: [ "CMD", "curl", "-fsS", "http://127.0.0.1:18083/status" ]
-      interval: 5s
-      timeout: 25s
-      retries: 5
-      start_period: 60s
-    networks:
-      - emqx-network
-      - app-network
-    # volumes:
-    #   - $PWD/emqx1_data:/opt/emqx/data
-
   broker-route:
     # Development SOCKS endpoint stands in for a deployment's broker route sidecar.
     image: gogost/gost:3.3.3
     command: ["-L=socks5://:1055"]
     networks:
-      - emqx-network
       - app-network
     restart: unless-stopped
 
@@ -393,8 +323,6 @@ services:
 
 networks:
   app-network:
-    driver: bridge
-  emqx-network:
     driver: bridge
 
 volumes:

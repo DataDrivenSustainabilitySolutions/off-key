@@ -20,7 +20,6 @@ APPLICATION_IMAGES = {
     "frontend",
     "docs",
     "tactic",
-    "mqtt_proxy",
     "mqtt_radar",
     "db_sync",
     "forecast",

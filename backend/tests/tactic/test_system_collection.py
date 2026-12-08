@@ -23,6 +23,7 @@ from off_key_core.schemas.system_collection import (
     SystemCollectionChange,
     SystemCollectionDefinition,
     build_bindings,
+    stable_key,
 )
 from off_key_core.utils.mqtt_topics import (
     TopicMetadataExtractor,
@@ -35,8 +36,7 @@ from off_key_domain.services.catalogue import (
     system_collection as collection_module,
 )
 from off_key_domain.services.catalogue.system import SystemService
-from off_key_mqtt_proxy.client.models import MQTTMessage
-from off_key_mqtt_proxy.collection_buffer import CollectionBuffer
+from off_key_domain.services.collection.buffer import CollectionBuffer
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -233,7 +233,7 @@ def test_a_source_timestamp_changes_only_the_signature_of_its_own_reading():
     stream = definition.streams()[0]
     before = stream.signature
     assert before == (
-        stream.ingress_topic.rsplit("/", 1)[1],
+        stable_key("reading", stream.reading_id),
         stream.accepted_topic,
         "home/office/environment",
         "/readings/temperature",
@@ -256,45 +256,35 @@ def test_a_source_timestamp_changes_only_the_signature_of_its_own_reading():
     assert definition.streams()[0].signature == (*before, "/observed_at")
 
 
-def incoming(stream, payload, retained=False):
-    now = datetime.now(UTC)
-    return MQTTMessage(
-        topic=stream.ingress_topic,
-        payload={
-            "payload": payload,
-            "received_at": int(now.timestamp() * 1000),
-            "upstream_retained": retained,
-        },
-        timestamp=now,
-        retain=False,
-        qos=0,
-    )
-
-
 def test_generic_json_pointer_sample_original_off_and_retained_admission():
     definition = runtime_definition()
     stream = definition.streams()[0]
     buffer = CollectionBuffer(original_capacity=2)
     buffer.configure(definition, now=0)
-    buffer.receive(incoming(stream, '{"readings":{"temperature":21}}'))
-    buffer.receive(incoming(stream, '{"readings":{"temperature":22}}'))
+    now = datetime.now(UTC)
+    buffer.receive(stream.reading_id, '{"readings":{"temperature":21}}', now)
+    buffer.receive(stream.reading_id, '{"readings":{"temperature":22}}', now)
     assert buffer.take(now=1) == []
     sampled = buffer.take(now=2)
     assert len(sampled) == 1 and sampled[0].value == 22
     assert sampled[0].stream.accepted_topic.startswith("telemetry/entity-")
-    buffer.receive(incoming(stream, '{"readings":{"temperature":23}}', retained=True))
+    buffer.receive(
+        stream.reading_id, '{"readings":{"temperature":23}}', now, retained=True
+    )
     assert buffer.take(now=4)[0].snapshot
     definition.document.streams[0].policy.mode = "original"
     buffer.configure(definition, now=5)
     for value in range(3):
         buffer.receive(
-            incoming(stream, '{"readings":{"temperature":' + str(value) + "}}")
+            stream.reading_id,
+            '{"readings":{"temperature":' + str(value) + "}}",
+            now,
         )
     assert [item.value for item in buffer.take(now=5)] == [0, 1]
     assert buffer.metrics()["overload_dropped"] == 1
     definition.document.streams[0].policy.mode = "off"
     buffer.configure(definition, now=6)
-    buffer.receive(incoming(stream, '{"readings":{"temperature":99}}'))
+    buffer.receive(stream.reading_id, '{"readings":{"temperature":99}}', now)
     assert buffer.take(now=100) == []
 
 

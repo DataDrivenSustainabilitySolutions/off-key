@@ -437,18 +437,12 @@ jobs:
         run: make -C infra check-deploy
 
   collection:
-    name: collection (${{ matrix.emqx }})
+    name: collection
     needs: [changes, lint]
     if: fromJSON(needs.changes.outputs.plan).collection
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # Production EMQX only: 5.9+ is not open source (docs/operations/emqx-license.md).
-        emqx: ["5.8.9"]
     env:
-      EMQX_TEST_IMAGE: emqx/emqx:${{ matrix.emqx }}
       OFFKEY_COLLECTION_INTEGRATION: "1"
       COMPOSE_FILE: backend/tests/collection_integration/compose.yml
     steps:

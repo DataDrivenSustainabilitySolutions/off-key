@@ -17,10 +17,6 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
         pytest.skip("Docker Compose is required for deployment contract checks")
     source = ROOT / "docker-compose.yml"
     fixture = {
-        "MQTT_USE_AUTH": "true",
-        "MQTT_USERNAME": "fixture-proxy",
-        "MQTT_APIKEY": "fixture-proxy-password",
-        "MQTT_CA_FILE": "/certs/proxy-ca.pem",
         "TACTIC_RADAR_DEFAULT_MQTT_USERNAME": "fixture-managed-radar",
         "SYNC_API_PORT": "9009",
     }
@@ -74,7 +70,6 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
     expected = {
         "api-gateway": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME",),
         "db-sync": ("SYNC_API_PORT",),
-        "mqtt-proxy": ("MQTT_USERNAME", "MQTT_APIKEY", "MQTT_CA_FILE"),
         "tactic-middleware": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME",),
     }
     for service, keys in expected.items():

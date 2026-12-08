@@ -108,26 +108,7 @@ def render(directory, environment, **overrides):
     } | overrides
     if environment in {"prod", "demo"}:
         variables = {
-            "emqx_ca_cert": (
-                "-----BEGIN CERTIFICATE-----\n"
-                + "A" * 120
-                + "\n-----END CERTIFICATE-----\n"
-            ),
-            "emqx_server_cert": (
-                "-----BEGIN CERTIFICATE-----\n"
-                + "B" * 120
-                + "\n-----END CERTIFICATE-----\n"
-            ),
-            "emqx_server_key": (
-                "-----BEGIN "
-                + "PRIVATE KEY-----\n"
-                + "C" * 120
-                + "\n-----END PRIVATE KEY-----\n"
-            ),
-            "mqtt_proxy_password": "proxy-" + "p" * 32,
-            "mqtt_radar_password": "radar-" + "r" * 32,
             "radar_checkpoint_secret": "checkpoint-" + "c" * 32,
-            "emqx_node_cookie": "cookie-" + "e" * 32,
             "email_password": "re_validation_only_not_a_real_key",
         } | variables
     inputs = directory / "inputs.json"

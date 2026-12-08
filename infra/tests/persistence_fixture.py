@@ -20,8 +20,8 @@ def spec(name):
     if name in state.get('mounts', {}):
         result['Spec']['TaskTemplate']['ContainerSpec']['Mounts'] = state['mounts'][name]
     if name.startswith('radar-'):
-        # TACTIC attaches its workers to its own stack's broker network.
-        result['Spec']['TaskTemplate']['Networks'] = [{'Target': 'off-key_emqx-network'}]
+        # TACTIC attaches its workers to its own stack's application network.
+        result['Spec']['TaskTemplate']['Networks'] = [{'Target': 'off-key_app-network'}]
     return result
 
 if a[:2] == ['compose', '--env-file']:
@@ -132,31 +132,3 @@ else:
     sys.exit('unexpected command: ' + repr(a))
 state_file.write_text(json.dumps(state))
 """
-
-
-EMQX_DOCKER = DOCKER.replace(
-    "elif a[0] == 'exec':",
-    """elif a[0] == 'exec' and 'emqx' in a:
-    if a[-2:] == ['ctl', 'status']:
-        if os.environ['EXPORT_MODE'] == 'unready':
-            sys.exit(1)
-        print('Node emqx@emqx-main.internal is started')
-    elif a[-3:] == ['ctl', 'data', 'export']:
-        state['exported'] = True
-    elif a[-4:-1] == ['ctl', 'data', 'import']:
-        assert state['replicas']['off-key_api'] == 0
-        state['emqx_restored'] = True
-    else:
-        sys.exit(2)
-elif a[0] == 'exec' and ('find' in a or 'sh' in a):
-    print('/opt/emqx/data/backup/stale.tar.gz')
-    if state.get('exported') and os.environ['EXPORT_MODE'] == 'fresh':
-        print('/opt/emqx/data/backup/emqx-export-fresh.tar.gz')
-elif a[0] == 'cp':
-    assert Path(a[1]).exists()
-elif a[0] == 'exec' and 'mkdir' in a:
-    pass
-elif a[0] == 'exec' and 'cat' in a:
-    print('fixture archive')
-elif a[0] == 'exec':""",
-)

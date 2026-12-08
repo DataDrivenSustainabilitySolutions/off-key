@@ -31,7 +31,6 @@ PACKAGES = (
     "off-key-api-gateway",
     "off-key-tactic-middleware",
     "off-key-mqtt-radar",
-    "off-key-mqtt-proxy",
     "off-key-db-sync",
     "off-key-forecast",
 )

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_core.db import collection_runtime
 from off_key_core.db.collection import lock_collection_configuration
+from off_key_core.db.locks import SYSTEM_INGRESS_LOCK
 from off_key_core.db.maintenance import (
     DeploymentInProgressError,
     require_application_writes,
@@ -28,9 +29,6 @@ from off_key_core.db.models import (
     PipelineRun,
 )
 from off_key_domain.services.accounts.members import MemberService
-from off_key_domain.services.catalogue.system_ingress import (
-    SYSTEM_INGRESS_LOCK,
-)
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )

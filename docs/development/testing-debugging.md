@@ -162,8 +162,6 @@ uv run --project backend pre-commit run --all-files
     ```bash
     # The backend image has no wget or curl; use its Python like the healthchecks do.
     probe='import sys, urllib.request as u; print(u.urlopen(sys.argv[1]).read().decode())'
-    docker compose exec mqtt-proxy /app/bin/python -c "$probe" http://localhost:8010/health
-    docker compose exec mqtt-proxy /app/bin/python -c "$probe" http://localhost:8010/ready
     docker compose exec db-sync /app/bin/python -c "$probe" http://localhost:8009/health
     docker compose exec db-sync /app/bin/python -c "$probe" http://localhost:8009/ready/schema
     ```
@@ -171,14 +169,14 @@ uv run --project backend pre-commit run --all-files
     A 503 raises `HTTPError` instead of printing the body; `docker compose ps`
     shows the same health state.
 
-`/ready` reports an applied collection revision. An empty selection is healthy idle.
+`/ready` reports TACTIC and direct-collector readiness. An empty selection is healthy idle.
 
 ## Log inspection
 
 Tail critical services:
 
 ```bash
-docker compose logs -f api-gateway tactic-middleware db-sync mqtt-proxy
+docker compose logs -f api-gateway tactic-middleware db-sync
 ```
 
 Inspect recent output for one service:
@@ -217,14 +215,14 @@ docker compose logs --tail 200 tactic-middleware
 
 1. Verify that the source publisher is active.
 2. Check the Sources catalog, selected sensors, matching applied revisions and per-broker connection status.
-3. Check proxy health and readiness.
-4. Inspect proxy logs for parsing, authentication, or database-write errors.
+3. Check TACTIC health and readiness.
+4. Inspect TACTIC logs for parsing, authentication, or database-write errors.
 5. Query the Gateway telemetry endpoint.
 
 ### Evidence or anomalies are missing
 
 1. Verify that the monitor workload exists.
-2. Confirm that data reaches its EMQX topic.
+2. Confirm that data reaches `telemetry` in TimescaleDB.
 3. Allow static calibration or adaptive warm-up to complete.
 4. Query evidence and alarm counts:
 
@@ -243,11 +241,8 @@ docker compose logs --tail 200 tactic-middleware
 | API Gateway | `8000` |
 | TACTIC | `8001` |
 | DB Sync | Internal `8009` |
-| MQTT Proxy health | Internal `8010` |
 | PostgreSQL/TimescaleDB | `5432` |
-| EMQX MQTT | `1883` |
 | Source broker MQTT | `1884`, host loopback |
-| EMQX dashboard | `18083` |
 | Mailpit UI / SMTP | `8025` / `1025` |
 
 ## Related pages

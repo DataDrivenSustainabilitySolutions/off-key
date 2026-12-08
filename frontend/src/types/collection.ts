@@ -3,7 +3,6 @@ export type { CollectionDiagnosis, StorageStatus } from "./api.generated";
 export type { CollectionPolicy } from "./pipelines.generated";
 
 export type CollectionDiagnostics = {
-  mqtt_connected: boolean;
   window_seconds: number;
   rates: Record<"received" | "accepted" | "invalid" | "overload_dropped" | "written", number | null>;
   last_received_at: string | null;
@@ -14,6 +13,8 @@ export type CollectionDiagnostics = {
   database_queue: number;
   database_capacity: number;
   database_retrying: boolean;
+  coverage_gaps?: number;
+  last_gap_at?: string | null;
 };
 type RuntimeState = {
   selected_sensors?: number;

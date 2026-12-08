@@ -223,7 +223,7 @@ export type ChartEvidence = {
 };
 
 export type CollectionDiagnosis = {
-  code: "not_configured" | "worker_not_reporting" | "waiting_for_measurements" | "disconnected" | "collection_error" | "applying_changes" | "paused" | "ingress_disabled" | "broker_controller_not_reporting" | "broker_routes_failed" | "broker_routes_not_ready" | "broker_disconnected" | "database_retrying" | "overloaded" | "invalid_payloads" | "measuring_traffic" | "connected_but_quiet" | "collecting";
+  code: "not_configured" | "worker_not_reporting" | "waiting_for_measurements" | "collection_error" | "applying_changes" | "paused" | "ingress_disabled" | "broker_routes_failed" | "broker_routes_not_ready" | "broker_disconnected" | "database_retrying" | "overloaded" | "invalid_payloads" | "measuring_traffic" | "connected_but_quiet" | "collecting";
   tone: "positive" | "warning" | "danger" | "neutral";
   title: string;
   explanation: string;

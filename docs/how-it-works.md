@@ -65,8 +65,7 @@ flowchart TB
   end
 
   subgraph ingest ["Record telemetry"]
-    tactic["tactic-middleware<br/>background worker"] -- "raw envelopes" --> emqx{{"emqx-main<br/>internal broker"}}
-    emqx --> proxy["mqtt-proxy<br/>collector"]
+    tactic["tactic-middleware<br/>background worker & direct collector"]
   end
 
   subgraph detect ["Detect"]
@@ -83,8 +82,7 @@ flowchart TB
   sources -- "subscribe / poll" --> tactic
   gateway -. "broker checks, live previews" .-> sources
   gateway <--> db
-  tactic <--> db
-  proxy -- "telemetry log" --> db
+  tactic -- "telemetry log & state" --> db
   radar <--> db
   dojo <--> db
 ```
@@ -93,9 +91,7 @@ flowchart TB
 | --- | --- | --- |
 | `frontend` | The React web app. Calls the API through `/api` on its own origin. | One replica |
 | `api-gateway` | The only HTTP API, under `/v1`, plus an MCP server at `/v1/mcp` for agents. Checks who may do what, then runs the domain logic in process. Also checks brokers and opens short live previews. | One replica; stateless |
-| `tactic-middleware` (TACTIC) | The background worker. Keeps subscriptions and polls to sources running, moves pipeline activations through their phases, and keeps monitor records in step with the RADAR pool. Serves only `/health` and `/ready`. | One replica |
-| `emqx-main` | Internal MQTT broker. Carries only the raw envelopes from TACTIC to the collector. | One node, optional cluster |
-| `mqtt-proxy` | The collector. Applies the collection policy (which readings, how often), parses values and appends them to the telemetry log. | One replica |
+| `tactic-middleware` (TACTIC) | The background worker and direct collector. Keeps subscriptions and polls to sources running, applies the collection policy, appends readings directly to the telemetry log, moves pipeline activations through their phases, and keeps monitor records in step with the RADAR pool. Serves only `/health` and `/ready`. | One replica |
 | `mqtt-radar` (RADAR pool) | Runs monitors. Each replica leases monitor rows from the database and runs each as a child process. | More replicas, more monitors |
 | `dojo-worker` | Replays queued Dojo runs, one per replica. Same image as RADAR, so offline and live results match. | More replicas, more parallel runs |
 | `forecast` | Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker. | Optional |
@@ -104,7 +100,7 @@ flowchart TB
 
 Two things to keep in mind:
 
-- **TACTIC and the API share code.** The API package depends on the TACTIC
+- **TACTIC and the API share code.** The API package depends on the domain
   package and calls its domain services directly. TACTIC is "the API's
   background half", not a service the API calls over HTTP.
 - **Nothing starts containers at runtime.** A monitor is a row in
@@ -116,29 +112,24 @@ startup order and failure modes.
 
 ## From a source to an alarm
 
-This is the main data path. Once the collector commits a reading to the
-telemetry log, it is durable: monitors and the Dojo read it from there and can
-restart without losing it. Before that commit, TACTIC and the collector hold
-readings in bounded memory queues, so a crash there can lose the readings still
-queued.
+This is the main data path. Once TACTIC's direct collector commits a reading to
+the telemetry log, it is durable: monitors and the Dojo read it from there and
+can restart without losing it. Before that commit, the collector holds readings
+in a bounded memory buffer, so a crash there can lose the readings still queued.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant S as Source
-  participant T as TACTIC
-  participant E as Internal EMQX
-  participant P as Collector
+  participant T as TACTIC (direct collector)
   participant DB as Database
   participant R as Monitor (RADAR)
   participant UI as Web app
 
   T->>S: subscribe to topics / poll paths
   S-->>T: payload
-  T->>E: raw envelope
-  E->>P: raw envelope
-  P->>P: apply collection policy, parse fields
-  P->>DB: append to telemetry log (log_seq)
+  T->>T: apply collection policy, parse fields, buffer
+  T->>DB: commit telemetry log (log_seq) + state atomically
   R->>DB: read rows after its last log_seq
   R->>R: run the pipeline: score, calibrate, decide
   R->>DB: evidence, alarm, checkpoint (one transaction)
@@ -149,8 +140,7 @@ sequenceDiagram
 | --- | --- | --- |
 | **Describe** | A member saves brokers, entities, topics and payload fields in **Sources**. The catalogue is one versioned document. | One authoritative definition, export and import as a file. |
 | **Select** | Recording is switched on per reading. Saving a definition alone records nothing. | Cost and privacy stay under explicit control. |
-| **Ingest** | TACTIC subscribes or polls and forwards everything as envelopes through the internal broker. MQTT and HTTP look the same from here on. | One path for every protocol; the collector never talks to outside networks. |
-| **Collect** | The collector keeps only selected readings, samples them and appends them to `telemetry`. Each row gets a `log_seq`, assigned in commit order. | A strict order that readers can resume from. |
+| **Ingest & Collect** | TACTIC subscribes to MQTT topics or polls HTTP paths, parses selected fields, samples them in a bounded buffer and commits `telemetry` and `collection_state` atomically. Each row gets a `log_seq`, assigned in commit order. | One direct path with no internal broker hop and a strict order that readers can resume from. |
 | **Detect** | Each monitor reads its readings from the log by `log_seq`, in order, and saves its position with its checkpoint. A slow or restarted monitor catches up; nothing is dropped. | Replay and live use the same code and the same clock rules. |
 | **Explain** | Every scored observation becomes a `monitoring_evidence` row; an alarm also becomes an `anomalies` row. Charts draw both. | Every alarm can be traced to the numbers that caused it. |
 

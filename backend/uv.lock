@@ -20,7 +20,6 @@ members = [
     "off-key-db-sync",
     "off-key-domain",
     "off-key-forecast",
-    "off-key-mqtt-proxy",
     "off-key-mqtt-radar",
     "off-key-tactic-middleware",
 ]
@@ -1776,23 +1775,6 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.25.0" },
 ]
 provides-extras = ["timestral"]
-
-[[package]]
-name = "off-key-mqtt-proxy"
-version = "0.1.0"
-source = { editable = "services/mqtt/proxy" }
-dependencies = [
-    { name = "off-key-core" },
-    { name = "paho-mqtt" },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "off-key-core", editable = "libs/core" },
-    { name = "paho-mqtt", specifier = ">=2.1.0" },
-    { name = "uvicorn", specifier = ">=0.25.0" },
-]
 
 [[package]]
 name = "off-key-mqtt-radar"

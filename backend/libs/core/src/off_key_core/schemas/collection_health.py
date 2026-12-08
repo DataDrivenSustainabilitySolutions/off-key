@@ -20,12 +20,10 @@ DiagnosisCode = Literal[
     "not_configured",
     "worker_not_reporting",
     "waiting_for_measurements",
-    "disconnected",
     "collection_error",
     "applying_changes",
     "paused",
     "ingress_disabled",
-    "broker_controller_not_reporting",
     "broker_routes_failed",
     "broker_routes_not_ready",
     "broker_disconnected",
@@ -48,12 +46,10 @@ _PRESENTATION: dict[DiagnosisCode, tuple[str, DiagnosisTone]] = {
     "not_configured": ("Not configured", "neutral"),
     "worker_not_reporting": ("Worker not reporting", "danger"),
     "waiting_for_measurements": ("Waiting for measurements", "warning"),
-    "disconnected": ("Disconnected", "danger"),
     "collection_error": ("Collection error", "danger"),
     "applying_changes": ("Applying changes", "warning"),
     "paused": ("Paused", "neutral"),
     "ingress_disabled": ("Ingress disabled", "neutral"),
-    "broker_controller_not_reporting": ("Broker controller not reporting", "danger"),
     "broker_routes_failed": ("Broker routes failed", "danger"),
     "broker_routes_not_ready": ("Broker routes not ready", "warning"),
     "broker_disconnected": ("Broker disconnected", "danger"),
@@ -93,8 +89,8 @@ class CollectionHealth(BaseModel):
         "diagnostics (rates, queues) and counters since the worker started."
     )
     ingress: dict[str, Any] = Field(
-        description="The broker controller's latest report: revision, status, "
-        "generation and per-broker `sources` state."
+        description="The collector's source-connection report: revision, status, "
+        "generation and per-source `sources` state."
     )
     diagnosis: CollectionDiagnosis
 
@@ -114,7 +110,7 @@ def diagnose_collection(
     ingress: Mapping[str, Any],
     now: datetime | None = None,
 ) -> CollectionDiagnosis:
-    """The first problem an operator should fix, in the order workers depend on."""
+    """The first problem an operator should fix, in the order checks depend on."""
     now = now or datetime.now(UTC)
     code, explanation = _first_problem(revision, collection, ingress, now)
     title, tone = _PRESENTATION[code]
@@ -138,7 +134,7 @@ def _first_problem(
     # Routes only matter once the collector runs, and traffic once routes exist.
     return (
         _collector_problem(revision, collection, now)
-        or _route_problem(revision, collection, ingress, now)
+        or _route_problem(revision, collection, ingress)
         or _traffic_verdict(collection["diagnostics"])
     )
 
@@ -155,17 +151,12 @@ def _collector_problem(
     if not report_is_fresh(collection, now):
         return (
             "worker_not_reporting",
-            "Collection status is stale. Check the collector and database connection.",
+            "Collection status is stale. Check TACTIC and its database connection.",
         )
     if not data:
         return (
             "waiting_for_measurements",
             "The worker has not reported diagnostics yet.",
-        )
-    if not data.get("mqtt_connected"):
-        return (
-            "disconnected",
-            "The collector cannot reach the local MQTT broker.",
         )
     if collection.get("status") == COLLECTION_ERROR:
         return (
@@ -176,7 +167,7 @@ def _collector_problem(
     if collection.get("revision") != revision:
         return (
             "applying_changes",
-            "Wait for the workers to apply the saved catalog.",
+            "Wait for the worker to apply the saved catalog.",
         )
     if (
         collection.get("selected_sensors") == 0
@@ -194,17 +185,11 @@ def _route_problem(
     revision: int,
     collection: Mapping[str, Any],
     ingress: Mapping[str, Any],
-    now: datetime,
 ) -> Verdict | None:
     if ingress.get("status") == "disabled":
         return (
             "ingress_disabled",
-            "The operator has disabled broker access.",
-        )
-    if not report_is_fresh(ingress, now):
-        return (
-            "broker_controller_not_reporting",
-            "Route status is stale. Check TACTIC and its database connection.",
+            "The operator has disabled source access.",
         )
     sources = (ingress.get("sources") or {}).values()
     if ingress.get("revision") == revision and ingress.get("status") == "error":
@@ -215,13 +200,12 @@ def _route_problem(
             "broker_routes_failed",
             ingress.get("error")
             or source_error
-            or "Check the broker controller, network and endpoint configuration.",
+            or "Check the collector, network and endpoint configuration.",
         )
     if ingress.get("revision") != revision or ingress.get("status") != "applied":
         return (
             "broker_routes_not_ready",
-            ingress.get("error")
-            or "The broker controller is applying the saved catalog.",
+            ingress.get("error") or "The collector is applying the saved catalog.",
         )
     if collection.get("status") != COLLECTION_APPLIED:
         return (

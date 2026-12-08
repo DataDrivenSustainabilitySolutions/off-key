@@ -1,15 +1,11 @@
-import { createHash } from "node:crypto";
 import { expect, type APIRequestContext } from "@playwright/test";
 import type { CollectionPolicy } from "../../src/types/collection";
 import type { SystemSnapshot } from "../../src/types/system";
 
-const stableKey = (kind: string, identity: string) => `${kind}-${createHash("sha256").update(identity).digest("hex")}`;
 /** The monitor setup target of a device's readings, as setup links carry it. */
 export const fixtureTarget = (deviceId: string) => `device:${deviceId}`;
 /** The catalogue reading `addTestCharger` creates for one key. */
 export const fixtureReadingId = (deviceId: string, key: string) => `${deviceId}:${key.replaceAll("/", ":")}`;
-/** The ingress key of a reading, derived from its catalogue id. */
-const fixtureReadingKey = (deviceId: string, key: string) => stableKey("reading", fixtureReadingId(deviceId, key));
 
 /** Configuration application and upstream SUBACK are separate readiness boundaries. */
 export const waitForCollectionReady = async (
@@ -63,14 +59,8 @@ export const addTestCharger = async (
     current = await applied.json() as SystemSnapshot;
   }
   await waitForCollectionReady(api, token, current, policy.mode === "off" ? undefined : connection.id);
-  const status = await api.get("/api/v1/recording/health", { headers });
-  expect(status.ok(), await status.text()).toBeTruthy();
-  // Envelope tests need the current generation; upstream tests publish through real brokers.
-  const health = await status.json() as { ingress: { generation?: string } };
   if (policy.mode === "off") return {};
-  const generation = health.ingress.generation;
-  expect(generation).toBeTruthy();
-  return Object.fromEntries(keys.map(key => [key, `ingress/system/${generation}/${fixtureReadingKey(deviceId, key)}`]));
+  return Object.fromEntries(keys.map(key => [key, `tests/${localId}/${key}`]));
 };
 
 /** A stopped monitor finishes its pipeline activation asynchronously; until then the API rejects

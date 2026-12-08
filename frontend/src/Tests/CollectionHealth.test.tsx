@@ -9,7 +9,7 @@ vi.mock("../lib/api-client", () => ({ apiUtils: api }));
 beforeEach(() => vi.resetAllMocks());
 
 const metrics = (): CollectionDiagnostics => ({
-  mqtt_connected: true, window_seconds: 30,
+  window_seconds: 30,
   rates: { received: 10, accepted: 0.1, invalid: 0, overload_dropped: 0, written: 0.1 },
   last_received_at: new Date().toISOString(), last_database_write_at: null,
   original_queue: 5, original_capacity: 10, sample_slots: 2,

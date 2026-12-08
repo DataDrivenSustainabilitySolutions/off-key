@@ -377,7 +377,12 @@ class CiWorkflowTests(unittest.TestCase):
                     self.assertEqual(entry["file"], "./dev/docs/Dockerfile")
                     self.assertEqual(entry["build_args"], "")
                     continue
-                self.assertIn("SERVICE_NAME=off-key-", entry["build_args"])
+                from rehearsal_releases import PACKAGE_NAMES
+
+                expected_pkg = PACKAGE_NAMES.get(
+                    entry["image_name"], entry["image_name"]
+                )
+                self.assertIn(f"SERVICE_NAME={expected_pkg}", entry["build_args"])
         build = next(
             step
             for step in workflow("docker-images.yml")["jobs"]["build-images"]["steps"]

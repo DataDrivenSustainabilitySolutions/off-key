@@ -7,8 +7,7 @@ import pytest
 
 ROUTERS = (
     Path(__file__).resolve().parents[2]
-    / "services"
-    / "api"
+    / "libs"
     / "gateway"
     / "src"
     / "off_key_api_gateway"

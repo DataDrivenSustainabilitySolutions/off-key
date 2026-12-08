@@ -99,7 +99,7 @@ http:
     api:
       loadBalancer:
         servers:
-          - url: "http://{{ stack_name }}_api:8000"
+          - url: "http://{{ stack_name }}_core:8000"
 {% if admin_ingress_enabled | default(true) | bool %}
     oauth2-proxy:
       loadBalancer:

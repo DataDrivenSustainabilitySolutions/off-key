@@ -21,10 +21,10 @@ read the page for the area you touch instead of guessing.
 
 ## Where code lives
 
-- `backend/services/api/gateway`: the one HTTP API under `/v1`.
-- `backend/libs/domain/src/off_key_domain`: domain logic (services, repositories, settings) the API serves and TACTIC runs.
-- `backend/services/middleware/tactic`: background worker (recording, activations, RADAR reconciliation).
-- `backend/services/mqtt/{proxy,radar}`, `backend/services/db/sync`, `backend/services/forecast/service`.
+- `backend/services/core/src/aberration_core`: unified core runtime (`--role all | api | control | ingest | migrate`).
+- `backend/libs/gateway/src/off_key_api_gateway`: the one HTTP API under `/v1` and MCP server.
+- `backend/libs/domain/src/off_key_domain`: domain logic (services, direct collector, repositories, settings).
+- `backend/services/mqtt/radar`, `backend/services/forecast/service`.
 - `backend/libs/core/src/off_key_core`: shared models and logic. Pipeline and Dojo schemas are canonical here.
 - `frontend/src`: layered as `app → pages → features/* → domain → shared`.
 - `infra/`: Ansible and the production stack. `dev/local`: the local stack and fixtures.

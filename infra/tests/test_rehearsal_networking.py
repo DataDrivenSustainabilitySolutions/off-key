@@ -13,7 +13,7 @@ class RehearsalNetworkingTests(unittest.TestCase):
         production = yaml.safe_load(
             (ROOT / "stack/docker-compose.docs.yml").read_text()
         )["services"]["docs"]
-        services = {name: {} for name in ("frontend", "api", "tactic", "smtp-fixture")}
+        services = {name: {} for name in ("frontend", "core", "smtp-fixture")}
         services["docs"] = deepcopy(production)
         model = {"services": services}
 

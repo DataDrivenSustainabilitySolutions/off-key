@@ -29,7 +29,7 @@ def main(image):
             "--publish",
             "127.0.0.1::5173",
             "--env",
-            "API_UPSTREAM=api-gateway:8080",
+            "API_UPSTREAM=core:8080",
             image,
         )
         address = docker("port", frontend, "5173/tcp")
@@ -78,7 +78,7 @@ def main(image):
                     "--network",
                     name,
                     "--network-alias",
-                    "api-gateway",
+                    "core",
                     "--entrypoint",
                     "nginx",
                     "--mount",

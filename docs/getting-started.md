@@ -78,7 +78,7 @@ curl http://localhost:8001/ready
 
 ## 4. Create the first user
 
-Run `docker compose exec -T tactic-middleware /app/bin/python -m off_key_tactic_middleware.bootstrap_admin`.
+Run `docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin`.
 Open the printed invitation URL, choose a password, and log in. The account uses
 `SUPERUSER_MAIL`. Invite colleagues from **Account → Members**.
 See [Single-organization operation](single-organization.md) for upgrades and SMTP.
@@ -112,7 +112,7 @@ docker compose down -v
 
 | Symptom | Likely cause | First action |
 | --- | --- | --- |
-| API gateway keeps restarting | The database schema is not ready | Wait for startup, then inspect `db-sync` and gateway logs |
+| Core keeps restarting | The database schema is not ready | Wait for startup, then inspect `core` and `timescaledb` logs |
 | Invitation email is missing | Mailpit is unavailable | Check the `mailpit` service and open its UI |
 | Frontend cannot reach the API | Vite proxy target is wrong | Check `API_PROXY_TARGET` for the selected run mode |
 | Monitoring start cannot find its image | Local RADAR image has not been built | Run `docker compose build mqtt-radar` |

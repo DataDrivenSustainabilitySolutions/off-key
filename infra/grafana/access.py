@@ -4,8 +4,8 @@ from .common import ERRORS, Dashboard, count, events, fields, level, series, ser
 
 
 def build():
-    api = services("api")
-    backend = services("api|tactic")
+    api = services("core")
+    backend = services("core")
     failures = events(api, "http[.]request_failed")
     denied = events(api, "security[.](authentication_failed|authorization_failed)")
     suspicious = events(api, "security[.]suspicious_request")
@@ -65,8 +65,8 @@ def build():
         )
     d.y += 4
     d.metric(
-        "API / TACTIC error records",
-        "Observed error-level lines by service. TACTIC errors are not necessarily visible HTTP failures.",
+        "Core error records",
+        "Observed error-level lines from the core service (HTTP, control, and collection).",
         series(level(backend, ERRORS)),
     )
     d.metric(
@@ -78,8 +78,8 @@ def build():
     )
     d.y += 8
     d.logs(
-        "HTTP and backend error context",
-        "Original exceptions preserve correlation IDs. Copy a reference into Log investigation to follow Gateway → TACTIC.",
+        "HTTP and core error context",
+        "Original exceptions preserve correlation IDs. Copy a reference into Log investigation to trace the full request.",
         level(backend, ERRORS),
     )
     d.y += 9

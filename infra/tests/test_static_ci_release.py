@@ -93,9 +93,9 @@ class StaticReleaseTests(unittest.TestCase):
         # Even a mistaken allowlist extension must not permit changed app inputs.
         with (
             patch.object(release.ci_plan, "mode_for", return_value="landing"),
-            self.assertRaisesRegex(ValueError, "changed image: api"),
+            self.assertRaisesRegex(ValueError, "changed image: core"),
         ):
-            self.carry(["backend/app.py"], self.sources | {"api": "b" * 40})
+            self.carry(["backend/app.py"], self.sources | {"core": "b" * 40})
 
     def run_main(
         self, *, docs=False, bad_archive=False, bad_registry=False, event="push"

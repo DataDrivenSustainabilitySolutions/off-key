@@ -58,7 +58,7 @@ class ImageSourceTests(unittest.TestCase):
         backend = self.commit("backend")
         expected.update(
             dict.fromkeys(
-                {"api", "tactic", "mqtt_radar", "db_sync", "forecast"},
+                {"core", "mqtt_radar", "forecast"},
                 backend,
             )
         )
@@ -86,10 +86,12 @@ class ImageSourceTests(unittest.TestCase):
         self.commit("frontend")
         self.git("merge", "--no-ff", "-qm", "merge backend", "feature")
         merged = self.git("rev-parse", "HEAD")
-        self.assertEqual(sources.source_revision("api", merged, self.project), merged)
+        self.assertEqual(sources.source_revision("core", merged, self.project), merged)
         self.git("rm", "backend/renamed.py")
         deleted = self.commit("delete")
-        self.assertEqual(sources.source_revision("api", deleted, self.project), deleted)
+        self.assertEqual(
+            sources.source_revision("core", deleted, self.project), deleted
+        )
 
     def test_release_metadata_must_match_the_actual_input_history(self):
         self.write("frontend/app.tsx", "changed\n")
@@ -103,7 +105,7 @@ class ImageSourceTests(unittest.TestCase):
             release["image_revisions"],
         )
         for name, value in (
-            ("api", revision),
+            ("core", revision),
             ("frontend", self.base),
             ("unknown", self.base),
         ):
@@ -121,7 +123,7 @@ class ImageSourceTests(unittest.TestCase):
     def test_missing_history_disables_reuse_and_invalid_revisions_fail(self):
         with patch.object(sources, "git", return_value="true"):
             self.assertEqual(
-                sources.source_revision("api", self.base, self.project), self.base
+                sources.source_revision("core", self.base, self.project), self.base
             )
         with self.assertRaises(ValueError):
-            sources.source_revision("api", "main", self.project)
+            sources.source_revision("core", "main", self.project)

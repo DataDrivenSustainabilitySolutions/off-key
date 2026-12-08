@@ -49,11 +49,9 @@ typing = [
 [tool.uv.workspace]
 members = [
     "libs/*",
-    "services/api/*",
-    "services/db/*",
+    "services/core",
     "services/forecast/*",
     "services/mqtt/*",
-    "services/middleware/*"
 ]
 
 [project.urls]
@@ -133,9 +131,8 @@ python-version = "3.12"
 include = [
     "libs/core/src",
     "libs/domain/src",
-    "services/api/gateway/src",
-    "services/db/sync/src",
-    "services/middleware/tactic/src",
+    "libs/gateway/src",
+    "services/core/src",
     "services/mqtt/radar/src",
 ]
 # The two remaining detection engines give way to one graph executor, typed from the start.

@@ -1,10 +1,8 @@
 # Application images are resolved once during stack preparation; platform pins stay committed.
 application_release_revision: "{{ lookup('env', 'OFFKEY_RELEASE_REVISION') | default('latest', true) }}"
-api_image: "{{ release.images.api }}"
+core_image: "{{ release.images.core }}"
 frontend_image: "{{ release.images.frontend }}"
-tactic_image: "{{ release.images.tactic }}"
 mqtt_radar_image: "{{ release.images.mqtt_radar }}"
-db_sync_image: "{{ release.images.db_sync }}"
 forecast_image: "{{ release.images.forecast }}"
 
 # ── Environment identity ──────────────────────────────────────────────────────
@@ -159,13 +157,8 @@ persist_postgres:  true
 # persist_<service>_restore.
 persistence_restore_on_switch: true
 
-# ── TACTIC ───────────────────────────────────────────────────────────────────
+# ── TACTIC / RADAR ───────────────────────────────────────────────────────────
 
-tactic_service_name:      tactic-middleware
-tactic_service_version:   "0.1.0"
-tactic_host:              "0.0.0.0"
-tactic_port:              "8001"
-tactic_log_level:         INFO
 # RADAR worker pool: replicas x capacity bounds the running monitors; each
 # child may use tactic_pool_memory_limit before the pool kills it.
 radar_pool_replicas: "2"
@@ -193,13 +186,11 @@ tactic_radar_default_log_level:             INFO
 
 postgres_port: "5432"
 
-# ── DB Sync ──────────────────────────────────────────────────────────────────
+# ── Telemetry retention ──────────────────────────────────────────────────────
 
 telemetry_retention_days: "14"
 telemetry_storage_cap_gb: ""
 telemetry_compress_after_hours: "24"
-sync_api_host:            "0.0.0.0"
-sync_api_port:            "8009"
 
 # ── Logging ──────────────────────────────────────────────────────────────────
 

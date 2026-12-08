@@ -29,8 +29,8 @@
 - name: Verify the complete migration checksum ledger without changing the schema
   include_tasks: job.yml
   vars:
-    release_job_service: db-sync
-    release_job_image: "{{ db_sync_image }}"
+    release_job_service: core
+    release_job_image: "{{ core_image }}"
     release_job_module: off_key_core.db.migrate
     release_job_arguments: [verify]
 

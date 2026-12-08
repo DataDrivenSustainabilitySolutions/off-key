@@ -22,11 +22,10 @@ class StaticReleaseTests(unittest.TestCase):
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.model = {
             "services": {
-                "api": {
-                    "image": "api@sha256:old",
+                "core": {
+                    "image": "core@sha256:old",
                     "environment": {"KEY_FILE": "secret"},
                 },
-                "tactic": {"image": "tactic@sha256:old", "environment": {}},
                 "frontend": {"image": "frontend@sha256:old", "deploy": {"replicas": 1}},
                 "docs": {"image": "docs@sha256:old", "deploy": {"replicas": 1}},
             },
@@ -75,7 +74,7 @@ class StaticReleaseTests(unittest.TestCase):
             with self.subTest(change=change):
                 model = deepcopy(self.desired)
                 if change == "backend":
-                    model["services"]["api"]["image"] = "api@sha256:new"
+                    model["services"]["core"]["image"] = "core@sha256:new"
                 elif change == "secret":
                     model["secrets"]["secret"] = {"external": False}
                 elif change == "frontend-config":
@@ -98,7 +97,7 @@ class StaticReleaseTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(self.select(paths), {})
         drifted = deepcopy(self.specs)
-        drifted["api"]["TaskTemplate"]["environment"]["KEY_FILE"] = "changed"
+        drifted["core"]["TaskTemplate"]["environment"]["KEY_FILE"] = "changed"
         self.assertEqual(self.select(specs=drifted), {})
         self.assertEqual(self.select(specs=self.specs | {"unexpected": {}}), {})
         for pending in ("recovery-pending.json", "release-maintenance.json"):
@@ -277,7 +276,7 @@ import json, os, sys
 from pathlib import Path
 a = sys.argv[1:]
 if a[:2] == ['service', 'ls']:
-    print('api frontend docs tactic')
+    print('core frontend docs')
 elif a[:2] == ['service', 'inspect']:
     saved = json.loads(Path(os.environ['STATIC_TEST_BASELINE']).read_text())
     print(json.dumps([{'Spec': spec} for spec in saved['specs'].values()]))
@@ -319,7 +318,7 @@ else:
             "stack_dir": str(self.directory),
             "stack_name": "stack",
             "stack_compose_model": self.desired,
-            "tactic_image": "tactic@sha256:old",
+            "core_image": "core@sha256:old",
             "release": {"application_revision": target},
         }
         # A requested database reset always takes the complete cutover.

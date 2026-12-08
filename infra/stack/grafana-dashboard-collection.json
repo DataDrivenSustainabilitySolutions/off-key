@@ -138,7 +138,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Follow the data path:** external MQTT / HTTP source → TACTIC direct collector → TimescaleDB (`telemetry` + `collection_state`). Source retry logs, route warnings and writer errors identify the failing hop.\n\nCollection counters and storage capacity are not exported to Loki. Successful write detail is DEBUG-only; these panels report **failure signals and slow-write samples**, not ingest throughput, data completeness or disk space."
+        "content": "**Follow the data path:** external MQTT / HTTP source → core direct collector → TimescaleDB (`telemetry` + `collection_state`). Source retry logs, route warnings and writer errors identify the failing hop.\n\nCollection counters and storage capacity are not exported to Loki. Successful write detail is DEBUG-only; these panels report **failure signals and slow-write samples**, not ingest throughput, data completeness or disk space."
       },
       "transparent": true
     },
@@ -179,7 +179,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -248,7 +248,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_failed|shutdown_unwritten|record_rejected))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_failed|shutdown_unwritten|record_rejected))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -367,7 +367,7 @@
       "id": 6,
       "type": "stat",
       "title": "Database errors",
-      "description": "PostgreSQL and db-sync error records; this does not poll database availability.",
+      "description": "PostgreSQL and core database error records; this does not poll database availability.",
       "gridPos": {
         "x": 18,
         "y": 6,
@@ -386,7 +386,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|db-sync)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|db-sync)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|core)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -469,7 +469,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__interval]))",
+          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |~ `Collection failed|System collector interrupted; retrying` | drop msg [$__interval]))",
           "queryType": "range",
           "legendFormat": "{{service}}"
         }
@@ -619,7 +619,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |~ `Collection failed|System collector interrupted; retrying`",
+          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |~ `Collection failed|System collector interrupted; retrying`",
           "queryType": "range",
           "legendFormat": "",
           "maxLines": 200,
@@ -673,7 +673,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
+              "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
               "queryType": "range",
               "legendFormat": "{{event}}"
             }
@@ -748,7 +748,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "max_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.]batch_slow)( .*|$)` | line_format `{{.msg}}` | logfmt write_latency_s | __error__=\"\" | drop msg | unwrap write_latency_s | __error__=\"\" [$__interval]) by (service)",
+              "expr": "max_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.]batch_slow)( .*|$)` | line_format `{{.msg}}` | logfmt write_latency_s | __error__=\"\" | drop msg | unwrap write_latency_s | __error__=\"\" [$__interval]) by (service)",
               "queryType": "range",
               "legendFormat": "{{service}}"
             }
@@ -823,7 +823,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)`",
+              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(telemetry_writer[.](batch_retry|batch_attempt_failed|batch_failed|batch_db_error|batch_unexpected_error))( .*|$)`",
               "queryType": "range",
               "legendFormat": "",
               "maxLines": 200,
@@ -845,7 +845,7 @@
           "id": 15,
           "type": "logs",
           "title": "Database and schema warnings / errors",
-          "description": "For retention or initialization context, open Log investigation and select postgres or db-sync with Level = All.",
+          "description": "For retention or initialization context, open Log investigation and select postgres or core with Level = All.",
           "gridPos": {
             "x": 0,
             "y": 46,
@@ -864,7 +864,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|db-sync)`} | detected_level=~\"warn|warning|error|critical|fatal|panic\"",
+              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(postgres|core)`} | detected_level=~\"warn|warning|error|critical|fatal|panic\"",
               "queryType": "range",
               "legendFormat": "",
               "maxLines": 200,

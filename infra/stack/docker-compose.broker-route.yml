@@ -38,11 +38,7 @@ services:
       restart_policy:
         condition: any
 
-  api:
-    networks:
-      - broker-route-network
-
-  tactic:
+  core:
     networks:
       - broker-route-network
 

@@ -48,7 +48,6 @@ FORECAST_API_URL = "http://forecast:8020"
 PORTS = {
     "LOCAL_FRONTEND_PORT": 5174,
     "LOCAL_API_PORT": 8002,
-    "LOCAL_TACTIC_PORT": 8003,
     "LOCAL_POSTGRES_PORT": 5433,
     "LOCAL_MAILPIT_PORT": 8026,
     "LOCAL_SMTP_PORT": 1026,
@@ -118,9 +117,7 @@ def initialize(args: argparse.Namespace) -> None:
         values[key] = secrets.token_hex(32)
     for key, service in (
         ("FRONTEND_IMAGE", "frontend"),
-        ("API_GATEWAY_IMAGE", "api-gateway"),
-        ("TACTIC_MIDDLEWARE_IMAGE", "tactic-middleware"),
-        ("DB_SYNC_IMAGE", "db-sync"),
+        ("CORE_IMAGE", "core"),
         ("MQTT_RADAR_IMAGE", "mqtt-radar"),
         ("FORECAST_IMAGE", "forecast"),
     ):
@@ -417,10 +414,10 @@ def main() -> None:
             + [
                 "exec",
                 "-T",
-                "tactic-middleware",
+                "core",
                 "/app/bin/python",
                 "-m",
-                "off_key_tactic_middleware.bootstrap_admin",
+                "aberration_core.bootstrap_admin",
                 "--send-email",
             ]
             + (["--resend"] if args.resend else [])

@@ -240,7 +240,11 @@ async def deployment_in_progress(request: Request, exc: Exception) -> JSONRespon
 
 
 def build_app(
-    app_settings: AppSettings, demo_settings: DemoSettings | None = None
+    app_settings: AppSettings,
+    demo_settings: DemoSettings | None = None,
+    *,
+    app_lifespan=None,
+    service_name: str = "api-gateway",
 ) -> FastAPI:
     """Build the gateway from already validated settings."""
     app = FastAPI(
@@ -248,7 +252,7 @@ def build_app(
         description=API_DESCRIPTION,
         openapi_tags=OPENAPI_TAGS,
         generate_unique_id_function=operation_id,
-        lifespan=lifespan,
+        lifespan=app_lifespan or lifespan,
         docs_url=None,
         redoc_url=None,
     )
@@ -284,9 +288,15 @@ def build_app(
     )
 
     app.include_router(v1_router, prefix="/v1")
+
+    async def _health_check() -> Health:
+        """Answer while the API process runs; says nothing about the database."""
+        return Health(status="healthy", service=service_name)
+
+    _health_check.__name__ = "health_check"
     app.add_api_route(
         "/health",
-        health_check,
+        _health_check,
         methods=["GET"],
         response_model=Health,
         tags=["health"],

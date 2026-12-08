@@ -9,10 +9,10 @@ from off_key_api_gateway.api.access import current_caller
 from off_key_api_gateway.providers import RequestSession, get_system_service
 from off_key_core.db.base import get_db_async
 
-SERVICES = Path(__file__).resolve().parents[2] / "services"
+BACKEND = Path(__file__).resolve().parents[2]
 SOURCES = (
-    SERVICES / "api" / "gateway" / "src" / "off_key_api_gateway",
-    SERVICES / "middleware" / "tactic" / "src" / "off_key_tactic_middleware",
+    BACKEND / "libs" / "gateway" / "src" / "off_key_api_gateway",
+    BACKEND / "services" / "core" / "src" / "aberration_core",
 )
 
 
@@ -95,7 +95,7 @@ def test_members_and_services_share_the_request_session():
 
 def test_every_session_dependency_uses_the_request_session():
     offenders = [
-        str(path.relative_to(SERVICES))
+        str(path.relative_to(BACKEND))
         for source in SOURCES
         for path in sorted(source.rglob("*.py"))
         if "Depends(get_db_async)" in path.read_text(encoding="utf-8")

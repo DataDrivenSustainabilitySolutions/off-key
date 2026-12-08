@@ -51,8 +51,8 @@
 - name: Inspect the target schema migration requirements
   include_tasks: job.yml
   vars:
-    release_job_service: db-sync
-    release_job_image: "{{ db_sync_image }}"
+    release_job_service: core
+    release_job_image: "{{ core_image }}"
     release_job_module: off_key_core.db.migrate
     release_job_arguments: [status]
     release_job_may_fail: true
@@ -156,16 +156,16 @@
     - name: Apply the target SQL migrations in one transaction
       include_tasks: job.yml
       vars:
-        release_job_service: db-sync
-        release_job_image: "{{ db_sync_image }}"
+        release_job_service: core
+        release_job_image: "{{ core_image }}"
         release_job_module: off_key_core.db.migrate
         release_job_arguments: [apply]
 
 - name: Validate the migration ledger when no upgrade is required
   include_tasks: job.yml
   vars:
-    release_job_service: db-sync
-    release_job_image: "{{ db_sync_image }}"
+    release_job_service: core
+    release_job_image: "{{ core_image }}"
     release_job_module: off_key_core.db.migrate
     release_job_arguments: [apply]
   when: release_migration_status.pending | length == 0 and not ((release_bootstrap | default(false) | bool) and release_monitor_phase == 'complete')

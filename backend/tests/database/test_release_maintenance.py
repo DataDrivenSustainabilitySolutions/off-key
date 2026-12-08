@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from aberration_core import deployment
 from off_key_core.db import collection_runtime
 from off_key_core.db.collection import lock_collection_configuration
 from off_key_core.db.locks import SYSTEM_INGRESS_LOCK
@@ -33,7 +34,6 @@ from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
 from off_key_domain.services.pipelines import release
-from off_key_tactic_middleware import deployment
 from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 

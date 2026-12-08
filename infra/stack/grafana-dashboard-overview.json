@@ -138,7 +138,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Start with log delivery, then investigate the affected service.** MQTT sources → TACTIC ingress → MQTT proxy → TimescaleDB / accepted MQTT → RADAR. Dojo replays stored datasets. Use the dashboard links above for detail.\n\nThese are **log observations**, not uptime, desired replica counts, queue depth, or an SLO. A quiet service may be healthy or unavailable. No observations stays empty; zero only means no matching events in a source that emitted logs. Retention: seven days."
+        "content": "**Start with log delivery, then investigate the affected service.** External MQTT / HTTP sources → core (API, control, direct collector) → TimescaleDB → RADAR. Dojo replays stored datasets. Use the dashboard links above for detail.\n\nThese are **log observations**, not uptime, desired replica counts, queue depth, or an SLO. A quiet service may be healthy or unavailable. No observations stays empty; zero only means no matching events in a source that emitted logs. Retention: seven days."
       },
       "transparent": true
     },
@@ -382,7 +382,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`radar|radar-preflight|${stack:regex}_(mqtt-radar|tactic)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(tactic[.]radar_(task_crashed|worker_abandoned)|radar[.](service_start_failed|start_failed|fatal_error|execution_state_uncertain|health_degraded|message_processing_failed|model_error|db_batch_write_failed|db_retry_exhausted|db_checkpoint_ownership_lost|run_events_write_failed|checkpoint_loop_failed|final_checkpoint_failed))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`radar|radar-preflight|${stack:regex}_(mqtt-radar|tactic)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`radar|radar-preflight|${stack:regex}_(mqtt-radar|core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(tactic[.]radar_(task_crashed|worker_abandoned)|radar[.](service_start_failed|start_failed|fatal_error|execution_state_uncertain|health_degraded|message_processing_failed|model_error|db_batch_write_failed|db_retry_exhausted|db_checkpoint_ownership_lost|run_events_write_failed|checkpoint_loop_failed|final_checkpoint_failed))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`radar|radar-preflight|${stack:regex}_(mqtt-radar|core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }

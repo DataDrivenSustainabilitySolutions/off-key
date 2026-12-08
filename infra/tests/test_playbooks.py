@@ -31,14 +31,14 @@ import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 if args[:2] == ["service", "ps"]:
-    print(json.dumps({"ID": "tactic-task", "Node": "localhost", "CurrentState": "Running 1 minute ago"}))
+    print(json.dumps({"ID": "core-task", "Node": "localhost", "CurrentState": "Running 1 minute ago"}))
 elif args[0] == "ps":
-    if "label=com.docker.swarm.task.id=tactic-task" in args:
+    if "label=com.docker.swarm.task.id=core-task" in args:
         assert args == ["ps", "--quiet", "--no-trunc", "--filter",
-                        "label=com.docker.swarm.task.id=tactic-task", "--filter", "status=running"]
-        print("tactic-1")
+                        "label=com.docker.swarm.task.id=core-task", "--filter", "status=running"]
+        print("core-1")
     else:
-        print("retiring-tactic\ntactic-1")
+        print("retiring-core\ncore-1")
 elif args[0] == "exec":
     Path(os.environ["BOOTSTRAP_COMMAND_FILE"]).write_text(json.dumps(args))
     status = os.environ["BOOTSTRAP_STATUS"]
@@ -73,10 +73,10 @@ else:
                     )
                     expected = [
                         "exec",
-                        "tactic-1",
+                        "core-1",
                         "/app/bin/python",
                         "-m",
-                        "off_key_tactic_middleware.bootstrap_admin",
+                        "aberration_core.bootstrap_admin",
                         "--send-email",
                     ]
                     if resend:
@@ -157,7 +157,7 @@ node = "worker-two" if replaced else "worker-one"
 with (root / "commands.jsonl").open("a") as log:
     log.write(json.dumps(args) + "\n")
 if args[:2] == ["service", "ps"]:
-    assert args[2] == "off-key_tactic"
+    assert args[2] == "off-key_core"
     print(json.dumps({"ID": task_id, "Node": node, "CurrentState": "Running 1 minute ago"}))
     if replacement == "before_container":
         (root / "replaced").touch()

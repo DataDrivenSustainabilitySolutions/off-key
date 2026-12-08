@@ -186,19 +186,19 @@ class PublicDemoTests(unittest.TestCase):
             )
             self.assertTrue(model["networks"]["demo-source-network"]["internal"])
             self.assertNotIn("ports", services["demo-broker"])
-            self.assertEqual(services["api"]["environment"]["DEMO_MODE"], "true")
-            self.assertNotIn("DEMO_VIEWER_PASSWORD", services["api"]["environment"])
-            tactic = services["tactic"]["environment"]
+            core = services["core"]["environment"]
+            self.assertEqual(core["DEMO_MODE"], "true")
+            self.assertNotIn("DEMO_VIEWER_PASSWORD", core)
             pool = services["mqtt-radar"]["environment"]
-            self.assertEqual(pool["RADAR_POOL_RUNTIME"], tactic["TACTIC_RADAR_IMAGE"])
+            self.assertEqual(pool["RADAR_POOL_RUNTIME"], core["TACTIC_RADAR_IMAGE"])
             self.assertEqual(pool["RADAR_POOL_CAPACITY"], "6")
-            self.assertNotIn("PONTOS_TOKEN", tactic)
+            self.assertNotIn("PONTOS_TOKEN", core)
             self.assertEqual(
-                json.loads(tactic["DEMO_FEEDS_JSON"]), demo["demo_feed_selection"]
+                json.loads(core["DEMO_FEEDS_JSON"]), demo["demo_feed_selection"]
             )
             self.assertEqual(
                 services["demo-relay"]["environment"]["DEMO_FEEDS_JSON"],
-                tactic["DEMO_FEEDS_JSON"],
+                core["DEMO_FEEDS_JSON"],
             )
             self.assertNotIn("PONTOS_TOKEN_FILE", services["demo-relay"]["environment"])
             self.assertNotIn("pontos_token", selected["deployment_secret_names"])

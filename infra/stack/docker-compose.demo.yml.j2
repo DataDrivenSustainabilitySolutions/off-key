@@ -1,12 +1,6 @@
 # Optional services of the isolated public demo, never the production stack.
 services:
-  api:
-    networks:
-      - demo-source-network
-    secrets:
-      - source: demo_viewer_password
-        target: DEMO_VIEWER_PASSWORD
-  tactic:
+  core:
     networks:
       - demo-source-network
     secrets:
@@ -33,7 +27,7 @@ services:
         limits: {cpus: '0.25', memory: 128M}
       restart_policy: {condition: any}
   demo-relay:
-    image: "${TACTIC_IMAGE}"
+    image: "${CORE_IMAGE}"
     command: [/app/bin/python, -m, off_key_domain.demo.relay]
     networks: [demo-source-network, public-network]
     deploy:

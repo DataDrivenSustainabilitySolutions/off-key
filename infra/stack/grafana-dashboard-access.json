@@ -179,7 +179,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(http[.]request_failed)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(http[.]request_failed)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -248,7 +248,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed))( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -313,7 +313,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.]suspicious_request)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.]suspicious_request)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -378,7 +378,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(member_invitation_delivery_failed|password_reset_delivery_failed|gateway[.]alarm_email_failed)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} [$__range])))",
+          "expr": "sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(member_invitation_delivery_failed|password_reset_delivery_failed|gateway[.]alarm_email_failed)( .*|$)` | drop msg [$__range])) or (0 * sum(count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{service}}"
         }
@@ -427,8 +427,8 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "API / TACTIC error records",
-      "description": "Observed error-level lines by service. TACTIC errors are not necessarily visible HTTP failures.",
+      "title": "Core error records",
+      "description": "Observed error-level lines from the core service (HTTP, control, and collection).",
       "gridPos": {
         "x": 0,
         "y": 10,
@@ -447,7 +447,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api|tactic)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__interval]))",
+          "expr": "sum by (service) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} | detected_level=~\"error|critical|fatal|panic\" | drop msg [$__interval]))",
           "queryType": "range",
           "legendFormat": "{{service}}"
         }
@@ -522,7 +522,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
+          "expr": "sum by (event) (count_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)` | line_format `{{.msg}}` | logfmt event | __error__=\"\" | drop msg | drop msg [$__interval]))",
           "queryType": "range",
           "legendFormat": "{{event}}"
         }
@@ -577,8 +577,8 @@
     {
       "id": 9,
       "type": "logs",
-      "title": "HTTP and backend error context",
-      "description": "Original exceptions preserve correlation IDs. Copy a reference into Log investigation to follow Gateway → TACTIC.",
+      "title": "HTTP and core error context",
+      "description": "Original exceptions preserve correlation IDs. Copy a reference into Log investigation to trace the full request.",
       "gridPos": {
         "x": 0,
         "y": 18,
@@ -597,7 +597,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api|tactic)`} | detected_level=~\"error|critical|fatal|panic\"",
+          "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} | detected_level=~\"error|critical|fatal|panic\"",
           "queryType": "range",
           "legendFormat": "",
           "maxLines": 200,
@@ -651,7 +651,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "sum by (event) (sum_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)` | line_format `{{.msg}}` | logfmt event, suppressed | __error__=\"\" | drop msg | unwrap suppressed | __error__=\"\" [$__interval]))",
+              "expr": "sum by (event) (sum_over_time({stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)` | line_format `{{.msg}}` | logfmt event, suppressed | __error__=\"\" | drop msg | unwrap suppressed | __error__=\"\" [$__interval]))",
               "queryType": "range",
               "legendFormat": "{{event}}"
             }
@@ -726,7 +726,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)`",
+              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(security[.](authentication_failed|authorization_failed|suspicious_request))( .*|$)`",
               "queryType": "range",
               "legendFormat": "",
               "maxLines": 200,
@@ -767,7 +767,7 @@
                 "uid": "loki"
               },
               "editorMode": "code",
-              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(api)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(member_invitation_delivery_failed|password_reset_delivery_failed|gateway[.]alarm_email_failed)( .*|$)`",
+              "expr": "{stack=~`${stack:regex}`,node=~`${node:regex}`,service=~`${stack:regex}_(core)`} |= \"event=\" | json msg=\"message\" | __error__=\"\" | msg=~`(?s)^event=(member_invitation_delivery_failed|password_reset_delivery_failed|gateway[.]alarm_email_failed)( .*|$)`",
               "queryType": "range",
               "legendFormat": "",
               "maxLines": 200,

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from aberration_core.roles import Role, build_role_app
 from off_key_api_gateway import providers
 from off_key_api_gateway.api import access
 from off_key_api_gateway.api.rate_limiter import limiter
@@ -19,7 +20,6 @@ from off_key_domain.errors import (
 from off_key_domain.errors import (
     ValidationError as DomainValidationError,
 )
-from off_key_tactic_middleware.main import create_app
 from pydantic import ValidationError
 
 from tests.support.env import set_auth_env
@@ -201,7 +201,10 @@ async def test_role_changes_carry_only_the_fields_sent(gateway, services):
 async def test_the_worker_serves_probes_only_and_grants_no_cross_origin_access():
     """Browsers reach the API alone; the worker answers its probes and nothing
     else."""
-    async with asgi_client(create_app()) as client:
+    worker = build_role_app(
+        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
+    )
+    async with asgi_client(worker) as client:
         response = await client.get(
             "/health", headers={"Origin": "https://evil.example"}
         )

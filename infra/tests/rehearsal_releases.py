@@ -16,19 +16,18 @@ image_sources = load_script("image_sources")
 
 REGISTRY = "offkey-smoke-registry"
 BUILDS = {
-    "api": ("off-key-api-gateway", "services/api/gateway"),
-    "tactic": ("off-key-tactic-middleware", "services/middleware/tactic"),
+    "core": ("off-key-core", "services/core"),
     "mqtt_radar": ("off-key-mqtt-radar", "services/mqtt/radar"),
-    "db_sync": ("off-key-db-sync", "services/db/sync"),
     "forecast": ("off-key-forecast", "services/forecast/service"),
     "frontend": ("off-key-frontend", None),
     "docs": ("off-key-docs", "docs"),
 }
+PACKAGE_NAMES = {
+    "off-key-core": "aberration-core",
+}
 MODEL_SERVICES = {
-    "api": "api",
-    "tactic": "tactic",
+    "core": "core",
     "mqtt_radar": "mqtt-radar",
-    "db_sync": "db-sync",
     "forecast": "forecast",
     "frontend": "frontend",
     "docs": "docs",
@@ -105,7 +104,7 @@ def build_arguments(service, source, revision, project):
         return args + ["--target", "production", str(Path(project) / "frontend")]
     return args + [
         "--build-arg",
-        f"SERVICE_NAME={service}",
+        f"SERVICE_NAME={PACKAGE_NAMES.get(service, service)}",
         "--build-arg",
         f"SERVICE_ROOT={source}",
         "--build-arg",
@@ -262,7 +261,7 @@ def release_model(base, release):
         if service in model["services"]:
             model["services"][service]["image"] = release["images"][name]
     radar = release["images"]["mqtt_radar"]
-    model["services"]["tactic"]["environment"]["TACTIC_RADAR_IMAGE"] = radar
+    model["services"]["core"]["environment"]["TACTIC_RADAR_IMAGE"] = radar
     # The pool claims only workloads pinned to the image it names, and the Dojo
     # workers run the RADAR image too; both roll back with it.
     pool = model["services"].get("mqtt-radar")

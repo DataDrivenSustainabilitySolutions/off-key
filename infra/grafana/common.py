@@ -23,7 +23,7 @@ def services(names):
 
 APP = selector()[:-1] + ",service!~`${stack:regex}_log-canary`}"
 CANARY = services("log-canary") + ' |= "observability_canary"'
-RADAR = selector("radar|radar-preflight|${stack:regex}_(mqtt-radar|tactic)")
+RADAR = selector("radar|radar-preflight|${stack:regex}_(mqtt-radar|core)")
 DETECTORS = selector("radar|${stack:regex}_mqtt-radar")
 RADAR_FAILURES = (
     "tactic[.]radar_(task_crashed|worker_abandoned)|"

@@ -742,16 +742,15 @@ one, and cannot replace a running monitor: that stays a proposal with
 | --- | --- | --- |
 | `GET` | `/health` | Gateway liveness; this route is outside the `/v1` prefix |
 
-## TACTIC worker
+## Core worker probes
 
-TACTIC runs in the background: it records the catalogue's sources, runs
-pipeline activations and keeps RADAR workloads in step with their records. It
-serves no business routes; every request goes to the API above.
+When `aberration-core` runs without the `api` role (for example `--role control,ingest`), it serves only liveness and readiness probes and exposes no `/v1/*` routes. When running `--role all`, the same `/ready` and `/ready/schema` probes sit alongside the API above.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Worker liveness |
-| `GET` | `/ready` | Worker startup readiness |
+| `GET` | `/health` | Process liveness |
+| `GET` | `/ready` | Startup readiness (schema and active roles ready) |
+| `GET` | `/ready/schema` | Database schema bootstrap readiness |
 
 ## Error model
 

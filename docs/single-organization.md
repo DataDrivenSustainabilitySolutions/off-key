@@ -57,20 +57,20 @@ revoking it and each service a key starts are logged as security events.
    SMTP. The development default is Mailpit, which captures mail rather than
    delivering it. Real organization invitations and password recovery require
    a working SMTP relay. Use authenticated TLS and certificate validation.
-3. Fresh databases are initialized by db-sync automatically. For an existing
-   database, take a backup and pause the API, TACTIC, and db-sync during the
-   upgrade, and apply migrations only through the packaged migration workflow
-   described in [Collection](operations/system-collection.md#upgrades). A
-   database from before the schema baseline cannot be upgraded and starts empty
-   instead.
+3. Fresh databases are initialized by `core` automatically on startup (or via
+   `python -m aberration_core --role migrate`). For an existing database, take a
+   backup and pause `core` and the RADAR/Dojo workers during the upgrade, and
+   apply migrations only through the packaged migration workflow described in
+   [Collection](operations/system-collection.md#upgrades). A database from
+   before the schema baseline cannot be upgraded and starts empty instead.
 4. Start matching versions of all application services, then check readiness.
-   Do not mix old and new API/TACTIC versions. The schema checker rejects
-   columns it does not declare, so rolling back requires a coordinated database
-   restore or a separately reviewed reverse migration.
+   The schema checker rejects columns it does not declare, so rolling back
+   requires a coordinated database restore or a separately reviewed reverse
+   migration.
 5. Initialize the first administrator by email:
 
    ```sh
-   docker compose exec -T tactic-middleware /app/bin/python -m off_key_tactic_middleware.bootstrap_admin --send-email
+   docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin --send-email
    ```
 
    The command emails `SUPERUSER_MAIL` and prints status JSON without the token.
@@ -78,7 +78,7 @@ revoking it and each service a key starts are logged as security events.
    It preserves valid pending invitations and existing active administrators.
    Add `--resend` to replace a pending link, including after SMTP delivery failed.
    Other existing-account states require operator recovery and are not modified.
-   On Swarm, execute the module inside a TACTIC task. Production infrastructure
+   On Swarm, execute the module inside the `core` task. Production infrastructure
    runs this step automatically after readiness checks; `make -C infra invite-admin-prod`
    explicitly resends the initial invitation with private local recovery configuration.
 

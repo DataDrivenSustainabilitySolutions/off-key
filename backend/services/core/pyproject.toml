@@ -1,7 +1,7 @@
 [project]
-name = "off-key-db-sync"
+name = "aberration-core"
 version = "0.1.0"
-description = "Db Synchronization service for off-key-platform"
+description = "Unified core runtime for Aberration (API, control, direct ingest, and schema bootstrap)"
 authors = [
     { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
     { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
@@ -10,7 +10,7 @@ maintainers = [
     { name = "Oliver Hennhoefer", email = "oliver.hennhoefer@mail.de" },
     { name = "Fernando Saba", email = "fernando.saba@gmx.de" }
 ]
-keywords = ["off-key", "anomaly", "communication", "container", "management"]
+keywords = ["aberration", "off-key", "api", "tactic", "collection", "fastapi"]
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3.12",
@@ -19,10 +19,16 @@ classifiers = [
     "Development Status :: 3 - Alpha"
 ]
 dependencies = [
-    "off-key-core[web]",
-    "uvicorn>=0.25.0",
+    "off-key-core[web,mail,auth]",
+    "off-key-domain",
+    "off-key-api-gateway",
+    "bcrypt>=4.0.1",
     "fastapi>=0.115.8",
+    "uvicorn[standard]>=0.25.0",
 ]
+
+[project.scripts]
+aberration-core = "aberration_core.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.14"]
@@ -30,3 +36,5 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 off-key-core = { workspace = true }
+off-key-domain = { workspace = true }
+off-key-api-gateway = { workspace = true }

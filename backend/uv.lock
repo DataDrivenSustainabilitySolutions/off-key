@@ -14,14 +14,13 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "aberration-core",
     "off-key",
     "off-key-api-gateway",
     "off-key-core",
-    "off-key-db-sync",
     "off-key-domain",
     "off-key-forecast",
     "off-key-mqtt-radar",
-    "off-key-tactic-middleware",
 ]
 
 [[package]]
@@ -30,6 +29,29 @@ version = "2.0.0"
 source = { git = "https://github.com/OliverHennhoefer/aberrant.git?rev=1afc99dd0728f8353cc51f914af5e9fb0517e534#1afc99dd0728f8353cc51f914af5e9fb0517e534" }
 dependencies = [
     { name = "numpy" },
+]
+
+[[package]]
+name = "aberration-core"
+version = "0.1.0"
+source = { editable = "services/core" }
+dependencies = [
+    { name = "bcrypt" },
+    { name = "fastapi" },
+    { name = "off-key-api-gateway" },
+    { name = "off-key-core", extra = ["auth", "mail", "web"] },
+    { name = "off-key-domain" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bcrypt", specifier = ">=4.0.1" },
+    { name = "fastapi", specifier = ">=0.115.8" },
+    { name = "off-key-api-gateway", editable = "libs/gateway" },
+    { name = "off-key-core", extras = ["web", "mail", "auth"], editable = "libs/core" },
+    { name = "off-key-domain", editable = "libs/domain" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.25.0" },
 ]
 
 [[package]]
@@ -1643,7 +1665,7 @@ typing = [{ name = "ty", specifier = "==1.1.0" }]
 [[package]]
 name = "off-key-api-gateway"
 version = "0.1.0"
-source = { editable = "services/api/gateway" }
+source = { editable = "libs/gateway" }
 dependencies = [
     { name = "fastapi" },
     { name = "mcp" },
@@ -1704,23 +1726,6 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.38" },
 ]
 provides-extras = ["web", "mail", "auth"]
-
-[[package]]
-name = "off-key-db-sync"
-version = "0.1.0"
-source = { editable = "services/db/sync" }
-dependencies = [
-    { name = "fastapi" },
-    { name = "off-key-core", extra = ["web"] },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.115.8" },
-    { name = "off-key-core", extras = ["web"], editable = "libs/core" },
-    { name = "uvicorn", specifier = ">=0.25.0" },
-]
 
 [[package]]
 name = "off-key-domain"
@@ -1801,31 +1806,6 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.7.1" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.38" },
-]
-
-[[package]]
-name = "off-key-tactic-middleware"
-version = "0.1.0"
-source = { editable = "services/middleware/tactic" }
-dependencies = [
-    { name = "bcrypt" },
-    { name = "fastapi" },
-    { name = "off-key-core", extra = ["auth", "mail", "web"] },
-    { name = "off-key-domain" },
-    { name = "pydantic-settings" },
-    { name = "sqlalchemy" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "bcrypt", specifier = ">=4.0.1" },
-    { name = "fastapi", specifier = ">=0.115.8" },
-    { name = "off-key-core", extras = ["web", "mail", "auth"], editable = "libs/core" },
-    { name = "off-key-domain", editable = "libs/domain" },
-    { name = "pydantic-settings", specifier = ">=2.7.1" },
-    { name = "sqlalchemy", specifier = ">=2.0.38" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.24.0" },
 ]
 
 [[package]]

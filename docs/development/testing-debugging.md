@@ -162,27 +162,28 @@ uv run --project backend pre-commit run --all-files
     ```bash
     # The backend image has no wget or curl; use its Python like the healthchecks do.
     probe='import sys, urllib.request as u; print(u.urlopen(sys.argv[1]).read().decode())'
-    docker compose exec db-sync /app/bin/python -c "$probe" http://localhost:8009/health
-    docker compose exec db-sync /app/bin/python -c "$probe" http://localhost:8009/ready/schema
+    docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/health
+    docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/ready/schema
+    docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/ready
     ```
 
     A 503 raises `HTTPError` instead of printing the body; `docker compose ps`
     shows the same health state.
 
-`/ready` reports TACTIC and direct-collector readiness. An empty selection is healthy idle.
+`/ready` reports schema bootstrap, control-plane, and direct-collector readiness. An empty selection is healthy idle.
 
 ## Log inspection
 
 Tail critical services:
 
 ```bash
-docker compose logs -f api-gateway tactic-middleware db-sync
+docker compose logs -f core mqtt-radar
 ```
 
-Inspect recent output for one service:
+Inspect recent output for `core`:
 
 ```bash
-docker compose logs --tail 200 tactic-middleware
+docker compose logs --tail 200 core
 ```
 
 ## Debug flows by symptom

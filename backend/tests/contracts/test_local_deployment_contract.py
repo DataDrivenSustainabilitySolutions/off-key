@@ -375,10 +375,7 @@ def test_local_compose_builds_current_artifacts_and_isolates_services(launcher):
     assert not any("docker.sock" in str(service) for service in services.values())
     pool = services["mqtt-radar"]
     assert pool["environment"]["RADAR_POOL_RUNTIME"] == pool["image"]
-    assert (
-        services["tactic-middleware"]["environment"]["TACTIC_RADAR_IMAGE"]
-        == pool["image"]
-    )
+    assert services["core"]["environment"]["TACTIC_RADAR_IMAGE"] == pool["image"]
     for service in services.values():
         assert "container_name" not in service
         assert all(port["host_ip"] == "127.0.0.1" for port in service.get("ports", []))
@@ -393,26 +390,21 @@ def test_local_compose_builds_current_artifacts_and_isolates_services(launcher):
     assert services["frontend"]["build"]["args"] == {
         "VITE_LOCAL_ADMIN_EMAIL": "admin@example.com",
     }
-    assert "--reload" not in services["api-gateway"]["command"]
+    assert "--reload" not in services["core"]["command"]
     assert "develop" not in services["frontend"]
-    assert services["frontend"]["environment"] == {"API_UPSTREAM": "api-gateway:8000"}
+    assert services["frontend"]["environment"] == {"API_UPSTREAM": "core:8000"}
     assert (
-        services["tactic-middleware"]["environment"]["TACTIC_RADAR_WORKLOAD_LIFECYCLE"]
+        services["core"]["environment"]["TACTIC_RADAR_WORKLOAD_LIFECYCLE"]
         == "persistent"
     )
-    assert json.loads(
-        services["tactic-middleware"]["environment"]["SYSTEM_BROKER_ROUTES"]
-    ) == [
+    assert json.loads(services["core"]["environment"]["SYSTEM_BROKER_ROUTES"]) == [
         {
             "name": "local",
             "hosts": ["source-broker"],
             "socks_proxy": {"host": "broker-route", "port": 1055},
         }
     ]
-    assert (
-        services["frontend"]["depends_on"]["api-gateway"]["condition"]
-        == "service_healthy"
-    )
+    assert services["frontend"]["depends_on"]["core"]["condition"] == "service_healthy"
     mail_volume = services["mailpit"]["volumes"][0]
     assert mail_volume["type"] == "volume"
     assert mail_volume["source"] == "local_mailpit_data"
@@ -435,7 +427,7 @@ def test_local_compose_builds_current_artifacts_and_isolates_services(launcher):
     ]
     # The address reaches workers only when the launcher starts the service.
     for service, key in (
-        ("tactic-middleware", "TACTIC_FORECAST_API_URL"),
+        ("core", "TACTIC_FORECAST_API_URL"),
         ("dojo-worker", "FORECAST_API_URL"),
     ):
         assert services[service]["environment"][key] == ""

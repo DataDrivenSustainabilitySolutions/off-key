@@ -1,15 +1,15 @@
 ---
-- name: Locate the TACTIC task for administrator setup
+- name: Locate the core task for administrator setup
   include_role:
     name: swarm_task
   vars:
-    svc: tactic
+    svc: core
 
 - name: Email the first administrator invitation
   command:
     argv: >-
       {{ ['docker', 'exec', svc_container, '/app/bin/python',
-          '-m', 'off_key_tactic_middleware.bootstrap_admin', '--send-email']
+          '-m', 'aberration_core.bootstrap_admin', '--send-email']
          + (['--resend'] if bootstrap_admin_resend | default(false) | bool else []) }}
   delegate_to: "{{ svc_node }}"
   register: administrator_setup

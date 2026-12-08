@@ -16,12 +16,10 @@ RELEASE = (
     / "ansible/inventories/prod/group_vars/all/release.yml"
 )
 APPLICATION_IMAGES = {
-    "api",
+    "core",
     "frontend",
     "docs",
-    "tactic",
     "mqtt_radar",
-    "db_sync",
     "forecast",
 }
 REPOSITORY = "DataDrivenSustainabilitySolutions/off-key"

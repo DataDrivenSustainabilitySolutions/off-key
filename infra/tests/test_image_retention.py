@@ -132,10 +132,10 @@ def image(identifier, tags=(), digests=(), source=None):
 class NodeImagePruneTests(unittest.TestCase):
     def test_removes_only_application_images_nothing_names(self):
         radar = f"{OWNER}/off-key-mqtt-radar"
-        api = f"{OWNER}/off-key-api-gateway"
+        core = f"{OWNER}/off-key-core"
         application = [
             f"{radar}:sha-0000002@sha256:{'2' * 64}",
-            f"{api}:sha-0000002@sha256:{'b' * 64}",
+            f"{core}:sha-0000002@sha256:{'b' * 64}",
         ]
         running_radar = f"{radar}:sha-0000001@sha256:{'1' * 64}"
         keep = application + [
@@ -148,18 +148,18 @@ class NodeImagePruneTests(unittest.TestCase):
             image("current", digests=[f"{radar}@sha256:{'2' * 64}"]),
             image("running", digests=[f"{radar}@sha256:{'1' * 64}"]),
             image("old-radar", digests=[f"{radar}@sha256:{'0' * 64}"]),
-            image("old-api", [f"{api}:sha-0000001"], [f"{api}@sha256:{'a' * 64}"]),
+            image("old-core", [f"{core}:sha-0000001"], [f"{core}@sha256:{'a' * 64}"]),
             image("broker", digests=["eclipse-mosquitto@sha256:" + "f" * 64]),
             image("local-build", ["off-key-frontend:validation"]),
             image("dangling-layer"),
         ]
         self.assertEqual(
-            prune.stale(images, application, keep), ["old-radar", "old-api"]
+            prune.stale(images, application, keep), ["old-radar", "old-core"]
         )
 
     def test_unreferenced_images_go_only_when_off_key_built_them(self):
-        api = f"{OWNER}/off-key-api-gateway"
-        application = [f"{api}:sha-0000002@sha256:{'b' * 64}"]
+        core = f"{OWNER}/off-key-core"
+        application = [f"{core}:sha-0000002@sha256:{'b' * 64}"]
         repository = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
         images = [
             image("off-key-orphan", source=repository),
@@ -218,8 +218,8 @@ class NodeImagePruneTests(unittest.TestCase):
 
     def test_repository_names_ignore_tags_digests_and_registry_ports(self):
         self.assertEqual(
-            prune.repository(f"{OWNER}/off-key-db-sync:sha-1@sha256:{'c' * 64}"),
-            f"{OWNER}/off-key-db-sync",
+            prune.repository(f"{OWNER}/off-key-core:sha-1@sha256:{'c' * 64}"),
+            f"{OWNER}/off-key-core",
         )
         self.assertEqual(
             prune.repository("registry:5000/team/app"), "registry:5000/team/app"

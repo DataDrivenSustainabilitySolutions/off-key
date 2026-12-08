@@ -81,9 +81,9 @@ services:
       target: development
     image: "${FRONTEND_IMAGE:-off-key-frontend:latest}"
     environment:
-      - "API_PROXY_TARGET=${API_PROXY_TARGET:-${VITE_API_URL:-http://api-gateway:8000}}"
+      - "API_PROXY_TARGET=${API_PROXY_TARGET:-${VITE_API_URL:-http://core:8000}}"
     depends_on:
-      api-gateway:
+      core:
         condition: service_healthy
     networks:
       - app-network
@@ -94,56 +94,31 @@ services:
       retries: 3
       start_period: 5s
 
-  api-gateway:
+  core:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-api-gateway
-        SERVICE_ROOT: services/api/gateway
-    image: "${API_GATEWAY_IMAGE:-off-key-api-gateway:latest}"
+        SERVICE_NAME: aberration-core
+        SERVICE_ROOT: services/core
+    image: "${CORE_IMAGE:-off-key-core:latest}"
     environment:
       <<: [*runtime-env, *logging-env, *database-env, *auth-env, *email-env, *tactic-env]
       APP_NAME: "${APP_NAME}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS}"
       ENABLE_REQUEST_LOGGING: "${ENABLE_REQUEST_LOGGING}"
       ENABLE_PERFORMANCE_LOGGING: "${ENABLE_PERFORMANCE_LOGGING}"
+      TELEMETRY_RETENTION_DAYS: "${TELEMETRY_RETENTION_DAYS}"
+      TELEMETRY_STORAGE_CAP_GB: "${TELEMETRY_STORAGE_CAP_GB:-}"
+      TELEMETRY_COMPRESS_AFTER_HOURS: "${TELEMETRY_COMPRESS_AFTER_HOURS:-24}"
     depends_on:
       timescaledb:
         condition: service_healthy
-      db-sync:
-        condition: service_healthy
-    # Live views and broker checks reach external brokers.
+    # Runs schema bootstrap, API/MCP, control loops, and direct telemetry collection.
     networks:
-      - app-network
-    restart: always
-    healthcheck:
-      <<: *backend-healthcheck
-      test:
-        - "CMD"
-        - "/app/bin/python"
-        - "-c"
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"
-    # Clients reach the API under /api, which the proxy strips; the root path
-    # puts that prefix in the OpenAPI `servers` entry and keeps /api/docs working.
-    command: ["uvicorn", "off_key_api_gateway.main:app",
-              "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
-
-  tactic-middleware:
-    build:
-      context: ./backend/
-      args:
-        SERVICE_NAME: off-key-tactic-middleware
-        SERVICE_ROOT: services/middleware/tactic
-    image: "${TACTIC_MIDDLEWARE_IMAGE:-off-key-tactic-middleware:latest}"
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-      db-sync:
-        condition: service_healthy
-    networks:
-      - app-network
-    environment:
-      <<: [*runtime-env, *logging-env, *database-env, *auth-env, *email-env, *tactic-env]
+      app-network:
+        aliases:
+          - core
+          - api-gateway
     restart: always
     healthcheck:
       <<: *backend-healthcheck
@@ -152,7 +127,10 @@ services:
         - "/app/bin/python"
         - "-c"
         - "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=2)"
-    command: [ "/app/bin/python", "-m", "off_key_tactic_middleware" ]
+    # Clients reach the API under /api, which the proxy strips; the root path
+    # puts that prefix in the OpenAPI `servers` entry and keeps /api/docs working.
+    command: ["/app/bin/python", "-m", "aberration_core",
+              "--role", "all", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
 
   mqtt-radar:
     # The RADAR pool: each replica leases monitors and preflight jobs from the
@@ -172,7 +150,7 @@ services:
       RADAR_CHECKPOINT_SECRET: "${RADAR_CHECKPOINT_SECRET:-off-key-development-checkpoints-change-before-production}"
     command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.pool" ]
     depends_on:
-      db-sync:
+      core:
         condition: service_healthy
       timescaledb:
         condition: service_healthy
@@ -205,7 +183,7 @@ services:
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
     command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.dojo" ]
     depends_on:
-      db-sync:
+      core:
         condition: service_healthy
       timescaledb:
         condition: service_healthy
@@ -243,35 +221,6 @@ services:
         - "import urllib.request; urllib.request.urlopen('http://localhost:8020/health/live', timeout=2)"
     profiles:
       - forecast
-
-  db-sync:
-    build:
-      context: ./backend/
-      args:
-        SERVICE_ROOT: services/db/sync
-        SERVICE_NAME: off-key-db-sync
-    image: "${DB_SYNC_IMAGE:-off-key-db-sync:latest}"
-    environment:
-      <<: [*runtime-env, *logging-env, *database-env]
-      SYNC_API_HOST: "${SYNC_API_HOST}"
-      SYNC_API_PORT: "${SYNC_API_PORT}"
-      TELEMETRY_RETENTION_DAYS: "${TELEMETRY_RETENTION_DAYS}"
-      TELEMETRY_STORAGE_CAP_GB: "${TELEMETRY_STORAGE_CAP_GB:-}"
-      TELEMETRY_COMPRESS_AFTER_HOURS: "${TELEMETRY_COMPRESS_AFTER_HOURS:-24}"
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-    networks:
-      - app-network
-    restart: always
-    healthcheck:
-      <<: *backend-healthcheck
-      test:
-        - "CMD"
-        - "/app/bin/python"
-        - "-c"
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8009/ready/schema', timeout=2)"
-    command: [ "/app/bin/python", "-m", "off_key_db_sync" ]
 
 ### =============================================== ###
 ###            THIRD-PARTY DEPENDENCIES             ###

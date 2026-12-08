@@ -15,19 +15,14 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[2]
 COMMON = (".github", "infra/scripts", "infra/tests/rehearsal_releases.py")
 INPUTS = {
-    "api": ("backend",),
-    "tactic": ("backend",),
+    "core": ("backend",),
     "mqtt_radar": ("backend",),
-    "db_sync": ("backend",),
     "forecast": ("backend",),
     "frontend": ("frontend",),
     "docs": ("docs", "dev/docs", "requirements-docs.txt", "zensical.toml"),
 }
 NAMES = {
-    "api-gateway": "api",
-    "tactic-middleware": "tactic",
     "mqtt-radar": "mqtt_radar",
-    "db-sync": "db_sync",
 }
 
 

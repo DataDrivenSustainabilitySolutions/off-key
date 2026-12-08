@@ -33,21 +33,13 @@ jobs:
             file: ./frontend/Dockerfile
             build_args: ""
             target: production
-          - service: api-gateway
-            image_name: off-key-api-gateway
+          - service: core
+            image_name: off-key-core
             context: ./backend
             file: ./backend/Dockerfile
             build_args: |
-              SERVICE_NAME=off-key-api-gateway
-              SERVICE_ROOT=services/api/gateway
-            target: ""
-          - service: tactic-middleware
-            image_name: off-key-tactic-middleware
-            context: ./backend
-            file: ./backend/Dockerfile
-            build_args: |
-              SERVICE_NAME=off-key-tactic-middleware
-              SERVICE_ROOT=services/middleware/tactic
+              SERVICE_NAME=aberration-core
+              SERVICE_ROOT=services/core
             target: ""
           - service: mqtt-radar
             image_name: off-key-mqtt-radar
@@ -56,14 +48,6 @@ jobs:
             build_args: |
               SERVICE_NAME=off-key-mqtt-radar
               SERVICE_ROOT=services/mqtt/radar
-            target: ""
-          - service: db-sync
-            image_name: off-key-db-sync
-            context: ./backend
-            file: ./backend/Dockerfile
-            build_args: |
-              SERVICE_NAME=off-key-db-sync
-              SERVICE_ROOT=services/db/sync
             target: ""
           - service: forecast
             image_name: off-key-forecast

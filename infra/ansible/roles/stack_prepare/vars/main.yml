@@ -86,10 +86,10 @@ service_environment:
   broker-route:
     TS_EXTRA_ARGS: "{{ broker_route_tailscale_extra_args }}"
     TS_HOSTNAME: "{{ broker_route_tailscale_hostname | default(stack_name ~ '-broker-route') }}"
-  api:
+  core:
     <<: [*common, *database, *auth, *email, *domain]
-    # Keep the API below the database's slot limit even during a request burst.
-    POSTGRES_ASYNC_POOL_SIZE: "8"
+    # Keep core below the database's slot limit even during a request burst.
+    POSTGRES_ASYNC_POOL_SIZE: "12"
     POSTGRES_ASYNC_MAX_OVERFLOW: "0"
     POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"
     APP_NAME: aberration
@@ -98,27 +98,11 @@ service_environment:
     ENABLE_PERFORMANCE_LOGGING: "{{ enable_performance_logging }}"
     UVICORN_ACCESS_LOG_LEVEL: "{{ uvicorn_access_log_level }}"
     RATE_LIMIT_LOG_LEVEL: "{{ rate_limit_log_level }}"
-  tactic:
-    <<: [*common, *database, *auth, *email, *domain]
-    # The demo bootstrap TACTIC runs seeds the feeds' sources.
+    # The demo bootstrap core runs seeds the feeds' sources.
     DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
-    POSTGRES_ASYNC_POOL_SIZE: "8"
-    POSTGRES_ASYNC_MAX_OVERFLOW: "0"
-    POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"
-    TACTIC_SERVICE_NAME: "{{ tactic_service_name }}"
-    TACTIC_SERVICE_VERSION: "{{ tactic_service_version }}"
-    TACTIC_HOST: "{{ tactic_host }}"
-    TACTIC_PORT: "{{ tactic_port }}"
-    TACTIC_LOG_LEVEL: "{{ tactic_log_level }}"
-  db-sync:
-    <<: [*common, *database]
-    ENVIRONMENT: "{{ app_environment }}"
     TELEMETRY_RETENTION_DAYS: "{{ telemetry_retention_days }}"
     TELEMETRY_STORAGE_CAP_GB: "{{ telemetry_storage_cap_gb }}"
     TELEMETRY_COMPRESS_AFTER_HOURS: "{{ telemetry_compress_after_hours }}"
-    SYNC_API_HOST: "{{ sync_api_host }}"
-    SYNC_API_PORT: "{{ sync_api_port }}"
-    SQLALCHEMY_LOG_LEVEL: "{{ sqlalchemy_log_level }}"
   demo-relay:
     DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
   # The RADAR pool; its monitor children inherit this environment.
@@ -167,14 +151,12 @@ service_environment:
 
 stack_interpolation_environment:
   STACK_NAME: "{{ stack_name }}"
-  API_IMAGE: "{{ api_image }}"
+  CORE_IMAGE: "{{ core_image }}"
   FRONTEND_IMAGE: "{{ frontend_image }}"
   DOCS_IMAGE: "{{ release.images.docs }}"
-  TACTIC_IMAGE: "{{ tactic_image }}"
   MQTT_RADAR_IMAGE: "{{ mqtt_radar_image }}"
   RADAR_POOL_REPLICAS: "{{ radar_pool_replicas | default(1) }}"
   RADAR_POOL_MEMORY_LIMIT: "{{ radar_pool_memory_limit | default('4G') }}"
-  DB_SYNC_IMAGE: "{{ db_sync_image }}"
   FORECAST_IMAGE: "{{ forecast_image }}"
   FORECAST_MEMORY_LIMIT: "{{ forecast_memory_limit }}"
   FORECAST_CPU_LIMIT: "{{ forecast_cpu_limit }}"

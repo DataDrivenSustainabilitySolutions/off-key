@@ -143,15 +143,14 @@ class DeploymentTests(unittest.TestCase):
     def test_credentials_remain_literal_through_compose_and_swarm(self):
         result = self.results["literal-credentials"]
         services, inputs = result["swarm_config"]["services"], result["inputs"]
-        for service in ("postgres", "tactic", "db-sync"):
+        for service in ("postgres", "core"):
             self.assertEqual(
                 services[service]["environment"]["POSTGRES_PASSWORD"],
                 inputs["postgres_password"],
             )
-        for service in ("api", "tactic"):
-            self.assertEqual(
-                services[service]["environment"]["JWT_SECRET"], inputs["jwt_secret"]
-            )
+        self.assertEqual(
+            services["core"]["environment"]["JWT_SECRET"], inputs["jwt_secret"]
+        )
         self.assertEqual(
             services["oauth2-proxy"]["environment"]["OAUTH2_PROXY_CLIENT_SECRET"],
             inputs["oauth2_client_secret"],
@@ -234,12 +233,12 @@ class DeploymentTests(unittest.TestCase):
                 }
             ],
         )
-        # The route secret alone carries hosts and login; TACTIC reaches the
+        # The route secret alone carries hosts and login; core reaches the
         # SOCKS proxy over the network both services share.
         services = result["config"]["services"]
         self.assertTrue(
             set(services["broker-route"]["networks"])
-            & set(services["tactic"]["networks"])
+            & set(services["core"]["networks"])
         )
 
     def test_public_content_drops_credentials_without_changing_auth_routes(self):
@@ -281,7 +280,7 @@ class DeploymentTests(unittest.TestCase):
                 self.assertRegex(service["image"], r"@sha256:[0-9a-f]{64}$")
                 self.assertIn(service["image"], release["images"].values())
         self.assertEqual(
-            config["services"]["tactic"]["environment"]["TACTIC_RADAR_IMAGE"],
+            config["services"]["core"]["environment"]["TACTIC_RADAR_IMAGE"],
             release["images"]["mqtt_radar"],
         )
         # The pool claims only rows pinned to its own image.
@@ -293,16 +292,14 @@ class DeploymentTests(unittest.TestCase):
 
     def test_credentials_are_scoped_to_the_services_that_need_them(self):
         allowed = {
-            "JWT_SECRET": {"api", "tactic"},
+            "JWT_SECRET": {"core"},
             "POSTGRES_PASSWORD": {
                 "postgres",
-                "api",
-                "tactic",
-                "db-sync",
+                "core",
                 "mqtt-radar",
                 "dojo-worker",
             },
-            "EMAIL_PASSWORD": {"api", "tactic"},
+            "EMAIL_PASSWORD": {"core"},
             "OAUTH2_PROXY_CLIENT_SECRET": {"oauth2-proxy"},
             "OAUTH2_PROXY_COOKIE_SECRET": {"oauth2-proxy"},
         }
@@ -335,12 +332,9 @@ class DeploymentTests(unittest.TestCase):
             "VALIDATE_CERTS": "True",
             "EMAIL_PASSWORD": self.results["prod"]["inputs"]["email_password"],
         }
-        for service in ("api", "tactic"):
-            settings = self.results["prod"]["config"]["services"][service][
-                "environment"
-            ]
-            for key, value in expected.items():
-                self.assertEqual(settings[key], value)
+        settings = self.results["prod"]["config"]["services"]["core"]["environment"]
+        for key, value in expected.items():
+            self.assertEqual(settings[key], value)
 
     def test_production_retires_mailpit(self):
         for name, result in self.results.items():
@@ -361,8 +355,22 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             services = root / "services.json"
-            original = [
+            retired = {
+                "off-key_mailpit",
+                "off-key_tailscale-dev-proxy",
                 "off-key_api",
+                "off-key_tactic",
+                "off-key_db-sync",
+                "off-key_emqx-main",
+                "off-key_mqtt-proxy",
+            }
+            original = [
+                "off-key_core",
+                "off-key_api",
+                "off-key_tactic",
+                "off-key_db-sync",
+                "off-key_emqx-main",
+                "off-key_mqtt-proxy",
                 "off-key_mailpit",
                 "off-key_mailpit-other",
                 "off-key_tailscale-dev-proxy",
@@ -375,13 +383,14 @@ class DeploymentTests(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 "import json, pathlib, sys\n"
                 f"state = pathlib.Path({str(services)!r})\n"
+                f"retired = {retired!r}\n"
                 "args = sys.argv[1:]\n"
                 "if args[:2] == ['service', 'ls']:\n"
                 "    if 'label=managed_by=tactic' not in args:\n"
                 "        print('\\n'.join(json.loads(state.read_text())))\n"
                 "elif args[:2] == ['service', 'rm']:\n"
                 "    assert args[:2] == ['service', 'rm'] and len(args) == 3, args\n"
-                "    assert args[2] in {'off-key_mailpit', 'off-key_tailscale-dev-proxy'}, args\n"
+                "    assert args[2] in retired, args\n"
                 "    current = json.loads(state.read_text())\n"
                 "    current.remove(args[2])\n"
                 "    state.write_text(json.dumps(current))\n"
@@ -433,12 +442,7 @@ class DeploymentTests(unittest.TestCase):
                         "-e",
                         "offkey_env=prod",
                     )
-                    expected = [
-                        name
-                        for name in original
-                        if name
-                        not in {"off-key_mailpit", "off-key_tailscale-dev-proxy"}
-                    ]
+                    expected = [name for name in original if name not in retired]
                     self.assertEqual(json.loads(services.read_text()), expected)
 
     def test_resend_rejects_placeholder_credentials_and_insecure_transport(self):
@@ -678,8 +682,8 @@ class DeploymentTests(unittest.TestCase):
             "dojo-worker": {"forecast_api_token": "FORECAST_API_TOKEN"},
             "forecast": {"forecast_api_token": "FORECAST_API_TOKEN"},
         }
-        # Live views and broker checks run in the API, direct collection in the worker.
-        expected["api"] = expected["tactic"] = {
+        # Core serves live views, broker checks, direct collection, and RADAR control.
+        expected["core"] = {
             "forecast_api_token": "FORECAST_API_TOKEN",
             "system_broker_routes": "SYSTEM_BROKER_ROUTES",
         }
@@ -738,9 +742,9 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(float(limits["cpus"]), 2.0)
                 self.assertEqual(forecast["deploy"]["replicas"], 1)
                 self.assertIn("/health/live", " ".join(forecast["healthcheck"]["test"]))
-                # TACTIC hands the address to RADAR workers and preflight jobs.
+                # Core hands the address to RADAR workers and preflight jobs.
                 self.assertEqual(
-                    services["tactic"]["environment"]["TACTIC_FORECAST_API_URL"],
+                    services["core"]["environment"]["TACTIC_FORECAST_API_URL"],
                     "http://forecast:8020",
                 )
                 self.assertEqual(
@@ -754,7 +758,7 @@ class DeploymentTests(unittest.TestCase):
                     )
         # Without a vault entry the token is derived from the signing secret,
         # one way, so a release needs no new secret.
-        signing = result["config"]["services"]["api"]["environment"]["JWT_SECRET"]
+        signing = result["config"]["services"]["core"]["environment"]["JWT_SECRET"]
         token = result["deployment_secret_material"]["forecast_api_token"]
         self.assertEqual(
             token,
@@ -793,7 +797,7 @@ class DeploymentTests(unittest.TestCase):
                 routers[path_router].get("priority", len(routers[path_router]["rule"])),
                 routers[fallback].get("priority", len(routers[fallback]["rule"])),
             )
-        api_env = config["services"]["api"]["environment"]
+        api_env = config["services"]["core"]["environment"]
         self.assertEqual(api_env["FRONTEND_BASE_URL"], dashboard)
         self.assertEqual(json.loads(api_env["CORS_ALLOWED_ORIGINS"]), [dashboard])
         self.assertEqual(api_env["DEMO_MODE"], "false")
@@ -955,8 +959,11 @@ class DeploymentTests(unittest.TestCase):
         config = self.results["prod"]["config"]
         self.assertNotIn("emqx-main", config["services"])
         self.assertNotIn("mqtt-proxy", config["services"])
+        self.assertNotIn("api", config["services"])
+        self.assertNotIn("tactic", config["services"])
+        self.assertNotIn("db-sync", config["services"])
         radar = config["services"]["mqtt-radar"]
-        tactic = config["services"]["tactic"]
+        core = config["services"]["core"]
         # Monitors read the stored log; the pool holds no broker login.
         self.assertFalse(
             {key for key in radar["environment"] if key.startswith("RADAR_MQTT")}
@@ -968,10 +975,10 @@ class DeploymentTests(unittest.TestCase):
             {secret["target"] for secret in radar["secrets"]},
             {"RADAR_CHECKPOINT_SECRET", "FORECAST_API_TOKEN"},
         )
-        self.assertIn("app-network", tactic["networks"])
-        self.assertEqual(tactic["environment"]["SYSTEM_LIVE_ENABLED"], "true")
-        self.assertEqual(tactic["environment"]["SYSTEM_COLLECTION_ENABLED"], "true")
-        # Only API and TACTIC share the unauthenticated SOCKS proxy's network.
+        self.assertIn("app-network", core["networks"])
+        self.assertEqual(core["environment"]["SYSTEM_LIVE_ENABLED"], "true")
+        self.assertEqual(core["environment"]["SYSTEM_COLLECTION_ENABLED"], "true")
+        # Only core shares the unauthenticated SOCKS proxy's network.
         self.assertEqual(
             set(config["services"]["broker-route"]["networks"]),
             {"broker-route-network"},
@@ -982,7 +989,7 @@ class DeploymentTests(unittest.TestCase):
                 for name, service in config["services"].items()
                 if "broker-route-network" in service.get("networks", {})
             },
-            {"broker-route", "api", "tactic"},
+            {"broker-route", "core"},
         )
         self.assertNotIn("cap_add", config["services"]["broker-route"])
         self.assertEqual(
@@ -1002,7 +1009,7 @@ class DeploymentTests(unittest.TestCase):
             with self.subTest(environment=environment):
                 config = self.results[environment]["config"]
                 services = config["services"]
-                controller = services["tactic"]
+                controller = services["core"]
                 self.assertEqual(
                     controller["environment"]["SYSTEM_COLLECTION_ENABLED"],
                     "true",
@@ -1025,18 +1032,13 @@ class DeploymentTests(unittest.TestCase):
         """Every key a first-party service receives is read by code it runs."""
         backend = ROOT.parent / "backend"
         sources = {
-            # The API and TACTIC both run the domain library; the deploy
-            # readiness probe runs inside the tactic container.
-            "api": [
-                backend / "services/api/gateway/src",
-                backend / "libs/domain/src",
-            ],
-            "tactic": [
-                backend / "services/middleware/tactic/src",
+            # Core composes the gateway, domain, runtime CLI, and deploy probe.
+            "core": [
+                backend / "services/core/src",
+                backend / "libs/gateway/src",
                 backend / "libs/domain/src",
                 ROOT / "scripts/check_application.py",
             ],
-            "db-sync": [backend / "services/db/sync/src"],
             "dojo-worker": [backend / "services/mqtt/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],
         }
@@ -1074,16 +1076,16 @@ class DeploymentTests(unittest.TestCase):
             services = self.results[name]["swarm_config"]["services"]
             expected = "false" if name == "prod-ingress-disabled" else "true"
             self.assertEqual(
-                services["tactic"]["environment"]["SYSTEM_COLLECTION_ENABLED"],
+                services["core"]["environment"]["SYSTEM_COLLECTION_ENABLED"],
                 expected,
             )
 
-    def test_tactic_cannot_open_more_than_eight_database_connections(self):
-        tactic = self.results["prod"]["swarm_config"]["services"]["tactic"]
-        self.assertEqual(tactic["environment"]["POSTGRES_ASYNC_POOL_SIZE"], "8")
-        self.assertEqual(tactic["environment"]["POSTGRES_ASYNC_MAX_OVERFLOW"], "0")
+    def test_core_cannot_open_more_than_twelve_database_connections(self):
+        core = self.results["prod"]["swarm_config"]["services"]["core"]
+        self.assertEqual(core["environment"]["POSTGRES_ASYNC_POOL_SIZE"], "12")
+        self.assertEqual(core["environment"]["POSTGRES_ASYNC_MAX_OVERFLOW"], "0")
         self.assertEqual(
-            tactic["environment"]["POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS"], "5"
+            core["environment"]["POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS"], "5"
         )
 
     def test_invalid_nfs_addresses_fail_before_rendering(self):

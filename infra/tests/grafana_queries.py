@@ -77,7 +77,7 @@ def verify_queries(directory, stack, request):
         ("log-canary", "fresh", 10, {"event": "observability_canary"}),
         ("log-canary", "silent", 600, {"event": "observability_canary"}),
         (
-            "api",
+            "core",
             "fresh",
             10,
             {
@@ -86,7 +86,7 @@ def verify_queries(directory, stack, request):
             },
         ),
         (
-            "api",
+            "core",
             "fresh",
             11,
             {
@@ -95,7 +95,7 @@ def verify_queries(directory, stack, request):
             },
         ),
         (
-            "api",
+            "core",
             "fresh",
             12,
             {
@@ -104,14 +104,14 @@ def verify_queries(directory, stack, request):
             },
         ),
         (
-            "api",
+            "core",
             "fresh",
             13,
             {"level": "ERROR", "message": "event=password_reset_delivery_failed"},
         ),
-        ("api", "fresh", 14, {"level": "INFO", "message": reference}),
+        ("core", "fresh", 14, {"level": "INFO", "message": reference}),
         (
-            "api",
+            "core",
             "fresh",
             15,
             {
@@ -119,22 +119,22 @@ def verify_queries(directory, stack, request):
                 "message": "quoted event=http.request_failed is not an event",
             },
         ),
-        ("api", "fresh", 16, {"level": "INFO", "event": "http.request_failed"}),
-        ("api", "fresh", 17, "not json: event=http.request_failed"),
-        ("tactic", "fresh", 11, {"level": "ERROR", "message": "Collection failed"}),
+        ("core", "fresh", 16, {"level": "INFO", "event": "http.request_failed"}),
+        ("core", "fresh", 17, "not json: event=http.request_failed"),
+        ("core", "fresh", 18, {"level": "ERROR", "message": "Collection failed"}),
         (
-            "tactic",
+            "core",
             "fresh",
-            12,
+            19,
             {
                 "level": "WARNING",
                 "message": "event=telemetry_writer.batch_retry batch_id=fixture batch_size=12",
             },
         ),
         (
-            "tactic",
+            "core",
             "fresh",
-            13,
+            20,
             {
                 "level": "WARNING",
                 "message": "event=telemetry_writer.batch_slow batch_size=12 write_latency_s=1.5",
@@ -148,9 +148,9 @@ def verify_queries(directory, stack, request):
             {"level": "warning", "message": "synthetic disconnect"},
         ),
         (
-            "tactic",
+            "core",
             "fresh",
-            10,
+            21,
             {"level": "ERROR", "message": "System collector interrupted; retrying"},
         ),
         (
@@ -233,7 +233,7 @@ def verify_queries(directory, stack, request):
         ),
         # Same service suffix in another stack must never bleed into this scope.
         (
-            "foreign-api",
+            "foreign-core",
             "fresh",
             10,
             {
@@ -244,7 +244,7 @@ def verify_queries(directory, stack, request):
     ]
     streams = {}
     for service, node, age, record in records:
-        tenant = scope + "-foreign" if service == "foreign-api" else scope
+        tenant = scope + "-foreign" if service == "foreign-core" else scope
         name = (
             "radar"
             if service == "radar"

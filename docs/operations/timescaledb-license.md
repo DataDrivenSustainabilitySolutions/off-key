@@ -16,13 +16,11 @@ community extension rather than the Apache-2.0-only subset:
 - **Columnar compression** (`timescaledb.compress` + `add_compression_policy`)
   on `telemetry`, segmented by `reading_id` and ordered by `timestamp DESC`.
 
-## How the TSL differs from EMQX's BSL
+## Licensing scope
 
-Unlike EMQX 5.9+'s BSL 1.1 license (see
-[EMQX version and license](emqx-license.md)), the Timescale License places no
-node or throughput cap on self-hosted or commercial application deployments. It
-only prohibits offering TimescaleDB itself as a competing hosted
-database-as-a-service (DBaaS).
+The Timescale License places no node or throughput cap on self-hosted or
+commercial application deployments. It only prohibits offering TimescaleDB
+itself as a competing hosted database-as-a-service (DBaaS).
 
 ## Trade-offs and exit routes
 

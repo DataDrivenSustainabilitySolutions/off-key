@@ -263,3 +263,194 @@ async def test_a_reading_logged_during_a_short_batch_keeps_its_receipt_time(
     log.set_handler(handle)
     await drain(log, clocks, 2)
     assert [clock for clock, _ in clocks] == [received for _, received in clocks]
+
+
+def _plan_chunks(node: dict) -> set[str]:
+    names: set[str] = set()
+    relation = node.get("Relation Name")
+    if relation and relation.startswith("_hyper_"):
+        names.add(relation)
+    for child in node.get("Plans", ()):
+        names |= _plan_chunks(child)
+    return names
+
+
+async def test_chunk_exclusion_prunes_older_chunks_on_read_and_head(log_database):
+    """Bounded reads and recent-head checks skip historical daily chunks."""
+    from off_key_mqtt_radar.telemetry_log import _HEAD_RECENT, _READ_BOUNDED
+    from sqlalchemy import bindparam
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
+        )
+        for day_age in (4, 3, 2, 1, 0):
+            await session.execute(
+                text(
+                    "INSERT INTO telemetry (reading_id, timestamp, value)"
+                    " VALUES ('chunk-r', :timestamp, :value)"
+                ),
+                {"timestamp": now - timedelta(days=day_age), "value": float(day_age)},
+            )
+        await session.commit()
+
+    async with log_database() as session:
+        total_chunks = await session.scalar(
+            text(
+                "SELECT count(*) FROM timescaledb_information.chunks "
+                "WHERE hypertable_schema = 'public' AND hypertable_name = 'telemetry'"
+            )
+        )
+        assert total_chunks == 5
+
+        explain_read_stmt = text(
+            f"EXPLAIN (FORMAT JSON) {_READ_BOUNDED.text}"
+        ).bindparams(bindparam("readings", expanding=True))
+        explain_read = await session.scalar(
+            explain_read_stmt,
+            {
+                "readings": ["chunk-r"],
+                "position": 0,
+                "since": now - timedelta(hours=1),
+                "limit": 500,
+            },
+        )
+        read_chunks = _plan_chunks(explain_read[0]["Plan"])
+        assert 1 <= len(read_chunks) <= 2
+
+        explain_head_stmt = text(
+            f"EXPLAIN (FORMAT JSON) {_HEAD_RECENT.text}"
+        ).bindparams(bindparam("readings", expanding=True))
+        explain_head = await session.scalar(
+            explain_head_stmt,
+            {"readings": ["chunk-r"], "since": now - timedelta(hours=24)},
+        )
+        head_chunks = _plan_chunks(explain_head[0]["Plan"])
+        assert 1 <= len(head_chunks) <= 2
+
+
+async def test_backlog_reader_replays_multi_day_history_without_skipping(log_database):
+    """A monitor catching up on a multi-day backlog anchors its floor to its own
+    watermark rather than wall-clock now(), so zero backlog rows are skipped."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
+        )
+        first_seq = None
+        for day_age in (4, 3, 2, 1, 0):
+            seq = await session.scalar(
+                text(
+                    "INSERT INTO telemetry (reading_id, timestamp, value)"
+                    " VALUES ('backlog-r', :timestamp, :value) RETURNING log_seq"
+                ),
+                {"timestamp": now - timedelta(days=day_age), "value": float(day_age)},
+            )
+            if first_seq is None:
+                first_seq = seq
+        await session.commit()
+
+    log = reader(log_database, ["backlog-r"])
+    await log.place(first_seq, watermark_timestamp=now - timedelta(days=4))
+    seen = []
+
+    async def handle(reading):
+        seen.append(reading.value)
+        log.record_processed(reading.log_seq, reading.received_at)
+
+    log.set_handler(handle)
+    await drain(log, seen, 4)
+    assert seen == [3.0, 2.0, 1.0, 0.0]
+    assert log.processed_watermark() == now
+
+
+async def test_late_reading_within_max_lateness_is_still_read(log_database):
+    """Out-of-order rows within max_lateness_seconds of the watermark are delivered."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
+        )
+        first_seq = await session.scalar(
+            text(
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES ('late-r', :timestamp, 1.0) RETURNING log_seq"
+            ),
+            {"timestamp": now},
+        )
+        await session.commit()
+
+    log = reader(log_database, ["late-r"], max_lateness_seconds=3600.0)
+    await log.place(first_seq, watermark_timestamp=now)
+
+    # A late reading arrives 30 minutes behind the watermark (within 1h lateness).
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
+        )
+        await session.execute(
+            text(
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES ('late-r', :timestamp, 2.0)"
+            ),
+            {"timestamp": now - timedelta(minutes=30)},
+        )
+        await session.commit()
+
+    seen = []
+
+    async def handle(reading):
+        seen.append(reading.value)
+
+    log.set_handler(handle)
+    await drain(log, seen, 1)
+    assert seen == [2.0]
+
+
+async def test_dropped_chunk_ahead_of_watermark_records_retention_gap(log_database):
+    """If retention or storage cap drops chunks past a saved watermark, the reader
+    records a coverage gap explicitly and resumes cleanly from surviving data."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}
+        )
+        old_seq = await session.scalar(
+            text(
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES ('gap-r', :timestamp, 10.0) RETURNING log_seq"
+            ),
+            {"timestamp": now - timedelta(days=5)},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO telemetry (reading_id, timestamp, value)"
+                " VALUES ('gap-r', :timestamp, 20.0)"
+            ),
+            {"timestamp": now},
+        )
+        await session.commit()
+
+    async with log_database() as session:
+        await session.execute(
+            text("SELECT drop_chunks('telemetry', older_than => INTERVAL '2 days')")
+        )
+        await session.commit()
+
+    log = reader(log_database, ["gap-r"])
+    await log.place(old_seq, watermark_timestamp=now - timedelta(days=5))
+    health = log.get_health_status()
+    assert health["status"] == "degraded"
+    assert health["reason"] == "coverage_gap"
+    assert health["coverage"]["has_gaps"] is True
+    assert health["coverage"]["last_gap_reason"] == "telemetry_retention_gap"
+
+    seen = []
+
+    async def handle(reading):
+        seen.append(reading.value)
+
+    log.set_handler(handle)
+    await drain(log, seen, 1)
+    assert seen == [20.0]

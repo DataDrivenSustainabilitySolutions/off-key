@@ -12,6 +12,8 @@ class TelemetrySettings(BaseSettings):
     TELEMETRY_RETENTION_DAYS: int = 14
     # Optional ceiling on telemetry and monitoring evidence storage; unset disables.
     TELEMETRY_STORAGE_CAP_GB: float | None = None
+    # Age at which telemetry chunks are compressed by TimescaleDB (hours).
+    TELEMETRY_COMPRESS_AFTER_HOURS: int = 24
 
     @field_validator("TELEMETRY_RETENTION_DAYS")
     @classmethod
@@ -32,6 +34,15 @@ class TelemetrySettings(BaseSettings):
             raise ValueError("Telemetry storage cap must be between 0.1 and 100000 GB")
         return value
 
+    @field_validator("TELEMETRY_COMPRESS_AFTER_HOURS")
+    @classmethod
+    def validate_compress_after_hours(cls, value: int) -> int:
+        if not 24 <= value <= 8760:
+            raise ValueError(
+                "Telemetry compress-after hours must be between 24 and 8760"
+            )
+        return value
+
     @property
     def retention_days(self) -> int:
         return self.TELEMETRY_RETENTION_DAYS
@@ -41,6 +52,10 @@ class TelemetrySettings(BaseSettings):
         if self.TELEMETRY_STORAGE_CAP_GB is None:
             return None
         return int(self.TELEMETRY_STORAGE_CAP_GB * 1_000_000_000)
+
+    @property
+    def compress_after(self) -> str:
+        return f"{self.TELEMETRY_COMPRESS_AFTER_HOURS} hours"
 
 
 @lru_cache(maxsize=1)

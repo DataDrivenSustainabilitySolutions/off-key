@@ -12,25 +12,20 @@ from ..config.logs import logger
 from ..schemas.storage import RetentionPolicyStatus, StorageStatus
 from .rollups import reconcile_rollups
 
-RETENTION_TABLES = ("telemetry", "monitoring_evidence")
+RETENTION_TABLES = ("telemetry", "monitoring_evidence", "anomalies")
+STORAGE_CAP_TABLES = ("telemetry", "monitoring_evidence")
 # Finer chunks let retention and the storage cap release space a day at a time.
 CHUNK_INTERVAL = "1 day"
-ANOMALY_RETENTION_PROC = "off_key_anomaly_retention"
-ANOMALY_RETENTION_SCHEDULE = "1 hour"
+RETIRED_ANOMALY_RETENTION_PROC = "off_key_anomaly_retention"
 STORAGE_CAP_PROC = "off_key_storage_cap"
 STORAGE_CAP_SCHEDULE = "15 minutes"
+# Readings arrive and are queried per reading_id, so each reading is its own
+# compressed segment ordered by time (covering the primary key).
+COMPRESSED_TABLE = "telemetry"
+COMPRESS_SEGMENT_BY = "reading_id"
+COMPRESS_ORDER_BY = "timestamp DESC"
 
 _PROCEDURES = (
-    f"""
-    CREATE OR REPLACE PROCEDURE public.{ANOMALY_RETENTION_PROC}(
-        job_id integer, config jsonb
-    ) LANGUAGE plpgsql AS $$
-    BEGIN
-        DELETE FROM public.anomalies
-        WHERE timestamp < now() - CAST(config ->> 'drop_after' AS interval);
-    END;
-    $$
-    """,
     f"""
     CREATE OR REPLACE PROCEDURE public.{STORAGE_CAP_PROC}(
         job_id integer, config jsonb
@@ -158,6 +153,61 @@ def _reconcile_chunk_interval(connection: Connection, table: str) -> None:
         )
 
 
+def reconcile_compression(connection: Connection, compress_after: str) -> None:
+    """Compress telemetry chunks once they are older than ``compress_after``."""
+    enabled = connection.scalar(
+        text(
+            """
+            SELECT compression_enabled FROM timescaledb_information.hypertables
+            WHERE hypertable_schema = 'public' AND hypertable_name = :table
+            """
+        ),
+        {"table": COMPRESSED_TABLE},
+    )
+    if not enabled:
+        connection.execute(
+            text(
+                f"ALTER TABLE public.{COMPRESSED_TABLE} SET ("
+                "timescaledb.compress, "
+                f"timescaledb.compress_segmentby = '{COMPRESS_SEGMENT_BY}', "
+                f"timescaledb.compress_orderby = '{COMPRESS_ORDER_BY}')"
+            )
+        )
+    matches = connection.scalar(
+        text(
+            """
+            SELECT CAST(config ->> 'compress_after' AS interval)
+                   = CAST(CAST(:after AS text) AS interval)
+            FROM timescaledb_information.jobs
+            WHERE hypertable_schema = 'public'
+              AND hypertable_name = :table AND proc_name = 'policy_compression'
+            """
+        ),
+        {"table": COMPRESSED_TABLE, "after": compress_after},
+    )
+    if matches:
+        return
+    connection.execute(
+        text(
+            "SELECT remove_compression_policy(to_regclass(:table), if_exists => true)"
+        ),
+        {"table": f"public.{COMPRESSED_TABLE}"},
+    )
+    connection.execute(
+        text(
+            """
+            SELECT add_compression_policy(
+                to_regclass(:table), CAST(CAST(:after AS text) AS interval)
+            )
+            """
+        ),
+        {"table": f"public.{COMPRESSED_TABLE}", "after": compress_after},
+    )
+    logger.info(
+        "Compression policy applied for %s: %s", COMPRESSED_TABLE, compress_after
+    )
+
+
 def reconcile_retention_policies(connection: Connection) -> None:
     """Apply the configured duration without replacing existing jobs or schedules."""
     settings = get_telemetry_settings()
@@ -218,21 +268,24 @@ def reconcile_retention_policies(connection: Connection) -> None:
         logger.info("Retention policy applied for %s: %s", table, drop_after)
 
     reconcile_rollups(connection, drop_after)
+    # Remove the retired row-delete job now that anomalies uses native drop_chunks.
+    _reconcile_custom_job(connection, RETIRED_ANOMALY_RETENTION_PROC, "1 hour", None)
+    connection.execute(
+        text(
+            f"DROP PROCEDURE IF EXISTS public.{RETIRED_ANOMALY_RETENTION_PROC}"
+            "(integer, jsonb)"
+        )
+    )
     for procedure in _PROCEDURES:
         connection.execute(text(procedure))
-    _reconcile_custom_job(
-        connection,
-        ANOMALY_RETENTION_PROC,
-        ANOMALY_RETENTION_SCHEDULE,
-        {"drop_after": drop_after},
-    )
     cap = settings.storage_cap_bytes
     _reconcile_custom_job(
         connection,
         STORAGE_CAP_PROC,
         STORAGE_CAP_SCHEDULE,
-        None if cap is None else {"max_bytes": cap, "tables": list(RETENTION_TABLES)},
+        None if cap is None else {"max_bytes": cap, "tables": list(STORAGE_CAP_TABLES)},
     )
+    reconcile_compression(connection, settings.compress_after)
 
 
 async def read_storage_status(session: AsyncSession) -> StorageStatus:
@@ -241,15 +294,14 @@ async def read_storage_status(session: AsyncSession) -> StorageStatus:
         text(
             """
             WITH policies AS (
-                SELECT CASE WHEN proc_name = :anomaly_proc THEN 'anomalies'
-                            ELSE hypertable_name END AS table_name,
+                SELECT hypertable_name AS table_name,
                        EXTRACT(EPOCH FROM CAST(config ->> 'drop_after' AS interval))
                            / 86400 AS retention_days,
                        scheduled
                 FROM timescaledb_information.jobs
-                WHERE (hypertable_schema = 'public' AND proc_name = 'policy_retention'
-                       AND hypertable_name = ANY(CAST(:tables AS text[])))
-                   OR (proc_schema = 'public' AND proc_name = :anomaly_proc)
+                WHERE hypertable_schema = 'public'
+                  AND proc_name = 'policy_retention'
+                  AND hypertable_name = ANY(CAST(:retention_tables AS text[]))
             ), cap AS (
                 SELECT CAST(config ->> 'max_bytes' AS bigint) AS max_bytes,
                        scheduled AS cap_scheduled
@@ -260,15 +312,15 @@ async def read_storage_status(session: AsyncSession) -> StorageStatus:
                 SELECT pg_database_size(current_database()) AS database_size,
                        COALESCE(sum(hypertable_size(to_regclass('public.' || name))), 0)
                            AS capped_size
-                FROM unnest(CAST(:tables AS text[])) AS name
+                FROM unnest(CAST(:cap_tables AS text[])) AS name
             )
             SELECT sizes.*, cap.*, policies.*
             FROM sizes LEFT JOIN cap ON true LEFT JOIN policies ON true
             """
         ),
         {
-            "tables": list(RETENTION_TABLES),
-            "anomaly_proc": ANOMALY_RETENTION_PROC,
+            "retention_tables": list(RETENTION_TABLES),
+            "cap_tables": list(STORAGE_CAP_TABLES),
             "cap_proc": STORAGE_CAP_PROC,
         },
     )
@@ -285,7 +337,7 @@ async def read_storage_status(session: AsyncSession) -> StorageStatus:
             )
             if table in policies
             else RetentionPolicyStatus(table=table)
-            for table in (*RETENTION_TABLES, "anomalies")
+            for table in RETENTION_TABLES
         ],
         storage_cap_bytes=sizes_and_cap["max_bytes"],
         storage_cap_scheduled=bool(sizes_and_cap["cap_scheduled"]),

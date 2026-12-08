@@ -31,7 +31,6 @@ updates:
     directories:
       - "/backend"
       - "/frontend"
-      - "/dev/docs"
     schedule:
       interval: "weekly"
       day: "monday"

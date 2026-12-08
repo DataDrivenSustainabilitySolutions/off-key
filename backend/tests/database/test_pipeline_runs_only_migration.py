@@ -22,6 +22,14 @@ def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
     with disposable_database.begin() as connection:
         connection.execute(
             text(
+                "CREATE TABLE IF NOT EXISTS mqtt_topics ("
+                "topic text PRIMARY KEY, "
+                "service_id varchar(100) NOT NULL "
+                "REFERENCES services(id) ON DELETE CASCADE)"
+            )
+        )
+        connection.execute(
+            text(
                 "ALTER TABLE monitoring_pipeline_runs "
                 "ALTER COLUMN execution DROP NOT NULL, "
                 "ALTER COLUMN revision_id DROP NOT NULL"

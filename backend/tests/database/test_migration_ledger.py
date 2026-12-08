@@ -63,6 +63,9 @@ APPLIED_CHECKSUMS = {
     "018_alarm_readings.sql": (
         "cedb6f8066195b74078242dbde9ac350d646831aa2b34f1859f9b89d39ae6b5a"
     ),
+    "019_drop_mqtt_topics.sql": (
+        "ed91f313ead7b1fa24fdd7e54d061d4cbc26b05253ae2b3c03084863eb77fc9a"
+    ),
 }
 
 

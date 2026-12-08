@@ -17,7 +17,7 @@ import {
   getDefaultDetectorId,
   type DetectionChartPoint,
 } from "@/features/charts/telemetry-detectors";
-import type { TelemetryDataPoint } from "@/types/charger";
+import type { TelemetryDataPoint } from "@/types/telemetry";
 import {
   getMonitoringEvidenceCursor,
   mergeMonitoringChartEvidence,

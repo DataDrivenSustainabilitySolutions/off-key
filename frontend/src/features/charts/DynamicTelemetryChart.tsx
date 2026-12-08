@@ -40,7 +40,7 @@ import {
   areChartNavigationStatesEqual,
   type ChartNavigationState,
 } from "./telemetry-chart";
-import type { Alarm, TelemetryTypeData } from "@/types/charger";
+import type { Alarm, TelemetryTypeData } from "@/types/telemetry";
 import type { ActiveService, ChartEvidence } from "@/types/monitoring";
 import { getLocalTimeZone } from "@/lib/locale";
 

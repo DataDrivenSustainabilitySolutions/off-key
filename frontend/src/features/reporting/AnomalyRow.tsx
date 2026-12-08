@@ -8,7 +8,7 @@ import { useCatalogue } from '@/features/workspace/catalogue-context';
 import { alarmSource, sourceNode } from '@/features/workspace/reporting-scope';
 import { selectedSourceHref } from '@/features/workspace/catalogue-navigation';
 import { anomalyDescription, anomalyHref, anomalyReadingsHref, copyAnomalyLink } from './model';
-import type { Alarm } from '@/types/charger';
+import type { Alarm } from '@/types/telemetry';
 
 export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onDelete, onNavigate }: {
   alarm: Alarm; selected: boolean; canDelete: boolean; disabled: boolean;

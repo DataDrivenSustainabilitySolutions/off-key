@@ -6,7 +6,7 @@ import {
   filterAnomalies,
   getAnomalyStyle,
 } from "../lib/anomaly-utils";
-import type { Alarm } from "../types/charger";
+import type { Alarm } from "../types/telemetry";
 import { alarm } from "./support/fixtures/monitoring";
 
 const baseAnomaly: Alarm = alarm({ alarm_id: "anomaly-1" });

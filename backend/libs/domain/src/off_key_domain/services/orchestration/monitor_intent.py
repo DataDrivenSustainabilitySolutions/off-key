@@ -7,7 +7,7 @@ spell each transition once.
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from off_key_core.db.models import MonitoringService, MqttTopic
+from off_key_core.db.models import MonitoringService
 from off_key_core.db.pipeline_locks import complete_stopped_runs
 from off_key_core.schemas.radar import RadarOperationalStatus
 from sqlalchemy import CursorResult, and_, delete
@@ -56,13 +56,10 @@ async def retire_workload(
 
 
 async def purge_service_rows(session, service_ids: list[str]) -> int:
-    """Close the services' runs and delete their topic and service rows."""
+    """Close the services' runs and delete their service rows."""
     if not service_ids:
         return 0
     await complete_stopped_runs(session, service_ids)
-    await session.execute(
-        delete(MqttTopic).where(MqttTopic.service_id.in_(service_ids))
-    )
     result = cast(
         CursorResult[Any],
         await session.execute(

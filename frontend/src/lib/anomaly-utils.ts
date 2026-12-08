@@ -5,7 +5,7 @@ import { epochMilliseconds } from "@/lib/timestamps";
  */
 
 import { ANOMALY_SAMPLE_TOLERANCE_MS } from './constants';
-import type { Alarm, TelemetryDataPoint } from '@/types/charger';
+import type { Alarm, TelemetryDataPoint } from '@/types/telemetry';
 import { LOCALE } from "@/lib/locale";
 
 export interface AnomalySample extends TelemetryDataPoint {

@@ -31,7 +31,7 @@ vi.mock("../lib/api-client", () => ({
   apiUtils: { get: (...args: unknown[]) => mockApiGet(...args) },
 }));
 
-vi.mock("../lib/charger-api", () => ({
+vi.mock("../lib/telemetry-api", () => ({
   getAllTelemetryData: (...args: unknown[]) => mockLoadAllTelemetryTypes(...args),
   getAlarms: (...args: unknown[]) => mockLoadAnomalies(...args),
   getTelemetryCursor: () => undefined,

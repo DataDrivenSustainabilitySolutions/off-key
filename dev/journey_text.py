@@ -158,7 +158,9 @@ def removed_by_branch():
     changed |= set(git("ls-files", "--others", "--exclude-standard").split())
     removed = set()
     for path in changed:
-        if not (path.startswith(SOURCES) and path.endswith(SUFFIXES)):
+        if not (
+            path.startswith(SOURCES) and path.endswith(SUFFIXES)
+        ) or path.startswith(f"{SOURCES}Tests/"):
             continue
         file = ROOT / path
         now = file.read_text(errors="replace") if file.exists() else ""

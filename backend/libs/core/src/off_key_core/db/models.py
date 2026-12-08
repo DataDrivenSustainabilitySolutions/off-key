@@ -292,21 +292,6 @@ class DeploymentMaintenance(Base):
     )
 
 
-class MqttTopic(Base):
-    """
-    Utilized by the MQTT Proxy that distributed the topics to the containers.
-    Stores the mapping between services and the topics they subscribe to.
-    """
-
-    __tablename__ = "mqtt_topics"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    service_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("services.id"), nullable=False, index=True
-    )
-    topic: Mapped[str] = mapped_column(Text, nullable=False)
-
-
 class MemberFavorite(Base):
     """A catalogue device or reading, or a monitor, a member starred."""
 

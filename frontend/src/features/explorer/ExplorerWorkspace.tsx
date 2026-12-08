@@ -5,7 +5,6 @@ import { useAuth } from "@/auth/AuthContext";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { rememberNavigation } from "@/lib/navigation-draft";
 import { SystemLiveControls } from "../catalogue/SystemLiveControls";
-import { collectionApplied } from "@/domain/system/collectionRules";
 import { MonitoringServiceList } from "../monitoring/MonitoringServiceList";
 import { monitoringNavigationKey, resetView } from "@/domain/monitoring/monitoringView";
 import { buildMonitoringIndex, readingTargetId, serviceName, servicesForScope } from "@/domain/monitoring/serviceModel";
@@ -23,7 +22,6 @@ import "../monitoring/monitoring.css";
 
 const Preview = lazy(() => import("../readings/ExplorerPreview"));
 const ServiceDetail = lazy(() => import("../monitoring/MonitoringServiceDetail"));
-const ServiceCreate = lazy(() => import("../monitoring/MonitoringServiceCreate").then(module => ({ default: module.MonitoringServiceCreate })));
 const Pipelines = lazy(() => import("../pipelines/PipelineWorkspace"));
 const RetainedPipeline = lazy(() => import("../pipelines/PipelineRunView"));
 
@@ -45,7 +43,7 @@ export function ExplorerWorkspace() {
   const monitoring = useMonitoringServices(canRead, requestedService ? 5_000 : 20_000, requestedService ?? params.get("replace") ?? undefined);
   const ended = useEndedMonitors(canRead);
   const pipelineView = !!params.get("pipeline") || ["pipelines", "proposals"].includes(params.get("view") ?? "") || params.has("proposal")
-    || creating && monitoring.authoringEnabled;
+    || creating;
   // Counted where the button shows, so the number is fresh on the way back from a decision.
   const openProposals = useOpenProposals(isAuthenticated && !creating && !pipelineView);
   const loadingCreation = creating && !params.get("pipeline") && params.get("view") !== "pipelines" && isAuthenticated
@@ -67,7 +65,7 @@ export function ExplorerWorkspace() {
   }, [document.readings, streamIds]);
   // Service detail and setup carry their own breadcrumb and heading.
   const ownHeading = !loadingCreation && !(selectionMissing && !pipelineView)
-    && (pipelineView || creating && manageMonitors || !!requestedService && !!selectedService);
+    && (pipelineView || !!requestedService && !!selectedService);
   const selectedLabel = selected && (selected.entityKind === "stream"
     ? document.readings.find(stream => stream.id === selected.objectId)?.label ?? selected.label : selected.label);
   let title = catalogueSelectionLabel(document, selected);
@@ -77,8 +75,7 @@ export function ExplorerWorkspace() {
     title = params.get("pipeline") ? (params.has("activation") ? "Starting monitor" : "Template")
       : params.get("view") === "pipelines" ? "Templates" : params.get("view") === "proposals" ? "Proposals"
         : params.has("replace") ? "Update monitor" : "New monitor";
-  } else if (creating) title = "New monitor";
-  else if (selectedService) title = serviceName(selectedService, monitoringIndex.inputs.get(selectedService.id) ?? []);
+  } else if (selectedService) title = serviceName(selectedService, monitoringIndex.inputs.get(selectedService.id) ?? []);
   else if (requestedService) title = params.get("tab") === "pipeline" ? "Retained pipeline"
     : monitoring.ready ? "Monitor not found" : "Monitor";
   useDocumentTitle(title, "Monitoring");
@@ -109,16 +106,6 @@ export function ExplorerWorkspace() {
       <DesignTestContext.Provider value={designTest}><Pipelines services={monitoring.services} index={monitoringIndex} canEdit={manageMonitors}
         initialTarget={initialTarget} initialReading={requestedReading}
         onBack={closeView} onStarted={async id => { await monitoring.reload(); openService(id); }} /></DesignTestContext.Provider></Suspense>;
-    if (creating) return <Suspense fallback={<p className="ex-muted" role="status">Opening setup…</p>}>
-      {manageMonitors ? <ServiceCreate key={`${initialTarget ?? ""}:${requestedReading ?? ""}`}
-        targets={monitoringIndex.targets} services={monitoring.services}
-        initialTarget={initialTarget}
-        initialReading={requestedReading} byStream={monitoringIndex.byStream}
-        collectionReady={collectionApplied(system.snapshot?.runtime)} document={document}
-        draftKey={`service-setup:${userId}:${params.get("target") ?? ""}:${requestedReading ?? ""}`}
-        onStarted={async id => { await monitoring.reload(); if (id) openService(id); else closeView(); }} onBack={closeView} />
-        : <p className="ex-muted">{system.status === "loading" ? "Loading…" : "Creating monitors needs the Manage monitors permission."}</p>}
-    </Suspense>;
     if (requestedService && selectedService) return <Suspense fallback={<p className="ex-muted" role="status">Opening monitor…</p>}>
       <ServiceDetail key={selectedService.id} service={selectedService} inputs={monitoringIndex.inputs.get(selectedService.id) ?? []}
         document={document} historyCache={history} canEdit={manageMonitors} favourite={favourites.has(selectedService.id)}

@@ -93,7 +93,6 @@ export const API_CONFIG = {
         params.set('limit', '2000');
         return `/v1/evidence/chart?${params.toString()}`;
       },
-      DETECTORS: '/v1/detectors',
       /** Evidence of every reading of a device, or of the named readings. */
       CHART_EVIDENCE: (
         scope: { deviceId: string } | { readingIds: readonly string[] },

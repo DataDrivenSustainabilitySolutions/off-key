@@ -1,10 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getTelemetryHistory } from "@/lib/charger-api";
+import { getTelemetryHistory } from "@/lib/telemetry-api";
 import { overviewRefreshMs, useStoredRange } from "@/features/readings/useStoredRange";
 import type { HistoryPreference, TelemetryHistory } from "@/types/telemetry-history";
 
-vi.mock("@/lib/charger-api", () => ({ getTelemetryHistory: vi.fn() }));
+vi.mock("@/lib/telemetry-api", () => ({ getTelemetryHistory: vi.fn() }));
 const NOW = Date.parse("2026-10-28T12:00:00Z");
 const binding = { readingId: "voltage" };
 const data: TelemetryHistory = { representation: "raw", points: [{ timestamp: new Date(NOW - 1000).toISOString(), value: 1 }],

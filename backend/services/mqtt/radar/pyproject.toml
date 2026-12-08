@@ -21,7 +21,6 @@ classifiers = [
 
 dependencies = [
     "off-key-core",
-    "paho-mqtt>=2.1,<3",
     "psutil>=5.9.0",
     "numpy>=1.24.0",
     "aberrant==2.0.0",

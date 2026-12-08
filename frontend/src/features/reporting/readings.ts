@@ -1,4 +1,4 @@
-import { getTelemetryRange } from '@/lib/charger-api';
+import { getTelemetryRange } from '@/lib/telemetry-api';
 import { epochMilliseconds } from '@/lib/timestamps';
 
 /** Keep the exact scored input even when the surrounding window is downsampled. */

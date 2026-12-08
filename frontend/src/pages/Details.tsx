@@ -28,7 +28,7 @@ import {
   getAlarms,
   getAllTelemetryData,
   mergeTelemetryData,
-} from "@/lib/charger-api";
+} from "@/lib/telemetry-api";
 import type {
   ActiveService,
   ChartEvidence,
@@ -42,7 +42,7 @@ import {
   getMonitoringEvidenceCursor,
   mergeMonitoringChartEvidence,
 } from "@/lib/monitoring-chart";
-import type { Alarm, TelemetryCursor, TelemetryTypeData } from "@/types/charger";
+import type { Alarm, TelemetryCursor, TelemetryTypeData } from "@/types/telemetry";
 import { useOptionalCatalogue } from "@/features/workspace/catalogue-context";
 import { selectedSourceHref } from "@/features/workspace/catalogue-navigation";
 import {

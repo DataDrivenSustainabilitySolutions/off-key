@@ -170,8 +170,7 @@ async def test_teardown_managed_radar_workloads_removes_workloads_and_clears_db(
     statements = [call.args[0] for call in session.execute.await_args_list]
     assert "WHERE services.container_id IN" in str(statements[0])
     assert "UPDATE monitoring_pipeline_runs" in str(statements[1])
-    assert "DELETE FROM mqtt_topics" in str(statements[2])
-    assert "DELETE FROM services" in str(statements[3])
+    assert "DELETE FROM services" in str(statements[2])
     session.commit.assert_awaited_once()
     session.rollback.assert_not_awaited()
 
@@ -265,7 +264,7 @@ async def test_removal_deletes_db_row_after_removing_workload(
         assert await service.delete_radar_service(**kwargs) is True
 
     assert workloads.removed == (["ctr-1"] if workload_present else [])
-    assert session.execute.await_count == 4
+    assert session.execute.await_count == 3
     assert session.commit.await_count == 2
     assert db_row.desired_state == "deleted"
     session.rollback.assert_not_awaited()

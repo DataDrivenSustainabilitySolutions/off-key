@@ -1,6 +1,6 @@
 import type { SystemDocument, SystemStream } from "@/types/system";
 import type { ExplorerNode, NavigationIndex } from "@/domain/system/navigationIndex";
-import type { Alarm } from "@/types/charger";
+import type { Alarm } from "@/types/telemetry";
 
 /** What a Details page shows: a device's readings, or a broker's readings without a device. */
 export type ReadingSource = { kind: "device" | "broker"; id: string };

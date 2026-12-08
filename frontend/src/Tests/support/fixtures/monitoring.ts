@@ -1,4 +1,4 @@
-import type { Alarm } from "@/types/charger";
+import type { Alarm } from "@/types/telemetry";
 import type { TrackerResult, ChartEvidence } from "@/types/monitoring";
 
 /** A static-baseline tracker that has tested once and stays below its threshold. */

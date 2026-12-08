@@ -1,4 +1,4 @@
-import type { TelemetryDataPoint } from "./charger";
+import type { TelemetryDataPoint } from "./telemetry";
 
 export interface HistoryPoint extends TelemetryDataPoint {
   minimum?: number;

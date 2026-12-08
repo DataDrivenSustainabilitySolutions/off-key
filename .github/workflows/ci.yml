@@ -845,8 +845,7 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
-          # Exercise the operator-disabled compatibility path before the visual pipelines.
-          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=false "offkey-smoke_$service" > /dev/null; done
+          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true "offkey-smoke_$service" > /dev/null; done
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8001/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
@@ -861,10 +860,6 @@ jobs:
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          trap 'for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=false "offkey-smoke_$service" > /dev/null; done' EXIT
-          for service in api tactic; do docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true "offkey-smoke_$service" > /dev/null; done
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8001/ready > /dev/null
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
           # Playwright empties its output folder before a run; a folder of their own
           # keeps the evidence of the journeys above next to that of these.

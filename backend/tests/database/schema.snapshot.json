@@ -1,5 +1,5 @@
 {
- "migration": "018_alarm_readings.sql",
+ "migration": "019_drop_mqtt_topics.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -397,12 +397,6 @@
    "name TEXT NOT NULL",
    "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
    "version INTEGER NOT NULL"
-  ],
-  "mqtt_topics": [
-   "PrimaryKeyConstraint(id)",
-   "id INTEGER NOT NULL",
-   "service_id TEXT NOT NULL",
-   "topic TEXT NOT NULL"
   ],
   "radar_runtime_checkpoints": [
    "CheckConstraint(ck_radar_checkpoint_count)",

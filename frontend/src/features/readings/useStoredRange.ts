@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePollingLoop } from "@/hooks/use-polling";
-import { getTelemetryHistory } from "@/lib/charger-api";
+import { getTelemetryHistory } from "@/lib/telemetry-api";
 import type { ReadingMonitoringBinding } from "@/domain/readings/readingMonitoring";
 import type { HistoryPreference, TelemetryHistory } from "@/types/telemetry-history";
 import { historyInterval } from "@/features/charts/history-presentation";

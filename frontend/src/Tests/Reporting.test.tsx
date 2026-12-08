@@ -9,15 +9,15 @@ import { getEventReadings } from '@/features/reporting/readings';
 import { buildNavigationIndex } from '@/domain/system/navigationIndex';
 import { createEmptySystem } from '@/domain/system/systemDocument';
 import type { ChartNavigationState } from '@/features/charts/telemetry-chart';
-import type { Alarm, AlarmPage } from '@/types/charger';
+import type { Alarm, AlarmPage } from '@/types/telemetry';
 import type { SystemDocument } from '@/types/system';
-import { deleteAlarmSelection, getAlarm, getTelemetryRange, previewAlarmDeletion, queryAlarms } from '@/lib/charger-api';
+import { deleteAlarmSelection, getAlarm, getTelemetryRange, previewAlarmDeletion, queryAlarms } from '@/lib/telemetry-api';
 import { API_CONFIG } from '@/lib/api-config';
 import { epochMilliseconds } from '@/lib/timestamps';
 import { alarm, chartEvidence, trackerResult } from './support/fixtures/monitoring';
 import { mqttConnection } from './support/fixtures/system';
 
-vi.mock('@/lib/charger-api', () => ({
+vi.mock('@/lib/telemetry-api', () => ({
   queryAlarms: vi.fn(), getAlarm: vi.fn(), getTelemetryRange: vi.fn(),
   previewAlarmDeletion: vi.fn(), deleteAlarmSelection: vi.fn(),
 }));

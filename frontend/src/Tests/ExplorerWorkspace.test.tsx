@@ -11,7 +11,7 @@ import Reporting from "@/pages/Anomalies";
 import { buildNavigationIndex } from "@/domain/system/navigationIndex";
 import { loadExplorerPreferences } from "@/features/workspace/preferences";
 import { createEmptySystem } from "@/domain/system/systemDocument";
-import type { Alarm, AlarmPage, AlarmQuery } from "@/types/charger";
+import type { Alarm, AlarmPage, AlarmQuery } from "@/types/telemetry";
 import type { ActiveService } from "@/types/monitoring";
 import type { SystemDocument, SystemSnapshot } from "@/types/system";
 import { alarm } from "./support/fixtures/monitoring";
@@ -95,18 +95,22 @@ beforeAll(async () => {
   await import("@/features/pipelines/PipelineWorkspace");
 });
 
+import pipelineCatalogFixture from "./support/fixtures/pipelineCatalog.generated.json";
+
+const defaultCatalog = pipelineCatalogFixture;
 /** What an endpoint a test does not set answers: no recorded history, or nothing. */
 const otherwise = (endpoint: string) => endpoint.includes("/measurements/buckets?")
   ? { representation: "raw", points: [], interval_ms: 0, sample_count: 0, extent: null }
+  : endpoint === "/v1/pipeline-components" ? defaultCatalog
   : [];
 const emptyReport: AlarmPage = { items: [], next: null, summary: { count: 0, devices: 0, latest: null }, readings: [], unknown_reading_ids: [] };
 
 beforeEach(() => {
   auth.userId = 1; auth.isAuthenticated = true; auth.isGuest = false; auth.permissions = everything;
   clearNavigationDrafts();
-  vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot() : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+  vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot() : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
   vi.mocked(apiUtils.put).mockImplementation(async (_endpoint, payload) => snapshot((payload as { document: SystemDocument }).document, 8));
-  vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/alarms/query" ? emptyReport : {});
+  vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/alarms/query" ? emptyReport : endpoint === "/v1/pipelines/validate" ? { valid: true, issues: [], features: {} } : {});
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => window.setTimeout(callback, 0));
   vi.stubGlobal("cancelAnimationFrame", (handle: number) => window.clearTimeout(handle));
@@ -186,7 +190,7 @@ describe("service-centred monitoring workspace", () => {
       readings: { temperature: { fresh_received_at: new Date().toISOString() } } };
     current.runtime.latest_readings = { "quiet-reading": { value: 230, received_at: new Date().toISOString(), is_snapshot: true } };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
     mount();
     // The role shows Create at once; it is enabled once the catalogue and monitors have loaded.
     const create = await screen.findByRole("button", { name: /^Create$/ });
@@ -207,7 +211,7 @@ describe("service-centred monitoring workspace", () => {
     expect(picker.textContent).toContain("Building broker / Room station");
     expect(screen.queryByRole("dialog", { name: "Choose monitoring inputs" })).toBeNull();
     expect(apiUtils.put).not.toHaveBeenCalled();
-    expect(apiUtils.post).not.toHaveBeenCalled();
+    expect(vi.mocked(apiUtils.post).mock.calls.filter(([endpoint]) => endpoint !== "/v1/pipelines/validate")).toEqual([]);
   });
 
   it("refreshes and expires input choices while open without clearing the selected entity", async () => {
@@ -217,14 +221,17 @@ describe("service-centred monitoring workspace", () => {
     current.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 3600 };
     current.runtime.ingress = { revision: 1, status: "applied", sources: { broker: { state: "connected" } }, readings: {} };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
     mount("/?create=monitoring&reading=temperature");
     const picker = await screen.findByRole("button", { name: "Choose monitoring inputs" });
     fireEvent.click(picker);
     const choices = within(await screen.findByRole("dialog", { name: "Choose monitoring inputs" }));
     expect(choices.getByText("No inputs receiving data.")).toBeTruthy();
-    vi.mocked(apiUtils.post).mockResolvedValue({ revision: current.revision, runtime: { ...current.runtime,
-      ingress: { ...current.runtime.ingress, readings: { temperature: { fresh_received_at: new Date().toISOString() } } } } });
+    const receivedAt = new Date().toISOString();
+    vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/pipelines/validate"
+      ? { valid: true, issues: [], features: {} }
+      : { revision: current.revision, runtime: { ...current.runtime,
+        ingress: { ...current.runtime.ingress, readings: { temperature: { fresh_received_at: receivedAt } } } } });
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(choices.getByRole("button", { name: /Building broker \/ Room station/ })).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(115_000); });
@@ -397,17 +404,17 @@ describe("service-centred monitoring workspace", () => {
     saved.runtime.collection!.status = "applying";
     saved.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 10 };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? saved
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false }
-      : endpoint === "/v1/detectors" ? { aberrant_online_isolation_forest: { strategy: "adaptive_stream", parameters: { properties: {} } } } : otherwise(endpoint));
-    vi.mocked(apiUtils.post).mockResolvedValue({ revision: saved.revision, runtime: { ...saved.runtime, collection: { revision: 1, status: "applied" } } });
+      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true }
+      : otherwise(endpoint));
+    vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/recording/status"
+      ? { revision: saved.revision, runtime: { ...saved.runtime, collection: { revision: 1, status: "applied" } } }
+      : endpoint === "/v1/pipelines/validate" ? { valid: true, issues: [], features: {} } : {});
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     mount("/?create=monitoring&reading=temperature");
-    const start = await screen.findByRole("button", { name: "Start adaptive monitoring" });
-    expect((start as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Waiting for recording settings to apply.")).toBeTruthy();
+    await screen.findByText(/Waiting for recording settings to apply\./);
+    expect(screen.getByRole("button", { name: "Start monitoring" })).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByText("Waiting for recording settings to apply.")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/Waiting for recording settings to apply\./)).toBeNull());
     expect(apiUtils.post).toHaveBeenCalledWith("/v1/recording/status", { reading_ids: ["temperature", "humidity"] }, expect.anything());
     expect(apiUtils.put).not.toHaveBeenCalled();
   });
@@ -531,11 +538,11 @@ describe("service-centred monitoring workspace", () => {
 
   it("opens input setup from a stable reading ID but keeps collection off until explicitly applied", async () => {
     withServices([]); mount("/?create=monitoring&reading=temperature");
-    const setup = await screen.findByRole("region", { name: "Create monitor" });
+    const setup = await screen.findByRole("region", { name: "Monitoring workbench" });
     expect(within(setup).getByRole("button", { name: "Choose monitoring inputs" }).textContent).toContain("Room station");
     expect(within(setup).getByRole("link", { name: "Turn on recording in Sources" })).toBeTruthy();
-    expect(within(setup).queryByRole("button", { name: "Start monitoring" })).toBeNull();
-    expect(apiUtils.post).not.toHaveBeenCalled(); expect(apiUtils.put).not.toHaveBeenCalled();
+    expect(vi.mocked(apiUtils.post).mock.calls.filter(([endpoint]) => endpoint !== "/v1/pipelines/validate")).toEqual([]);
+    expect(apiUtils.put).not.toHaveBeenCalled();
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { epochMicroseconds, epochMilliseconds, isoTimestamp, compareTimestamps } from "@/lib/timestamps";
 import { mergeReadingHistory } from "@/domain/readings/readingMonitoring";
 import { normalizeTelemetry } from "@/features/charts/telemetry-data";
-import { getTelemetryCursor } from "@/lib/charger-api";
+import { getTelemetryCursor } from "@/lib/telemetry-api";
 import { getMonitoringEvidenceCursor, filterServiceAnomalies } from "@/lib/monitoring-chart";
 import { alarm, chartEvidence } from "./support/fixtures/monitoring";
 import { formatMonitoringObservationTooltip } from "@/features/charts/monitoring-tooltip";

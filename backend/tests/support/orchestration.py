@@ -36,10 +36,9 @@ def scalars_result(*, all=None, first=None):
 
 
 def purge_results(lookup, *, deleted=1):
-    """Lookup, pipeline-run release, topic delete and service delete results."""
+    """Lookup, pipeline-run release and service delete results."""
     return [
         lookup,
-        MagicMock(rowcount=0),
         MagicMock(rowcount=0),
         MagicMock(rowcount=deleted),
     ]

@@ -2,7 +2,7 @@ import type {
   ChartEvidence,
   MonitoringEvidenceCursor,
 } from '@/types/monitoring';
-import type { Alarm } from '@/types/charger';
+import type { Alarm } from '@/types/telemetry';
 import { compareTimestamps, epochMicroseconds, epochMilliseconds } from '@/lib/timestamps';
 import { LOCALE } from "@/lib/locale";
 

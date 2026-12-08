@@ -7,7 +7,7 @@ import {
   getAllTelemetryData,
   getTelemetryCursor,
   mergeTelemetryData,
-} from "@/lib/charger-api";
+} from "@/lib/telemetry-api";
 
 vi.mock("@/lib/api-client", () => ({
   apiUtils: {

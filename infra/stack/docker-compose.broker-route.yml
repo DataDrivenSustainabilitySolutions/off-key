@@ -35,6 +35,11 @@ services:
         order: stop-first
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
+      resources:
+        limits:
+          memory: ${BROKER_ROUTE_MEMORY_LIMIT:-256M}
+        reservations:
+          memory: ${BROKER_ROUTE_MEMORY_RESERVATION:-64M}
       restart_policy:
         condition: any
 

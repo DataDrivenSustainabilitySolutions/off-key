@@ -19,5 +19,10 @@ services:
       placement:
         constraints:
           - "${INGRESS_CONSTRAINT:-node.role == manager}"
+      resources:
+        limits:
+          memory: ${CLOUDFLARED_MEMORY_LIMIT:-256M}
+        reservations:
+          memory: ${CLOUDFLARED_MEMORY_RESERVATION:-64M}
       restart_policy:
         condition: any

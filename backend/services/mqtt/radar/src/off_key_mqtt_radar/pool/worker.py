@@ -79,6 +79,7 @@ class PoolOptions:
     # A release runs a preflight-only replica of the target image before the
     # pool itself is replaced.
     kinds: tuple[str, ...] = ("monitor", "preflight")
+    dojo_workers: int = 0
 
 
 @dataclass
@@ -187,16 +188,19 @@ class RadarPool:
         self.options = options
         self.stopping = stopping
         self.children: dict[str, Child] = {}
+        self.dojo_children: list[asyncio.subprocess.Process] = []
+        self._dojo_restart_after = 0.0
         self.command = command or (lambda module: [sys.executable, "-m", module])
         self.last_renewed = time.monotonic()
         self.healthy = False
 
     async def run_forever(self) -> None:
         logger.info(
-            "event=radar_pool.started worker=%s runtime=%s capacity=%d",
+            "event=radar_pool.started worker=%s runtime=%s capacity=%d dojo_workers=%d",
             self.options.worker_id,
             self.options.runtime,
             self.options.capacity,
+            self.options.dojo_workers,
         )
         watchdog = asyncio.create_task(self.watch_lease())
         try:
@@ -220,6 +224,7 @@ class RadarPool:
 
     async def drain(self) -> None:
         """End every child and hand its row back, renewing while they end."""
+        await self.stop_dojo_workers()
         for child in self.children.values():
             self.stop(child, state="pending", detail="pool worker stopping")
         while self.children:
@@ -231,6 +236,59 @@ class RadarPool:
                     self.kill_all()
                     return
             await asyncio.sleep(self.options.poll_seconds)
+
+    async def ensure_dojo_workers(self) -> None:
+        """Keep optional co-located Dojo replay children running."""
+        if self.options.dojo_workers <= 0 or self.stopping():
+            return
+        alive: list[asyncio.subprocess.Process] = []
+        crashed = False
+        for process in self.dojo_children:
+            if process.returncode is None:
+                alive.append(process)
+            else:
+                crashed = True
+                logger.warning(
+                    "event=radar_pool.dojo_child_exited pid=%d code=%d",
+                    process.pid,
+                    exit_code(process.returncode),
+                )
+        self.dojo_children = alive
+        now = time.monotonic()
+        if crashed:
+            self._dojo_restart_after = max(
+                self._dojo_restart_after, now + self.options.restart_backoff_seconds
+            )
+            return
+        if now < self._dojo_restart_after:
+            return
+        while len(self.dojo_children) < self.options.dojo_workers:
+            process = await asyncio.create_subprocess_exec(
+                *self.command("off_key_mqtt_radar.dojo"),
+                env=child_environment("dojo"),
+                start_new_session=True,
+            )
+            self.dojo_children.append(process)
+            logger.info("event=radar_pool.dojo_child_started pid=%d", process.pid)
+
+    async def stop_dojo_workers(self) -> None:
+        """Terminate every supervised Dojo child cleanly on pool shutdown."""
+        children = list(self.dojo_children)
+        self.dojo_children.clear()
+        for process in children:
+            if process.returncode is None:
+                process.terminate()
+        for process in children:
+            if process.returncode is not None:
+                continue
+            try:
+                await asyncio.wait_for(
+                    process.wait(), self.options.stop_timeout_seconds
+                )
+            except TimeoutError:
+                logger.warning("event=radar_pool.dojo_child_killed pid=%d", process.pid)
+                process.kill()
+                await process.wait()
 
     def lease_at_risk(self) -> bool:
         return time.monotonic() - self.last_renewed > self.options.lease_seconds / 2
@@ -251,6 +309,7 @@ class RadarPool:
             await self.reap()
             await self.watch_memory()
             await self.claim()
+            await self.ensure_dojo_workers()
             self.healthy = True
         except Exception:
             self.healthy = False

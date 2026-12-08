@@ -23,5 +23,10 @@ services:
       - public-network
     deploy:
       replicas: 1
+      resources:
+        limits:
+          memory: ${OAUTH2_MEMORY_LIMIT:-128M}
+        reservations:
+          memory: ${OAUTH2_MEMORY_RESERVATION:-32M}
       restart_policy:
         condition: any

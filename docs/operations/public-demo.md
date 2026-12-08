@@ -125,12 +125,15 @@ holds the copy a release depends on.
 1. Write the inventory from `infra/ansible/inventories/demo/hosts.yml.example`.
    The stack is `off-key-demo` on production's Swarm and shares production's
    non-secret defaults and image manifest, never its vault. The whole demo runs
-   on one worker: list the manager and that worker, with names that match
-   `docker node ls`, and label the worker once from the manager with
-   `docker node update --label-add offkey-demo=true <worker>`. Production's
-   labels and nodes are left alone. Store the file as the `OFFKEY_DEMO_INVENTORY`
-   secret. The runner reaches the nodes over the tailnet with production's deploy
-   key and known hosts, so the worker must already be one of production's nodes.
+   on one worker (`1× mqtt-radar`, `1× dojo-worker`, with all services
+   memory-capped under `8 GiB` total limits and `2 GiB` reservations, guarded by
+   `infra/tests/test_resource_budgets.py`): list the manager and that worker,
+   with names that match `docker node ls`, and label the worker once from the
+   manager with `docker node update --label-add offkey-demo=true <worker>`.
+   Production's labels and nodes are left alone. Store the file as the
+   `OFFKEY_DEMO_INVENTORY` secret. The runner reaches the nodes over the tailnet
+   with production's deploy key and known hosts, so the worker must already be
+   one of production's nodes.
 2. Fill `group_vars/all/vault.yml.example` with dedicated credentials and encrypt
    it with `ansible-vault`, using the production vault password or one stored as
    `OFFKEY_DEMO_VAULT_PASSWORD`. Generate a separate 32–72 byte viewer password,
@@ -163,10 +166,11 @@ holds the copy a release depends on.
 7. Sign in and configure the monitors and datasets to showcase. Verify the same
    pages in a signed-out browser, including fresh measurements and unavailable
    feed states. Public visitors cannot create monitors or upload datasets.
-8. Set `demo_base_url: https://demo.aberration.app` in the **production** non-secret
-   inventory and release the landing page. An empty value hides the link until
-   the deployment is ready. It can also remove the link independently of the
-   demo stack. The rendered Demo link remains visible on narrow screens.
+8. Confirm the landing page on Cloudflare Pages links to
+   `https://demo.aberration.app` (`sites/landing/build.py` defaults
+   `--demo-url https://demo.aberration.app`; pass `--demo-url ""` to hide the
+   link independently of the demo stack). The rendered Demo link remains visible
+   on narrow screens.
 9. Add the `production` environment variable `DEMO_AUTO_DEPLOY_ENABLED` with
    value `true`. From then on every green main releases the demo too, but only
    when its runtime files changed since its last verified release. Set it to

@@ -1,0 +1,253 @@
+# Aberration — Slim 4-Container Self-Hosted Appliance
+#
+# Runs the complete platform (web app, API/MCP, direct MQTT/HTTP ingestion,
+# live RADAR monitors, and Dojo replays) in four memory-budgeted containers
+# using published GHCR images — no source checkout required.
+#
+# Quick start:
+#   cp .env.appliance.example .env
+#   # Edit JWT_SECRET, POSTGRES_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+#   docker compose -f compose.appliance.yml up -d
+#   docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
+#
+# Optional foundation-model forecasting sidecar (CPU torch):
+#   FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d
+
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-database-env: &database-env
+  POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+  POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+  POSTGRES_DB: "${POSTGRES_DB:-aberration}"
+  POSTGRES_HOST: timescaledb
+  POSTGRES_PORT: "5432"
+
+services:
+  timescaledb:
+    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15}"
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - tcp_keepalives_idle=60
+      - -c
+      - tcp_keepalives_interval=10
+      - -c
+      - tcp_keepalives_count=6
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: "${POSTGRES_DB:-aberration}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+    restart: unless-stopped
+    logging: *bounded-logs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: "${POSTGRES_MEMORY_LIMIT:-2G}"
+        reservations:
+          memory: "${POSTGRES_MEMORY_RESERVATION:-512M}"
+
+  core:
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
+    command:
+      - /app/bin/python
+      - -m
+      - aberration_core
+      - --role
+      - all
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --root-path
+      - /api
+    environment:
+      <<: *database-env
+      ENVIRONMENT: production
+      DEBUG: "False"
+      APP_NAME: aberration
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      LOG_FORMAT: "${LOG_FORMAT:-json}"
+      LOG_REDACT_PII: "True"
+      LOG_PII_DEBUG_UNMASK: "False"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET (32+ random chars) in .env}"
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "${ACCESS_TOKEN_EXPIRE_MINUTES:-30}"
+      SUPERUSER_MAIL: "${SUPERUSER_MAIL:?Set SUPERUSER_MAIL in .env}"
+      FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-http://localhost:8080}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-[\"http://localhost:8080\"]}"
+      POSTGRES_ASYNC_POOL_SIZE: "12"
+      POSTGRES_ASYNC_MAX_OVERFLOW: "0"
+      POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: "5"
+      TELEMETRY_RETENTION_DAYS: "${TELEMETRY_RETENTION_DAYS:-14}"
+      TELEMETRY_STORAGE_CAP_GB: "${TELEMETRY_STORAGE_CAP_GB:-}"
+      SYSTEM_LIVE_ENABLED: "${SYSTEM_LIVE_ENABLED:-true}"
+      SYSTEM_COLLECTION_ENABLED: "true"
+      SYSTEM_LIVE_ALLOWED_HOSTS: "${SYSTEM_LIVE_ALLOWED_HOSTS:-[]}"
+      SYSTEM_LIVE_CREDENTIALS: "${SYSTEM_LIVE_CREDENTIALS:-}"
+      SYSTEM_HTTP_ALLOWED_ORIGINS: "${SYSTEM_HTTP_ALLOWED_ORIGINS:-[]}"
+      SYSTEM_HTTP_CREDENTIALS: "${SYSTEM_HTTP_CREDENTIALS:-}"
+      TACTIC_PIPELINE_AUTHORING_ENABLED: "${TACTIC_PIPELINE_AUTHORING_ENABLED:-true}"
+      TACTIC_RADAR_WORKLOAD_LIFECYCLE: persistent
+      TACTIC_RADAR_MAX_ACTIVE_MONITORS: "${TACTIC_RADAR_MAX_ACTIVE_MONITORS:-8}"
+      TACTIC_RADAR_IMAGE: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+      TACTIC_FORECAST_API_URL: "${FORECAST_API_URL:-}"
+      EMAIL_USERNAME: "${EMAIL_USERNAME:-}"
+      EMAIL_PASSWORD: "${EMAIL_PASSWORD:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-no-reply@example.com}"
+      SMTP_SERVER: "${SMTP_SERVER:-localhost}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      MAIL_STARTTLS: "${MAIL_STARTTLS:-True}"
+      MAIL_SSL_TLS: "${MAIL_SSL_TLS:-False}"
+      USE_CREDENTIALS: "${USE_CREDENTIALS:-False}"
+      VALIDATE_CERTS: "${VALIDATE_CERTS:-True}"
+      ANOMALY_ALERT_RECIPIENTS: "${ANOMALY_ALERT_RECIPIENTS:-}"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      app-network:
+        aliases:
+          - core
+          - api-gateway
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *bounded-logs
+    healthcheck:
+      test:
+        - CMD
+        - /app/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=2)"
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: "${CORE_MEMORY_LIMIT:-1G}"
+        reservations:
+          memory: "${CORE_MEMORY_RESERVATION:-256M}"
+
+  radar:
+    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+    command: ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
+    environment:
+      <<: *database-env
+      ENVIRONMENT: production
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      LOG_FORMAT: "${LOG_FORMAT:-json}"
+      RADAR_POOL_RUNTIME: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+      RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-8}"
+      RADAR_POOL_DOJO_WORKERS: "${RADAR_POOL_DOJO_WORKERS:-1}"
+      DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
+      FORECAST_API_URL: "${FORECAST_API_URL:-}"
+      RADAR_CHECKPOINT_SECRET: "${RADAR_CHECKPOINT_SECRET:?Set RADAR_CHECKPOINT_SECRET (32+ random chars) in .env}"
+    depends_on:
+      core:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *bounded-logs
+    healthcheck:
+      test:
+        - CMD
+        - /app/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8030/health', timeout=2)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: "${RADAR_MEMORY_LIMIT:-4G}"
+        reservations:
+          memory: "${RADAR_MEMORY_RESERVATION:-512M}"
+
+  frontend:
+    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:-latest}}"
+    environment:
+      API_UPSTREAM: core:8000
+    ports:
+      - "${ABERRATION_BIND:-127.0.0.1}:${ABERRATION_PORT:-8080}:5173"
+    depends_on:
+      core:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: unless-stopped
+    logging: *bounded-logs
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:5173/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: "${FRONTEND_MEMORY_LIMIT:-128M}"
+        reservations:
+          memory: "${FRONTEND_MEMORY_RESERVATION:-32M}"
+
+  forecast:
+    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:-latest}}"
+    command: ["/app/bin/python", "-m", "off_key_forecast"]
+    environment:
+      ENVIRONMENT: production
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      LOG_FORMAT: "${LOG_FORMAT:-json}"
+      FORECAST_CACHE_DIR: /models
+    volumes:
+      - forecast_models:/models
+    networks:
+      - app-network
+    restart: unless-stopped
+    logging: *bounded-logs
+    healthcheck:
+      test:
+        - CMD
+        - /app/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8020/health/live', timeout=2)"
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: "${FORECAST_MEMORY_LIMIT:-4G}"
+        reservations:
+          memory: "${FORECAST_MEMORY_RESERVATION:-512M}"
+    profiles:
+      - forecast
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  forecast_models:

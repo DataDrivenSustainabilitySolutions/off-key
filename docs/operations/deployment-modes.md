@@ -25,11 +25,31 @@ Before creating a TACTIC-managed monitoring service for the first time, build it
 docker compose build mqtt-radar
 ```
 
-## 2. Production Swarm
+## 2. Self-hosted appliance (4 containers)
+
+For single-host self-hosting without a source build, use the standalone
+`compose.appliance.yml` with `.env.appliance.example`:
+
+```bash
+cp .env.appliance.example .env
+# Edit POSTGRES_PASSWORD, JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+docker compose -f compose.appliance.yml up -d
+docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
+```
+
+Characteristics:
+
+- Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
+- `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
+- Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
+
+## 3. Production Swarm
 
 Production uses the single authoritative model under `infra/`, released through
-GitHub Actions after all main checks pass. See [GitHub setup](github-setup.md),
-[Production releases](production.md), and [Recovery](recovery.md).
+GitHub Actions after all main checks pass. Every Swarm service defines explicit
+memory limits and reservations (enforced by `infra/tests/test_resource_budgets.py`).
+See [GitHub setup](github-setup.md), [Production releases](production.md), and
+[Recovery](recovery.md).
 
 ```bash
 make check-infra                                  # validate Ansible and the rendered stack
@@ -58,8 +78,9 @@ docker network rm off-key_app-network || true
 
 | Goal | Recommended mode |
 | --- | --- |
-| Day-to-day development | Local default |
-| Production and external broker ingress | Integrated production Swarm |
+| Day-to-day development | Local default (`docker-compose.yml`) |
+| Single-host self-hosting | Self-hosted 4-container appliance (`compose.appliance.yml`) |
+| Production cluster and external broker ingress | Integrated production Swarm (`infra/`) |
 
 ## Configuration reference
 

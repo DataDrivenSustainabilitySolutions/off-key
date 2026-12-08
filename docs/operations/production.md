@@ -25,8 +25,9 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    the Dojo workers, and the RADAR workers (plus any superseded service absent
    from the new model). A Dojo run in progress goes back to the queue and starts
    again afterwards; one whose worker cannot stop in time is marked failed.
-   Ingress, the landing page, and the frontend keep running, so the public site
-   stays up. A validated custom-format backup stays private on the database node.
+   Ingress and the frontend keep running during database maintenance, and the
+   public landing/docs sites live independently on Cloudflare Pages. A validated
+   custom-format backup stays private on the database node.
    SQL and checksum ledger changes commit together under a PostgreSQL advisory lock.
 7. Active monitor configurations are saved, their actual old tasks must stop, and
    new UUIDs restart the same monitors with fresh calibration. Pending user stop
@@ -43,18 +44,18 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    invitation. It writes like any client, so a failure fails the run without
    holding the release open; a retry or the next deployment repeats it.
 
-Frontend/docs updates can retain running application writers and monitor UUIDs.
+Frontend-only updates can retain running application writers and monitor UUIDs.
 This path requires an existing private `verified-deployment.json` baseline, only
-static source changes, identical non-image configuration and non-static images,
+frontend source changes, identical non-image configuration and non-frontend images,
 identical live Docker service specs, and no pending filesystem or database recovery
 operation. It takes the same durable release reservation, briefly fencing catalogue
 and monitor configuration writes while ingestion and existing workers continue.
-It rechecks the baseline immediately before updating only the changed static images.
+It rechecks the baseline immediately before updating only the changed frontend image.
 Worker image/secret checks, schema and collection readiness, full
 Swarm convergence, existing worker heartbeats and public routes still gate success.
 Any uncertainty selects the complete sequence above. The baseline is recorded only
 after successful verification; losing this optional file selects a full cutover.
-CI updates disposable frontend/docs images and back while checking that backend tasks,
+CI updates a disposable frontend image and back while checking that backend tasks,
 an active monitor and real ingestion survive unchanged.
 
 Writer scaling during a full cutover submits all selected service counts together
@@ -160,8 +161,9 @@ cutover with a persistence flip. Recover state first using [Recovery](recovery.m
 
 ## Image retention
 
-Each main push publishes seven application images and their attestations to GHCR,
-and each release pulls seven new images onto the nodes. Neither place keeps them all.
+Each main push publishes four application images (`frontend`, `core`, `mqtt-radar`,
+and `forecast`) and their attestations to GHCR, and each release pulls four new
+images onto the nodes. Neither place keeps them all.
 
 - **Nodes:** after a release is verified and recorded, `deploy.yml` removes the
   application images on every node that neither the release nor any Swarm service
@@ -184,8 +186,9 @@ workflow temporarily unlocks it, uses a short-lived GHCR token and deletes runne
 files; backend and manager registry sessions log out even on failure. A local
 operator may still use an independently stored recovery registry credential.
 
-Cloudflare's existing tunnel routes HTTPS hostnames to Traefik. Configure public
-routes/DNS in Cloudflare, matching the committed production hostname settings.
+Cloudflare's existing tunnel routes HTTPS hostnames (`dashboard`, `grafana`,
+`traefik`, and the demo's `demo`) to Traefik. Configure public routes/DNS in
+Cloudflare, matching the committed production hostname settings.
 The tunnel token is a versioned Swarm secret. oauth2-proxy limits the Grafana and
 Traefik dashboards to the configured GitHub organization/user allowlist. It checks
 organization membership only at sign-in, so its `SameSite=Lax` session lasts 12
@@ -208,47 +211,42 @@ Local Compose uses Mailpit. No production Mailpit service remains.
 
 ## Documentation hosting
 
-`https://docs.aberration.app` serves the public Zensical documentation from the
-`docs` service on the existing production Swarm. CI builds `off-key-docs` with
-`dev/docs/Dockerfile`, runs a strict build and checks the resulting HTTP server,
-then publishes and attests it. For documentation-only changes, CI reuses verified
-application images and skips unrelated application tests and Swarm rehearsals. Deployment
-uses the tested image digest. Documentation-only changes trigger deployment too.
-The image includes `llms.txt`, `llms-full.txt` and per-page Markdown exports.
+Both the marketing landing page (`https://aberration.app`) and the public
+Zensical documentation (`https://docs.aberration.app`) are hosted on Cloudflare
+Pages rather than inside Docker Swarm. Neither requires a Docker image, Swarm
+config, or Traefik route:
 
-The committed release manifest initially names `off-key-docs:latest` because the
-new package has not been published yet. CI replaces that seed with a verified
-commit-specific digest in its `production-release` artifact. Production rejects
-unpinned images; do not deploy the seed manifest directly or invent a digest.
-Offline rendering tests substitute a synthetic digest only in their fixtures.
+- **Landing page** (`sites/landing/build.py` → Cloudflare Pages project
+  `aberration-landing`): renders `index.html`, `index.md`, `llms.txt`, exported
+  `assets/*`, security `_headers`, legacy dashboard `_redirects`, and a Pages
+  Function (`functions/index.js`) serving `/index.md` for `Accept: text/markdown`.
+- **Documentation** (`sites/docs/build.py` → Cloudflare Pages project
+  `aberration-docs`): runs `zensical build --clean --strict`, generates
+  `llms.txt`, `llms-full.txt`, and per-page `*.md` exports via `dev/docs/llms.py`,
+  and writes `_headers`.
 
-Before deploying the first release with this service, configure Cloudflare:
+The **Deploy Sites** workflow (`.github/workflows/deploy-sites.yml`) builds and
+deploys both sites automatically on `main` pushes touching `sites/**`, `docs/**`,
+`assets/landing/**`, or `assets/brand/**`, and supports manual dispatch. When
+`CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not yet configured in the
+`production` environment, the workflow skips cleanly with a notice.
 
-1. Open **Networking → Tunnels**, select the existing production tunnel, and add
-   a **Published application** route (called **Public Hostname** in some views).
-2. Set the hostname to **docs.aberration.app**, leaving the path unrestricted.
-3. Set the service to **HTTP**, URL **traefik:80** (`http://traefik:80`). Keep
-   **HTTP Host Header** unset so the original `docs.aberration.app` host reaches
-   Traefik; an explicit override must be `docs.aberration.app`.
-4. Verify the dashboard created the proxied DNS record for `docs` targeting this
-   tunnel's `<tunnel-id>.cfargotunnel.com`. Remove a conflicting `docs` record if
-   one already exists. This uses the existing tunnel token and edge HTTPS.
-5. Keep this hostname public: it must not inherit a Cloudflare Access login
-   requirement from a wildcard application.
+Before deploying the first Swarm release that retires the old `landing` and
+`docs` services:
 
-See Cloudflare's [published application setup](https://developers.cloudflare.com/tunnel/get-started/)
-and [DNS routing](https://developers.cloudflare.com/tunnel/concepts/routing/).
-The route may return an error until the first docs service deployment. The
-production release checks the docs hostname, so configure the route before that
-release runs. After deployment, verify `/`, `/getting-started/`, `/llms.txt` and
-`/getting-started.md` at the new hostname.
+1. Create Cloudflare Pages projects **`aberration-landing`** (custom domain
+   `aberration.app`) and **`aberration-docs`** (custom domain `docs.aberration.app`).
+2. Add `CLOUDFLARE_API_TOKEN` (Pages:Edit permission) and `CLOUDFLARE_ACCOUNT_ID`
+   to the GitHub `production` environment secrets, then run **Deploy Sites**.
+3. Remove the retired Cloudflare Tunnel public-hostname rules for
+   `aberration.app` and `docs.aberration.app` once the Pages custom domains are
+   serving traffic.
+4. Verify `/`, `/llms.txt`, `Accept: text/markdown` on `https://aberration.app/`,
+   `/login` redirecting to `https://dashboard.aberration.app/login`, and
+   `/getting-started/`, `/llms.txt`, and `/getting-started.md` on
+   `https://docs.aberration.app/`.
 
-The separate GitHub Pages workflow has been removed. After verifying the new
-hostname, unpublish the old site in the repository's **Settings → Pages**; deleting
-the workflow alone does not remove an already published site. The old
-`github.io/off-key/` links will stop working after unpublishing; they cannot be
-redirected by the production stack. The README, canonical URLs and landing-page
-links now use the new hostname. Local preview remains `zensical serve`.
+Local documentation preview remains `zensical serve`.
 
 ## Logs and Grafana
 

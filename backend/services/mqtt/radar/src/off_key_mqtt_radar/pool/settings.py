@@ -34,6 +34,9 @@ class RadarPoolSettings(BaseSettings):
     RADAR_POOL_HEALTH_PORT: int = Field(default=8030, ge=1, le=65535)
     # Workload kinds this replica claims, comma-separated.
     RADAR_POOL_KINDS: str = "monitor,preflight"
+    # Optional supervised Dojo replay child workers for single-host appliances.
+    # Leave at 0 when dedicated dojo-worker replicas scale independently.
+    RADAR_POOL_DOJO_WORKERS: int = Field(default=0, ge=0, le=4)
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -62,4 +65,5 @@ class RadarPoolSettings(BaseSettings):
             max_restarts=self.RADAR_POOL_MAX_RESTARTS,
             restart_window_seconds=self.RADAR_POOL_RESTART_WINDOW_SECONDS,
             kinds=self.kinds,
+            dojo_workers=self.RADAR_POOL_DOJO_WORKERS,
         )

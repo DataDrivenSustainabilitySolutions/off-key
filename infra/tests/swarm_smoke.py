@@ -124,7 +124,7 @@ def deploy(directory, phase, **overrides):
         | {
             "rehearsal_phase": phase,
             "ansible_become": False,
-            "release_public_urls": ["http://localhost:5173", "http://localhost:8087"],
+            "release_public_urls": ["http://localhost:5173"],
             "persistence_backup_dir": str(directory / "backups"),
             "deployment_secret_names": json.loads(
                 (directory / "stack/validation.json").read_text()
@@ -186,10 +186,7 @@ def images(release, revision):
 
 
 def expose_rehearsal_ports(model):
-    # Docs uses start-first updates. The routing mesh lets old and replacement
-    # tasks share its test endpoint on the rehearsal's single node.
     for service, port, published, mode in (
-        ("docs", 80, 8087, "ingress"),
         ("frontend", 5173, 5173, "host"),
         ("core", 8000, int(os.getenv("OFFKEY_REHEARSAL_API_PORT", "8000")), "host"),
         ("smtp-fixture", 8025, 8025, "host"),
@@ -244,8 +241,6 @@ def prepare(directory):
         or run("git", "rev-parse", "HEAD", cwd=PROJECT).stdout.strip()
     )
     images(release, revision)
-    # Probe the current release on main as well as validation builds.
-    run("python3", PROJECT / "dev/docs/check_image.py", release["images"]["docs"])
     release["application_revision"] = revision
     (directory / "production-release.json").write_text(
         json.dumps({"release": release}, indent=2)
@@ -299,7 +294,7 @@ def prepare(directory):
     )
     # Replace only external dependencies. Keep canonical application settings,
     # commands, placement, volumes, TLS and secret wiring from the production model.
-    for name in ("cloudflared", "traefik", "oauth2-proxy", "landing"):
+    for name in ("cloudflared", "traefik", "oauth2-proxy"):
         model["services"].pop(name, None)
     # A plain SOCKS proxy stands in for the route's Tailscale node.
     model["services"]["broker-route"] = {

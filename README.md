@@ -37,6 +37,20 @@ stack with [Getting started](https://docs.aberration.app/getting-started/).
 Never deploy with the example credentials; see
 [Deployment modes](https://docs.aberration.app/operations/deployment-modes/).
 
+### Self-hosted appliance (4 containers)
+
+Run the published GHCR images on a single host without building from source
+(`timescaledb`, `core`, `radar` with a supervised Dojo worker, and `frontend`;
+add `--profile forecast` for foundation-model forecasting):
+
+```bash
+cp .env.appliance.example .env                # set secrets & SUPERUSER_MAIL
+docker compose -f compose.appliance.yml up -d
+docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
+```
+
+The app is then at <http://localhost:8080>.
+
 ## Documentation
 
 | | |

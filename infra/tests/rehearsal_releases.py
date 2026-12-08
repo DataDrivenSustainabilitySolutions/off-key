@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 
-from support import ROOT, load_script, run
+from support import load_script, run
 
 image_sources = load_script("image_sources")
 
@@ -20,7 +20,6 @@ BUILDS = {
     "mqtt_radar": ("off-key-mqtt-radar", "services/mqtt/radar"),
     "forecast": ("off-key-forecast", "services/forecast/service"),
     "frontend": ("off-key-frontend", None),
-    "docs": ("off-key-docs", "docs"),
 }
 PACKAGE_NAMES = {
     "off-key-core": "aberration-core",
@@ -30,7 +29,6 @@ MODEL_SERVICES = {
     "mqtt_radar": "mqtt-radar",
     "forecast": "forecast",
     "frontend": "frontend",
-    "docs": "docs",
 }
 
 
@@ -98,8 +96,6 @@ def build_arguments(service, source, revision, project):
         "-t",
         image_reference(service, revision),
     ]
-    if source == "docs":
-        return args + ["-f", str(ROOT.parent / "dev/docs/Dockerfile"), str(project)]
     if source is None:
         return args + ["--target", "production", str(Path(project) / "frontend")]
     return args + [

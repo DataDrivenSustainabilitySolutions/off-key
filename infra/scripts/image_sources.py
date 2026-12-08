@@ -19,7 +19,6 @@ INPUTS = {
     "mqtt_radar": ("backend",),
     "forecast": ("backend",),
     "frontend": ("frontend",),
-    "docs": ("docs", "dev/docs", "requirements-docs.txt", "zensical.toml"),
 }
 NAMES = {
     "mqtt-radar": "mqtt_radar",

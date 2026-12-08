@@ -27,7 +27,6 @@ class StaticReleaseTests(unittest.TestCase):
                     "environment": {"KEY_FILE": "secret"},
                 },
                 "frontend": {"image": "frontend@sha256:old", "deploy": {"replicas": 1}},
-                "docs": {"image": "docs@sha256:old", "deploy": {"replicas": 1}},
             },
             "secrets": {"secret": {"external": True}},
         }
@@ -42,8 +41,7 @@ class StaticReleaseTests(unittest.TestCase):
             "specs": self.specs,
         }
         self.desired = deepcopy(self.model)
-        for name in ("frontend", "docs"):
-            self.desired["services"][name]["image"] = name + "@sha256:new"
+        self.desired["services"]["frontend"]["image"] = "frontend@sha256:new"
         self.write(static.STATE, self.saved)
         self.write("release.json", {"application_revision": "a" * 40})
         self.write("deployment-model.json", self.desired)
@@ -62,7 +60,7 @@ class StaticReleaseTests(unittest.TestCase):
     def test_only_static_image_changes_can_use_the_unchanged_runtime(self):
         self.assertEqual(
             self.select(),
-            {"frontend": "frontend@sha256:new", "docs": "docs@sha256:new"},
+            {"frontend": "frontend@sha256:new"},
         )
         for change in (
             "backend",
@@ -171,15 +169,13 @@ class StaticReleaseTests(unittest.TestCase):
                     "--detach=false",
                     "--with-registry-auth",
                     "--image",
-                    f"{name}@sha256:new",
-                    f"stack_{name}",
+                    "frontend@sha256:new",
+                    "stack_frontend",
                 )
-                for name in ("docs", "frontend")
             ],
         )
         self.assertEqual((self.directory / "release.json").read_bytes(), original)
-        self.assertEqual(len(fences), 2)
-        self.assertEqual(fences[0], fences[1])
+        self.assertEqual(len(fences), 1)
         self.assertEqual(
             os.stat(self.directory / "browser-cutover.json").st_mode & 0o777, 0o600
         )

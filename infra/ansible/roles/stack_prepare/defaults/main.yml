@@ -37,3 +37,23 @@ forecast_memory_limit: 4G
 forecast_cpu_limit: "2"
 forecast_memory_reservation: 512M
 forecast_cpu_reservation: "0.25"
+
+# Service memory budgets (overridden by smaller single-node inventories such as demo).
+postgres_memory_limit: 2G
+postgres_memory_reservation: 512M
+core_memory_limit: 1G
+core_memory_reservation: 256M
+frontend_memory_limit: 128M
+frontend_memory_reservation: 32M
+dojo_worker_replicas: "2"
+dojo_worker_memory_limit: 1536M
+dojo_worker_memory_reservation: 256M
+radar_pool_memory_reservation: 512M
+traefik_memory_limit: 256M
+traefik_memory_reservation: 64M
+oauth2_memory_limit: 128M
+oauth2_memory_reservation: 32M
+cloudflared_memory_limit: 256M
+cloudflared_memory_reservation: 64M
+broker_route_memory_limit: 256M
+broker_route_memory_reservation: 64M

@@ -18,7 +18,6 @@ RELEASE = (
 APPLICATION_IMAGES = {
     "core",
     "frontend",
-    "docs",
     "mqtt_radar",
     "forecast",
 }

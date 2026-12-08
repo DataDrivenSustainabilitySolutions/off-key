@@ -1,8 +1,8 @@
-"""Rehearse the static cutover over a running production Swarm and active worker.
+"""Rehearse the frontend-only static cutover over a running production Swarm.
 
-A disposable LABEL creates distinct variants of the exact tested frontend and
-documentation images. These are never published or included in production-release.json.
-Update to them and back through the production tasks, proving backend tasks stay put.
+A disposable LABEL creates a distinct variant of the exact tested frontend image.
+It is never published or included in production-release.json. Update to it and
+back through the production tasks, proving backend tasks stay put.
 """
 
 import argparse
@@ -36,7 +36,7 @@ def running_backends():
             ).stdout.splitlines(),
         }
         for name in names
-        if name not in {f"{STACK}_frontend", f"{STACK}_docs"}
+        if name != f"{STACK}_frontend"
     }
 
 
@@ -48,23 +48,21 @@ def rehearse(directory):
     original_release = inputs["release"]
     before = running_backends()
     start_registry()
-    originals = {
-        name: original_release["images"][name] for name in ("frontend", "docs")
-    }
-    variants = {}
-    for name, original in originals.items():
-        tag = f"localhost:5010/off-key-{name}:static-rehearsal"
-        run(
-            "docker",
-            "build",
-            "--tag",
-            tag,
-            "-",
-            input=f"FROM {original}\nLABEL off-key.ci.static-rehearsal=true\n",
-            timeout=300,
-        )
-        variants[name] = push_local(tag)
-    paths = ["frontend/src/static-rehearsal.tsx", "docs/static-rehearsal.md"]
+    originals = {"frontend": original_release["images"]["frontend"]}
+    tag = "localhost:5010/off-key-frontend:static-rehearsal"
+    run(
+        "docker",
+        "build",
+        "--tag",
+        tag,
+        "-",
+        input=(
+            f"FROM {originals['frontend']}\nLABEL off-key.ci.static-rehearsal=true\n"
+        ),
+        timeout=300,
+    )
+    variants = {"frontend": push_local(tag)}
+    paths = ["frontend/src/static-rehearsal.tsx"]
     for images in (variants, originals):
         model = deepcopy(original_model)
         for name, image in images.items():
@@ -73,7 +71,7 @@ def rehearse(directory):
         selected = static.decision(directory / "stack", STACK, paths)
         if selected != images:
             raise AssertionError(
-                "The static cutover did not select only the changed static images"
+                "The static cutover did not select only the changed static image"
             )
         release = deepcopy(original_release)
         release["images"].update(images)

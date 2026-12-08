@@ -20,6 +20,11 @@ services:
       replicas: 1
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY_LIMIT:-2G}
+        reservations:
+          memory: ${POSTGRES_MEMORY_RESERVATION:-512M}
       restart_policy:
         condition: any
 
@@ -49,6 +54,11 @@ services:
       replicas: 1
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
+      resources:
+        limits:
+          memory: ${CORE_MEMORY_LIMIT:-1G}
+        reservations:
+          memory: ${CORE_MEMORY_RESERVATION:-256M}
       restart_policy:
         condition: any
 
@@ -62,6 +72,11 @@ services:
       replicas: 1
       placement:
         constraints: ["${FRONTEND_CONSTRAINT:-node.labels.frontend == true}"]
+      resources:
+        limits:
+          memory: ${FRONTEND_MEMORY_LIMIT:-128M}
+        reservations:
+          memory: ${FRONTEND_MEMORY_RESERVATION:-32M}
       restart_policy:
         condition: any
 
@@ -109,9 +124,14 @@ services:
     networks:
       - app-network
     deploy:
-      replicas: 2
+      replicas: ${DOJO_WORKER_REPLICAS:-2}
       placement:
         constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
+      resources:
+        limits:
+          memory: ${DOJO_WORKER_MEMORY_LIMIT:-1536M}
+        reservations:
+          memory: ${DOJO_WORKER_MEMORY_RESERVATION:-256M}
       restart_policy:
         condition: any
 
@@ -143,6 +163,8 @@ services:
       resources:
         limits:
           memory: ${RADAR_POOL_MEMORY_LIMIT:-4G}
+        reservations:
+          memory: ${RADAR_POOL_MEMORY_RESERVATION:-512M}
       restart_policy:
         condition: any
       update_config:

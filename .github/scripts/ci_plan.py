@@ -55,11 +55,10 @@ JOBS = (
     "deployment-smoke",
     "observability",
     "static",
-    "static-release",
 )
 # The backend and infrastructure suites already include the contract tests;
 # "images" stands for this event's image job (see plan_for).
-FULL = set(JOBS) - {"contracts", "publish", "static", "static-release"}
+FULL = set(JOBS) - {"contracts", "publish", "static"}
 SELECTED = {
     "full": FULL,
     "frontend": {
@@ -71,9 +70,9 @@ SELECTED = {
         "deployment-smoke",
     },
     "docs": {"static"},
-    "landing": {"static", "static-release"},
-    "published-docs": {"static", "static-release"},
-    "static": {"static", "static-release"},
+    "landing": {"static"},
+    "published-docs": {"static"},
+    "static": {"static"},
 }
 # Suites a pull request leaves to the main push unless it carries FULL_CI_LABEL.
 HEAVY = {
@@ -97,13 +96,19 @@ REUSABLE = {
     "frontend": ("frontend", "frontend browser"),
     "frontend-browser": ("frontend", "frontend browser"),
 }
-STATIC_RELEASE_MODES = {"landing", "published-docs", "static"}
 LANDING_PATHS = {
     "assets/landing/export.py",
-    "infra/stack/landing.html.j2",
-    "infra/stack/landing.md.j2",
-    "infra/stack/landing-llms.txt.j2",
-    "infra/stack/landing-assets.json",
+    "sites/landing/build.py",
+    "sites/landing/landing.html.j2",
+    "sites/landing/landing.md.j2",
+    "sites/landing/landing-llms.txt.j2",
+    "sites/landing/landing-assets.json",
+}
+PUBLISHED_DOCS_PATHS = {
+    "zensical.toml",
+    "requirements-docs.txt",
+    "sites/docs/build.py",
+    "dev/docs/llms.py",
 }
 # Frontend files that change the image or its dependencies select everything.
 FRONTEND_BROAD = {
@@ -124,7 +129,7 @@ def classify(path):
         and PurePosixPath(path).suffix in {".jpg", ".jpeg", ".png", ".webp", ".txt"}
     ):
         return "landing"
-    if path.startswith("docs/") or path == "zensical.toml":
+    if path.startswith("docs/") or path in PUBLISHED_DOCS_PATHS:
         return "published-docs"
     # Other build programs, dependencies and shared assets remain full changes.
     if "/" not in path and path.endswith(".md"):
@@ -150,8 +155,6 @@ def mode_for(paths):
 
 def plan_for(mode, event):
     selected = set(SELECTED[mode]) - {"publish"}
-    if event != "push":
-        selected.discard("static-release")
     if "images" in selected:
         # A main push publishes the images it rehearses; other events only build them.
         selected.discard("images")

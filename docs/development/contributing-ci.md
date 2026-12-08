@@ -29,8 +29,9 @@ plan.
 
 | Workflow file | Name | Triggers | Checks | Release gate |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `ci-gate` (required) needs every job: `changes` (plans the run); `static` and `static-release` (focused content checks and verified image reuse for the static plan); `lint` (pre-commit, the `ty` type check and generated contracts, once); `contracts` (tests that read documentation or frontend sources, only when the full suites are planned out); `backend (3.14)` (backend tests on the production interpreter) and `backend (3.12)` (the oldest supported interpreter, where the heavy suites run); `frontend` (lint, tests and build); `frontend browser` (route-mocked journeys against that checked build); `infrastructure` (Ansible syntax, rendered stack and `infra/tests`); `collection` (`postgres` lane and live direct collection against TimescaleDB and a Mosquitto source broker); `radar` (`radar_integration` lane on Swarm with this run's RADAR image); `images` on pull requests, the merge queue and manual runs (builds every image once, checks the frontend's delayed API start and keeps a run-scoped archive) or `publish` on `main` (pushes and attests the images); `deployment-smoke (rehearsal)` (every deployment test on a production Swarm: the adaptive monitor, then backup restore and redeployment over state the test creates) and `deployment-smoke (browser)` (every browser journey on a second Swarm, visual pipelines last). On `main` RADAR and both smoke lanes test the images `publish` pushed | yes |
-| `docker-images.yml` | Docker Images | Called by CI on `main` | Publishes and attests the image matrix, including the strict Zensical docs build | no |
+| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `ci-gate` (required) needs every job: `changes` (plans the run); `static` (focused Cloudflare Pages landing and documentation build checks); `lint` (pre-commit, the `ty` type check and generated contracts, once); `contracts` (tests that read documentation or frontend sources, only when the full suites are planned out); `backend (3.14)` (backend tests on the production interpreter) and `backend (3.12)` (the oldest supported interpreter, where the heavy suites run); `frontend` (lint, tests and build); `frontend browser` (route-mocked journeys against that checked build); `infrastructure` (Ansible syntax, rendered stack and `infra/tests`); `collection` (`postgres` lane and live direct collection against TimescaleDB and a Mosquitto source broker); `radar` (`radar_integration` lane on Swarm with this run's RADAR image); `images` on pull requests, the merge queue and manual runs (builds every application image once, checks the frontend's delayed API start and keeps a run-scoped archive) or `publish` on `main` (pushes and attests the 4 application images); `deployment-smoke (rehearsal)` (every deployment test on a production Swarm: the adaptive monitor, then backup restore and redeployment over state the test creates) and `deployment-smoke (browser)` (every browser journey on a second Swarm, visual pipelines last). On `main` RADAR and both smoke lanes test the images `publish` pushed | yes |
+| `docker-images.yml` | Docker Images | Called by CI on `main` | Publishes and attests the 4 application images (`frontend`, `core`, `mqtt-radar`, `forecast`) | no |
+| `deploy-sites.yml` | Deploy Sites | `main` static-site paths, manual | Builds and deploys the static landing page (`aberration.app`) and Zensical documentation (`docs.aberration.app`) to Cloudflare Pages independently of Swarm releases | no |
 | `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest main commit whose CI push run succeeded and kept its `production-release` evidence ([Production releases](../operations/production.md)); then the [public demo](../operations/public-demo.md) when `DEMO_AUTO_DEPLOY_ENABLED` is on; a manual run with *stack* `demo` deploys or initializes the demo alone | no |
 | `ghcr-retention.yml` | GHCR Retention | Weekly, manual | Lists application image versions beyond the newest 20 releases per image, keeping `latest`, the committed release pins and the kept images' attestations; deletes them on a manual run with `delete` or weekly once the variable `GHCR_RETENTION_ENABLED` is `true` ([Image retention](../operations/production.md#image-retention)) | no |
 | `pr-triage.yml` | PR triage | Pull requests opened, reopened or marked ready | Assigns a human author and requests the maintainer's review; never fails | no |
@@ -72,26 +73,17 @@ cannot read them. Run `make check` before pushing; see
 
 | Changed paths | Jobs that run |
 | --- | --- |
-| Only root-level `*.md` | `static`: generated asset checks, public template rendering and documentation navigation/link checks |
-| Landing HTML, Markdown, agent index, embedded hero, images and the landing exporter | `static`; on `main`, `static-release` |
-| Published content in `docs/**` or `zensical.toml`, optionally alongside landing changes and root Markdown | `static`, including a strict docs image build and HTTP/asset/export probe; on `main`, `static-release` |
+| Only root-level `*.md` | `static`: generated asset checks, Cloudflare Pages landing build validation and documentation navigation/link checks |
+| Landing sources under `sites/landing/**`, hero images under `assets/landing/**`, and `assets/landing/export.py` | `static` (and `deploy-sites.yml` deploys to Cloudflare Pages on `main`) |
+| Published content in `docs/**`, `sites/docs/build.py`, `dev/docs/llms.py`, `zensical.toml`, or `requirements-docs.txt`, optionally alongside landing changes and root Markdown | `static`, including a strict Zensical + `llms.txt` Cloudflare Pages bundle build (and `deploy-sites.yml` deploys to Cloudflare Pages on `main`) |
 | `frontend/**`, optionally root Markdown, except `frontend/Dockerfile`, `.dockerignore`, `.npmrc`, `package.json` and `package-lock.json` | `lint`, `frontend`, `frontend browser`, `contracts`, `images` or `publish`, both `deployment-smoke` lanes |
-| Backend, dependencies, shared brand assets, docs build programs, other infrastructure/CI changes, mixed frontend/static changes, or unknown paths | every application suite and full release rehearsal |
+| Backend, dependencies, shared brand assets, other infrastructure/CI changes, mixed frontend/static changes, or unknown paths | every application suite and full release rehearsal |
 
 Static changes skip backend type checking and tests, frontend browser suites,
-broker tests, RADAR, observability and Swarm rehearsals. The allowlist names the
-four landing templates explicitly; changing nginx or deployment configuration
-still runs the full plan. The landing exporter is included so selecting a new
-hero photograph stays a fast change.
-
-On `main`, `static-release` carries forward the exact immutable application image
-digests from a successful ancestor's `production-release` artifact. It independently
-checks the complete diff and every reused image's committed build inputs. Changed
-docs are built and probed once, transferred using a run-specific SHA-256-verified
-archive, then published and attested; the registry image config must match the
-checked image. Reused digests receive this release's tags to preserve retention.
-The resulting `production-release` artifact keeps ordinary automatic deployment
-working. This does not change production maintenance, readiness or rollback rules.
+broker tests, RADAR, observability, Docker builds and Swarm rehearsals. Because
+both `aberration.app` and `docs.aberration.app` deploy directly to Cloudflare
+Pages through `deploy-sites.yml`, editing static content never touches Docker
+Swarm or triggers `deploy-production.yml`.
 
 Pull requests compare their merge commit with its base parent, the merge queue
 compares the group with its base, and manual runs always run every job. A `main`

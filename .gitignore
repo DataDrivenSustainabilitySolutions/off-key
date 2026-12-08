@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.appliance.example
 compose.env
 dev.env
 *.local

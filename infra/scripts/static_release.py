@@ -13,7 +13,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
-STATIC = {"frontend", "docs"}
+STATIC = {"frontend"}
 STATE = "verified-deployment.json"
 
 
@@ -44,7 +44,7 @@ def static_paths(paths):
         path
         and ".." not in Path(path).parts
         and (
-            path.startswith(("frontend/", "docs/", "dev/docs/"))
+            path.startswith(("frontend/", "docs/", "dev/docs/", "sites/"))
             or path in {"requirements-docs.txt", "zensical.toml"}
             or ("/" not in path and path.endswith(".md"))
         )

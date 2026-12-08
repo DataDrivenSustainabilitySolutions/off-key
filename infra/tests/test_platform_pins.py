@@ -12,6 +12,7 @@ RELEASE = ROOT / "ansible/inventories/prod/group_vars/all/release.yml"
 PLATFORM = ("postgres", "socket_proxy", "tailscale", "gost", "demo_broker")
 COMPOSE_FILES = (
     "docker-compose.yml",
+    "compose.appliance.yml",
     "dev/local/compose.yml",
     "infra/stack/docker-compose.swarm.yml",
     "backend/tests/collection_integration/compose.yml",

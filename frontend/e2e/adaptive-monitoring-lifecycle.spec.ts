@@ -6,7 +6,12 @@ import { ingressOptions } from "./helpers/mqtt";
 import { addTestCharger, removeTestCharger, fixtureTarget, fixtureReadingId } from "./helpers/collection";
 import { zoomChart } from "./helpers/chart";
 import { accessToken } from "./helpers/auth";
-import { choosePipelineDetector, openPipelineSettings } from "./helpers/pipelineNavigation";
+import {
+  choosePipelineDetector,
+  expectValidPipeline,
+  openPipelineSettings,
+} from "./helpers/pipelineNavigation";
+import { openPipelineWorkspace } from "./helpers/pipelines";
 
 const publish = async (
   client: MqttClient,
@@ -60,6 +65,7 @@ interface ChartEvidence {
 
 test.describe("adaptive monitoring production lifecycle", () => {
   test.setTimeout(600_000);
+  test.use({ actionTimeout: 30_000 });
 
   test("correlates held and refreshed readings without moving the chart viewport", async ({
     page,
@@ -82,7 +88,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
         { ...ingressOptions(), clientId: `playwright-${deviceId}` },
       );
       publisher = activePublisher;
-      await page.goto("/");
+      await openPipelineWorkspace(page);
       authToken = await accessToken(page);
       expect(authToken).toBeTruthy();
       // Inject broker envelopes for precise delayed timestamps; the separate
@@ -167,6 +173,9 @@ test.describe("adaptive monitoring production lifecycle", () => {
       await expect(
         page.getByRole("region", { name: "Monitoring workbench", exact: true }),
       ).toBeVisible();
+      await page
+        .getByRole("textbox", { name: "Monitor name", exact: true })
+        .fill("Adaptive lifecycle monitor");
       await expect(page.getByText("L1", { exact: true }).first()).toBeVisible({
         timeout: 30_000,
       });
@@ -174,6 +183,9 @@ test.describe("adaptive monitoring production lifecycle", () => {
         timeout: 30_000,
       });
       await choosePipelineDetector(page);
+      await page
+        .getByRole("spinbutton", { name: "Max Leaf Samples", exact: true })
+        .fill("8");
       await openPipelineSettings(page, "Service");
       await page
         .getByRole("spinbutton", {
@@ -184,6 +196,7 @@ test.describe("adaptive monitoring production lifecycle", () => {
       await page
         .getByRole("spinbutton", { name: "Calibration observations", exact: true })
         .fill("8");
+      await expectValidPipeline(page);
 
       const startResponsePromise = page.waitForResponse(
         (response) =>

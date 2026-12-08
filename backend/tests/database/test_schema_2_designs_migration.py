@@ -23,6 +23,14 @@ def test_designs_and_monitors_are_removed_and_the_catalogue_kept(
         apply_migrations(
             connection, {k: v for k, v in migrations.items() if k < MIGRATION}
         )
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS mqtt_topics ("
+                "topic text PRIMARY KEY, "
+                "service_id varchar(100) NOT NULL "
+                "REFERENCES services(id) ON DELETE CASCADE)"
+            )
+        )
         session = Session(bind=connection)
         session.add_all(
             [

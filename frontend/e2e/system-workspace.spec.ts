@@ -6,7 +6,9 @@ import { addTestCharger, removeTestCharger, waitForCollectionReady } from "./hel
 import { openCatalogueSettings, setAppearance } from "./helpers/appearance";
 import { accessToken } from "./helpers/auth";
 import { expectNoHorizontalScroll } from "./helpers/layout";
-import { choosePipelineDetector, openPipelineInput, openPipelineSettings } from "./helpers/pipelineNavigation";
+import type { PipelineCatalog } from "../src/types/pipelines.generated";
+import { choosePipelineDetector, expectValidPipeline, openPipelineSettings } from "./helpers/pipelineNavigation";
+import { bareCatalog } from "./helpers/pipelines";
 
 test.setTimeout(300_000);
 // A missing UI control should fail with a trace before the enclosing CI step
@@ -24,6 +26,14 @@ test("records only an opted-in reading and restores its history in the mobile wo
   let publisher: MqttClient | undefined;
   let serviceId: string | undefined;
   try {
+    await page.route(
+      (url) => url.pathname.endsWith("/v1/pipeline-components"),
+      async (route) => {
+        const response = await route.fetch();
+        if (!response.ok()) return route.fulfill({ response });
+        await route.fulfill({ response, json: bareCatalog(await response.json() as PipelineCatalog) });
+      },
+    );
     await page.goto("/");
     const workspaces = page.getByRole("navigation", { name: "Workspace", exact: true });
     await expect(workspaces.getByRole("link", { name: "Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
@@ -147,11 +157,11 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await expect(page.getByRole("region", { name: "Monitoring workbench", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Monitor name", exact: true }).fill("Workspace monitor");
     await choosePipelineDetector(page);
+    await page.getByRole("spinbutton", { name: "Max Leaf Samples", exact: true }).fill("1");
     await openPipelineSettings(page, "Service");
     await page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true }).fill("2");
     await page.getByRole("spinbutton", { name: "Calibration observations", exact: true }).fill("2");
-    await openPipelineInput(page);
-    await page.getByRole("link", { name: "Review recording in Sources", exact: true }).click();
+    await page.getByRole("link", { name: "Turn on recording in Sources", exact: true }).click();
     await expect(page.getByRole("main", { name: "Sources workspace", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     await workspaces.getByRole("link", { name: "Monitoring", exact: true }).click();
@@ -159,6 +169,7 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await openPipelineSettings(page, "Service");
     await expect(page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true })).toHaveValue("2");
     await expect(page.getByRole("spinbutton", { name: "Calibration observations", exact: true })).toHaveValue("2");
+    await expectValidPipeline(page);
     const startedResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/v1/pipelines/apply") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Start monitoring", exact: true }).click();
     const started = await startedResponse;

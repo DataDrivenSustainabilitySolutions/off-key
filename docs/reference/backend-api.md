@@ -249,9 +249,10 @@ Authorization: Bearer <token>
 
 The catalogue `document` holds `brokers`, `devices`, `readings` and `groups`;
 devices and readings name their broker as `broker_id`. A broker's `protocol` is
-`mqtt` or `http`. On an HTTP broker a reading's `topic` is its request path,
-and the reading may carry a `timestamp_pointer`; the field is absent from
-readings that have none. Changes need
+`mqtt`, `http` or `push`. On an HTTP broker a reading's `topic` is its request
+path, and the reading may carry a `timestamp_pointer`; the field is absent from
+readings that have none. On a `push` source a reading's `topic` is its metric
+name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
 `manage_sources`, which TACTIC checks.
 
 | Method | Path | Purpose | Access |
@@ -261,6 +262,16 @@ readings that have none. Changes need
 | `GET` | `/catalogue/revisions` | Saved catalogue revisions | Member |
 | `POST` | `/brokers/check` | One MQTT CONNECT to a saved broker (`broker_id`), then disconnect; never subscribes. For an HTTP broker, one `GET` for the path of its first reading | `manage_sources` |
 | `POST` | `/brokers/{broker_id}/reconnect` | Restart recording from a broker now, resetting its retry backoff | `manage_sources` |
+| `GET` | `/source-credentials` | List envelope-encrypted DB source credentials (metadata only; never secrets) | `manage_sources` |
+| `PUT` | `/source-credentials/{credential_id}` | Create or replace an envelope-encrypted MQTT or HTTP source credential | `manage_sources` |
+| `DELETE` | `/source-credentials/{credential_id}` | Delete a stored source credential when no saved source still references it; 204 | `manage_sources` |
+| `POST` | `/source-credentials/rotate-kek` | Re-wrap stored credential DEKs from `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` onto `CREDENTIAL_ENCRYPTION_KEY` | `manage_sources` |
+| `POST` | `/sources/discover` | Bounded live auto-discovery for an MQTT or HTTP source, inferring candidate devices, topics/paths and RFC 6901 JSON pointers | `manage_sources` |
+| `GET` | `/sources/{connection_id}/tokens` | List scoped push ingest tokens for a `push` source (metadata and hint only) | `manage_sources` |
+| `POST` | `/sources/{connection_id}/tokens` | Create a scoped push ingest token (`offkey_ingest_*`); secret is returned once | `manage_sources` |
+| `DELETE` | `/sources/{connection_id}/tokens/{token_id}` | Revoke a push source ingest token immediately; 204 | `manage_sources` |
+| `POST` | `/ingest` | Ingest a batched JSON or NDJSON reading payload for the token's `push` source; acks only after durable TimescaleDB commit; supports `Idempotency-Key` and fails fast with `503` + `Retry-After` under backpressure | Scoped ingest token |
+| `POST` | `/ingest/otlp` | Ingest an OTLP/HTTP JSON `ExportMetricsServiceRequest` (`gauge`/`sum`) for the token's `push` source using the same durable commit and backpressure path | Scoped ingest token |
 | `PUT` | `/recording` | Apply confirmed recording policies for `reading_ids`, or `rule_changes` for a broker, topic or reading scope | `manage_sources` |
 | `POST` | `/recording/preview` | Review a recording change and the monitors it affects | `manage_sources` |
 | `POST` | `/recording/status` | Recording state and latest values of the given `reading_ids` | Member |

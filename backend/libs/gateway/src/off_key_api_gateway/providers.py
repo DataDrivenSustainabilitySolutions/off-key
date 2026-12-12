@@ -10,6 +10,7 @@ from functools import partial
 
 from fastapi import Depends, HTTPException, Request
 from off_key_core.db.base import get_db_async
+from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.repositories import (
     AnomalyRepository,
     FavoriteRepository,
@@ -22,11 +23,11 @@ from off_key_domain.services.accounts.remembered_sessions import (
 )
 from off_key_domain.services.accounts.users import UserService
 from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.discovery import SourceDiscoveryService
 from off_key_domain.services.catalogue.source_credentials import (
     SourceCredentialService,
 )
 from off_key_domain.services.catalogue.system import SystemService
-from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
 )
@@ -138,6 +139,21 @@ def get_ingest_token_service(
 ) -> IngestTokenService:
     """Scoped push ingest tokens."""
     return IngestTokenService(session)
+
+
+def get_source_discovery_service(
+    request: Request,
+    session: AsyncSession = RequestSession,
+) -> SourceDiscoveryService:
+    """Bounded MQTT/HTTP source auto-discovery sharing concurrency slots."""
+    settings = get_system_live_settings()
+    slots = getattr(request.app.state, "source_discovery_slots", None)
+    if slots is None:
+        import asyncio
+
+        slots = asyncio.Semaphore(settings.SYSTEM_CONNECTION_CHECK_CONCURRENCY)
+        request.app.state.source_discovery_slots = slots
+    return SourceDiscoveryService(session, settings=settings, slots=slots)
 
 
 def get_push_ingest_service(

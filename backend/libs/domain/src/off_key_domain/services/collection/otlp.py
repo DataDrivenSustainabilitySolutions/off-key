@@ -1,7 +1,8 @@
-"""OTLP/HTTP JSON metrics adapter translating ExportMetricsServiceRequest to push samples."""
+"""OTLP/HTTP JSON metrics adapter for ExportMetricsServiceRequest payloads."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -52,17 +53,54 @@ def _extract_datapoint_value(point: dict[str, Any]) -> float | None:
     return None
 
 
+def _iter_metric_samples(
+    metric: dict[str, Any], service_name: str | None
+) -> Iterator[dict[str, Any]]:
+    name = metric.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return
+    clean_name = name.strip()
+    container = metric.get("gauge") or metric.get("sum")
+    if not isinstance(container, dict):
+        return
+    data_points = container.get("dataPoints")
+    if not isinstance(data_points, list):
+        return
+    for point in data_points:
+        if not isinstance(point, dict):
+            continue
+        value = _extract_datapoint_value(point)
+        if value is None:
+            continue
+        sample: dict[str, Any] = {"metric": clean_name, "value": value}
+        if service_name:
+            sample["service_name"] = service_name
+        timestamp = _parse_unix_nano(point.get("timeUnixNano"))
+        if timestamp is not None:
+            sample["timestamp"] = timestamp
+        yield sample
+
+
+def _iter_resource_samples(resource_metric: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    service_name = _resource_service_name(resource_metric.get("resource") or {})
+    scope_metrics = resource_metric.get("scopeMetrics")
+    if not isinstance(scope_metrics, list):
+        return
+    for scope in scope_metrics:
+        if not isinstance(scope, dict):
+            continue
+        metrics = scope.get("metrics")
+        if not isinstance(metrics, list):
+            continue
+        for metric in metrics:
+            if isinstance(metric, dict):
+                yield from _iter_metric_samples(metric, service_name)
+
+
 def parse_otlp_metrics_json(
     payload: dict[str, Any], *, max_samples: int
 ) -> list[dict[str, Any]]:
-    """Flatten an OTLP/HTTP JSON ExportMetricsServiceRequest into push sample dicts.
-
-    Supports numeric ``gauge`` and ``sum`` data points. Each sample carries
-    ``metric`` (the OTLP metric name) and optional ``service_name`` (from
-    ``resource.attributes["service.name"]``) so the push service can match
-    either ``<service.name>/<metric>`` or bare ``<metric>`` against catalogue
-    stream topics on the token's push source.
-    """
+    """Flatten an OTLP/HTTP JSON ExportMetricsServiceRequest into push sample dicts."""
     if not isinstance(payload, dict):
         raise ValidationError("OTLP payload must be a JSON object")
     resource_metrics = payload.get("resourceMetrics")
@@ -73,47 +111,8 @@ def parse_otlp_metrics_json(
     for rm in resource_metrics:
         if not isinstance(rm, dict):
             continue
-        service_name = _resource_service_name(rm.get("resource") or {})
-        scope_metrics = rm.get("scopeMetrics")
-        if not isinstance(scope_metrics, list):
-            continue
-        for sm in scope_metrics:
-            if not isinstance(sm, dict):
-                continue
-            metrics = sm.get("metrics")
-            if not isinstance(metrics, list):
-                continue
-            for metric in metrics:
-                if not isinstance(metric, dict):
-                    continue
-                name = metric.get("name")
-                if not isinstance(name, str) or not name.strip():
-                    continue
-                name = name.strip()
-                container = metric.get("gauge") or metric.get("sum")
-                if not isinstance(container, dict):
-                    continue
-                data_points = container.get("dataPoints")
-                if not isinstance(data_points, list):
-                    continue
-                for point in data_points:
-                    if not isinstance(point, dict):
-                        continue
-                    value = _extract_datapoint_value(point)
-                    if value is None:
-                        continue
-                    timestamp = _parse_unix_nano(point.get("timeUnixNano"))
-                    sample: dict[str, Any] = {
-                        "metric": name,
-                        "value": value,
-                    }
-                    if service_name:
-                        sample["service_name"] = service_name
-                    if timestamp is not None:
-                        sample["timestamp"] = timestamp
-                    samples.append(sample)
-                    if len(samples) > max_samples:
-                        raise ValidationError(
-                            f"Batch exceeds maximum of {max_samples} samples"
-                        )
+        for sample in _iter_resource_samples(rm):
+            samples.append(sample)
+            if len(samples) > max_samples:
+                raise ValidationError(f"Batch exceeds maximum of {max_samples} samples")
     return samples

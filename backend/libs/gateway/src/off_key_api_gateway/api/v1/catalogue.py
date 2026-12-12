@@ -218,9 +218,7 @@ async def check_broker(
         None,
     )
     db_credentials = await system.resolved_db_credentials([connection])
-    return await checker.check(
-        connection, path=path, db_credentials=db_credentials
-    )
+    return await checker.check(connection, path=path, db_credentials=db_credentials)
 
 
 @brokers_router.post("/{broker_id}/reconnect", response_model=BrokerReconnect)
@@ -338,9 +336,7 @@ async def open_live_view(
     """
     await system.require_writes()
     snapshot = await system.read()
-    db_credentials = await system.resolved_db_credentials(
-        snapshot.document.connections
-    )
+    db_credentials = await system.resolved_db_credentials(snapshot.document.connections)
     try:
         return await live.acquire(
             snapshot,
@@ -367,9 +363,7 @@ async def renew_live_view(
     """
     await system.require_writes()
     snapshot = await system.read()
-    db_credentials = await system.resolved_db_credentials(
-        snapshot.document.connections
-    )
+    db_credentials = await system.resolved_db_credentials(snapshot.document.connections)
     try:
         return await live.renew(
             snapshot,

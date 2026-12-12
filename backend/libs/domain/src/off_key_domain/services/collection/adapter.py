@@ -17,7 +17,7 @@ class IngestionSample:
     is_snapshot: bool = False
 
     def telemetry_row(self) -> dict[str, object] | None:
-        """Numeric telemetry row for hypertable storage, or None for non-numeric state."""
+        """Numeric telemetry row for hypertable storage, or None for non-numeric."""
         if isinstance(self.value, bool) or not isinstance(self.value, (int, float)):
             return None
         return {

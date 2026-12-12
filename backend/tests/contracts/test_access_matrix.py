@@ -123,13 +123,25 @@ GATEWAY_ACCESS = {
     },
     "manage_sources": {
         "DELETE /v1/live/views/{view_id}",
+        "DELETE /v1/source-credentials/{credential_id}",
+        "DELETE /v1/sources/{connection_id}/tokens/{token_id}",
+        "GET /v1/source-credentials",
+        "GET /v1/sources/{connection_id}/tokens",
         "POST /v1/brokers/check",
         "POST /v1/brokers/{broker_id}/reconnect",
         "POST /v1/live/views",
         "POST /v1/live/views/{view_id}/renew",
         "POST /v1/recording/preview",
+        "POST /v1/source-credentials/rotate-kek",
+        "POST /v1/sources/discover",
+        "POST /v1/sources/{connection_id}/tokens",
         "PUT /v1/catalogue",
         "PUT /v1/recording",
+        "PUT /v1/source-credentials/{credential_id}",
+    },
+    "ingest_token": {
+        "POST /v1/ingest",
+        "POST /v1/ingest/otlp",
     },
     "use_dojo": {
         "GET /v1/dojo/benchmarks",
@@ -383,6 +395,7 @@ def test_gateway_routes_match_the_access_table():
             ),
             ("monitors", access.writes_require(Permission.manage_monitors)),
             ("alarms", access.writes_require(Permission.manage_alarms)),
+            ("ingest_token", access.current_ingest_token),
             ("member", access.current_caller),
         ],
     )

@@ -166,6 +166,8 @@ def test_allowlist_tracks_real_routes_and_excludes_sensitive_reads():
         "/v1/favorites",
         "/v1/catalogue/revisions",
         "/v1/live/measurements",
+        "/v1/source-credentials",
+        "/v1/sources/{connection_id}/tokens",
         "/v1/dojo/datasets/{dataset_id}/label-suggestions",
     }
 

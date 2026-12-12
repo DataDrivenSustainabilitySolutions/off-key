@@ -1,5 +1,5 @@
 {
- "migration": "019_drop_mqtt_topics.sql",
+ "migration": "020_wave_b1_ingest_and_credentials.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -213,6 +213,28 @@
    "name TEXT NOT NULL",
    "reviewed_at TIMESTAMP WITH TIME ZONE",
    "reviewed_by INTEGER"
+  ],
+  "ingest_idempotency_keys": [
+   "PrimaryKeyConstraint(token_id, idempotency_key)",
+   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "expires_at TIMESTAMP WITH TIME ZONE NOT NULL",
+   "idempotency_key TEXT NOT NULL",
+   "request_hash TEXT NOT NULL",
+   "response_json JSONB NOT NULL",
+   "token_id TEXT NOT NULL"
+  ],
+  "ingest_tokens": [
+   "PrimaryKeyConstraint(id)",
+   "UniqueConstraint(token_hash)",
+   "connection_id TEXT NOT NULL",
+   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "created_by INTEGER",
+   "expires_at TIMESTAMP WITH TIME ZONE",
+   "id TEXT NOT NULL",
+   "last_used_at TIMESTAMP WITH TIME ZONE",
+   "name TEXT NOT NULL",
+   "token_hash TEXT NOT NULL",
+   "token_hint TEXT NOT NULL"
   ],
   "member_favorites": [
    "CheckConstraint(ck_member_favorite_kind)",
@@ -474,6 +496,23 @@
    "operational_status JSONB NOT NULL",
    "operational_updated_at TIMESTAMP WITH TIME ZONE",
    "stop_requested_at TIMESTAMP WITH TIME ZONE"
+  ],
+  "source_credentials": [
+   "CheckConstraint(ck_source_credentials_kind)",
+   "CheckConstraint(ck_source_credentials_protocol)",
+   "PrimaryKeyConstraint(id)",
+   "ciphertext BYTEA NOT NULL",
+   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "created_by INTEGER",
+   "data_nonce BYTEA NOT NULL",
+   "dek_nonce BYTEA NOT NULL",
+   "id TEXT NOT NULL",
+   "kek_id TEXT NOT NULL",
+   "kind TEXT NOT NULL",
+   "metadata JSONB NOT NULL DEFAULT {}",
+   "protocol TEXT NOT NULL",
+   "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "wrapped_dek BYTEA NOT NULL"
   ],
   "system_collection_configuration": [
    "CheckConstraint(system_collection_singleton)",

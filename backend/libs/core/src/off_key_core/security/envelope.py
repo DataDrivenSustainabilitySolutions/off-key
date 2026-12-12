@@ -32,7 +32,7 @@ class CredentialKeyUnavailableError(EnvelopeError):
 
 
 class EnvelopeDecryptionError(EnvelopeError):
-    """Raised when authentication fails (wrong key, tampered ciphertext, or AAD mismatch)."""
+    """Raised when AEAD authentication fails (wrong key, tamper, or AAD mismatch)."""
 
 
 @dataclass(frozen=True)
@@ -83,11 +83,11 @@ def generate_kek() -> str:
 
 
 def _data_aad(record_id: str, protocol: str) -> bytes:
-    return f"cred:{protocol}:{record_id}".encode("utf-8")
+    return f"cred:{protocol}:{record_id}".encode()
 
 
 def _dek_aad(record_id: str, protocol: str, kek_id: str) -> bytes:
-    return f"dek:{protocol}:{record_id}:{kek_id}".encode("utf-8")
+    return f"dek:{protocol}:{record_id}:{kek_id}".encode()
 
 
 class KeyRing:
@@ -111,7 +111,9 @@ class KeyRing:
         primary_raw: str | None,
         previous_raw: str | None = None,
     ) -> KeyRing:
-        primary = decode_kek(primary_raw) if primary_raw and primary_raw.strip() else None
+        primary = (
+            decode_kek(primary_raw) if primary_raw and primary_raw.strip() else None
+        )
         previous = (
             decode_kek(previous_raw) if previous_raw and previous_raw.strip() else None
         )
@@ -143,9 +145,9 @@ class KeyRing:
         dek = os.urandom(_KEY_LEN)
         data_nonce = os.urandom(_NONCE_LEN)
         dek_nonce = os.urandom(_NONCE_LEN)
-        plaintext = json.dumps(
-            payload, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        plaintext = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
         ciphertext = AESGCM(dek).encrypt(
             data_nonce, plaintext, _data_aad(record_id, protocol)
         )
@@ -169,7 +171,8 @@ class KeyRing:
         kek = self._keys.get(envelope.kek_id)
         if kek is None:
             raise CredentialKeyUnavailableError(
-                f"No configured credential encryption key matches kek_id={envelope.kek_id}."
+                "No configured credential encryption key matches "
+                f"kek_id={envelope.kek_id}."
             )
         try:
             return AESGCM(kek).decrypt(
@@ -195,7 +198,9 @@ class KeyRing:
                 _data_aad(record_id, protocol),
             )
         except InvalidTag as exc:
-            raise EnvelopeDecryptionError("Failed to decrypt credential payload") from exc
+            raise EnvelopeDecryptionError(
+                "Failed to decrypt credential payload"
+            ) from exc
         data = json.loads(plaintext.decode("utf-8"))
         if not isinstance(data, dict):
             raise EnvelopeDecryptionError("Decrypted credential payload is invalid")
@@ -207,7 +212,7 @@ class KeyRing:
         protocol: str,
         envelope: SealedEnvelope,
     ) -> SealedEnvelope:
-        """Re-wrap an existing DEK under the current primary KEK without decrypting data."""
+        """Re-wrap an existing DEK under the primary KEK without decrypting data."""
         primary_id, primary_kek = self._require_primary()
         if envelope.kek_id == primary_id:
             return envelope

@@ -1,4 +1,4 @@
-"""Durable HTTP push ingestion with ack-after-commit, idempotency, and DB backpressure."""
+"""Durable HTTP push ingestion with ack-after-commit, idempotency, and backpressure."""
 
 from __future__ import annotations
 
@@ -103,7 +103,9 @@ def _parse_timestamp(raw: Any, fallback: datetime) -> datetime:
 
 
 def _is_transient_db_error(exc: Exception) -> bool:
-    if isinstance(exc, (OperationalError, InterfaceError, PoolTimeoutError, TimeoutError)):
+    if isinstance(
+        exc, (OperationalError, InterfaceError, PoolTimeoutError, TimeoutError)
+    ):
         return True
     if isinstance(exc, DBAPIError):
         state = getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", "")
@@ -216,11 +218,10 @@ class PushIngestService:
         *,
         idempotency_key: str | None = None,
     ) -> PushIngestResponse:
-        """Validate, deduplicate, commit durably to TimescaleDB, and ack after commit."""
-        if len(samples) > self.settings.PUSH_INGEST_MAX_BATCH_SIZE:
-            raise PayloadTooLargeError(
-                f"Batch exceeds the limit of {self.settings.PUSH_INGEST_MAX_BATCH_SIZE} samples."
-            )
+        """Validate, deduplicate, commit durably to TimescaleDB, and ack."""
+        limit = self.settings.PUSH_INGEST_MAX_BATCH_SIZE
+        if len(samples) > limit:
+            raise PayloadTooLargeError(f"Batch exceeds the limit of {limit} samples.")
         if idempotency_key is not None:
             idempotency_key = idempotency_key.strip()
             if not idempotency_key or len(idempotency_key) > 128:
@@ -242,10 +243,139 @@ class PushIngestService:
                 if _is_transient_db_error(exc):
                     await self.session.rollback()
                     raise BackpressureError(
-                        "Database is temporarily unavailable or overloaded. Retry shortly.",
+                        "Database is temporarily unavailable or overloaded. "
+                        "Retry shortly.",
                         retry_after=5,
                     ) from exc
                 raise
+
+    async def _check_idempotency(
+        self,
+        token: IngestToken,
+        samples: list[dict[str, Any]],
+        idempotency_key: str | None,
+        now: datetime,
+    ) -> tuple[str | None, PushIngestResponse | None]:
+        if idempotency_key is None:
+            return None, None
+        request_hash = _canonical_batch_hash(token.connection_id, samples)
+        existing = await self.session.scalar(
+            select(IngestIdempotencyKey).where(
+                IngestIdempotencyKey.token_id == token.id,
+                IngestIdempotencyKey.idempotency_key == idempotency_key,
+                IngestIdempotencyKey.expires_at > now,
+            )
+        )
+        if existing is None:
+            return request_hash, None
+        if existing.request_hash != request_hash:
+            raise ConflictError(
+                "Idempotency-Key was already used with a different payload."
+            )
+        cached = PushIngestResponse.model_validate(existing.response_json)
+        return request_hash, cached.model_copy(update={"idempotency_replayed": True})
+
+    @staticmethod
+    def _sample_timestamp(
+        raw_ts: Any,
+        reading_id: str,
+        now: datetime,
+        seen_fallback_us: dict[str, int],
+    ) -> datetime:
+        if raw_ts is not None:
+            return _parse_timestamp(raw_ts, now)
+        base_us = int(now.timestamp() * 1_000_000)
+        last_us = seen_fallback_us.get(reading_id, base_us - 1)
+        ts_us = max(base_us, last_us + 1)
+        seen_fallback_us[reading_id] = ts_us
+        return datetime.fromtimestamp(ts_us / 1_000_000, tz=UTC)
+
+    def _normalize_sample(
+        self,
+        item: Any,
+        by_id: dict[str, Any],
+        by_topic: dict[str, list[Any]],
+        now: datetime,
+        seen_fallback_us: dict[str, int],
+    ) -> tuple[IngestionSample | None, str | None]:
+        if not isinstance(item, dict):
+            return None, "invalid_sample"
+        stream, err = self._resolve_stream(item, by_id, by_topic)
+        if err is not None or stream is None:
+            return None, err or "unknown_reading"
+        if stream.policy.mode == "off":
+            return None, "recording_disabled"
+        if "value" not in item:
+            return None, "missing_value"
+        try:
+            value = _scalar(item["value"], stream.value_type)
+        except ValueError:
+            return None, "invalid_value"
+        try:
+            ts = self._sample_timestamp(
+                item.get("timestamp"), stream.definition.id, now, seen_fallback_us
+            )
+        except (ValueError, OverflowError, OSError):
+            return None, "invalid_timestamp"
+        return (
+            IngestionSample(
+                reading_id=stream.definition.id,
+                timestamp=ts,
+                value=value,
+                is_snapshot=False,
+            ),
+            None,
+        )
+
+    def _prepare_rows(
+        self,
+        samples: list[dict[str, Any]],
+        by_id: dict[str, Any],
+        by_topic: dict[str, list[Any]],
+        now: datetime,
+    ) -> tuple[
+        list[dict[str, object]],
+        list[dict[str, object]],
+        int,
+        int,
+        list[PushRejection],
+    ]:
+        telemetry_rows: list[dict[str, object]] = []
+        latest_state: dict[str, dict[str, object]] = {}
+        latest_ts: dict[str, datetime] = {}
+        errors: list[PushRejection] = []
+        rejected = 0
+        non_numeric_accepted = 0
+        seen_fallback_us: dict[str, int] = {}
+
+        for idx, item in enumerate(samples):
+            sample, reason = self._normalize_sample(
+                item, by_id, by_topic, now, seen_fallback_us
+            )
+            if reason is not None or sample is None:
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(
+                        PushRejection(index=idx, reason=reason or "invalid_sample")
+                    )
+                continue
+            t_row = sample.telemetry_row()
+            if t_row is not None:
+                telemetry_rows.append(t_row)
+            else:
+                non_numeric_accepted += 1
+            prev_ts = latest_ts.get(sample.reading_id)
+            if prev_ts is None or sample.timestamp >= prev_ts:
+                latest_ts[sample.reading_id] = sample.timestamp
+                latest_state[sample.reading_id] = sample.state_row()
+
+        return (
+            telemetry_rows,
+            list(latest_state.values()),
+            non_numeric_accepted,
+            rejected,
+            errors,
+        )
 
     async def _commit_batch(
         self,
@@ -257,105 +387,22 @@ class PushIngestService:
         await require_application_writes(self.session)
 
         now = datetime.now(UTC)
-        request_hash: str | None = None
-        if idempotency_key is not None:
-            request_hash = _canonical_batch_hash(token.connection_id, samples)
-            existing = await self.session.scalar(
-                select(IngestIdempotencyKey).where(
-                    IngestIdempotencyKey.token_id == token.id,
-                    IngestIdempotencyKey.idempotency_key == idempotency_key,
-                    IngestIdempotencyKey.expires_at > now,
-                )
-            )
-            if existing is not None:
-                if existing.request_hash != request_hash:
-                    raise ConflictError(
-                        "Idempotency-Key was already used with a different payload."
-                    )
-                cached = PushIngestResponse.model_validate(existing.response_json)
-                return cached.model_copy(update={"idempotency_replayed": True})
+        request_hash, replayed = await self._check_idempotency(
+            token, samples, idempotency_key, now
+        )
+        if replayed is not None:
+            return replayed
 
         by_id, by_topic = await self._load_source_streams(token.connection_id)
+        (
+            telemetry_rows,
+            state_rows,
+            non_numeric_accepted,
+            rejected,
+            errors,
+        ) = self._prepare_rows(samples, by_id, by_topic, now)
 
-        telemetry_rows: list[dict[str, object]] = []
-        latest_state: dict[str, dict[str, object]] = {}
-        errors: list[PushRejection] = []
-        rejected = 0
-        non_numeric_accepted = 0
-        # Ensure multiple timestamp-less samples for one reading in the same batch
-        # receive strictly increasing timestamps instead of collapsing to one PK.
-        seen_fallback_us: dict[str, int] = {}
-
-        for idx, item in enumerate(samples):
-            if not isinstance(item, dict):
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(PushRejection(index=idx, reason="invalid_sample"))
-                continue
-            stream, err = self._resolve_stream(item, by_id, by_topic)
-            if err is not None or stream is None:
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(
-                        PushRejection(index=idx, reason=err or "unknown_reading")
-                    )
-                continue
-            if stream.policy.mode == "off":
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(
-                        PushRejection(index=idx, reason="recording_disabled")
-                    )
-                continue
-            if "value" not in item:
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(PushRejection(index=idx, reason="missing_value"))
-                continue
-            try:
-                value = _scalar(item["value"], stream.value_type)
-            except ValueError:
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(PushRejection(index=idx, reason="invalid_value"))
-                continue
-
-            raw_ts = item.get("timestamp")
-            try:
-                if raw_ts is None:
-                    reading_id = stream.definition.id
-                    base_us = int(now.timestamp() * 1_000_000)
-                    last_us = seen_fallback_us.get(reading_id, base_us - 1)
-                    ts_us = max(base_us, last_us + 1)
-                    seen_fallback_us[reading_id] = ts_us
-                    ts = datetime.fromtimestamp(ts_us / 1_000_000, tz=UTC)
-                else:
-                    ts = _parse_timestamp(raw_ts, now)
-            except (ValueError, OverflowError, OSError):
-                rejected += 1
-                if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(PushRejection(index=idx, reason="invalid_timestamp"))
-                continue
-
-            sample = IngestionSample(
-                reading_id=stream.definition.id,
-                timestamp=ts,
-                value=value,
-                is_snapshot=False,
-            )
-            t_row = sample.telemetry_row()
-            if t_row is not None:
-                telemetry_rows.append(t_row)
-            else:
-                non_numeric_accepted += 1
-            s_row = sample.state_row()
-            prev = latest_state.get(sample.reading_id)
-            if prev is None or sample.timestamp >= prev["received_at"]:  # type: ignore[operator]
-                latest_state[sample.reading_id] = s_row
-
-        state_rows = list(latest_state.values())
-
-        # Bound DB wait time during lock contention or stalls so callers get a crisp 503.
+        # Bound DB wait time during lock contention so callers get a crisp 503.
         bind = self.session.get_bind()
         if bind is not None and bind.dialect.name == "postgresql":
             await self.session.execute(text("SET LOCAL lock_timeout = '3000ms'"))
@@ -373,7 +420,6 @@ class PushIngestService:
         )
 
         if idempotency_key is not None and request_hash is not None:
-            # Prune expired entries for this token opportunistically.
             await self.session.execute(
                 delete(IngestIdempotencyKey).where(
                     IngestIdempotencyKey.token_id == token.id,

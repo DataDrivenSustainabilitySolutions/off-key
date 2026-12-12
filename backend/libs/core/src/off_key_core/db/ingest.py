@@ -1,4 +1,4 @@
-"""Database models for encrypted source credentials, scoped ingest tokens, and push idempotency."""
+"""ORM models for encrypted source credentials, ingest tokens, and push idempotency."""
 
 from datetime import datetime
 from typing import Any
@@ -64,9 +64,7 @@ class IngestToken(Base):
     """Scoped bearer token authorizing push ingestion for one push source."""
 
     __tablename__ = "ingest_tokens"
-    __table_args__ = (
-        Index("ix_ingest_tokens_connection_id", "connection_id"),
-    )
+    __table_args__ = (Index("ix_ingest_tokens_connection_id", "connection_id"),)
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     connection_id: Mapped[str] = mapped_column(Text, nullable=False)
@@ -91,9 +89,7 @@ class IngestIdempotencyKey(Base):
     """Bounded TTL record ensuring push batch retries return the exact first outcome."""
 
     __tablename__ = "ingest_idempotency_keys"
-    __table_args__ = (
-        Index("ix_ingest_idempotency_keys_expires_at", "expires_at"),
-    )
+    __table_args__ = (Index("ix_ingest_idempotency_keys_expires_at", "expires_at"),)
 
     token_id: Mapped[str] = mapped_column(
         Text, ForeignKey("ingest_tokens.id", ondelete="CASCADE"), primary_key=True

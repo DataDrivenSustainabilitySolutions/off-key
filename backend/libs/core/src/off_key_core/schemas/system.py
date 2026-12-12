@@ -97,10 +97,13 @@ class SystemConnection(NamedEntity):
             if self.host.strip():
                 raise ValueError("A push source does not configure a remote host")
             if self.transport != "tcp" or self.websocket_path is not None:
-                raise ValueError("A push source has no MQTT transport or WebSocket path")
+                raise ValueError(
+                    "A push source has no MQTT transport or WebSocket path"
+                )
             if self.credential_ref is not None:
                 raise ValueError(
-                    "A push source authenticates with scoped ingest tokens, not a credential_ref"
+                    "A push source authenticates with scoped ingest tokens, "
+                    "not a credential_ref"
                 )
             self.host = ""
             self.tls = False

@@ -1,6 +1,5 @@
-"""Unit tests for PushIngestGate backpressure, NDJSON/JSON body limits, and PushIngestService."""
+"""Unit tests for PushIngestGate backpressure, body limits, and PushIngestService."""
 
-import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 

@@ -1,4 +1,4 @@
-"""Unit tests for DB credential resolution, optional allowlists + SSRF guard, and IngestionSample."""
+"""Unit tests for DB credentials, allowlists + SSRF guard, and IngestionSample."""
 
 from datetime import UTC, datetime
 
@@ -67,7 +67,9 @@ def test_resolve_broker_prefers_db_credentials_and_isolates_protocols():
     settings = SystemLiveSettings(
         SYSTEM_ALLOW_UNRESTRICTED_SOURCES=True,
         SYSTEM_LIVE_CREDENTIALS={
-            "shared": LiveCredential(username="env-user", password=SecretStr("env-pass"))
+            "shared": LiveCredential(
+                username="env-user", password=SecretStr("env-pass")
+            )
         },
         SYSTEM_HTTP_CREDENTIALS={
             "shared": HttpCredential(token=SecretStr("env-token"))

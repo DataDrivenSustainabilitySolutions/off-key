@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
-from typing import Any, TypeGuard
+from typing import TypeGuard
 
 from off_key_core.config.logging_errors import safe_error_text
 from off_key_core.config.logs import log_performance, logger

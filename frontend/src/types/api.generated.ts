@@ -327,6 +327,27 @@ export type Disconnect = {
   target: string;
 };
 
+export type DiscoveredDevice = {
+  id: string;
+  label: string;
+  kind: string;
+};
+
+export type DiscoveredStream = {
+  topic: string;
+  payload_pointer?: string | null;
+  value_type: "number" | "boolean" | "text";
+  label: string;
+  device_id: string;
+  sample_value: number | boolean | string;
+  sample_count: number;
+};
+
+export type DiscoveryPathError = {
+  path: string;
+  error: string;
+};
+
 export type Evidence = {
   monitor_id: string;
   timestamp: string;
@@ -401,6 +422,32 @@ export type IncrementalPCAConfig = {
   forgetting_factor?: number | null;
 };
 
+export type IngestTokenCreate = {
+  name: string;
+  expires_at?: string | null;
+};
+
+export type IngestTokenCreated = {
+  id: string;
+  connection_id: string;
+  name: string;
+  token_hint: string;
+  created_at: string;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  token: string;
+};
+
+export type IngestTokenSummary = {
+  id: string;
+  connection_id: string;
+  name: string;
+  token_hint: string;
+  created_at: string;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+};
+
 export type IssuedForecast = {
   issued_at: string;
   origin_step: number;
@@ -417,6 +464,12 @@ export type IssuedPoint = {
   expected: number;
   lower: number | null;
   upper: number | null;
+};
+
+export type KekRotationResult = {
+  primary_kek_id: string;
+  rotated: number;
+  already_current: number;
 };
 
 export type LiveBroker = {
@@ -577,6 +630,19 @@ export type PowerMartingaleTrackerConfig = {
   epsilon?: number;
 };
 
+export type PushIngestResponse = {
+  accepted: number;
+  deduplicated: number;
+  rejected: number;
+  idempotency_replayed: boolean;
+  errors: Array<PushRejection>;
+};
+
+export type PushRejection = {
+  index: number;
+  reason: string;
+};
+
 export type RadarServiceLabel = {
   display_name: string;
 };
@@ -708,6 +774,51 @@ export type SimpleMixtureMartingaleTrackerConfig = {
   min_epsilon?: number;
 };
 
+export type SourceCredentialMetadata = {
+  id: string;
+  protocol: "mqtt" | "http";
+  kind: "userpass" | "basic" | "bearer" | "header";
+  username?: string | null;
+  header?: string | null;
+  secret_hint: string;
+  kek_id: string;
+  needs_rotation: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SourceCredentialWrite = {
+  protocol: "mqtt" | "http";
+  kind: "userpass" | "basic" | "bearer" | "header";
+  username?: string;
+  password?: string;
+  token?: string;
+  header?: string | null;
+};
+
+export type SourceDiscoveryRequest = {
+  connection_id?: string | null;
+  connection?: SystemConnection | null;
+  topic_filter?: string;
+  duration_seconds?: number;
+  max_messages?: number;
+  max_topics?: number;
+  paths?: Array<string>;
+  timeout_seconds?: number;
+  max_streams?: number;
+};
+
+export type SourceDiscoveryResult = {
+  protocol: "mqtt" | "http";
+  connection_id: string;
+  devices: Array<DiscoveredDevice>;
+  streams: Array<DiscoveredStream>;
+  messages_inspected: number;
+  truncated: boolean;
+  errors: Array<DiscoveryPathError>;
+  duration_ms: number;
+};
+
 export type StandardScalerConfig = {
   type?: "standard_scaler";
   with_std?: boolean;
@@ -772,7 +883,7 @@ export type SystemCollectionScope = {
 export type SystemConnection = {
   id: string;
   label: string;
-  protocol: "mqtt" | "http";
+  protocol: "mqtt" | "http" | "push";
   transport: "tcp" | "websocket";
   host: string;
   port: number;

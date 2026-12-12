@@ -110,7 +110,7 @@ async def current_ingest_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     session: AsyncSession = RequestSession,
 ) -> IngestToken:
-    """Authenticate a scoped push ingest token; never accepts member JWTs or agent keys."""
+    """Authenticate a scoped ingest token; refuses member JWTs and agent keys."""
     if credentials is None or not is_ingest_token(credentials.credentials):
         raise HTTPException(401, "A valid scoped ingest token is required")
     token = await session.scalar(
@@ -144,9 +144,7 @@ async def current_caller(
     if credentials is None:
         raise HTTPException(401, "Sign in to continue")
     if is_ingest_token(credentials.credentials):
-        raise HTTPException(
-            401, "An ingest token can only call /v1/ingest endpoints"
-        )
+        raise HTTPException(401, "An ingest token can only call /v1/ingest endpoints")
     if is_agent_key(credentials.credentials):
         agent = await agent_by_key(credentials.credentials, session)
         if agent is None:

@@ -114,6 +114,11 @@ OPENAPI_TAGS = [
         "recording is healthy, and how much storage it uses.",
     },
     {
+        "name": "ingest",
+        "description": "Batched HTTP and OTLP push ingestion authorized by "
+        "source-scoped ingest tokens.",
+    },
+    {
         "name": "live",
         "description": "Live views of configured readings, watched without "
         "recording them.",

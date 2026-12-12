@@ -62,5 +62,5 @@ async def rotate_source_credential_kek(
     user: User = Depends(manage_sources),
     credentials: SourceCredentialService = Depends(get_source_credential_service),
 ):
-    """Re-wrap stored credential DEKs from CREDENTIAL_ENCRYPTION_KEY_PREVIOUS to the primary KEK."""
+    """Re-wrap stored credential DEKs from the previous KEK onto the primary KEK."""
     return await credentials.rotate_kek()

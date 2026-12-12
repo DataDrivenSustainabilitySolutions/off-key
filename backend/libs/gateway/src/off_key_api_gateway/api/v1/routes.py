@@ -92,9 +92,7 @@ protected.include_router(
 protected.include_router(
     source_credentials.router, prefix="/source-credentials", tags=["catalogue"]
 )
-protected.include_router(
-    ingest_tokens.router, prefix="/sources", tags=["catalogue"]
-)
+protected.include_router(ingest_tokens.router, prefix="/sources", tags=["catalogue"])
 protected.include_router(
     catalogue.recording_router, prefix="/recording", tags=["recording"]
 )

@@ -37,7 +37,9 @@ def test_push_connection_schema_and_validation():
     assert doc.connections[0].protocol == "push"
 
     with pytest.raises(PydanticValidationError, match="remote host"):
-        SystemConnection(id="push-bad", label="Bad", protocol="push", host="example.com")
+        SystemConnection(
+            id="push-bad", label="Bad", protocol="push", host="example.com"
+        )
     with pytest.raises(PydanticValidationError, match="credential_ref"):
         SystemConnection(
             id="push-bad2", label="Bad", protocol="push", credential_ref="cred1"

@@ -22,5 +22,5 @@ def ingest_token_digest(token: str) -> str:
 
 
 def ingest_token_hint(token: str) -> str:
-    """Trailing four characters for operator identification without leaking the secret."""
+    """Trailing four characters for operator identification without the secret."""
     return token[-4:]

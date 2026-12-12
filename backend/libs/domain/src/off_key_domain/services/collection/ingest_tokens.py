@@ -74,7 +74,8 @@ class IngestTokenService:
             raise NotFoundError(f"Push source '{connection_id}' not found.")
         if connection.protocol != "push":
             raise ValidationError(
-                f"Source '{connection_id}' uses protocol '{connection.protocol}', not 'push'."
+                f"Source '{connection_id}' uses protocol "
+                f"'{connection.protocol}', not 'push'."
             )
 
     async def list_tokens(self, connection_id: str) -> list[IngestTokenSummary]:

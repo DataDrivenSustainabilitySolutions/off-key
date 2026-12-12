@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Literal, Self
+from typing import Literal, Self, cast
 
 from off_key_core.db.ingest import SourceCredential
 from off_key_core.db.maintenance import require_application_writes
@@ -51,33 +52,39 @@ class SourceCredentialWrite(BaseModel):
     token: SecretStr = SecretStr("")
     header: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
 
-    @model_validator(mode="after")
-    def validate_combination(self) -> Self:
-        if self.protocol == "mqtt":
-            if self.kind != "userpass":
-                raise ValueError("MQTT credentials must use kind 'userpass'")
-            if self.token.get_secret_value() or self.header is not None:
-                raise ValueError("MQTT credentials accept only username and password")
-            if not self.username and not self.password.get_secret_value():
-                raise ValueError("Provide a username or password for MQTT credentials")
-            LiveCredential(username=self.username, password=self.password)
-            return self
-
-        # HTTP validation delegates to HttpCredential to share header/control-char rules.
+    def _validate_http(self) -> None:
+        has_userpass = bool(self.username or self.password.get_secret_value())
         if self.kind == "basic":
             if self.token.get_secret_value() or self.header is not None:
-                raise ValueError("HTTP basic credentials accept only username and password")
+                raise ValueError(
+                    "HTTP basic credentials accept only username and password"
+                )
             HttpCredential(username=self.username, password=self.password)
         elif self.kind == "bearer":
-            if self.username or self.password.get_secret_value() or self.header is not None:
+            if has_userpass or self.header is not None:
                 raise ValueError("HTTP bearer credentials accept only token")
             HttpCredential(token=self.token)
         elif self.kind == "header":
-            if self.username or self.password.get_secret_value() or not self.header:
+            if has_userpass or not self.header:
                 raise ValueError("HTTP header credentials require header and token")
             HttpCredential(token=self.token, header=self.header)
         else:
-            raise ValueError("HTTP credentials must use kind 'basic', 'bearer', or 'header'")
+            raise ValueError(
+                "HTTP credentials must use kind 'basic', 'bearer', or 'header'"
+            )
+
+    @model_validator(mode="after")
+    def validate_combination(self) -> Self:
+        if self.protocol == "http":
+            self._validate_http()
+            return self
+        if self.kind != "userpass":
+            raise ValueError("MQTT credentials must use kind 'userpass'")
+        if self.token.get_secret_value() or self.header is not None:
+            raise ValueError("MQTT credentials accept only username and password")
+        if not self.username and not self.password.get_secret_value():
+            raise ValueError("Provide a username or password for MQTT credentials")
+        LiveCredential(username=self.username, password=self.password)
         return self
 
     def secret_payload(self) -> dict[str, str]:
@@ -119,7 +126,7 @@ class SourceCredentialMetadata(BaseModel):
 
 
 class KekRotationResult(BaseModel):
-    """Summary returned after re-wrapping stored credential DEKs under the primary KEK."""
+    """Summary returned after re-wrapping credential DEKs under the primary KEK."""
 
     primary_kek_id: str
     rotated: int
@@ -142,8 +149,8 @@ def _to_metadata(
     meta = row.meta or {}
     return SourceCredentialMetadata(
         id=row.id,
-        protocol=row.protocol,  # type: ignore[arg-type]
-        kind=row.kind,  # type: ignore[arg-type]
+        protocol=cast(Literal["mqtt", "http"], row.protocol),
+        kind=cast(Literal["userpass", "basic", "bearer", "header"], row.kind),
         username=meta.get("username"),
         header=meta.get("header"),
         secret_hint=meta.get("secret_hint", ""),
@@ -177,7 +184,7 @@ def _decrypt_row(
 async def load_db_credentials(
     session: AsyncSession,
     *,
-    refs: set[tuple[str, str]] | None = None,
+    refs: Collection[tuple[str, str]] | None = None,
     settings: SystemLiveSettings | None = None,
 ) -> DbCredentials:
     """Decrypt referenced (or all) DB source credentials in memory for immediate use."""
@@ -270,8 +277,9 @@ class SourceCredentialService:
         else:
             if row.protocol != payload.protocol:
                 raise ConflictError(
-                    f"Credential '{credential_id}' belongs to protocol '{row.protocol}'. "
-                    "Delete it first before reusing the name for another protocol."
+                    f"Credential '{credential_id}' belongs to protocol "
+                    f"'{row.protocol}'. Delete it first before reusing the name "
+                    "for another protocol."
                 )
             row.kind = payload.kind
             row.meta = payload.public_metadata()
@@ -308,7 +316,7 @@ class SourceCredentialService:
         await self.session.flush()
 
     async def rotate_kek(self) -> KekRotationResult:
-        """Re-wrap all DEKs currently encrypted under a previous KEK onto the primary KEK."""
+        """Re-wrap DEKs currently encrypted under a previous KEK onto the primary."""
         await require_application_writes(self.session)
         keyring = self._keyring()
         if not keyring.configured or keyring.primary_id is None:

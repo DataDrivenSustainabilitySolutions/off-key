@@ -79,7 +79,7 @@
       - --filter
       - status=paused
   delegate_to: "{{ item.0 }}"
-  loop: "{{ groups['swarm_manager'] | union(groups.get('swarm_backend', [])) | union(groups.get('swarm_frontend', [])) | product(stack_removed_services) | list }}"
+  loop: "{{ groups['swarm_manager'] | union(groups.get('swarm_backend', [])) | union(groups.get('swarm_frontend', [])) | product((stack_replaced_services | default([])) | union(stack_present_replaced_services)) | list }}"
   register: replaced_containers
   until: replaced_containers.stdout | trim | length == 0
   retries: 30

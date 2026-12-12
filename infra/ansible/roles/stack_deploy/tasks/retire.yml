@@ -1,34 +1,4 @@
 ---
-- name: List production stack services for retirement
-  command:
-    argv:
-      - docker
-      - service
-      - ls
-      - --format
-      - '{% raw %}{{.Name}}{% endraw %}'
-      - --filter
-      - "label=com.docker.stack.namespace={{ stack_name }}"
-  register: production_stack_services
-  changed_when: false
-
-# stack deploy keeps removed services; broad --prune could delete runtime workers.
-- name: Remove retired production services
-  command:
-    argv: [docker, service, rm, "{{ stack_name }}_{{ item }}"]
-  loop:
-    - mailpit
-    - tailscale-dev-proxy
-    - api
-    - tactic
-    - db-sync
-    - emqx-main
-    - mqtt-proxy
-    - landing
-    - docs
-  when:
-    - (stack_name ~ '_' ~ item) in production_stack_services.stdout_lines
-
 # An inventory names the secret keys and stack files of services an earlier
 # release ran and this one replaced. Their old services are gone before the
 # release applies, so no service still uses these secrets.

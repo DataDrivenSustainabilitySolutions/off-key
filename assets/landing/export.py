@@ -1,10 +1,8 @@
-"""Fingerprint hero photographs and embed the landing page's product screenshots."""
+"""Fingerprint the landing page photographs and product screenshots."""
 
 import argparse
-import base64
 import hashlib
 import json
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,71 +21,30 @@ SOURCES = {
         "image/webp",
         ROOT / "assets/landing/hero-irrigation-span-v2.webp",
     ),
+    "product_composer": (
+        "image/webp",
+        ROOT / "assets/landing/product-composer-v2.webp",
+    ),
+    "product_evidence": (
+        "image/webp",
+        ROOT / "assets/landing/product-evidence-v3.webp",
+    ),
 }
 DESTINATION = ROOT / "sites/landing/landing-assets.json"
-PRODUCT_IMAGES = {
-    "COMPOSER": (
-        "product-composer-v2.webp",
-        (
-            "Aberration visual composer: pressure, flow and temperature inputs pass "
-            "through scaling and two parallel detectors into a detection rule "
-            "and evidence output."
-        ),
-    ),
-    "EVIDENCE": (
-        "product-evidence-v3.webp",
-        (
-            "Aberration Reporting: an example cooling-circuit pressure reading, "
-            "flagged events and sequential evidence on a shared timeline."
-        ),
-    ),
-}
-LANDING_HTML = ROOT / "sites/landing/landing.html.j2"
-
-
-def product_screenshots(parser, check):
-    """Keep the small captures inside the landing HTML template."""
-    original = LANDING_HTML.read_text()
-    updated = original
-    for name, (filename, description) in PRODUCT_IMAGES.items():
-        data = (ROOT / "assets/landing" / filename).read_bytes()
-        if data[:4] != b"RIFF" or data[8:12] != b"WEBP" or len(data) >= 150_000:
-            parser.exit(1, f"Invalid or oversized product screenshot: {filename}\n")
-        image = base64.b64encode(data).decode("ascii")
-        markup = (
-            f"<!-- BEGIN PRODUCT {name} -->\n"
-            f'<img class="product-screenshot" src="data:image/webp;base64,{image}" '
-            'width="1280" height="720" loading="lazy" decoding="async" '
-            f'alt="{description}">\n'
-            f"<!-- END PRODUCT {name} -->"
-        )
-        updated, count = re.subn(
-            rf"<!-- BEGIN PRODUCT {name} -->.*?<!-- END PRODUCT {name} -->",
-            lambda _, replacement=markup: replacement,
-            updated,
-            flags=re.DOTALL,
-        )
-        if count != 1:
-            parser.exit(1, f"Expected one product {name.lower()} screenshot slot.\n")
-    if check:
-        if original != updated:
-            parser.exit(
-                1, "Run python3 assets/landing/export.py to refresh the screenshots.\n"
-            )
-    else:
-        LANDING_HTML.write_text(updated, encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    product_screenshots(parser, args.check)
     assets = []
     for name, (mime_type, source) in SOURCES.items():
         data = source.read_bytes()
-        if not data or len(data) >= 500_000:
-            parser.exit(1, f"Empty or oversized landing hero image: {source}\n")
+        limit = 150_000 if name.startswith("product_") else 500_000
+        if not data or len(data) >= limit:
+            parser.exit(1, f"Empty or oversized landing image: {source}\n")
+        if mime_type == "image/webp" and (data[:4] != b"RIFF" or data[8:12] != b"WEBP"):
+            parser.exit(1, f"Invalid WebP file: {source}\n")
         assets.append(
             {
                 "name": name,
@@ -103,10 +60,12 @@ def main():
                 1,
                 "Run python3 assets/landing/export.py to refresh the image manifest.\n",
             )
-        print("Hero image manifest matches the selected photographs.")
+        print(
+            "Landing image manifest matches the selected photographs and screenshots."
+        )
     else:
         DESTINATION.write_text(encoded, encoding="ascii")
-        print("Hero image manifest updated.")
+        print("Landing image manifest updated.")
 
 
 if __name__ == "__main__":

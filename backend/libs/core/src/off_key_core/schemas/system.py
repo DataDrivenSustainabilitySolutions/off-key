@@ -54,10 +54,11 @@ class NamedEntity(SystemModel):
 
 
 class SystemConnection(NamedEntity):
-    # An MQTT broker pushes messages; an HTTP API is polled with GET requests.
-    protocol: Literal["mqtt", "http"] = "mqtt"
+    # MQTT brokers push over a broker connection; HTTP APIs are polled with GET;
+    # push sources receive batched HTTP/OTLP writes via POST /v1/ingest.
+    protocol: Literal["mqtt", "http", "push"] = "mqtt"
     transport: Literal["tcp", "websocket"] = "tcp"
-    host: str = Field(min_length=1, max_length=253)
+    host: str = Field(default="", max_length=253)
     # An HTTP source saved without a port uses 443 with TLS and 80 without.
     port: int = Field(default=1883, ge=1, le=65535)
     tls: bool = False
@@ -71,10 +72,11 @@ class SystemConnection(NamedEntity):
     def storage_safe_credential_reference(cls, value: str | None) -> str | None:
         return NamedEntity.storage_safe_id(value) if value is not None else None
 
-    @field_validator("host")
-    @classmethod
-    def broker_host(cls, value: str) -> str:
+    @staticmethod
+    def _validate_host(value: str) -> str:
         value = value.lower().rstrip(".")
+        if not value:
+            raise ValueError("Use a hostname or IP address, without a URL or port")
         try:
             address = ipaddress.ip_address(value)
         except ValueError:
@@ -91,6 +93,19 @@ class SystemConnection(NamedEntity):
 
     @model_validator(mode="after")
     def transport_fields(self) -> Self:
+        if self.protocol == "push":
+            if self.host.strip():
+                raise ValueError("A push source does not configure a remote host")
+            if self.transport != "tcp" or self.websocket_path is not None:
+                raise ValueError("A push source has no MQTT transport or WebSocket path")
+            if self.credential_ref is not None:
+                raise ValueError(
+                    "A push source authenticates with scoped ingest tokens, not a credential_ref"
+                )
+            self.host = ""
+            self.tls = False
+            return self
+        self.host = self._validate_host(self.host)
         if self.protocol == "http":
             if self.transport != "tcp" or self.websocket_path is not None:
                 raise ValueError(

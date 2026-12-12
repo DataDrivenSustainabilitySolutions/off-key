@@ -27,3 +27,15 @@ class ValidationError(DomainError):
 
 class InfrastructureError(DomainError):
     """Raised for infrastructure failures (DB/network/system)."""
+
+
+class BackpressureError(DomainError):
+    """Raised when ingestion capacity is saturated or the database is unavailable."""
+
+    def __init__(self, message: str, *, retry_after: int = 5) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class PayloadTooLargeError(DomainError):
+    """Raised when an incoming batch exceeds configured byte or sample limits."""

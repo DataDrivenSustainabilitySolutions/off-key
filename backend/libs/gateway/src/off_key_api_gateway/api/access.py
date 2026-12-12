@@ -4,6 +4,7 @@ A caller is a member with a token, or an agent with a key. A key is refused on
 every route that does not open itself to keys.
 """
 
+from datetime import UTC, datetime, timedelta
 from functools import cache
 
 from fastapi import Depends, HTTPException, Request
@@ -15,13 +16,24 @@ from off_key_core.auth.agents import (
     is_agent_key,
 )
 from off_key_core.auth.demo import DEMO_VIEWER_PERMISSIONS, DEMO_VIEWER_ROLE
+from off_key_core.auth.ingest_tokens import (
+    INGEST_TOKEN_PREFIX,
+    ingest_token_digest,
+    is_ingest_token,
+)
 from off_key_core.auth.permissions import Permission
 from off_key_core.auth.tokens import (
     InvalidAccessToken,
     access_token_digest,
     decode_access_token,
 )
-from off_key_core.db.models import Agent, RememberedSession, RevokedAccessToken, User
+from off_key_core.db.models import (
+    Agent,
+    IngestToken,
+    RememberedSession,
+    RevokedAccessToken,
+    User,
+)
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,10 +50,13 @@ bearer = HTTPBearer(
         "`Authorization: Bearer <token>`. An agent sends its key the same way. "
         f"A key starts with `{AGENT_KEY_PREFIX}` and reaches only the operations "
         "marked `x-agent-access`: `any` for every key, `start` for a key that "
-        "may start monitoring services."
+        f"may start monitoring services. Scoped push ingest tokens start with "
+        f"`{INGEST_TOKEN_PREFIX}` and reach only `/v1/ingest` endpoints."
     ),
     auto_error=False,
 )
+
+_INGEST_LAST_USED_DEBOUNCE = timedelta(seconds=60)
 
 
 async def signed_in_member(token: str, session: AsyncSession) -> User:
@@ -91,6 +106,31 @@ async def agent_by_key(key: str, session: AsyncSession) -> Agent | None:
     )
 
 
+async def current_ingest_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    session: AsyncSession = RequestSession,
+) -> IngestToken:
+    """Authenticate a scoped push ingest token; never accepts member JWTs or agent keys."""
+    if credentials is None or not is_ingest_token(credentials.credentials):
+        raise HTTPException(401, "A valid scoped ingest token is required")
+    token = await session.scalar(
+        select(IngestToken).where(
+            IngestToken.token_hash == ingest_token_digest(credentials.credentials)
+        )
+    )
+    now = datetime.now(UTC)
+    if token is None or (token.expires_at is not None and token.expires_at <= now):
+        raise HTTPException(401, "This ingest token is invalid or expired")
+    if (
+        token.last_used_at is None
+        or (now - token.last_used_at) >= _INGEST_LAST_USED_DEBOUNCE
+    ):
+        token.last_used_at = now
+        await session.flush()
+    session.expunge(token)
+    return token
+
+
 async def current_caller(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
@@ -103,6 +143,10 @@ async def current_caller(
     """
     if credentials is None:
         raise HTTPException(401, "Sign in to continue")
+    if is_ingest_token(credentials.credentials):
+        raise HTTPException(
+            401, "An ingest token can only call /v1/ingest endpoints"
+        )
     if is_agent_key(credentials.credentials):
         agent = await agent_by_key(credentials.credentials, session)
         if agent is None:

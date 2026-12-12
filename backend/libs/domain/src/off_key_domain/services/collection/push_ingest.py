@@ -1,0 +1,396 @@
+"""Durable HTTP push ingestion with ack-after-commit, idempotency, and DB backpressure."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from off_key_core.db.collection_runtime import read_collection_runtime
+from off_key_core.db.ingest import IngestIdempotencyKey, IngestToken
+from off_key_core.db.maintenance import (
+    DeploymentInProgressError,
+    require_application_writes,
+)
+from off_key_core.db.system import SystemConfiguration
+from off_key_core.schemas.system import SystemDocument
+from off_key_core.utils.payload_decode import _scalar
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...config.system_live import SystemLiveSettings, get_system_live_settings
+from ...errors import (
+    BackpressureError,
+    ConflictError,
+    PayloadTooLargeError,
+    ValidationError,
+)
+from ..catalogue.system_collection import SystemCollectionService
+from .adapter import IngestionSample
+from .sink import TelemetrySink
+
+_IDEMPOTENCY_TTL = timedelta(hours=24)
+_MAX_REJECTION_DETAILS = 50
+_TRANSIENT_SQLSTATES = {"55P03", "57014", "53300", "53200", "53100"}
+
+
+class PushRejection(BaseModel):
+    index: int
+    reason: str
+
+
+class PushIngestResponse(BaseModel):
+    """Ack returned strictly after durable PostgreSQL commit."""
+
+    accepted: int
+    deduplicated: int
+    rejected: int
+    idempotency_replayed: bool = False
+    errors: list[PushRejection] = Field(default_factory=list)
+
+
+class PushIngestGate:
+    """Process-wide bounded concurrency gate failing fast with 503 under pressure."""
+
+    def __init__(self, *, max_inflight: int, acquire_timeout: float) -> None:
+        self._semaphore = asyncio.Semaphore(max_inflight)
+        self._acquire_timeout = acquire_timeout
+
+    @asynccontextmanager
+    async def slot(self):
+        try:
+            await asyncio.wait_for(
+                self._semaphore.acquire(), timeout=self._acquire_timeout
+            )
+        except TimeoutError as exc:
+            raise BackpressureError(
+                "Push ingestion is busy. Retry after a short delay.",
+                retry_after=5,
+            ) from exc
+        try:
+            yield
+        finally:
+            self._semaphore.release()
+
+
+def _parse_timestamp(raw: Any, fallback: datetime) -> datetime:
+    if raw is None:
+        return fallback
+    if isinstance(raw, datetime):
+        dt = raw
+    elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        # Accept Unix seconds (or milliseconds when clearly > year 2286 in seconds).
+        numeric = float(raw)
+        if abs(numeric) > 1e11:
+            numeric /= 1000.0
+        dt = datetime.fromtimestamp(numeric, tz=UTC)
+    elif isinstance(raw, str):
+        text_val = raw.strip()
+        if text_val.endswith("Z"):
+            text_val = text_val[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text_val)
+    else:
+        raise ValueError("Unsupported timestamp format")
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _is_transient_db_error(exc: Exception) -> bool:
+    if isinstance(exc, (OperationalError, InterfaceError, PoolTimeoutError, TimeoutError)):
+        return True
+    if isinstance(exc, DBAPIError):
+        state = getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", "")
+        if state in _TRANSIENT_SQLSTATES or str(state).startswith("08"):
+            return True
+    return False
+
+
+def _canonical_batch_hash(
+    connection_id: str,
+    samples: list[dict[str, Any]],
+) -> str:
+    normalized = []
+    for item in samples:
+        ts = item.get("timestamp")
+        ts_repr = ts.isoformat() if isinstance(ts, datetime) else ts
+        normalized.append(
+            {
+                "reading_id": item.get("reading_id"),
+                "metric": item.get("metric"),
+                "service_name": item.get("service_name"),
+                "value": item.get("value"),
+                "timestamp": ts_repr,
+            }
+        )
+    raw = json.dumps(
+        {"connection_id": connection_id, "samples": normalized},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+class PushIngestService:
+    """Durable push ingestion adapter committing directly through TelemetrySink."""
+
+    protocol = "push"
+    mode = "push"
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        gate: PushIngestGate | None = None,
+        settings: SystemLiveSettings | None = None,
+    ) -> None:
+        self.session = session
+        self.settings = settings or get_system_live_settings()
+        self.gate = gate or PushIngestGate(
+            max_inflight=self.settings.PUSH_INGEST_MAX_INFLIGHT,
+            acquire_timeout=self.settings.PUSH_INGEST_QUEUE_TIMEOUT_SECONDS,
+        )
+
+    async def _load_source_streams(self, connection_id: str):
+        """Return active reading definitions scoped strictly to ``connection_id``."""
+        runtime = await read_collection_runtime(self.session)
+        definition = runtime.catalog
+        if not definition.document.connections:
+            config_row = await self.session.get(SystemConfiguration, 1)
+            if config_row is not None:
+                document = SystemDocument.model_validate(config_row.document)
+                definition = SystemCollectionService.project(document, definition)
+        by_id: dict[str, Any] = {}
+        by_topic: dict[str, list[Any]] = {}
+        for stream in definition.streams(selected_only=False):
+            if stream.source_id != connection_id:
+                continue
+            by_id[stream.definition.id] = stream
+            by_topic.setdefault(stream.definition.topic, []).append(stream)
+        return by_id, by_topic
+
+    def _resolve_stream(
+        self,
+        item: dict[str, Any],
+        by_id: dict[str, Any],
+        by_topic: dict[str, list[Any]],
+    ) -> tuple[Any | None, str | None]:
+        reading_id = item.get("reading_id")
+        if reading_id is not None:
+            if not isinstance(reading_id, str) or not reading_id.strip():
+                return None, "invalid_reading_id"
+            stream = by_id.get(reading_id.strip())
+            if stream is None:
+                return None, "unknown_reading"
+            return stream, None
+
+        metric = item.get("metric")
+        if not isinstance(metric, str) or not metric.strip():
+            return None, "missing_reading_or_metric"
+        metric = metric.strip()
+        service_name = item.get("service_name")
+        candidates: list[str] = []
+        if isinstance(service_name, str) and service_name.strip():
+            candidates.append(f"{service_name.strip()}/{metric}")
+        candidates.append(metric)
+        for key in candidates:
+            matches = by_topic.get(key)
+            if not matches:
+                continue
+            if len(matches) > 1:
+                return None, "ambiguous_metric"
+            return matches[0], None
+        return None, "unknown_reading"
+
+    async def ingest_batch(
+        self,
+        token: IngestToken,
+        samples: list[dict[str, Any]],
+        *,
+        idempotency_key: str | None = None,
+    ) -> PushIngestResponse:
+        """Validate, deduplicate, commit durably to TimescaleDB, and ack after commit."""
+        if len(samples) > self.settings.PUSH_INGEST_MAX_BATCH_SIZE:
+            raise PayloadTooLargeError(
+                f"Batch exceeds the limit of {self.settings.PUSH_INGEST_MAX_BATCH_SIZE} samples."
+            )
+        if idempotency_key is not None:
+            idempotency_key = idempotency_key.strip()
+            if not idempotency_key or len(idempotency_key) > 128:
+                raise ValidationError(
+                    "Idempotency-Key must be between 1 and 128 characters."
+                )
+
+        async with self.gate.slot():
+            try:
+                return await self._commit_batch(
+                    token, samples, idempotency_key=idempotency_key
+                )
+            except DeploymentInProgressError as exc:
+                raise BackpressureError(
+                    "Application writes are paused for maintenance. Retry shortly.",
+                    retry_after=5,
+                ) from exc
+            except Exception as exc:
+                if _is_transient_db_error(exc):
+                    await self.session.rollback()
+                    raise BackpressureError(
+                        "Database is temporarily unavailable or overloaded. Retry shortly.",
+                        retry_after=5,
+                    ) from exc
+                raise
+
+    async def _commit_batch(
+        self,
+        token: IngestToken,
+        samples: list[dict[str, Any]],
+        *,
+        idempotency_key: str | None,
+    ) -> PushIngestResponse:
+        await require_application_writes(self.session)
+
+        now = datetime.now(UTC)
+        request_hash: str | None = None
+        if idempotency_key is not None:
+            request_hash = _canonical_batch_hash(token.connection_id, samples)
+            existing = await self.session.scalar(
+                select(IngestIdempotencyKey).where(
+                    IngestIdempotencyKey.token_id == token.id,
+                    IngestIdempotencyKey.idempotency_key == idempotency_key,
+                    IngestIdempotencyKey.expires_at > now,
+                )
+            )
+            if existing is not None:
+                if existing.request_hash != request_hash:
+                    raise ConflictError(
+                        "Idempotency-Key was already used with a different payload."
+                    )
+                cached = PushIngestResponse.model_validate(existing.response_json)
+                return cached.model_copy(update={"idempotency_replayed": True})
+
+        by_id, by_topic = await self._load_source_streams(token.connection_id)
+
+        telemetry_rows: list[dict[str, object]] = []
+        latest_state: dict[str, dict[str, object]] = {}
+        errors: list[PushRejection] = []
+        rejected = 0
+        non_numeric_accepted = 0
+        # Ensure multiple timestamp-less samples for one reading in the same batch
+        # receive strictly increasing timestamps instead of collapsing to one PK.
+        seen_fallback_us: dict[str, int] = {}
+
+        for idx, item in enumerate(samples):
+            if not isinstance(item, dict):
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(PushRejection(index=idx, reason="invalid_sample"))
+                continue
+            stream, err = self._resolve_stream(item, by_id, by_topic)
+            if err is not None or stream is None:
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(
+                        PushRejection(index=idx, reason=err or "unknown_reading")
+                    )
+                continue
+            if stream.policy.mode == "off":
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(
+                        PushRejection(index=idx, reason="recording_disabled")
+                    )
+                continue
+            if "value" not in item:
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(PushRejection(index=idx, reason="missing_value"))
+                continue
+            try:
+                value = _scalar(item["value"], stream.value_type)
+            except ValueError:
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(PushRejection(index=idx, reason="invalid_value"))
+                continue
+
+            raw_ts = item.get("timestamp")
+            try:
+                if raw_ts is None:
+                    reading_id = stream.definition.id
+                    base_us = int(now.timestamp() * 1_000_000)
+                    last_us = seen_fallback_us.get(reading_id, base_us - 1)
+                    ts_us = max(base_us, last_us + 1)
+                    seen_fallback_us[reading_id] = ts_us
+                    ts = datetime.fromtimestamp(ts_us / 1_000_000, tz=UTC)
+                else:
+                    ts = _parse_timestamp(raw_ts, now)
+            except (ValueError, OverflowError, OSError):
+                rejected += 1
+                if len(errors) < _MAX_REJECTION_DETAILS:
+                    errors.append(PushRejection(index=idx, reason="invalid_timestamp"))
+                continue
+
+            sample = IngestionSample(
+                reading_id=stream.definition.id,
+                timestamp=ts,
+                value=value,
+                is_snapshot=False,
+            )
+            t_row = sample.telemetry_row()
+            if t_row is not None:
+                telemetry_rows.append(t_row)
+            else:
+                non_numeric_accepted += 1
+            s_row = sample.state_row()
+            prev = latest_state.get(sample.reading_id)
+            if prev is None or sample.timestamp >= prev["received_at"]:  # type: ignore[operator]
+                latest_state[sample.reading_id] = s_row
+
+        state_rows = list(latest_state.values())
+
+        # Bound DB wait time during lock contention or stalls so callers get a crisp 503.
+        bind = self.session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            await self.session.execute(text("SET LOCAL lock_timeout = '3000ms'"))
+            await self.session.execute(text("SET LOCAL statement_timeout = '5000ms'"))
+
+        commit_result = await TelemetrySink.write_in_transaction(
+            self.session, telemetry_rows, state_rows
+        )
+        response = PushIngestResponse(
+            accepted=commit_result.inserted + non_numeric_accepted,
+            deduplicated=commit_result.deduplicated,
+            rejected=rejected,
+            idempotency_replayed=False,
+            errors=errors,
+        )
+
+        if idempotency_key is not None and request_hash is not None:
+            # Prune expired entries for this token opportunistically.
+            await self.session.execute(
+                delete(IngestIdempotencyKey).where(
+                    IngestIdempotencyKey.token_id == token.id,
+                    IngestIdempotencyKey.expires_at <= now,
+                )
+            )
+            self.session.add(
+                IngestIdempotencyKey(
+                    token_id=token.id,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                    response_json=response.model_dump(mode="json"),
+                    created_at=now,
+                    expires_at=now + _IDEMPOTENCY_TTL,
+                )
+            )
+
+        # Strict ack-after-commit: never answer 200 before PostgreSQL commits.
+        await self.session.commit()
+        return response

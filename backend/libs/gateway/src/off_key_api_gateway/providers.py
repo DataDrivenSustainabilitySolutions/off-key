@@ -26,8 +26,14 @@ from off_key_domain.services.catalogue.source_credentials import (
     SourceCredentialService,
 )
 from off_key_domain.services.catalogue.system import SystemService
+from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
+)
+from off_key_domain.services.collection.ingest_tokens import IngestTokenService
+from off_key_domain.services.collection.push_ingest import (
+    PushIngestGate,
+    PushIngestService,
 )
 from off_key_domain.services.data import (
     AlarmService,
@@ -125,6 +131,29 @@ def get_source_credential_service(
 ) -> SourceCredentialService:
     """Envelope-encrypted DB source credentials."""
     return SourceCredentialService(session)
+
+
+def get_ingest_token_service(
+    session: AsyncSession = RequestSession,
+) -> IngestTokenService:
+    """Scoped push ingest tokens."""
+    return IngestTokenService(session)
+
+
+def get_push_ingest_service(
+    request: Request,
+    session: AsyncSession = RequestSession,
+) -> PushIngestService:
+    """Batched HTTP/OTLP push ingestion sharing a process-wide backpressure gate."""
+    settings = get_system_live_settings()
+    gate = getattr(request.app.state, "push_ingest_gate", None)
+    if gate is None:
+        gate = PushIngestGate(
+            max_inflight=settings.PUSH_INGEST_MAX_INFLIGHT,
+            acquire_timeout=settings.PUSH_INGEST_QUEUE_TIMEOUT_SECONDS,
+        )
+        request.app.state.push_ingest_gate = gate
+    return PushIngestService(session, gate=gate, settings=settings)
 
 
 def get_live_service(request: Request) -> SystemLiveService:

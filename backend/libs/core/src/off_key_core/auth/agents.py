@@ -9,6 +9,8 @@ import secrets
 from enum import StrEnum
 from hashlib import sha256
 
+from .ingest_tokens import is_ingest_token
+
 AGENT_KEY_PREFIX = "offkey_"
 # The key under a route's `openapi_extra`, so the API document shows it too.
 AGENT_ACCESS = "x-agent-access"
@@ -41,7 +43,7 @@ def new_agent_key() -> str:
 
 
 def is_agent_key(credential: str) -> bool:
-    return credential.startswith(AGENT_KEY_PREFIX)
+    return credential.startswith(AGENT_KEY_PREFIX) and not is_ingest_token(credential)
 
 
 def agent_key_digest(key: str) -> str:

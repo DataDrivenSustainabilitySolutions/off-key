@@ -215,7 +215,7 @@ class BrokerCheck:
         if connection.protocol == "push":
             return self._result(
                 connection,
-                "ok",
+                "reachable",
                 "Push sources receive batches via POST /v1/ingest with a scoped token.",
             )
         access = self.access_resolver(connection) if self.access_resolver else None

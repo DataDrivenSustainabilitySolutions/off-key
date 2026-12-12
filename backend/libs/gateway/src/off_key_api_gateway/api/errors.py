@@ -7,11 +7,13 @@ from fastapi import HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from off_key_domain.errors import (
     AuthenticationError,
+    BackpressureError,
     ConflictError,
     DomainError,
     ForbiddenError,
     InfrastructureError,
     NotFoundError,
+    PayloadTooLargeError,
     ValidationError,
 )
 from sqlalchemy.exc import DBAPIError
@@ -23,12 +25,19 @@ _STATUS: tuple[tuple[type[DomainError], int, str | None], ...] = (
     (ConflictError, 409, None),
     (AuthenticationError, 401, None),
     (ForbiddenError, 403, None),
+    (PayloadTooLargeError, 413, None),
     (ValidationError, 422, None),
     (InfrastructureError, 500, "Internal infrastructure error"),
 )
 
 
 def http_error(error: DomainError) -> HTTPException:
+    if isinstance(error, BackpressureError):
+        return HTTPException(
+            503,
+            str(error),
+            headers={"Retry-After": str(error.retry_after)},
+        )
     for error_type, status_code, detail in _STATUS:
         if isinstance(error, error_type):
             return HTTPException(status_code, detail or str(error))

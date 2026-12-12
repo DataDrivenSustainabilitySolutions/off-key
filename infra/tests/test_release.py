@@ -614,6 +614,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(
             [step["name"] for step in replaced],
             [
+                "Name the services this release removes",
                 "List production stack services before replacing any",
                 "Find replaced services that still exist",
                 "Scale replaced services to zero",
@@ -625,6 +626,48 @@ class ReleaseTests(unittest.TestCase):
         Environment().parse(
             (ROOT / "ansible/roles/stack_deploy/tasks/replaced.yml").read_text()
         )
+
+    def test_retired_services_are_gone_before_backend_convergence(self):
+        # Backend convergence rejects any stack service the model does not
+        # describe, so a service the release retires must be removed before it.
+        tasks_dir = ROOT / "ansible/roles/stack_deploy/tasks"
+        tasks = yaml.safe_load((tasks_dir / "main.yml").read_text())
+        full_cutover = next(step for step in tasks if "block" in step)
+        included = [step.get("include_tasks") for step in full_cutover["block"]]
+        after_apply = [
+            name for name in included[included.index("apply.yml") + 1 :] if name
+        ]
+
+        def removes_services(steps):
+            return any(
+                step.get("command", {}).get("argv", [])[:3]
+                == ["docker", "service", "rm"]
+                for step in steps
+            )
+
+        for name in after_apply:
+            with self.subTest(name=name):
+                self.assertFalse(
+                    removes_services(yaml.safe_load((tasks_dir / name).read_text()))
+                )
+        replaced = yaml.safe_load((tasks_dir / "replaced.yml").read_text())
+        self.assertTrue(removes_services(replaced))
+        retired = next(
+            step["set_fact"]["stack_removed_services"]
+            for step in replaced
+            if "stack_removed_services" in step.get("set_fact", {})
+        )
+        for service in (
+            "api",
+            "tactic",
+            "db-sync",
+            "emqx-main",
+            "mqtt-proxy",
+            "landing",
+            "docs",
+        ):
+            with self.subTest(service=service):
+                self.assertIn(f"'{service}'", retired)
 
     def test_release_preflights_run_on_a_target_image_replica_before_monitors_stop(
         self,

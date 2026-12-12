@@ -382,12 +382,19 @@ class DeploymentTests(unittest.TestCase):
                 "if args[:2] == ['service', 'ls']:\n"
                 "    if 'label=managed_by=tactic' not in args:\n"
                 "        print('\\n'.join(json.loads(state.read_text())))\n"
+                "elif args[:2] == ['service', 'scale']:\n"
+                "    target = args[-1].removesuffix('=0')\n"
+                "    assert target in retired, args\n"
+                "elif args[:2] == ['service', 'ps']:\n"
+                "    assert args[-1] in retired, args\n"
                 "elif args[:2] == ['service', 'rm']:\n"
                 "    assert args[:2] == ['service', 'rm'] and len(args) == 3, args\n"
                 "    assert args[2] in retired, args\n"
                 "    current = json.loads(state.read_text())\n"
                 "    current.remove(args[2])\n"
                 "    state.write_text(json.dumps(current))\n"
+                "elif args[:1] == ['ps']:\n"
+                "    pass\n"
                 "elif args[:2] == ['service', 'inspect']: sys.exit(1)\n"
                 "elif args[0] == 'compose':\n"
                 "    print(json.dumps({'services': {}}) if args[-2:] == ['--format', 'json'] else 'services: {}')\n"
@@ -397,12 +404,28 @@ class DeploymentTests(unittest.TestCase):
                 "else: raise AssertionError(args)\n"
             )
             docker.chmod(0o755)
+            inventory = root / "hosts.yml"
+            inventory.write_text(
+                yaml.safe_dump(
+                    {
+                        "all": {
+                            "children": {
+                                "swarm_manager": {
+                                    "hosts": {
+                                        "localhost": {"ansible_connection": "local"}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+            )
             playbook = root / "deploy.yml"
             playbook.write_text(
                 yaml.safe_dump(
                     [
                         {
-                            "hosts": "localhost",
+                            "hosts": "swarm_manager",
                             "connection": "local",
                             "gather_facts": False,
                             "become": False,
@@ -417,7 +440,7 @@ class DeploymentTests(unittest.TestCase):
                                 {
                                     "include_role": {
                                         "name": "stack_deploy",
-                                        "tasks_from": "retire",
+                                        "tasks_from": "replaced",
                                     }
                                 }
                             ],
@@ -431,7 +454,7 @@ class DeploymentTests(unittest.TestCase):
                     ansible(
                         "playbook",
                         "-i",
-                        "localhost,",
+                        str(inventory),
                         str(playbook),
                         "-e",
                         "offkey_env=prod",

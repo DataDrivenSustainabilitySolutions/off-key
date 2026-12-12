@@ -43,7 +43,13 @@ from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config.system_live import SystemLiveSettings, get_system_live_settings
-from ..catalogue.broker_access import ResolvedHttpSource, peer, resolve_broker
+from ..catalogue.broker_access import (
+    DbCredentials,
+    ResolvedHttpSource,
+    peer,
+    resolve_broker,
+)
+from ..catalogue.source_credentials import load_db_credentials
 from ..catalogue.system_live_http import HttpPollWorker
 from ..catalogue.system_live_mqtt import LiveMqttWorker
 from .buffer import CollectionBuffer
@@ -125,6 +131,7 @@ class SystemCollector:
         self.effects = asyncio.Lock()
         self.reconnects: set[asyncio.Task[Any]] = set()
         self._shutdown = asyncio.Event()
+        self._db_credentials: DbCredentials = {}
 
     async def start(self) -> None:
         self._shutdown.clear()
@@ -217,12 +224,38 @@ class SystemCollector:
         ):
             await self.writer.drain()
 
-        # Clear state cache under the ownership fence so removed or remapped
-        # readings cannot expose values from an earlier revision.
+        # Clear pull state cache under the ownership fence so removed or remapped
+        # readings cannot expose values from an earlier revision, while preserving
+        # latest state for active push sources.
+        push_connection_ids = {
+            conn.id
+            for conn in definition.document.connections
+            if conn.protocol == "push"
+        }
+        push_reading_ids = {
+            stream.definition.id
+            for stream in selected
+            if stream.source_id in push_connection_ids
+        }
+        refs = {
+            (conn.protocol, conn.credential_ref)
+            for conn in definition.document.connections
+            if conn.protocol != "push" and conn.credential_ref
+        }
         async with self._session_factory() as session:
             if self.ownership is not None:
                 await self.ownership.fence(session)
-            await session.execute(delete(CollectionState))
+            if push_reading_ids:
+                await session.execute(
+                    delete(CollectionState).where(
+                        CollectionState.reading_id.not_in(push_reading_ids)
+                    )
+                )
+            else:
+                await session.execute(delete(CollectionState))
+            self._db_credentials = await load_db_credentials(
+                session, refs=refs, settings=self.settings
+            )
             await session.commit()
 
         self._configure_sources(definition)
@@ -266,6 +299,8 @@ class SystemCollector:
                 if key in stamped
             }
             for connection in definition.document.connections:
+                if connection.protocol == "push":
+                    continue
                 topics = self.bindings.get(connection.id)
                 if not topics:
                     continue
@@ -282,7 +317,12 @@ class SystemCollector:
         else:
             state = {"state": "connecting", "message": None}
             self.states[connection.id] = state
-        resolved = resolve_broker(self.settings, connection, access)
+        resolved = resolve_broker(
+            self.settings,
+            connection,
+            access,
+            db_credentials=self._db_credentials,
+        )
         if resolved == "host_not_allowed":
             state.update(
                 state="blocked",

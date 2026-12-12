@@ -205,11 +205,23 @@ class BrokerCheck:
         self.slots = asyncio.Semaphore(settings.SYSTEM_CONNECTION_CHECK_CONCURRENCY)
 
     async def check(
-        self, connection: SystemConnection, *, path: str | None = None
+        self,
+        connection: SystemConnection,
+        *,
+        path: str | None = None,
+        db_credentials=None,
     ) -> SystemConnectionCheck:
         """``path`` is the request path an HTTP source is asked for."""
+        if connection.protocol == "push":
+            return self._result(
+                connection,
+                "ok",
+                "Push sources receive batches via POST /v1/ingest with a scoped token.",
+            )
         access = self.access_resolver(connection) if self.access_resolver else None
-        resolved = resolve_broker(self.settings, connection, access)
+        resolved = resolve_broker(
+            self.settings, connection, access, db_credentials=db_credentials
+        )
         if isinstance(resolved, str):
             blocked = connection.protocol == "http" and resolved == "host_not_allowed"
             message = _ORIGIN_BLOCKED if blocked else _BLOCKED[resolved]

@@ -16,6 +16,7 @@ from . import (
     monitors,
     pipelines,
     roles,
+    source_credentials,
 )
 
 router = APIRouter()
@@ -82,6 +83,9 @@ protected.include_router(alarms.query_router, prefix="/alarms", tags=["alarms"])
 protected.include_router(catalogue.router, prefix="/catalogue", tags=["catalogue"])
 protected.include_router(
     catalogue.brokers_router, prefix="/brokers", tags=["catalogue"]
+)
+protected.include_router(
+    source_credentials.router, prefix="/source-credentials", tags=["catalogue"]
 )
 protected.include_router(
     catalogue.recording_router, prefix="/recording", tags=["recording"]

@@ -22,6 +22,9 @@ from off_key_domain.services.accounts.remembered_sessions import (
 )
 from off_key_domain.services.accounts.users import UserService
 from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.source_credentials import (
+    SourceCredentialService,
+)
 from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
@@ -115,6 +118,13 @@ def get_alarm_actions(session: AsyncSession = RequestSession) -> AlarmActions:
 def get_system_service(session: AsyncSession = RequestSession) -> SystemService:
     """Saved catalogue, collection status and policy changes."""
     return SystemService(session)
+
+
+def get_source_credential_service(
+    session: AsyncSession = RequestSession,
+) -> SourceCredentialService:
+    """Envelope-encrypted DB source credentials."""
+    return SourceCredentialService(session)
 
 
 def get_live_service(request: Request) -> SystemLiveService:

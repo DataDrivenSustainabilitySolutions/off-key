@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError
 from ..collection.collector import RECONNECT_CHANNEL
+from .source_credentials import load_db_credentials
 from .system_collection import SystemCollectionService
 
 
@@ -269,3 +270,12 @@ class SystemService:
             }
             for state in states
         }
+
+    async def resolved_db_credentials(self, connections):
+        """Decrypt referenced DB source credentials for the given connections."""
+        refs = {
+            (conn.protocol, conn.credential_ref)
+            for conn in connections
+            if conn.protocol != "push" and conn.credential_ref
+        }
+        return await load_db_credentials(self.session, refs=refs)

@@ -15,7 +15,13 @@ from off_key_core.utils.arrival_cadence import ArrivalCadence
 from off_key_core.utils.payload_decode import PayloadDecoder
 
 from ...config.system_live import SystemLiveSettings
-from .broker_access import ResolvedBroker, ResolvedHttpSource, peer, resolve_broker
+from .broker_access import (
+    DbCredentials,
+    ResolvedBroker,
+    ResolvedHttpSource,
+    peer,
+    resolve_broker,
+)
 from .system_live_http import HttpPollWorker
 from .system_live_mqtt import LiveMqttWorker
 
@@ -90,6 +96,7 @@ class SystemLiveService:
         self.minimum_cursor = 0
         self.generation = 0
         self.supervisor: asyncio.Task | None = None
+        self._db_credentials: DbCredentials = {}
 
     def start_supervisor(self, read_snapshot) -> None:
         self.supervisor = asyncio.create_task(
@@ -116,8 +123,15 @@ class SystemLiveService:
             self.supervisor = None
         await self.stop()
 
-    async def reconcile(self, snapshot: SystemSnapshot) -> None:
+    async def reconcile(
+        self,
+        snapshot: SystemSnapshot,
+        *,
+        db_credentials: DbCredentials | None = None,
+    ) -> None:
         async with self.operations:
+            if db_credentials is not None:
+                self._db_credentials = db_credentials
             await self._reconcile(snapshot)
 
     async def _reconcile(self, snapshot: SystemSnapshot) -> None:
@@ -172,9 +186,17 @@ class SystemLiveService:
             )
 
     async def acquire(
-        self, snapshot: SystemSnapshot, owner: int, revision: int, stream_ids=None
+        self,
+        snapshot: SystemSnapshot,
+        owner: int,
+        revision: int,
+        stream_ids=None,
+        *,
+        db_credentials: DbCredentials | None = None,
     ) -> dict:
         async with self.operations:
+            if db_credentials is not None:
+                self._db_credentials = db_credentials
             await self._reconcile(snapshot)
             if not self.settings.SYSTEM_LIVE_ENABLED:
                 raise LiveSessionError(
@@ -209,9 +231,17 @@ class SystemLiveService:
             return self._lease_response(lease)
 
     async def renew(
-        self, snapshot: SystemSnapshot, owner: int, lease: str, stream_ids=None
+        self,
+        snapshot: SystemSnapshot,
+        owner: int,
+        lease: str,
+        stream_ids=None,
+        *,
+        db_credentials: DbCredentials | None = None,
     ) -> dict:
         async with self.operations:
+            if db_credentials is not None:
+                self._db_credentials = db_credentials
             await self._reconcile(snapshot)
             existing = self.leases.get(lease)
             if existing is None or existing[0] != owner:
@@ -446,6 +476,12 @@ class SystemLiveService:
         if not topics:
             state.update(state="stopped", message="No streams use this connection.")
             return
+        if connection.protocol == "push":
+            state.update(
+                state="stopped",
+                message="Push sources deliver batches via POST /v1/ingest.",
+            )
+            return
         access = self.access_resolver(connection) if self.access_resolver else None
         resolved = self._resolve_connection(connection, access)
         if isinstance(resolved, str):
@@ -503,7 +539,12 @@ class SystemLiveService:
         if len(self.workers) >= self.settings.SYSTEM_LIVE_MAX_CONNECTIONS:
             return "The connection exceeds the concurrent broker limit."
         polled = connection.protocol == "http"
-        resolved = resolve_broker(self.settings, connection, access)
+        resolved = resolve_broker(
+            self.settings,
+            connection,
+            access,
+            db_credentials=self._db_credentials,
+        )
         if resolved == "host_not_allowed":
             return (
                 "The server is not in the operator's HTTP origin allowlist."

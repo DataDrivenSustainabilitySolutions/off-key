@@ -33,9 +33,7 @@ RADAR_DENIED_TABLES = (
     "source_credentials",
     "users",
 )
-_LOGIN = (
-    "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT"
-)
+_LOGIN = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT"
 
 
 class DatabaseRoleSettings(BaseSettings):
@@ -132,8 +130,7 @@ def _hand_over_schema(connection: Connection, database: str) -> int:
     # Tables first: chunks and identity sequences follow their table.
     for kind, name in objects:
         connection.exec_driver_sql(f"ALTER {kind} {name} OWNER TO {CORE_ROLE}")
-    moved = len(objects)
-    return moved
+    return len(objects)
 
 
 def provision_roles(

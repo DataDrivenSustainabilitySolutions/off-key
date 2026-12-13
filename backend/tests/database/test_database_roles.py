@@ -38,8 +38,9 @@ def _assert_radar_is_confined(core, radar) -> None:
             {"at": datetime.now(UTC)},
         )
     with radar.connect() as connection:
-        assert not connection.scalar(text("SELECT rolsuper FROM pg_roles "
-                                          "WHERE rolname = current_user"))
+        assert not connection.scalar(
+            text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        )
         assert connection.scalar(text("SELECT count(*) FROM telemetry")) == 1
         assert connection.scalar(
             text(
@@ -63,8 +64,9 @@ def _assert_radar_is_confined(core, radar) -> None:
 
 def _assert_core_cannot_escape(core) -> None:
     with core.connect() as connection:
-        assert not connection.scalar(text("SELECT rolsuper FROM pg_roles "
-                                          "WHERE rolname = current_user"))
+        assert not connection.scalar(
+            text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        )
     for statement in (
         "COPY (SELECT 1) TO PROGRAM 'true'",
         "SELECT pg_read_file('/etc/hostname')",

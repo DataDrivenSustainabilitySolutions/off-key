@@ -6,9 +6,9 @@ import pytest
 from off_key_core.config.resource_budget import MEBIBYTE, parse_memory_bytes
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
+from off_key_core.schemas.radar_launch import RadarLimits
 from off_key_domain.config.config import (
     PoolConfig,
-    RadarDefaultsConfig,
     TacticConfig,
     TacticSettings,
     clear_tactic_settings_caches,
@@ -59,7 +59,7 @@ def test_internal_target_cannot_reach_the_pool_memory_limit(target):
     with pytest.raises(ValidationError, match="below its pool memory limit"):
         TacticConfig(
             pool=PoolConfig(),
-            radar_defaults=RadarDefaultsConfig(memory_limit_mb=target),
+            radar_defaults=RadarLimits(memory_limit_mb=target),
         )
 
 

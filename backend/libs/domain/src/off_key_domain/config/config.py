@@ -17,7 +17,7 @@ from off_key_core.config.resource_budget import (
     parse_memory_bytes,
 )
 from off_key_core.config.validation import Environment
-from off_key_core.schemas.radar_launch import LogLevel, RadarLimits
+from off_key_core.schemas.radar_launch import RadarLimits
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -56,42 +56,16 @@ class PoolConfig(BaseModel):
         return parse_memory_bytes(self.memory_limit)
 
 
-class RadarDefaultsConfig(RadarLimits):
-    """What TACTIC gives every monitor it launches, and how it reaches brokers."""
-
-    mqtt_broker_host: str = "localhost"
-    mqtt_broker_port: int = Field(default=1883, ge=1, le=65535)
-    mqtt_use_tls: bool = False
-    mqtt_client_id_prefix: str = "radar"
-    mqtt_use_auth: bool = False
-    mqtt_username: str = ""
-    mqtt_qos: int = Field(default=0, ge=0, le=2)
-
-    def limits(self) -> RadarLimits:
-        """The limits alone, as a launch carries them."""
-        return RadarLimits(
-            **{name: getattr(self, name) for name in RadarLimits.model_fields}
-        )
-
-
 class TacticConfig(BaseModel):
     """
     Complete TACTIC service configuration with business logic validation.
     """
 
-    # Service Information
-    service_name: str = "tactic-middleware"
-    service_version: str = "0.1.0"
-
-    # API Configuration
-    host: str = "0.0.0.0"
-    port: int = Field(default=8000, ge=1, le=65535)
-
     # What the RADAR pool enforces for each workload
     pool: PoolConfig
 
-    # RADAR Defaults
-    radar_defaults: RadarDefaultsConfig
+    # What TACTIC gives every monitor it launches
+    radar_defaults: RadarLimits
     # The image the RADAR pool runs; a workload is pinned to it and only a pool
     # replica of the same image claims it.
     radar_image: str = Field(
@@ -115,9 +89,6 @@ class TacticConfig(BaseModel):
     # Where RADAR workers and preflight jobs reach the forecast service that
     # pretrained forecaster steps need; empty in a deployment without one.
     forecast_api_url: str = ""
-
-    # Logging Configuration
-    log_level: LogLevel = "INFO"
 
     # Status Reconciliation Configuration
     reconciliation_enabled: bool = True
@@ -143,7 +114,7 @@ class TacticConfig(BaseModel):
 
 # Defaulted config instances to centralize defaults across settings and runtime
 DEFAULT_POOL_CONFIG = PoolConfig()
-DEFAULT_RADAR_DEFAULTS = RadarDefaultsConfig()
+DEFAULT_RADAR_DEFAULTS = RadarLimits()
 
 
 def _tactic_default(name: str) -> Any:
@@ -155,12 +126,6 @@ class TacticSettings(BaseSettings):
 
     model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
 
-    # Service Configuration
-    TACTIC_SERVICE_NAME: str = Field(default=_tactic_default("service_name"))
-    TACTIC_SERVICE_VERSION: str = Field(default=_tactic_default("service_version"))
-    TACTIC_HOST: str = Field(default=_tactic_default("host"))
-    TACTIC_PORT: int = Field(default=_tactic_default("port"))
-    TACTIC_LOG_LEVEL: str = Field(default=_tactic_default("log_level"))
     ENVIRONMENT: Environment = Field(default="development")
 
     # RADAR pool limits
@@ -170,23 +135,6 @@ class TacticSettings(BaseSettings):
     )
 
     # RADAR Default Configuration
-    TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST: str = Field(
-        default=DEFAULT_RADAR_DEFAULTS.mqtt_broker_host
-    )
-    TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT: int = Field(
-        default=DEFAULT_RADAR_DEFAULTS.mqtt_broker_port
-    )
-    TACTIC_RADAR_DEFAULT_MQTT_USE_TLS: bool = Field(
-        default=DEFAULT_RADAR_DEFAULTS.mqtt_use_tls
-    )
-    TACTIC_RADAR_DEFAULT_MQTT_CLIENT_ID_PREFIX: str = Field(
-        default=DEFAULT_RADAR_DEFAULTS.mqtt_client_id_prefix
-    )
-    TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH: bool = Field(
-        default=DEFAULT_RADAR_DEFAULTS.mqtt_use_auth
-    )
-    TACTIC_RADAR_DEFAULT_MQTT_USERNAME: str = DEFAULT_RADAR_DEFAULTS.mqtt_username
-    TACTIC_RADAR_DEFAULT_MQTT_QOS: int = Field(default=DEFAULT_RADAR_DEFAULTS.mqtt_qos)
     TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: int = Field(
         default=DEFAULT_RADAR_DEFAULTS.memory_limit_mb
     )
@@ -294,7 +242,7 @@ class TacticSettings(BaseSettings):
             TacticConfig,
             "TACTIC_",
             pool=self._section(PoolConfig, "TACTIC_POOL_"),
-            radar_defaults=self._section(RadarDefaultsConfig, "TACTIC_RADAR_DEFAULT_"),
+            radar_defaults=self._section(RadarLimits, "TACTIC_RADAR_DEFAULT_"),
             radar_workload_lifecycle=self._resolve_radar_workload_lifecycle(),
         )
 

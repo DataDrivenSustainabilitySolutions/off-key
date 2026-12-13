@@ -14,7 +14,7 @@ loggers:
     propagate: false
 
   off_key_domain:
-    level: ${TACTIC_LOG_LEVEL:${SERVICE_LOG_LEVEL:${LOG_LEVEL:INFO}}}
+    level: ${SERVICE_LOG_LEVEL:${LOG_LEVEL:INFO}}
     handlers: [console]
     propagate: false
 

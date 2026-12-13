@@ -103,7 +103,10 @@ class TelemetryWriter:
         self._batch_ready_event = asyncio.Event()
         self._fatal_error: BaseException | None = None
 
-        self._log_context = {"component": "telemetry_writer", "service": "tactic"}
+        self._log_context = {
+            "component": "telemetry_writer",
+            "service": "aberration-core",
+        }
 
     def get_jittered_backoff_delay(self, attempt: int) -> float:
         base = min(self.retry_base_delay * (2**attempt), self.retry_max_delay)

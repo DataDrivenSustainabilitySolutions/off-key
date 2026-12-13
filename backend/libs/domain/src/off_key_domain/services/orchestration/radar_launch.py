@@ -49,7 +49,7 @@ def build_monitor_launch(
         collection_fingerprint=collection_fingerprint,
         pipeline=config.pipeline,
         performance=config.performance_config,
-        limits=get_tactic_settings().config.radar_defaults.limits(),
+        limits=get_tactic_settings().config.radar_defaults,
         shadow=config.shadow,
         silence_after_seconds=config.silence_after_seconds,
         runtime_image=config.runtime_image,

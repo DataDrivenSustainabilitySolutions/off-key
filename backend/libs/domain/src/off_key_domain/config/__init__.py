@@ -2,7 +2,6 @@
 
 from .config import (
     PoolConfig,
-    RadarDefaultsConfig,
     RadarRuntimeSettings,
     RadarWorkloadLifecycle,
     TacticConfig,
@@ -14,7 +13,6 @@ from .config import (
 
 __all__ = [
     "PoolConfig",
-    "RadarDefaultsConfig",
     "RadarRuntimeSettings",
     "RadarWorkloadLifecycle",
     "TacticConfig",

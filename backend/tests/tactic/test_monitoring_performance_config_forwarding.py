@@ -267,10 +267,7 @@ def test_tactic_builds_static_launch(monkeypatch):
 
 def test_a_monitor_launch_carries_no_broker_settings(monkeypatch):
     _validator(monkeypatch)
-    settings = TacticSettings(
-        TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST="emqx-main",
-        TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH=True,
-    )
+    settings = TacticSettings()
     config = form_launch(container_name="radar", mqtt_topics=["telemetry/c1/L1"])
     module = "off_key_domain.services.orchestration.radar_launch"
     with patch(f"{module}.get_tactic_settings", return_value=settings):

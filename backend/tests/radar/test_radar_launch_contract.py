@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
-from off_key_domain.config.config import RadarDefaultsConfig, TacticSettings
+from off_key_domain.config.config import TacticSettings
 from off_key_domain.services.orchestration.radar_launch import (
     build_monitor_launch,
 )
@@ -83,9 +83,7 @@ CONFIGS = {
 
 
 def _launch(config, *, service_id="svc-golden", lifecycle_version=1):
-    settings = SimpleNamespace(
-        config=SimpleNamespace(radar_defaults=RadarDefaultsConfig())
-    )
+    settings = SimpleNamespace(config=SimpleNamespace(radar_defaults=RadarLimits()))
     with patch(f"{MODULE}.get_tactic_settings", return_value=settings):
         return build_monitor_launch(
             service_id=service_id,
@@ -109,7 +107,7 @@ def test_radar_runs_exactly_what_tactic_launched(name):
     assert runtime.shadow is True
     assert runtime.timing() == config.performance_config.timing()
     assert runtime.sensor_key_strategy == config.performance_config.sensor_key_strategy
-    limits = RadarDefaultsConfig().limits().model_dump()
+    limits = RadarLimits().model_dump()
     # Pipeline workers report at least this often, whatever the default.
     limits["health_check_interval"] = min(
         limits["health_check_interval"], PIPELINE_HEARTBEAT_INTERVAL_CAP

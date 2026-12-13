@@ -161,9 +161,9 @@ def test_apply_log_format_sets_json_formatter_for_all_handlers():
 
 
 def test_expand_env_vars_resolves_nested_fallback_chain(monkeypatch):
-    expression = "${TACTIC_LOG_LEVEL:${SERVICE_LOG_LEVEL:${LOG_LEVEL:INFO}}}"
+    expression = "${OVERRIDE_LOG_LEVEL:${SERVICE_LOG_LEVEL:${LOG_LEVEL:INFO}}}"
 
-    monkeypatch.delenv("TACTIC_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("OVERRIDE_LOG_LEVEL", raising=False)
     monkeypatch.delenv("SERVICE_LOG_LEVEL", raising=False)
     monkeypatch.setenv("LOG_LEVEL", "INFO")
     assert _expand_env_vars(expression) == "INFO"
@@ -171,7 +171,7 @@ def test_expand_env_vars_resolves_nested_fallback_chain(monkeypatch):
     monkeypatch.setenv("SERVICE_LOG_LEVEL", "WARNING")
     assert _expand_env_vars(expression) == "WARNING"
 
-    monkeypatch.setenv("TACTIC_LOG_LEVEL", "ERROR")
+    monkeypatch.setenv("OVERRIDE_LOG_LEVEL", "ERROR")
     assert _expand_env_vars(expression) == "ERROR"
 
 

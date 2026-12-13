@@ -187,9 +187,12 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
     collector = SystemCollector(settings=settings, session_factory=sessions)
     viewer = SystemLiveService(settings)
 
-    async def rows():
+    async def rows(reading_id=None):
+        query = select(func.count()).select_from(Telemetry)
+        if reading_id is not None:
+            query = query.where(Telemetry.reading_id == reading_id)
         async with sessions() as session:
-            return await session.scalar(select(func.count()).select_from(Telemetry))
+            return await session.scalar(query)
 
     recorded = partial(recorded_log, sessions)
 
@@ -323,12 +326,15 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         assert await rows() > before
         await policy(["temperature"], "original")
         await until(lambda: collection_applied(sessions, collector))
-        before = await rows()
+        # The edit left the sampled readings running, so their pending samples
+        # still land; count the reading recorded in full.
+        temperature_rows = partial(rows, "temperature")
+        before = await temperature_rows()
         # One persistent connection sends fresh observations as fast as QoS 1
         # acknowledgements allow, without artificial spacing that hides bursts.
         await publish_sequence(range(45, 53))
-        await until(lambda: reached_rows(rows, before + 8))
-        assert await rows() == before + 8
+        await until(lambda: reached_rows(temperature_rows, before + 8))
+        assert await temperature_rows() == before + 8
         saved = await policy(["temperature", "running"], "off")
 
         await until(lambda: collection_applied(sessions, collector, idle=True))

@@ -26,8 +26,8 @@ from off_key_domain.services.collection.push_samples import (
     RejectedPushSample,
 )
 from off_key_domain.services.collection.sink import TelemetryCommitResult
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 
 
 def _push_definition(mode: str = "original") -> SystemCollectionDefinition:

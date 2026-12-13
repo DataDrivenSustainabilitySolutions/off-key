@@ -7,11 +7,11 @@ import re
 from pathlib import Path
 
 import off_key_core.db
-import off_key_mqtt_radar
+import off_key_radar
 from off_key_core.db.models import Base
 from off_key_core.db.roles import RADAR_DENIED_TABLES
 
-RADAR_SOURCES = Path(off_key_mqtt_radar.__file__).parent
+RADAR_SOURCES = Path(off_key_radar.__file__).parent
 
 
 def _denied_models() -> set[str]:

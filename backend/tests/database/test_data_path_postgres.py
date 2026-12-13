@@ -17,8 +17,8 @@ from off_key_domain.config.system_live import SystemLiveSettings
 from off_key_domain.errors import ConflictError
 from off_key_domain.services.catalogue.system_collection import SystemCollectionService
 from off_key_domain.services.collection.push_ingest import PushIngestService
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

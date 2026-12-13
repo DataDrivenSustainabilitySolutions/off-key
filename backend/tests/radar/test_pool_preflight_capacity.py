@@ -7,8 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from off_key_mqtt_radar.pool.settings import RadarPoolSettings
-from off_key_mqtt_radar.pool.worker import Child, PoolOptions, RadarPool
+from off_key_radar.pool.settings import RadarPoolSettings
+from off_key_radar.pool.worker import Child, PoolOptions, RadarPool
 
 
 def _fake_child(workload_id: str, kind: str) -> Child:
@@ -27,9 +27,9 @@ def _fake_row(workload_id: str, kind: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=workload_id,
         kind=kind,
-        module="off_key_mqtt_radar.preflight"
+        module="off_key_radar.preflight"
         if kind == "preflight"
-        else "off_key_mqtt_radar",
+        else "off_key_radar",
         launch="{}",
         memory_limit_bytes=None,
         restart=kind == "monitor",

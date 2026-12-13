@@ -305,7 +305,7 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
             kept = await session.get(
                 MonitoringService, "old-id", populate_existing=True
             )
-            assert kept.container_id is None
+            assert kept.workload_id is None
             assert kept.lifecycle_version == 2
             assert kept.desired_state == "running"
             assert kept.launch_config["runtime_image"] == TARGET_IMAGE

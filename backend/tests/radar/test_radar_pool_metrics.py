@@ -3,9 +3,9 @@
 from types import SimpleNamespace
 
 import pytest
-from off_key_mqtt_radar.pool import worker as pool_worker
-from off_key_mqtt_radar.pool.metrics import PoolCollector
-from off_key_mqtt_radar.pool.worker import Child, PoolOptions, RadarPool
+from off_key_radar.pool import worker as pool_worker
+from off_key_radar.pool.metrics import PoolCollector
+from off_key_radar.pool.worker import Child, PoolOptions, RadarPool
 from prometheus_client import CollectorRegistry, generate_latest
 
 OPTIONS = PoolOptions(

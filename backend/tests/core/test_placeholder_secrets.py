@@ -7,7 +7,7 @@ from off_key_core.config.database import DatabaseSettings
 from off_key_core.config.validation import check_secret
 from off_key_core.demo.settings import DemoSettings
 from off_key_forecast.config.config import ForecastSettings
-from off_key_mqtt_radar.config.runtime import RadarCheckpointSettings
+from off_key_radar.config.runtime import RadarCheckpointSettings
 from pydantic import ValidationError
 
 from tests.support.env import DATABASE_ENVIRONMENT, set_auth_env

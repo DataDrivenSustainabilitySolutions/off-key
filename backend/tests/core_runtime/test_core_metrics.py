@@ -259,8 +259,8 @@ async def test_probe_reads_a_real_database(disposable_database):
             [
                 {
                     "id": "behind",
-                    "container_name": "behind",
-                    "mqtt_topic": [],
+                    "service_name": "behind",
+                    "topics": [],
                     "desired_state": "running",
                     "operational_stage": "operational",
                     "operational_status": {"log_lag_seconds": 90.5},
@@ -268,8 +268,8 @@ async def test_probe_reads_a_real_database(disposable_database):
                 },
                 {
                     "id": "new",
-                    "container_name": "new",
-                    "mqtt_topic": [],
+                    "service_name": "new",
+                    "topics": [],
                     "desired_state": "running",
                     "operational_stage": "starting",
                     "operational_status": {},
@@ -277,8 +277,8 @@ async def test_probe_reads_a_real_database(disposable_database):
                 },
                 {
                     "id": "stopped",
-                    "container_name": "stopped",
-                    "mqtt_topic": [],
+                    "service_name": "stopped",
+                    "topics": [],
                     "desired_state": "stopped",
                     "operational_stage": "stopped",
                     "operational_status": {},
@@ -311,7 +311,7 @@ def test_alert_rules_use_only_metrics_that_core_and_the_pool_export():
     import re
     from pathlib import Path
 
-    from off_key_mqtt_radar.pool.metrics import PoolCollector
+    from off_key_radar.pool.metrics import PoolCollector
     from prometheus_client import REGISTRY
 
     rules = (

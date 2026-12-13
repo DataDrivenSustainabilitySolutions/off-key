@@ -185,17 +185,17 @@ def test_patch_releases_of_scientific_dependencies_keep_checkpoints(monkeypatch)
     installed = {"numpy": "2.3.1", "scipy": "1.16.0", "scikit-learn": "1.7.0"}
     installed["pyod"] = "2.0.5"
     monkeypatch.setattr(
-        "off_key_mqtt_radar.runtime_checkpoint.metadata.version",
+        "off_key_radar.runtime_checkpoint.metadata.version",
         lambda package: installed[package],
     )
     monkeypatch.setattr(
-        "off_key_mqtt_radar.runtime_checkpoint.platform.python_version",
+        "off_key_radar.runtime_checkpoint.platform.python_version",
         lambda: "3.13.5",
     )
     before = model_runtime()
     installed["numpy"] = "2.3.4"
     monkeypatch.setattr(
-        "off_key_mqtt_radar.runtime_checkpoint.platform.python_version",
+        "off_key_radar.runtime_checkpoint.platform.python_version",
         lambda: "3.13.9",
     )
     assert model_runtime() == before

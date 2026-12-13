@@ -22,7 +22,7 @@ def _watched_reading_ids(
     service: MonitoringService, catalogue: SystemCollectionDefinition
 ) -> list[str]:
     bound = claimed_reading_ids(service)
-    return bound if bound else catalogue.watched_by(service.mqtt_topic)
+    return bound if bound else catalogue.watched_by(service.topics)
 
 
 async def alarm_activity(

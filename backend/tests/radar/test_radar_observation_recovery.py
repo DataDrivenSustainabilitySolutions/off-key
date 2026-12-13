@@ -264,8 +264,8 @@ async def test_a_checkpoint_from_another_model_runtime_makes_the_monitor_learn_a
         connection.execute(
             insert(MonitoringService).values(
                 id="released-monitor",
-                container_name="released-monitor",
-                mqtt_topic=config.subscription_topics,
+                service_name="released-monitor",
+                topics=config.subscription_topics,
             )
         )
     monkeypatch.setenv("ENVIRONMENT", "development")

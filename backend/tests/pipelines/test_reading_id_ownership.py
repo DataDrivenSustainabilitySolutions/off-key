@@ -40,12 +40,12 @@ def test_reading_id_ownership_ignores_overlapping_transport_topics():
     """Two distinct reading_ids never collide even if topic strings overlap."""
     svc_a = SimpleNamespace(
         id="svc-a",
-        mqtt_topic=["telemetry/site/#"],
+        topics=["telemetry/site/#"],
         launch_config=_make_launch_config("reading-a", "telemetry/site/#"),
     )
     svc_b = SimpleNamespace(
         id="svc-b",
-        mqtt_topic=["telemetry/site/temp"],
+        topics=["telemetry/site/temp"],
         launch_config=_make_launch_config("reading-b", "telemetry/site/temp"),
     )
 
@@ -56,7 +56,7 @@ def test_reading_id_ownership_ignores_overlapping_transport_topics():
     # Same reading_id collides even after a transport topic rename!
     svc_renamed = SimpleNamespace(
         id="svc-c",
-        mqtt_topic=["telemetry/other/renamed"],
+        topics=["telemetry/other/renamed"],
         launch_config=_make_launch_config("reading-a", "telemetry/other/renamed"),
     )
     assert (
@@ -88,9 +88,9 @@ def test_service_summary_reports_bound_reading_ids_even_after_topic_remap():
 
     svc = SimpleNamespace(
         id="svc-1",
-        container_id="wl-1",
-        container_name="pipeline-svc-1",
-        mqtt_topic=["telemetry/b1/plant/old-topic"],
+        workload_id="wl-1",
+        service_name="pipeline-svc-1",
+        topics=["telemetry/b1/plant/old-topic"],
         active=True,
         desired_state="running",
         lifecycle_version=1,
@@ -114,8 +114,8 @@ async def test_orchestration_assert_topics_available_uses_reading_ids():
 
     existing = SimpleNamespace(
         id="svc-a",
-        container_name="pipeline-svc-a",
-        mqtt_topic=["telemetry/site/#"],
+        service_name="pipeline-svc-a",
+        topics=["telemetry/site/#"],
         launch_config=_make_launch_config("reading-a", "telemetry/site/#"),
     )
     session = SimpleNamespace(bind=None)
@@ -134,16 +134,16 @@ async def test_orchestration_assert_topics_available_uses_reading_ids():
     ):
         # Distinct reading_id with overlapping topic string must NOT be rejected.
         await orchestration._assert_topics_available(
-            mqtt_topics=["telemetry/site/temp"],
-            container_name="pipeline-svc-b",
+            topics=["telemetry/site/temp"],
+            service_name="pipeline-svc-b",
             reading_ids=["reading-b"],
         )
 
         # Same reading_id even on a completely different topic MUST be rejected.
         with pytest.raises(ValueError, match="reading-a"):
             await orchestration._assert_topics_available(
-                mqtt_topics=["telemetry/renamed/path"],
-                container_name="pipeline-svc-c",
+                topics=["telemetry/renamed/path"],
+                service_name="pipeline-svc-c",
                 reading_ids=["reading-a"],
             )
 
@@ -153,8 +153,8 @@ def test_monitor_launch_preserves_catalogue_and_collection_revisions():
     from tests.support.pipelines import minimal_static_execution
 
     config = RadarStartConfig(
-        container_name="pipeline-svc-1",
-        mqtt_topics=["telemetry/entity/a"],
+        service_name="pipeline-svc-1",
+        topics=["telemetry/entity/a"],
         pipeline=minimal_static_execution(),
         catalogue_revision=7,
         collection_revision=12,

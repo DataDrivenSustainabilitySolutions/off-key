@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
+from off_key_radar.dojo.replay import Replay, detection_config
 from tests.support.pipelines import chained
 
 MEMORY_LIMIT_MB = 16384

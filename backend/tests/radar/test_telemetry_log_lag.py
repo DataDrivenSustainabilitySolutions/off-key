@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 

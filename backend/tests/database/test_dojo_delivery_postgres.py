@@ -22,14 +22,14 @@ from off_key_domain.errors import ValidationError
 from off_key_domain.services.catalogue.system_collection import SystemCollectionService
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
-from off_key_mqtt_radar.dojo.worker import (
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.dojo.replay import Replay, detection_config
+from off_key_radar.dojo.worker import (
     DojoWorker,
     WorkerOptions,
     merged_points_delivery,
 )
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from tests.support.pipelines import chained

@@ -253,7 +253,11 @@ devices and readings name their broker as `broker_id`. A broker's `protocol` is
 path; both MQTT and HTTP readings may carry a `timestamp_pointer` (RFC 6901
 JSON pointer to an ISO-8601 or Unix epoch event timestamp) and the field is
 absent from readings that have none. On a `push` source a reading's `topic` is
-its metric name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
+its metric name for `POST /v1/ingest`, `service_name/metric` when a sample
+names its service. An OTLP point matches the topic
+`service/instance/metric{key=value,...}`, leaving out absent parts and the
+braces when the point has no attributes; a backslash escapes `\`, `/` and `{`
+in the parts and `\`, `,`, `=`, `{` and `}` in attribute keys and values. Changes need
 `manage_sources`, which TACTIC checks.
 
 | Method | Path | Purpose | Access |

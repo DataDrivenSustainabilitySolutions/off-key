@@ -81,17 +81,32 @@ def _extract_datapoint_value(point: dict[str, Any]) -> float | None:
     return None
 
 
+# Characters that delimit a series key's parts and attributes.
+_PART_DELIMITERS = "\\/{"
+_ATTRIBUTE_DELIMITERS = "\\,={}"
+
+
+def _escape(text: str, special: str) -> str:
+    return "".join(f"\\{char}" if char in special else char for char in text)
+
+
 def _build_series_key(
     clean_name: str,
     service_name: str | None,
     instance: str | None,
     point_attrs: dict[str, str],
 ) -> str:
+    """``service/instance/metric{key=value,...}``, escaped so it reads back one way."""
     parts = [part for part in (service_name, instance, clean_name) if part]
-    base = "/".join(parts)
+    base = "/".join(_escape(part, _PART_DELIMITERS) for part in parts)
     if not point_attrs:
         return base
-    rendered = ",".join(f"{k}={point_attrs[k]}" for k in sorted(point_attrs))
+    rendered = ",".join(
+        _escape(key, _ATTRIBUTE_DELIMITERS)
+        + "="
+        + _escape(point_attrs[key], _ATTRIBUTE_DELIMITERS)
+        for key in sorted(point_attrs)
+    )
     return f"{base}{{{rendered}}}"
 
 

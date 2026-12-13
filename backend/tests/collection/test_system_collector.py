@@ -137,7 +137,6 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
 
     class _Session:
         async def scalar(self, stmt):
-
             return "test-installation"
 
         async def __aenter__(self):
@@ -373,7 +372,6 @@ async def test_cosmetic_revision_change_adopts_without_restarting_workers(monkey
 
     class _Session:
         async def scalar(self, stmt):
-
             return "test-installation"
 
         async def __aenter__(self):

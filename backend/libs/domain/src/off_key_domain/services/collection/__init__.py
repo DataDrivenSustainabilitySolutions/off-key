@@ -2,7 +2,6 @@
 
 from .buffer import CollectionBuffer, Observation, decode_observation
 from .collector import (
-    CREDENTIAL_REFRESH_CHANNEL,
     RECONNECT_CHANNEL,
     REFUSED,
     RETRY_HINT,
@@ -22,7 +21,6 @@ from .samples import ReadingValue, Sample
 from .writer import PermanentRecordError, TelemetryWriter
 
 __all__ = [
-    "CREDENTIAL_REFRESH_CHANNEL",
     "RECONNECT_CHANNEL",
     "REFUSED",
     "RETRY_HINT",

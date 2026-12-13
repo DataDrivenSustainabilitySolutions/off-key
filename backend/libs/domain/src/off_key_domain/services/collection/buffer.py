@@ -108,15 +108,22 @@ class CollectionBuffer:
             return tokens
 
     def configure(
-        self, catalog: SystemCollectionDefinition, *, now: float | None = None
+        self,
+        catalog: SystemCollectionDefinition,
+        *,
+        keep: frozenset[str] = frozenset(),
+        now: float | None = None,
     ) -> list[SourceStampToken]:
-        """Load selected streams and reset deadlines; returns cleared stamp tokens."""
+        """Load selected streams, keeping queued observations of ``keep``.
+
+        Returns the stamp tokens of the observations it drops.
+        """
         now = time.monotonic() if now is None else now
         with self._lock:
-            tokens = [
-                obs.stamp_token
+            dropped = [
+                obs
                 for obs in (*self._latest.values(), *self._original)
-                if obs.stamp_token is not None
+                if obs.stream.reading_id not in keep
             ]
             self._streams = {
                 stream.reading_id: stream
@@ -125,14 +132,22 @@ class CollectionBuffer:
             self._protocols = {
                 conn.id: conn.protocol for conn in catalog.document.connections
             }
-            self._latest.clear()
-            self._original.clear()
+            self._latest = {
+                reading_id: obs
+                for reading_id, obs in self._latest.items()
+                if reading_id in keep
+            }
+            self._original = deque(
+                obs for obs in self._original if obs.stream.reading_id in keep
+            )
             self._deadlines = {
-                reading_id: now + (stream.policy.cadence or 1)
+                reading_id: self._deadlines[reading_id]
+                if reading_id in keep and reading_id in self._deadlines
+                else now + (stream.policy.cadence or 1)
                 for reading_id, stream in self._streams.items()
             }
             self._enabled = True
-            return tokens
+            return [obs.stamp_token for obs in dropped if obs.stamp_token is not None]
 
     def receive(
         self,

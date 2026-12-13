@@ -49,7 +49,7 @@ class PayloadDecoder:
             and stream.value_type in {"text", "identifier"}
             and not self.text.startswith('"')
         ):
-            return _scalar(self.text, stream.value_type)
+            return scalar_value(self.text, stream.value_type)
         if self.json_value is _UNSET:
             self.json_value = json.loads(self.text)
         try:
@@ -60,10 +60,11 @@ class PayloadDecoder:
             )
         except (KeyError, IndexError, TypeError, RecursionError) as exc:
             raise ValueError("JSON Pointer cannot be resolved") from exc
-        return _scalar(value, stream.value_type)
+        return scalar_value(value, stream.value_type)
 
 
-def _scalar(value, value_type: str) -> float | bool | str:
+def scalar_value(value, value_type: str) -> float | bool | str:
+    """``value`` checked and converted to a reading of ``value_type``."""
     if value_type == "number":
         if isinstance(value, str) and _NUMBER_TEXT.fullmatch(value.strip(" ")):
             value = float(value)

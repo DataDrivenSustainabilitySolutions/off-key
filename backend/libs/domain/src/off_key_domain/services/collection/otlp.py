@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ...errors import ValidationError
+from .push_samples import PushItem, PushSample, RejectedPushSample
 
 _DELTA_TEMPORALITY = {1, "1", "AGGREGATION_TEMPORALITY_DELTA"}
 _CUMULATIVE_TEMPORALITY = {2, "2", "AGGREGATION_TEMPORALITY_CUMULATIVE"}
@@ -103,15 +104,11 @@ def _sum_temporality_supported(sum_obj: dict[str, Any]) -> bool:
     return False
 
 
-def _iter_datapoint_rejections(
-    clean_name: str,
-    container: Any,
-    reason: str,
-) -> Iterator[dict[str, Any]]:
+def _iter_datapoint_rejections(container: Any, reason: str) -> Iterator[PushItem]:
     data_points = container.get("dataPoints") if isinstance(container, dict) else None
     count = len(data_points) if isinstance(data_points, list) and data_points else 1
     for _ in range(count):
-        yield {"metric": clean_name, "_rejection_reason": reason}
+        yield RejectedPushSample(reason)
 
 
 def _select_metric_container(
@@ -135,30 +132,25 @@ def _build_point_sample(
     point: dict[str, Any],
     service_name: str | None,
     instance: str | None,
-) -> dict[str, Any] | None:
+) -> PushSample | None:
     value = _extract_datapoint_value(point)
     if value is None:
         return None
     point_attrs = _extract_attributes(point.get("attributes"))
-    series_key = _build_series_key(clean_name, service_name, instance, point_attrs)
-    sample: dict[str, Any] = {
-        "metric": clean_name,
-        "otlp_series_key": series_key,
-        "value": value,
-    }
-    if service_name and not instance and not point_attrs:
-        sample["service_name"] = service_name
-    timestamp = _parse_unix_nano(point.get("timeUnixNano"))
-    if timestamp is not None:
-        sample["timestamp"] = timestamp
-    return sample
+    return PushSample(
+        reading_id=None,
+        topic=_build_series_key(clean_name, service_name, instance, point_attrs),
+        value=value,
+        has_value=True,
+        timestamp=_parse_unix_nano(point.get("timeUnixNano")),
+    )
 
 
 def _iter_metric_samples(
     metric: dict[str, Any],
     service_name: str | None,
     instance: str | None,
-) -> Iterator[dict[str, Any]]:
+) -> Iterator[PushItem]:
     name = metric.get("name")
     if not isinstance(name, str) or not name.strip():
         return
@@ -166,7 +158,7 @@ def _iter_metric_samples(
 
     container, rejection, rejected_container = _select_metric_container(metric)
     if rejection is not None:
-        yield from _iter_datapoint_rejections(clean_name, rejected_container, rejection)
+        yield from _iter_datapoint_rejections(rejected_container, rejection)
         return
     if container is None:
         return
@@ -182,7 +174,7 @@ def _iter_metric_samples(
             yield sample
 
 
-def _iter_resource_samples(resource_metric: dict[str, Any]) -> Iterator[dict[str, Any]]:
+def _iter_resource_samples(resource_metric: dict[str, Any]) -> Iterator[PushItem]:
     service_name, instance = _resource_identity(resource_metric.get("resource") or {})
     scope_metrics = resource_metric.get("scopeMetrics")
     if not isinstance(scope_metrics, list):
@@ -200,15 +192,15 @@ def _iter_resource_samples(resource_metric: dict[str, Any]) -> Iterator[dict[str
 
 def parse_otlp_metrics_json(
     payload: dict[str, Any], *, max_samples: int
-) -> list[dict[str, Any]]:
-    """Flatten an OTLP/HTTP JSON ExportMetricsServiceRequest into push sample dicts."""
+) -> list[PushItem]:
+    """Flatten an OTLP/HTTP JSON ExportMetricsServiceRequest into push items."""
     if not isinstance(payload, dict):
         raise ValidationError("OTLP payload must be a JSON object")
     resource_metrics = payload.get("resourceMetrics")
     if not isinstance(resource_metrics, list):
         raise ValidationError("OTLP payload must include a 'resourceMetrics' array")
 
-    samples: list[dict[str, Any]] = []
+    samples: list[PushItem] = []
     for rm in resource_metrics:
         if not isinstance(rm, dict):
             continue

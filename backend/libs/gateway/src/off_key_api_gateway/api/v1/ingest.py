@@ -7,7 +7,6 @@ Returns 200 OK only after durable commit to TimescaleDB.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request
 from off_key_core.db.models import IngestToken
@@ -17,6 +16,7 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestResponse,
     PushIngestService,
 )
+from off_key_domain.services.collection.push_samples import PushItem, parse_push_item
 
 from ...providers import get_push_ingest_service
 from ..access import current_ingest_token
@@ -48,12 +48,12 @@ async def _read_bounded_body(request: Request, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _parse_ndjson_body(raw: bytes) -> list[dict[str, Any]]:
+def _parse_ndjson_body(raw: bytes) -> list[object]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValidationError("Request body must be valid UTF-8.") from exc
-    samples: list[dict[str, Any]] = []
+    samples: list[object] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
         if not stripped:
@@ -70,7 +70,7 @@ def _parse_ndjson_body(raw: bytes) -> list[dict[str, Any]]:
 
 def _parse_json_body(
     raw: bytes, header_idempotency_key: str | None
-) -> tuple[list[dict[str, Any]], str | None]:
+) -> tuple[list[object], str | None]:
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -95,15 +95,17 @@ def _parse_push_body(
     content_type: str,
     *,
     header_idempotency_key: str | None,
-) -> tuple[list[dict[str, Any]], str | None]:
+) -> tuple[list[PushItem], str | None]:
     media_type = content_type.split(";", 1)[0].strip().lower()
     if media_type in {"application/x-ndjson", "application/ndjson"}:
-        return _parse_ndjson_body(raw), header_idempotency_key
-    if media_type not in {"", "application/json"}:
+        samples, key = _parse_ndjson_body(raw), header_idempotency_key
+    elif media_type in {"", "application/json"}:
+        samples, key = _parse_json_body(raw, header_idempotency_key)
+    else:
         raise ValidationError(
             "Unsupported Content-Type. Use application/json or application/x-ndjson."
         )
-    return _parse_json_body(raw, header_idempotency_key)
+    return [parse_push_item(sample) for sample in samples], key
 
 
 @router.post("", response_model=PushIngestResponse)

@@ -3,7 +3,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
-from typing import Any
+
+from .samples import Sample
 
 
 class HealthStatus(StrEnum):
@@ -41,51 +42,6 @@ class WriterHealthStatus:
 
 
 @dataclass(frozen=True, slots=True)
-class TelemetryRecord:
-    reading_id: str
-    timestamp: datetime
-    value: float | None
-    created: datetime
-    received_at: datetime | None = None
-    value_bool: bool | None = None
-    value_text: str | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "reading_id": self.reading_id,
-            "timestamp": self.timestamp,
-            "value": self.value,
-            "value_bool": self.value_bool,
-            "value_text": self.value_text,
-            "received_at": self.received_at or self.timestamp,
-            "created": self.created,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class CollectionStateUpdate:
-    reading_id: str
-    value: Any
-    received_at: datetime
-    is_snapshot: bool
-    event_time: datetime | None = None
-
-    @property
-    def event_at(self) -> datetime:
-        """When the value was measured, or received when the source gave no time."""
-        return self.event_time or self.received_at
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "reading_id": self.reading_id,
-            "value": self.value,
-            "received_at": self.received_at,
-            "event_time": self.event_at,
-            "is_snapshot": self.is_snapshot,
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class SourceStampToken:
     """Tracks an HTTP timestamp_pointer value until its DB transaction commits."""
 
@@ -96,19 +52,18 @@ class SourceStampToken:
 
 @dataclass(frozen=True, slots=True)
 class CollectionWriteItem:
-    """One atomic unit of persistence: optional numeric telemetry plus latest state."""
+    """One pulled sample plus the HTTP stamp it confirms once committed."""
 
-    telemetry: TelemetryRecord | None
-    state: CollectionStateUpdate
+    sample: Sample
     stamp_token: SourceStampToken | None = None
 
     @property
     def reading_id(self) -> str:
-        return self.state.reading_id
+        return self.sample.reading_id
 
     @property
     def received_at(self) -> datetime:
-        return self.state.received_at
+        return self.sample.received_at
 
 
 @dataclass(slots=True)

@@ -271,7 +271,7 @@ its metric name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
 | `GET` | `/sources/{connection_id}/tokens` | List scoped push ingest tokens for a `push` source (metadata and hint only) | `manage_sources` |
 | `POST` | `/sources/{connection_id}/tokens` | Create a scoped push ingest token (`offkey_ingest_*`); secret is returned once | `manage_sources` |
 | `DELETE` | `/sources/{connection_id}/tokens/{token_id}` | Revoke a push source ingest token immediately; 204 | `manage_sources` |
-| `POST` | `/ingest` | Ingest a batched JSON or NDJSON reading payload for the token's `push` source; acks only after durable TimescaleDB commit; supports `Idempotency-Key` and fails fast with `503` + `Retry-After` under backpressure | Scoped ingest token |
+| `POST` | `/ingest` | Ingest a batched JSON or NDJSON reading payload for the token's `push` source; acks only after durable TimescaleDB commit; supports `Idempotency-Key` and fails fast with `503` + `Retry-After` under backpressure and answers `409` while collection is turned off | Scoped ingest token |
 | `POST` | `/ingest/otlp` | Ingest an OTLP/HTTP JSON `ExportMetricsServiceRequest` (`gauge`/`sum`) for the token's `push` source using the same durable commit and backpressure path | Scoped ingest token |
 | `PUT` | `/recording` | Apply confirmed recording policies for `reading_ids`, or `rule_changes` for a broker, topic or reading scope | `manage_sources` |
 | `POST` | `/recording/preview` | Review a recording change and the monitors it affects | `manage_sources` |

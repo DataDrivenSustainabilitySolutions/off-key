@@ -15,12 +15,16 @@ from off_key_core.schemas.collection_rules import (
 from off_key_core.schemas.system import SystemConnection, SystemDocument, SystemStream
 from off_key_core.schemas.system_collection import SystemCollectionDefinition
 from off_key_domain.config.system_live import SystemLiveSettings
-from off_key_domain.errors import BackpressureError, ValidationError
+from off_key_domain.errors import ConflictError, ValidationError
 from off_key_domain.services.catalogue.collection_rule_edits import apply_rule_edits
 from off_key_domain.services.catalogue.system_collection import SystemCollectionService
 from off_key_domain.services.collection.buffer import CollectionBuffer
 from off_key_domain.services.collection.otlp import parse_otlp_metrics_json
 from off_key_domain.services.collection.push_ingest import PushIngestService
+from off_key_domain.services.collection.push_samples import (
+    PushSample,
+    RejectedPushSample,
+)
 from off_key_domain.services.collection.sink import TelemetryCommitResult
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
@@ -123,8 +127,8 @@ async def test_push_ingest_rejects_when_collection_disabled():
         token_hash="h",
         token_hint="1234",
     )
-    with pytest.raises(BackpressureError, match="disabled"):
-        await service.ingest_batch(token, [{"reading_id": "r-temp", "value": 21.0}])
+    with pytest.raises(ConflictError, match="turned off"):
+        await service.ingest_batch(token, [PushSample("r-temp", None, 21.0, True)])
 
 
 @pytest.mark.asyncio
@@ -175,21 +179,12 @@ async def test_push_ingest_rejects_future_and_stale_timestamps_and_sample_mode(
     resp = await service.ingest_batch(
         token,
         [
-            {
-                "reading_id": "r-temp",
-                "value": 10.0,
-                "timestamp": (now + timedelta(hours=24)).isoformat(),
-            },
-            {
-                "reading_id": "r-temp",
-                "value": 11.0,
-                "timestamp": (now - timedelta(hours=2)).isoformat(),
-            },
-            {
-                "reading_id": "r-temp",
-                "value": 12.0,
-                "timestamp": (now - timedelta(minutes=10)).isoformat(),
-            },
+            PushSample("r-temp", None, value, True, (now + offset).isoformat())
+            for value, offset in (
+                (10.0, timedelta(hours=24)),
+                (11.0, -timedelta(hours=2)),
+                (12.0, -timedelta(minutes=10)),
+            )
         ],
     )
     assert resp.accepted == 1
@@ -209,7 +204,7 @@ async def test_push_ingest_rejects_future_and_stale_timestamps_and_sample_mode(
     )
     resp2 = await service.ingest_batch(
         token,
-        [{"reading_id": "r-temp", "value": 25.0, "timestamp": now.isoformat()}],
+        [PushSample("r-temp", None, 25.0, True, now.isoformat())],
     )
     assert resp2.accepted == 0
     assert resp2.rejected == 1
@@ -368,16 +363,15 @@ def test_otlp_disambiguates_hosts_attributes_and_enforces_sum_temporality():
         ]
     }
     samples = parse_otlp_metrics_json(payload, max_samples=100)
-    by_metric = [
-        (s.get("otlp_series_key"), s.get("_rejection_reason")) for s in samples
+    topics = [s.topic for s in samples if isinstance(s, PushSample)]
+    assert topics == [
+        "api/host-a/cpu",
+        "api/host-a/voltage{phase=A}",
+        "api/host-a/requests",
+        "api/host-b/cpu",
     ]
-    assert ("api/host-a/cpu", None) in by_metric
-    assert ("api/host-b/cpu", None) in by_metric
-    assert ("api/host-a/voltage{phase=A}", None) in by_metric
-    assert ("api/host-a/requests", None) in by_metric
-    reasons = [r for _, r in by_metric if r is not None]
-    assert "unsupported_sum_temporality" in reasons
-    assert "unsupported_metric_type" in reasons
+    reasons = [s.reason for s in samples if isinstance(s, RejectedPushSample)]
+    assert reasons == ["unsupported_sum_temporality", "unsupported_metric_type"]
 
 
 @pytest.mark.asyncio
@@ -422,18 +416,8 @@ async def test_otlp_unknown_host_does_not_conflate_into_service_level_reading(
     resp = await service.ingest_batch(
         token,
         [
-            {
-                "metric": "cpu",
-                "otlp_series_key": "api/host-a/cpu",
-                "value": 0.4,
-                "timestamp": now,
-            },
-            {
-                "metric": "cpu",
-                "otlp_series_key": "api/host-c/cpu",
-                "value": 0.99,
-                "timestamp": now,
-            },
+            PushSample(None, "api/host-a/cpu", 0.4, True, now),
+            PushSample(None, "api/host-c/cpu", 0.99, True, now),
         ],
     )
     assert resp.accepted == 1

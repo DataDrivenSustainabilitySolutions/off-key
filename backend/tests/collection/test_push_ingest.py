@@ -20,6 +20,11 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestGate,
     PushIngestService,
 )
+from off_key_domain.services.collection.push_samples import (
+    PushSample,
+    RejectedPushSample,
+    parse_push_item,
+)
 from off_key_domain.services.collection.sink import TelemetryCommitResult
 from sqlalchemy.exc import OperationalError
 
@@ -41,7 +46,7 @@ def test_parse_push_body_supports_json_object_array_and_ndjson():
         "application/json",
         header_idempotency_key=None,
     )
-    assert samples == [{"metric": "temp", "value": 21.5}]
+    assert samples == [PushSample(None, "temp", 21.5, True)]
     assert key == "k1"
 
     # Header takes precedence over body key
@@ -57,11 +62,36 @@ def test_parse_push_body_supports_json_object_array_and_ndjson():
         "application/x-ndjson",
         header_idempotency_key="nd-1",
     )
-    assert ndjson_samples == [{"metric": "a", "value": 1}, {"metric": "b", "value": 2}]
+    assert ndjson_samples == [
+        PushSample(None, "a", 1, True),
+        PushSample(None, "b", 2, True),
+    ]
     assert ndjson_key == "nd-1"
 
     with pytest.raises(ValidationError):
         _parse_push_body(b"hello", "text/plain", header_idempotency_key=None)
+
+
+def test_pushed_json_cannot_set_internal_sample_fields():
+    """Only OTLP builds series keys, and only the server decides rejections."""
+    item = parse_push_item(
+        {
+            "metric": "temp",
+            "service_name": "edge",
+            "value": 1.0,
+            "otlp_series_key": "other-service/host-b/temp",
+            "_rejection_reason": "recording_disabled",
+        }
+    )
+    assert item == PushSample(None, "edge/temp", 1.0, True)
+    assert parse_push_item({"reading_id": "  ", "value": 1}) == RejectedPushSample(
+        "invalid_reading_id"
+    )
+    assert parse_push_item([1, 2]) == RejectedPushSample("invalid_sample")
+    assert parse_push_item({"value": 1}) == RejectedPushSample(
+        "missing_reading_or_metric"
+    )
+    assert parse_push_item({"reading_id": "r1"}) == PushSample("r1", None, None, False)
 
 
 @pytest.mark.asyncio
@@ -119,16 +149,12 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
         AsyncMock(return_value=_FakeRuntime()),
     )
 
-    committed_telemetry = []
-    committed_state = []
+    committed = []
 
-    async def _fake_write(session, telemetry_rows, state_rows):
-        committed_telemetry.extend(telemetry_rows)
-        committed_state.extend(state_rows)
+    async def _fake_write(session, samples):
+        committed.extend(samples)
         return TelemetryCommitResult(
-            inserted=len(telemetry_rows),
-            deduplicated=0,
-            state_rows=len(state_rows),
+            inserted=len(samples), deduplicated=0, state_rows=len(samples)
         )
 
     monkeypatch.setattr(
@@ -155,16 +181,16 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
 
     # Batch size cap returns PayloadTooLargeError (413)
     with pytest.raises(PayloadTooLargeError):
-        await service.ingest_batch(token, [{"metric": "x", "value": 1}] * 11)
+        await service.ingest_batch(token, [PushSample(None, "x", 1, True)] * 11)
 
     ts = datetime.now(UTC).replace(microsecond=0).isoformat()
     result = await service.ingest_batch(
         token,
         [
-            {"metric": "sensor/temp", "value": 23.4, "timestamp": ts},
-            {"reading_id": "r-paused", "value": 1.0, "timestamp": ts},
-            {"reading_id": "r-other", "value": 9.9, "timestamp": ts},
-            {"metric": "sensor/temp", "value": "not-a-number", "timestamp": ts},
+            PushSample(None, "sensor/temp", 23.4, True, ts),
+            PushSample("r-paused", None, 1.0, True, ts),
+            PushSample("r-other", None, 9.9, True, ts),
+            PushSample(None, "sensor/temp", "not-a-number", True, ts),
         ],
     )
 
@@ -176,9 +202,9 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
         "unknown_reading",
         "invalid_value",
     ]
-    assert len(committed_telemetry) == 1
-    assert committed_telemetry[0]["reading_id"] == "r-active"
-    assert committed_telemetry[0]["value"] == 23.4
+    assert [(sample.reading_id, sample.value) for sample in committed] == [
+        ("r-active", 23.4)
+    ]
     session.commit.assert_awaited_once()
 
 
@@ -200,6 +226,6 @@ async def test_push_ingest_translates_db_outage_to_503_backpressure(monkeypatch)
     )
     service = PushIngestService(session)
     with pytest.raises(BackpressureError) as exc_info:
-        await service.ingest_batch(token, [{"metric": "x", "value": 1}])
+        await service.ingest_batch(token, [PushSample(None, "x", 1, True)])
     assert exc_info.value.retry_after == 5
     session.rollback.assert_awaited_once()

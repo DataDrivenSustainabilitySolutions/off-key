@@ -357,23 +357,13 @@ async def test_live_timescaledb_ownership_fencing_and_idempotent_dedup(
     """Real PostgreSQL fencing blocks stale writers; duplicates dedup cleanly."""
     from datetime import UTC, datetime
 
-    from off_key_domain.services.collection.models import (
-        CollectionStateUpdate,
-        CollectionWriteItem,
-        TelemetryRecord,
-    )
+    from off_key_domain.services.collection.models import CollectionWriteItem
+    from off_key_domain.services.collection.samples import Sample
     from off_key_domain.services.collection.writer import TelemetryWriter
 
     engine, sessions = database_session
     ts = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-    item = CollectionWriteItem(
-        telemetry=TelemetryRecord(
-            reading_id="fence-reading", timestamp=ts, value=42.5, created=ts
-        ),
-        state=CollectionStateUpdate(
-            reading_id="fence-reading", value=42.5, received_at=ts, is_snapshot=False
-        ),
-    )
+    item = CollectionWriteItem(Sample("fence-reading", 42.5, ts, ts))
 
     async with engine.connect() as conn_a, engine.connect() as conn_b:
         lease_a = await WorkerOwnership.acquire(conn_a, SYSTEM_INGRESS_LOCK)
@@ -408,17 +398,7 @@ async def test_live_timescaledb_ownership_fencing_and_idempotent_dedup(
         stale_writer = TelemetryWriter(sessions, batch_size=1, batch_timeout=0.05)
         stale_writer.ownership = lease_a
         ts2 = datetime(2026, 6, 1, 12, 0, 5, tzinfo=UTC)
-        stale_item = CollectionWriteItem(
-            telemetry=TelemetryRecord(
-                reading_id="fence-reading", timestamp=ts2, value=99.0, created=ts2
-            ),
-            state=CollectionStateUpdate(
-                reading_id="fence-reading",
-                value=99.0,
-                received_at=ts2,
-                is_snapshot=False,
-            ),
-        )
+        stale_item = CollectionWriteItem(Sample("fence-reading", 99.0, ts2, ts2))
         await stale_writer.start()
         try:
             await stale_writer.write_item(stale_item)

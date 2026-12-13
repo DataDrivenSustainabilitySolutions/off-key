@@ -14,7 +14,6 @@ from off_key_domain.errors import (
     ValidationError,
 )
 from off_key_domain.services.data.alarms import AlarmService
-from sqlalchemy.exc import IntegrityError
 
 
 def test_an_alarm_carries_its_own_public_id():
@@ -154,16 +153,10 @@ async def test_create_alarm_refuses_unknown_or_unrelated_readings(reading_ids, e
 
 
 @pytest.mark.asyncio
-async def test_create_alarm_maps_integrity_error_to_conflict():
+async def test_create_alarm_of_an_already_stored_alarm_is_a_conflict():
     session = AsyncMock()
     repository = MagicMock()
-    repository.add = AsyncMock(
-        side_effect=IntegrityError(
-            statement="INSERT INTO anomalies ...",
-            params={},
-            orig=Exception("duplicate key value violates unique constraint"),
-        )
-    )
+    repository.add = AsyncMock(return_value=False)
 
     service = AlarmService(session, repository)
 

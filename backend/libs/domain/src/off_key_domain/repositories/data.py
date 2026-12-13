@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Literal
 
+from off_key_core.db.alarm_notifications import record_alarms
 from off_key_core.db.models import (
     Anomaly,
     MemberFavorite,
@@ -411,9 +412,17 @@ class AnomalyRepository:
         result = await self._session.execute(query)
         return result.scalar_one()
 
-    async def add(self, anomaly: Anomaly) -> None:
-        self._session.add(anomaly)
-        await self._session.flush()
+    async def add(self, anomaly: Anomaly) -> bool:
+        """Store an alarm and queue it for the alert recipients.
+
+        False when an alarm of the same time and readings is already stored.
+        """
+        row = {
+            column.name: getattr(anomaly, column.name)
+            for column in Anomaly.__table__.columns
+            if column.name != "readings_key"
+        }
+        return bool(await record_alarms(self._session, [row]))
 
     async def get(self, alarm_id: str) -> Anomaly | None:
         return await self._session.scalar(

@@ -30,6 +30,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `anomalies` | `(alarm_id, timestamp)` | Alarms, each with its own id and the catalogue readings it is about |
 | `monitoring_evidence` | `(service_id, timestamp, sequence_number)` | Per-inference strategy evidence used by charts and alarms |
 | `monitoring_evidence_clock` | `id = 1` | Durable watermark serializing evidence creation times, and alarm changes on evidence, through commit, so forward cursors cannot skip late commits |
+| `alarm_notifications` | `alarm_id` | Alarms the alert recipients have not been emailed about yet, written with each alarm |
 | `alarm_deletions` | `id` | Short-lived exact event selections and committed counts for confirmed, retryable bulk deletion |
 | `remembered_sessions` | `token_hash` | Rotating remember-me refresh tokens grouped by session family |
 | `revoked_access_tokens` | `token_hash` | Hashed access tokens revoked at logout, retained until their expiry |
@@ -119,6 +120,12 @@ Use this page when mapping API behaviour to persisted entities and relationships
   readings_key)` is unique, where `readings_key` is a hash of `reading_ids` that fits the index however many readings an alarm names, so retrying one monitor's result remains idempotent. The API returns this ID for exact chart
   attribution; manually created events return `null`. Monitor IDs are retained
   after monitor deletion, alongside their evidence and alarms.
+- Every alarm, raised by a monitor or recorded by hand, is stored together with a
+  row in `alarm_notifications`, in one transaction; a retried result stores and
+  queues nothing twice. The control role sends what is queued to
+  `ANOMALY_ALERT_RECIPIENTS` in one email a minute and then removes it. A failed
+  email keeps the rows and is tried again after a minute, doubling up to an hour;
+  rows unsent after a day are dropped. The public demo drops them without email.
 
 ### Monitoring evidence
 

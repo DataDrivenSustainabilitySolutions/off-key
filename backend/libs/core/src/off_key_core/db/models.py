@@ -81,6 +81,7 @@ from .system import SystemCollectionConfiguration as SystemCollectionConfigurati
 from .system import SystemConfiguration as SystemConfiguration
 from .system import SystemRevision as SystemRevision
 from .table_contracts import (
+    alarm_notifications_table,
     anomalies_table,
     monitoring_evidence_table,
     radar_runtime_checkpoints_table,
@@ -330,6 +331,12 @@ class MemberFavorite(Base):
 
 class Anomaly(Base):
     __table__ = anomalies_table(Base.metadata)
+
+
+class AlarmNotification(Base):
+    """An alarm waiting to be emailed to the alert recipients."""
+
+    __table__ = alarm_notifications_table(Base.metadata)
 
 
 event.listen(

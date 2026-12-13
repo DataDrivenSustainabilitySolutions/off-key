@@ -32,8 +32,9 @@ flowchart LR
 | **Agents** | Programs that sign in with a key, through the same API or its MCP server. They read data, test designs offline and propose or start monitors within the limits of their key. |
 | **Sources** | The systems being watched. aberration only reads from them: it subscribes to MQTT topics or polls HTTP paths with `GET`. It sends nothing back. |
 
-Alarms are shown in the app and through the API. aberration sends no
-notifications to other systems.
+Alarms are shown in the app and through the API, and emailed to the alert
+recipients (`ANOMALY_ALERT_RECIPIENTS`): one email a minute names the new alarms
+and links to each in Reporting. aberration sends no other notifications.
 
 ## Words used on this page
 

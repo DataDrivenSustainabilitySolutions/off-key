@@ -22,6 +22,7 @@ from off_key_domain.config.config import (
 from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.services.catalogue.broker_access import BrokerRouteAccess
 from off_key_domain.services.collection.collector import SystemCollector
+from off_key_domain.services.data.alarm_notifier import AlarmNotifier
 from off_key_domain.services.orchestration.radar import RadarOrchestrationService
 from off_key_domain.services.orchestration.radar_workloads import RadarWorkloadManager
 from off_key_domain.services.orchestration.reconciliation import (
@@ -116,9 +117,10 @@ async def _teardown_ephemeral_radar_workloads(phase: str) -> None:
 async def _control_lifespan(
     app: FastAPI, config: TacticConfig
 ) -> AsyncGenerator[None, None]:
-    """Run RADAR reconciliation and pipeline activation supervisor."""
+    """Run RADAR reconciliation, the activation supervisor and alarm email."""
     app.state.reconciliation_service = None
     app.state.pipeline_activation_supervisor = None
+    app.state.alarm_notifier = None
     started_control = False
     try:
         if config.radar_workload_lifecycle == RadarWorkloadLifecycle.EPHEMERAL:
@@ -145,10 +147,19 @@ async def _control_lifespan(
         supervisor = PipelineActivationSupervisor(RadarWorkloadManager())
         app.state.pipeline_activation_supervisor = supervisor
         await supervisor.start()
+
+        # The public demo replays alarms all day; nobody is emailed about them.
+        notifier = AlarmNotifier(enabled=not DemoSettings().DEMO_MODE)
+        app.state.alarm_notifier = notifier
+        await notifier.start()
         started_control = True
         yield
     finally:
-        for attribute in ("pipeline_activation_supervisor", "reconciliation_service"):
+        for attribute in (
+            "alarm_notifier",
+            "pipeline_activation_supervisor",
+            "reconciliation_service",
+        ):
             service = getattr(app.state, attribute, None)
             if service is not None:
                 try:

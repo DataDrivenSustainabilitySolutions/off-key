@@ -130,7 +130,15 @@ def _hand_over_schema(connection: Connection, database: str) -> int:
     # Tables first: chunks and identity sequences follow their table.
     for kind, name in objects:
         connection.exec_driver_sql(f"ALTER {kind} {name} OWNER TO {CORE_ROLE}")
-    return len(objects)
+    jobs = connection.execute(
+        text(
+            "UPDATE _timescaledb_config.bgw_job "
+            "SET owner = CAST(:core AS regrole) "
+            "WHERE id >= 1000 AND owner <> CAST(:core AS regrole)"
+        ),
+        {"core": CORE_ROLE},
+    ).rowcount
+    return len(objects) + jobs
 
 
 def provision_roles(

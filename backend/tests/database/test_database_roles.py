@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.roles import (
     CORE_ROLE,
@@ -90,7 +91,11 @@ def test_a_fresh_database_is_migrated_by_the_core_role(disposable_database):
         radar.dispose()
 
 
-def test_a_superuser_built_schema_is_handed_to_the_core_role(disposable_database):
+def test_a_superuser_built_schema_is_handed_to_the_core_role(
+    disposable_database, monkeypatch
+):
+    monkeypatch.setenv("TELEMETRY_STORAGE_CAP_GB", "5")
+    get_telemetry_settings.cache_clear()
     with disposable_database.begin() as connection:
         apply_migrations(connection)
 
@@ -114,8 +119,25 @@ def test_a_superuser_built_schema_is_handed_to_the_core_role(disposable_database
                 ),
                 {"core": CORE_ROLE},
             )
+            assert connection.scalars(
+                text(
+                    "SELECT DISTINCT owner FROM timescaledb_information.jobs "
+                    "WHERE job_id >= 1000"
+                )
+            ).all() == [CORE_ROLE]
+        monkeypatch.delenv("TELEMETRY_STORAGE_CAP_GB")
+        get_telemetry_settings.cache_clear()
+        with core.begin() as connection:
+            apply_migrations(connection)
+            assert not connection.scalar(
+                text(
+                    "SELECT count(*) FROM timescaledb_information.jobs "
+                    "WHERE proc_name = 'off_key_storage_cap'"
+                )
+            )
         _assert_radar_is_confined(core, radar)
     finally:
+        get_telemetry_settings.cache_clear()
         core.dispose()
         radar.dispose()
 

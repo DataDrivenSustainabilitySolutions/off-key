@@ -108,7 +108,8 @@ def test_radar_role_can_exercise_full_runtime_read_and_write_tables(
                 text(
                     "INSERT INTO services "
                     "(id, service_name, topics, operational_stage, operational_status) "
-                    "VALUES ('svc-role', 'svc-role', '[]'::json, 'operational', '{}'::jsonb)"
+                    "VALUES ('svc-role', 'svc-role', '[]'::json, "
+                    "'operational', '{}'::jsonb)"
                 )
             )
             connection.execute(

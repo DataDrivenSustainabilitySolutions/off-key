@@ -343,7 +343,8 @@ async def test_backlog_reader_replays_multi_day_history_without_skipping(log_dat
             seq = await session.scalar(
                 text(
                     "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
-                    " VALUES ('backlog-r', :timestamp, :timestamp, :value) RETURNING log_seq"
+                    " VALUES ('backlog-r', :timestamp, :timestamp, :value)"
+                    " RETURNING log_seq"
                 ),
                 {"timestamp": now - timedelta(days=day_age), "value": float(day_age)},
             )

@@ -36,7 +36,6 @@ services:
       app-network:
         aliases:
           - core
-          - api-gateway
     # Clients reach the API under /api, which the proxy strips; the root path
     # puts that prefix in the OpenAPI `servers` entry and keeps /api/docs working.
     command: ["/app/bin/python", "-m", "aberration_core",

@@ -228,7 +228,6 @@ services:
       app-network:
         aliases:
           - core
-          - api-gateway
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *bounded-logs

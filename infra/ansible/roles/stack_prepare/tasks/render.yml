@@ -241,8 +241,8 @@
 
 - name: Render MQTT security and collection controller overlay
   template:
-    src: "{{ stack_source_dir }}/docker-compose.mqtt-security.yml.j2"
-    dest: "{{ stack_dir }}/docker-compose.mqtt-security.yml"
+    src: "{{ stack_source_dir }}/docker-compose.secrets.yml.j2"
+    dest: "{{ stack_dir }}/docker-compose.secrets.yml"
     mode: "0640"
     owner: "{{ stack_file_owner }}"
     group: "{{ stack_file_group }}"

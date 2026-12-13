@@ -126,34 +126,9 @@ broker_route_seed_dir: "{{ playbook_dir }}/../stack/state/{{ offkey_env }}/tails
 # broker routes read their login from {{ stack_dir }}/ambibox-access.json on the
 # manager; keep that file while a rollback past broker routes stays possible.
 broker_route_legacy_exports_file: ambibox.exports
-# Stopped before the release starts, so the node identity never runs twice.
-stack_replaced_services: [tailscale-ambibox, mqtt-tailscale-bridge]
-# Releases before broker routes required the manager in the private hosts.yml
-# group ambibox_nfs; see "Rolling back past the broker route release" in
-# docs/operations/recovery.md.
-# Secrets and files of the replaced services, removed once they are gone.
-stack_retired_secret_keys:
-  - ambibox_mqtt_username
-  - ambibox_mqtt_password
-  - ambibox_api_key
-  - ambibox_api_secret
-  - ambibox_api_bootstrap
-  - ambibox_gost_password
-  - ambibox_gost_config
-  - emqx_ca_cert
-  - emqx_server_cert
-  - emqx_server_key
-  - emqx_auth_users
-  - mqtt_proxy_password
-stack_retired_files:
-  - docker-compose.ambibox.yml
-  - emqx-security.hocon
-  - docker-compose.landing.yml
-  - docker-compose.docs.yml
-  - landing.html
-  - landing.md
-  - landing-llms.txt
-  - landing-nginx.conf
+stack_replaced_services: []
+stack_retired_secret_keys: []
+stack_retired_files: []
 
 # ── Persistence ──────────────────────────────────────────────────────────────────────────
 # Which stateful paths are volume-backed. Flipping any of these is a data-visibility change,

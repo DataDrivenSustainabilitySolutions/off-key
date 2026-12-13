@@ -145,7 +145,6 @@ services:
       app-network:
         aliases:
           - core
-          - api-gateway
     restart: always
     healthcheck:
       <<: *backend-healthcheck

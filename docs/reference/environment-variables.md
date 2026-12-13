@@ -117,10 +117,27 @@ Every backend service reads these with the same rules and no code defaults; the
 defaults below come from `.env.example`. Monitors inherit them from the RADAR
 pool; `RADAR_DATABASE_URL`, when set, replaces them for RADAR.
 
+Each service logs in as its own role. The superuser in `.env`'s
+`POSTGRES_USER` and `POSTGRES_PASSWORD` belongs to the database container and to
+the `database-roles` job (`python -m off_key_core.db.roles apply`), which runs
+before core and creates the other two:
+
+- `aberration_core` owns the schema and applies migrations, but is not a
+  superuser, so it cannot run server programs or read server files.
+- `aberration_radar` (the RADAR pool, its monitors and the Dojo workers) reads
+  and writes rows only. It cannot change the schema, and cannot read member
+  logins, sessions, agent keys or source credentials.
+
+The Compose files hand each service its login; in production Ansible derives
+both passwords from the superuser password unless the vault sets
+`core_database_password` or `radar_database_password`.
+
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `POSTGRES_USER` | `postgres` | Database user |
+| `POSTGRES_USER` | `postgres` | Superuser in `.env`; each service gets its own role instead |
 | `POSTGRES_PASSWORD` | Not documented | Database credential |
+| `CORE_DATABASE_PASSWORD` | `local-development-core-password` | Password the `database-roles` job sets for `aberration_core` |
+| `RADAR_DATABASE_PASSWORD` | `local-development-radar-password` | Password the `database-roles` job sets for `aberration_radar` |
 | `POSTGRES_DB` | `off_key` | Database name |
 | `POSTGRES_HOST` | `timescaledb` | Host reachable from backend containers |
 | `POSTGRES_PORT` | `5432` | Database port, `1–65535` |

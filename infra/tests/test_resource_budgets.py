@@ -102,7 +102,7 @@ class ResourceBudgetTests(unittest.TestCase):
                     )
         self.assertGreaterEqual(checked, 15)
 
-    def test_appliance_compose_ships_four_budgeted_services_plus_opt_in_forecast(self):
+    def test_appliance_compose_ships_four_budgeted_services_plus_one_shot_jobs(self):
         base = [
             "docker",
             "compose",
@@ -115,8 +115,9 @@ class ResourceBudgetTests(unittest.TestCase):
         default_services = default_model["services"]
         self.assertEqual(
             set(default_services),
-            {"timescaledb", "core", "radar", "frontend"},
+            {"timescaledb", "database-roles", "core", "radar", "frontend"},
         )
+        self.assertEqual(default_services["database-roles"]["restart"], "no")
         for name, service in default_services.items():
             with self.subTest(service=name):
                 self.assertGreater(_service_memory_bytes(service, "limits"), 0)
@@ -143,7 +144,7 @@ class ResourceBudgetTests(unittest.TestCase):
         forecast_services = forecast_model["services"]
         self.assertEqual(
             set(forecast_services),
-            {"timescaledb", "core", "radar", "frontend", "forecast"},
+            {"timescaledb", "database-roles", "core", "radar", "frontend", "forecast"},
         )
         self.assertGreater(
             _service_memory_bytes(forecast_services["forecast"], "limits"), 0

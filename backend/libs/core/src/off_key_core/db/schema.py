@@ -13,6 +13,7 @@ from ..auth.permissions import BUILT_IN_ROLES
 from .evidence_clock import install_evidence_clock
 from .models import Base
 from .retention import reconcile_retention_policies
+from .roles import grant_service_access
 
 
 def validate_existing_schema(connection: Connection) -> None:
@@ -85,3 +86,4 @@ def bootstrap_schema(connection: Connection) -> None:
             {"id": role, "name": name},
         )
     reconcile_retention_policies(connection)
+    grant_service_access(connection)

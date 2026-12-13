@@ -32,7 +32,8 @@ For single-host self-hosting without a source build, use the standalone
 
 ```bash
 cp .env.appliance.example .env
-# Edit POSTGRES_PASSWORD, JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+# Edit POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD, RADAR_DATABASE_PASSWORD,
+# JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```
@@ -40,6 +41,7 @@ docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_
 Characteristics:
 
 - Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
+- A one-shot `database-roles` container runs first as the database superuser and creates the `aberration_core` and `aberration_radar` logins; core and radar never hold the superuser password (see [PostgreSQL and TimescaleDB](../reference/environment-variables.md#postgresql-and-timescaledb)).
 - Starts with `EMAIL_NOTIFICATIONS_ENABLED=false` by default so no SMTP server is required on first boot; set `EMAIL_NOTIFICATIONS_ENABLED=true` with valid SMTP and `ANOMALY_ALERT_RECIPIENTS` to enable alert and invitation emails.
 - Set `CREDENTIAL_ENCRYPTION_KEY` (32-byte hex or base64url secret) in `.env` to store encrypted MQTT/HTTP source credentials from the UI.
 - Both initial startup and `--role migrate` run the same ledger-tracked migration runner (`off_key_core.db.migrate`), so upgrading to a new release tag follows one repeatable sequence. Production starts core with `--schema verify` instead: the release job migrates behind its maintenance fence, and core refuses to start while a migration is pending.

@@ -31,7 +31,7 @@ LEGACY_APP_PREFIXES = (
 HEADERS_TEMPLATE = """/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /
   Vary: Accept
@@ -120,6 +120,10 @@ def build_landing(
     for asset in manifest:
         source = ASSETS_DIR / asset["file"]
         shutil.copy2(source, output / "assets" / asset["file"])
+    shutil.copytree(ASSETS_DIR / "fonts", output / "fonts")
+    shutil.copy2(
+        ROOT / "assets/brand/wordmark-white.svg", output / "wordmark-white.svg"
+    )
 
     (output / "_headers").write_text(HEADERS_TEMPLATE, encoding="utf-8")
     (output / "_redirects").write_text(

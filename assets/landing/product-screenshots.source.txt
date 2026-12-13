@@ -5,7 +5,7 @@ heading fix, served by Vite.
 Captured at a 1280 x 720 viewport with device scale factor 2 (2560 x 1440),
 dark theme. No UI markup, application styles or screenshot pixels were
 altered. Browser captures were converted to WebP (composer quality 92,
-evidence quality 88) to stay under the 150 KB embed limit.
+evidence quality 88) to stay under the 150 KB per-image budget.
 
 The backend was not running. The browser answered the frontend's API reads
 from local fixtures; the component catalogue and design validation came from
@@ -40,7 +40,14 @@ alarms near its peak; nothing else crosses the threshold.
 It is not a runtime benchmark or a claim about detection accuracy.
 The composer configuration and Reporting telemetry are separate examples.
 
-Counts come directly from pipeline_catalog(authoring_enabled=True),
+Current landing page counts verified 2026-12-12
+Catalogue ID: d3b676b3faff3dbdc924a1122ecaab30b9667440eb7e809325e491095a9db58a
+36 detection models, 36 signal transforms and 18 calibration methods.
+Recheck from the repository backend environment:
+PYTHONPATH=backend/libs/core/src python -c "from collections import Counter; from off_key_core.models.pipeline_catalog import pipeline_catalog; print(Counter(c.kind for c in pipeline_catalog(True).components))"
+
+At the time of the screenshots
+Counts came directly from pipeline_catalog(authoring_enabled=True),
 backend/libs/core/src/off_key_core/models/pipeline_catalog.py.
 Catalogue ID: dac168dbf5be242252f722f2dbf27cfedaecedb2d3ac8ec310675ced301e44a2
 36 detection components: 6 batch, 27 adaptive and 3 forecast-residual models.
@@ -51,9 +58,6 @@ batch and online scaling/projection. Different implementations count as
 different components, not necessarily different mathematical algorithms.
 16 calibration components, including fixed split and online calibration.
 These are catalogue choices, not throughput, usage or performance figures.
-
-Recheck counts from the repository backend environment:
-PYTHONPATH=backend/libs/core/src python -c "from collections import Counter; from off_key_core.models.pipeline_catalog import pipeline_catalog; print(Counter(c.kind for c in pipeline_catalog(True).components))"
 
 Component inventory at capture:
 

@@ -46,5 +46,17 @@
     "file": "hero-irrigation-span-v2.webp",
     "type": "image/webp",
     "sha256": "4e75a620fafd1771bdfc76eddb04d1ef9f8e438dc2ac1040aaa9999380bee7ad"
+  },
+  {
+    "name": "product_composer",
+    "file": "product-composer-v2.webp",
+    "type": "image/webp",
+    "sha256": "c57bd4fa1b2201f9af7c83081727a090bed61441e994f744161c2a1a9ce35abb"
+  },
+  {
+    "name": "product_evidence",
+    "file": "product-evidence-v3.webp",
+    "type": "image/webp",
+    "sha256": "1e8fc712421cd5870c3a65a0493112d967ee30d6dcaf49bf63ccbaa77704605c"
   }
 ]

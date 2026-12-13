@@ -75,8 +75,8 @@ async def pipeline_environment(disposable_database, monkeypatch):
         connection.execute(
             insert(MonitoringService).values(
                 id=SERVICE_ID,
-                container_name="radar-pipeline-integration",
-                mqtt_topic=[item.accepted_topic for item in execution.bindings],
+                service_name="radar-pipeline-integration",
+                topics=[item.accepted_topic for item in execution.bindings],
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="starting",

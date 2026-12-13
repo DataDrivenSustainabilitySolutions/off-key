@@ -19,8 +19,8 @@ pytestmark = pytest.mark.radar_integration
 
 def test_saved_launch_normalization_preserves_history_and_execution():
     launch = form_launch(
-        container_name="reviewed-migration",
-        mqtt_topics=["telemetry/entity/x"],
+        service_name="reviewed-migration",
+        topics=["telemetry/entity/x"],
         monitoring={
             "strategy": "adaptive_stream",
             "model_type": "aberrant_moving_zscore",

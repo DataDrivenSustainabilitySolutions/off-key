@@ -48,15 +48,7 @@ from .radar_workloads import RadarWorkloadManager
 
 
 class RadarOrchestrationService:
-    """
-    Service responsible for orchestrating RADAR
-    (MQTT Real-Time Anomaly Detector) containers.
-
-    This service handles:
-    - Creating RADAR containers with specific model and parameters
-    - Managing RADAR service lifecycle (start, stop, status)
-    - Parsing and applying environment variables from RADAR configuration
-    """
+    """Start, stop and report the monitors whose workloads the RADAR pool runs."""
 
     def __init__(
         self,
@@ -91,8 +83,8 @@ class RadarOrchestrationService:
             raise ValueError(
                 "Monitors start only from a pipeline activation or a release"
             )
-        mqtt_topics = config.mqtt_topics
-        container_name = config.container_name
+        topics = config.topics
+        service_name = config.service_name
         await lock_collection_configuration(self.session)
         await require_application_writes(
             self.session, deployment_revision=deployment_revision
@@ -100,15 +92,15 @@ class RadarOrchestrationService:
         activation = await self._activation_for_launch(
             config, activation_id, execution_service_id
         )
-        collection_fingerprint = await self._collection_fingerprint(mqtt_topics)
+        collection_fingerprint = await self._collection_fingerprint(topics)
         if (
             activation_id is not None
             and activation.collection_fingerprint != collection_fingerprint
         ):
             raise ValueError("Monitoring inputs changed since preflight")
         await self._assert_topics_available(
-            mqtt_topics=mqtt_topics,
-            container_name=container_name,
+            topics=topics,
+            service_name=service_name,
             activation_id=activation_id,
         )
         db_service_id = execution_service_id or str(uuid.uuid4())
@@ -122,7 +114,7 @@ class RadarOrchestrationService:
 
         # Check if service with this name already exists
         query = select(MonitoringService).where(
-            MonitoringService.container_name == container_name
+            MonitoringService.service_name == service_name
         )
         result = await self.session.execute(query)
         existing_service = result.scalars().first()
@@ -134,8 +126,8 @@ class RadarOrchestrationService:
                 )
             resolved_service = await self._resolve_existing_service_request(
                 existing_service=existing_service,
-                container_name=container_name,
-                mqtt_topics=mqtt_topics,
+                service_name=service_name,
+                topics=topics,
                 strategy=config.monitoring.strategy,
                 model_type=config.monitoring.model_type,
                 config_fingerprint=config_fingerprint,
@@ -149,16 +141,13 @@ class RadarOrchestrationService:
             await require_application_writes(
                 self.session, deployment_revision=deployment_revision
             )
-            if (
-                await self._collection_fingerprint(mqtt_topics)
-                != collection_fingerprint
-            ):
+            if await self._collection_fingerprint(topics) != collection_fingerprint:
                 raise ValueError(
                     "Monitoring inputs changed during workload inspection; retry start"
                 )
             await self._assert_topics_available(
-                mqtt_topics=mqtt_topics,
-                container_name=container_name,
+                topics=topics,
+                service_name=service_name,
                 activation_id=activation_id,
             )
 
@@ -166,9 +155,9 @@ class RadarOrchestrationService:
         # Even cancellation or a lost pool reply now leaves a recoverable owner.
         service_record = MonitoringService(
             id=db_service_id,
-            container_id=None,
-            container_name=container_name,
-            mqtt_topic=mqtt_topics,
+            workload_id=None,
+            service_name=service_name,
+            topics=topics,
             # The column has no time zone; every reader takes it as UTC.
             created_at=datetime.now(UTC).replace(tzinfo=None),
             desired_state="running",
@@ -218,8 +207,8 @@ class RadarOrchestrationService:
     async def _assert_topics_available(
         self,
         *,
-        mqtt_topics: list[str],
-        container_name: str,
+        topics: list[str],
+        service_name: str,
         activation_id: str | None = None,
     ) -> None:
         """Serialize claims and reject overlap with another active service."""
@@ -234,13 +223,13 @@ class RadarOrchestrationService:
             )
 
         active_services = await self._reconcile_active_topic_claims()
-        activations = await self._pipeline_claims(mqtt_topics, activation_id)
+        activations = await self._pipeline_claims(topics, activation_id)
         limit = get_tactic_settings().config.radar_max_active_monitors
         if (
             len(claim_owners(active_services, activations)) >= limit
             and activation_id is None
             and not any(
-                service.container_name == container_name for service in active_services
+                service.service_name == service_name for service in active_services
             )
         ):
             raise ValueError(
@@ -248,14 +237,14 @@ class RadarOrchestrationService:
                 "Stop a monitor or increase the operator capacity limit."
             )
         for active_service in active_services:
-            if active_service.container_name == container_name:
+            if active_service.service_name == service_name:
                 continue
-            overlap = first_overlap(mqtt_topics, active_service.mqtt_topic or [])
+            overlap = first_overlap(topics, active_service.topics or [])
             if overlap is not None:
                 requested_topic, active_topic = overlap
                 raise ValueError(
                     f"MQTT topic '{requested_topic}' overlaps active service "
-                    f"'{active_service.container_name}' topic "
+                    f"'{active_service.service_name}' topic "
                     f"'{active_topic}'. A sensor stream can belong to only "
                     "one monitoring service."
                 )
@@ -278,10 +267,10 @@ class RadarOrchestrationService:
 
     async def _resume_managed_service(self, service, config_fingerprint):
         if service.desired_state != "running" or service.stop_requested_at is not None:
-            raise ValueError(f"RADAR service '{service.container_name}' is stopping")
+            raise ValueError(f"RADAR service '{service.service_name}' is stopping")
         if service.config_fingerprint != config_fingerprint:
             raise ValueError(
-                f"RADAR service name '{service.container_name}' already belongs "
+                f"RADAR service name '{service.service_name}' already belongs "
                 "to a running service with a different RADAR configuration."
             )
         service_id = service.id
@@ -294,8 +283,8 @@ class RadarOrchestrationService:
         self,
         *,
         existing_service: MonitoringService,
-        container_name: str,
-        mqtt_topics: list[str],
+        service_name: str,
+        topics: list[str],
         strategy: str,
         model_type: str,
         config_fingerprint: str,
@@ -304,11 +293,11 @@ class RadarOrchestrationService:
         """Reuse a matching live workload or clear a stale row before recreation."""
         if existing_service.stop_requested_at is not None:
             raise ValueError(
-                f"RADAR service '{container_name}' is stopping after a "
+                f"RADAR service '{service_name}' is stopping after a "
                 "collection change. "
                 "Wait for it to stop before restarting."
             )
-        service_id, workload_id = existing_service.id, existing_service.container_id
+        service_id, workload_id = existing_service.id, existing_service.workload_id
         version = existing_service.lifecycle_version
         await self.session.commit()
         workload_status, labels = await self.workloads.get_status_and_labels(
@@ -323,7 +312,7 @@ class RadarOrchestrationService:
         )
         if (
             current is None
-            or current.container_id != workload_id
+            or current.workload_id != workload_id
             or current.lifecycle_version != version
             or current.stop_requested_at is not None
         ):
@@ -336,7 +325,7 @@ class RadarOrchestrationService:
             and workload_status not in TERMINAL_WORKLOAD_STATES
         ):
             raise ValueError(
-                f"RADAR service name '{container_name}' already exists, but "
+                f"RADAR service name '{service_name}' already exists, but "
                 "its workload is not confirmed stopped "
                 f"(workload status: {workload_status}). "
                 "Wait for the existing workload or stop it before retrying."
@@ -351,7 +340,7 @@ class RadarOrchestrationService:
                 "Deleted stale RADAR service row %s before recreating %s "
                 "(workload_status=%s)",
                 existing_service.id,
-                container_name,
+                service_name,
                 workload_status,
             )
             return None
@@ -360,42 +349,42 @@ class RadarOrchestrationService:
             # Reconciliation is still stopping this workload; adopting it would
             # report a monitor that is about to stop as started.
             raise ValueError(
-                f"RADAR service '{container_name}' is stopping. "
+                f"RADAR service '{service_name}' is stopping. "
                 "Wait for it to stop before restarting."
             )
         self._assert_existing_configuration(
             existing_service,
             labels,
-            container_name,
-            mqtt_topics,
+            service_name,
+            topics,
             config_fingerprint,
             strategy,
             model_type,
         )
-        logger.info("Reused existing RADAR service %s", container_name)
+        logger.info("Reused existing RADAR service %s", service_name)
         return existing_service
 
     @staticmethod
     def _assert_existing_configuration(
         existing_service,
         labels,
-        container_name,
-        mqtt_topics,
+        service_name,
+        topics,
         config_fingerprint,
         strategy,
         model_type,
     ):
-        existing_topics = normalize_telemetry_topic_filters(existing_service.mqtt_topic)
-        if existing_topics != mqtt_topics:
+        existing_topics = normalize_telemetry_topic_filters(existing_service.topics)
+        if existing_topics != topics:
             raise ValueError(
-                f"RADAR service name '{container_name}' already belongs to a "
-                "running service with different MQTT topics."
+                f"RADAR service name '{service_name}' already belongs to a "
+                "running service with different topics."
             )
 
         existing_fingerprint = labels.get("radar_config_fingerprint")
         if existing_fingerprint and existing_fingerprint != config_fingerprint:
             raise ValueError(
-                f"RADAR service name '{container_name}' already belongs to a "
+                f"RADAR service name '{service_name}' already belongs to a "
                 "running service with a different RADAR configuration."
             )
 
@@ -407,7 +396,7 @@ class RadarOrchestrationService:
             label_value = labels.get(label_key)
             if label_value and label_value.strip().lower() != expected_value:
                 raise ValueError(
-                    f"RADAR service name '{container_name}' already belongs to a "
+                    f"RADAR service name '{service_name}' already belongs to a "
                     f"running service with a different {label_key}."
                 )
 
@@ -439,7 +428,7 @@ class RadarOrchestrationService:
         if successfully_removed:
             service_id_result = await self.session.execute(
                 select(MonitoringService.id).where(
-                    MonitoringService.container_id.in_(successfully_removed)
+                    MonitoringService.workload_id.in_(successfully_removed)
                 )
             )
             service_ids = list(service_id_result.scalars().all())
@@ -464,7 +453,7 @@ class RadarOrchestrationService:
         try:
             if service.desired_state != "deleted" or service.stop_requested_at is None:
                 mark_deleting(service)
-            service_id, workload_id = service.id, service.container_id
+            service_id, workload_id = service.id, service.workload_id
             version = service.lifecycle_version
             await self.session.commit()
             removed_workload = await retire_workload(

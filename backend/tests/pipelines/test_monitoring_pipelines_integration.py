@@ -166,7 +166,7 @@ async def test_activation_binding_and_persisted_union_claims(pipeline_database):
         assert row.claim_topics == [topic]
         with pytest.raises(ValueError, match="pending pipeline activation"):
             await RadarOrchestrationService(session)._assert_topics_available(
-                mqtt_topics=[topic], container_name="legacy"
+                topics=[topic], service_name="legacy"
             )
         await session.rollback()
         with pytest.raises(ValueError, match="pending pipeline activations"):
@@ -220,8 +220,8 @@ async def test_run_history_and_layout_survive_service_and_checkpoint_removal(
         session.add(
             MonitoringService(
                 id=run.service_id,
-                container_name=run.launch_config["container_name"],
-                mqtt_topic=run.launch_config["mqtt_topics"],
+                service_name=run.launch_config["service_name"],
+                topics=run.launch_config["topics"],
                 launch_config=run.launch_config,
             )
         )
@@ -378,8 +378,8 @@ async def test_runtime_failure_cannot_be_overwritten_by_heartbeat_verification(
         session.add(
             MonitoringService(
                 id=row.service_id,
-                container_name=row.launch_config["container_name"],
-                mqtt_topic=row.launch_config["mqtt_topics"],
+                service_name=row.launch_config["service_name"],
+                topics=row.launch_config["topics"],
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="operational",
@@ -497,7 +497,7 @@ async def test_setup_form_starts_a_pipeline_while_the_workbench_is_off(
         launch = run.launch_config
         assert launch["display_name"] == "radar-device"
         assert launch["performance_config"]["hold_intervals"] == 4
-        assert launch["container_name"] == f"pipeline-{activation.service_id}"
+        assert launch["service_name"] == f"pipeline-{activation.service_id}"
         execution = PipelineExecutionConfig.model_validate(run.execution)
         assert {item.reading_id for item in execution.bindings} == {
             "current",

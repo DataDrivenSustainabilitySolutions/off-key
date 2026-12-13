@@ -122,7 +122,7 @@ async def test_blocked_evidence_commit_keeps_reporting_health_on_second_connecti
         apply_migrations(connection)
         connection.execute(
             insert(MonitoringService).values(
-                id="activity-writer", container_name="activity-writer", mqtt_topic=[]
+                id="activity-writer", service_name="activity-writer", topics=[]
             )
         )
     engine = create_async_engine(

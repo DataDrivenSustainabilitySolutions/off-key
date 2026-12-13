@@ -25,7 +25,7 @@ def test_designs_and_monitors_are_removed_and_the_catalogue_kept(
         )
         connection.execute(
             text(
-                "CREATE TABLE IF NOT EXISTS mqtt_topics ("
+                "CREATE TABLE IF NOT EXISTS topics ("
                 "topic text PRIMARY KEY, "
                 "service_id varchar(100) NOT NULL "
                 "REFERENCES services(id) ON DELETE CASCADE)"
@@ -47,7 +47,7 @@ def test_designs_and_monitors_are_removed_and_the_catalogue_kept(
                     catalog_id="c",
                 ),
                 MonitoringService(
-                    id="monitor", container_name="m", mqtt_topic=[], launch_config={}
+                    id="monitor", service_name="m", topics=[], launch_config={}
                 ),
             ]
         )

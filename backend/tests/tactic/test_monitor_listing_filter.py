@@ -33,8 +33,8 @@ def queries(tmp_path):
         session.add_all(
             MonitoringService(
                 id=name,
-                container_name=f"monitor-{name}",
-                mqtt_topic=[f"telemetry/{name}"],
+                service_name=f"monitor-{name}",
+                topics=[f"telemetry/{name}"],
                 **values,
             )
             for name, values in LIFECYCLES.items()

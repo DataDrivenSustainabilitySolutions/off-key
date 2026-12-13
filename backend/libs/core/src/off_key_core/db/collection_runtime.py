@@ -48,7 +48,7 @@ def collection_runtime_from_row(
 
 
 async def monitoring_collection_fingerprint(session, topics: list[str]) -> str:
-    """Validate selected aligned inputs without touching Docker or ML runtimes."""
+    """Validate selected aligned inputs without touching the pool or ML runtimes."""
     collection = await read_collection_runtime(session)
     streams = {
         stream.accepted_topic: stream

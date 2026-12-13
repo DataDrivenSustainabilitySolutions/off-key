@@ -690,11 +690,11 @@ class _MonitorLaunch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    container_name: str = Field(min_length=1)
+    service_name: str = Field(min_length=1)
     display_name: str | None = Field(
         default=None, min_length=1, max_length=120, strict=True
     )
-    mqtt_topics: list[str]
+    topics: list[str]
     monitoring: MonitoringConfig = Field(default_factory=StaticBaselineConfig)
     performance_config: PerformanceConfig = Field(default_factory=PerformanceConfig)
 
@@ -703,7 +703,7 @@ class _MonitorLaunch(BaseModel):
     def validate_display_name(cls, value: str | None) -> str | None:
         return validate_service_name(value) if value is not None else None
 
-    @field_validator("mqtt_topics")
+    @field_validator("topics")
     @classmethod
     def validate_topics(cls, value: list[str]) -> list[str]:
         return normalize_static_monitoring_topics(value)
@@ -715,7 +715,7 @@ class _MonitorLaunch(BaseModel):
 
     def sensor_keys(self) -> list[str]:
         return derive_monitoring_sensor_keys(
-            self.mqtt_topics,
+            self.topics,
             sensor_key_strategy=self.performance_config.sensor_key_strategy,
         )
 
@@ -770,9 +770,9 @@ class MonitorSetup(BaseModel):
     def form(self, topics: list[str]) -> FormMonitorConfig:
         """The form configuration of these readings' recorded topics."""
         return FormMonitorConfig(
-            container_name=self.display_name,
+            service_name=self.display_name,
             display_name=self.display_name,
-            mqtt_topics=topics,
+            topics=topics,
             monitoring=self.monitoring,
             performance_config=PerformanceConfig(
                 **self.performance_config.model_dump()
@@ -809,9 +809,9 @@ class RadarStartConfig(_MonitorLaunch):
             )
         self.monitoring = derived
         bindings = self.pipeline.bindings
-        if set(self.mqtt_topics) != {binding.accepted_topic for binding in bindings}:
+        if set(self.topics) != {binding.accepted_topic for binding in bindings}:
             raise ValueError("Pipeline bindings must exactly match subscription topics")
-        keys_by_topic = dict(zip(self.mqtt_topics, self.sensor_keys(), strict=True))
+        keys_by_topic = dict(zip(self.topics, self.sensor_keys(), strict=True))
         if any(
             binding.input_key != keys_by_topic[binding.accepted_topic]
             for binding in bindings

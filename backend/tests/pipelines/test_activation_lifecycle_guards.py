@@ -150,9 +150,9 @@ async def test_cancelling_hands_an_unconfirmed_delete_to_reconciliation(
         session.add(
             MonitoringService(
                 id=activation.service_id,
-                container_id="workload",
-                container_name="cancel-handoff",
-                mqtt_topic=["fixture/current"],
+                workload_id="workload",
+                service_name="cancel-handoff",
+                topics=["fixture/current"],
                 desired_state="running",
                 config_fingerprint="fingerprint",
             )
@@ -236,8 +236,8 @@ async def test_lifecycle_columns_reject_unknown_states(
             session.add(
                 MonitoringService(
                     id=activation.service_id,
-                    container_name="checked",
-                    mqtt_topic=[],
+                    service_name="checked",
+                    topics=[],
                     desired_state="running",
                 )
             )

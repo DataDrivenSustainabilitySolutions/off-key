@@ -49,21 +49,21 @@ def test_unknown_missing_and_malformed_topics_watch_nothing():
 def test_every_monitor_summary_lists_its_readings():
     service = MonitoringService(
         id="m1",
-        container_name="workload",
-        mqtt_topic=["telemetry/line/temperature", "telemetry/line/pressure"],
+        service_name="workload",
+        topics=["telemetry/line/temperature", "telemetry/line/pressure"],
     )
     summary = service_summary(service, CATALOGUE)
     assert summary["stream_ids"] == ["line-pressure", "line-temperature"]
     # The recorded topics name internal identities and stay inside.
-    assert "mqtt_topics" not in summary
+    assert "topics" not in summary
     assert summary["shadow"] is False
 
 
 def test_a_monitor_summary_says_when_the_monitor_runs_in_shadow():
     service = MonitoringService(
         id="m1",
-        container_name="workload",
-        mqtt_topic=["telemetry/line/temperature"],
+        service_name="workload",
+        topics=["telemetry/line/temperature"],
         launch_config={"shadow": True},
     )
     assert service_summary(service, CATALOGUE)["shadow"] is True
@@ -72,8 +72,8 @@ def test_a_monitor_summary_says_when_the_monitor_runs_in_shadow():
 def test_monitor_activity_names_its_inputs_by_reading():
     service = MonitoringService(
         id="m1",
-        container_name="workload",
-        mqtt_topic=["telemetry/line/temperature", "telemetry/line/pressure"],
+        service_name="workload",
+        topics=["telemetry/line/temperature", "telemetry/line/pressure"],
         operational_stage="degraded",
         operational_status={
             "stage": "degraded",

@@ -1137,7 +1137,7 @@ async def test_a_design_is_read_from_where_it_is(gateway, key, stores):
         "display_name": "Pump vibration",
         "stream_ids": ["r-power"],
         "status": True,
-        "container_name": "radar-service-1",
+        "service_name": "radar-service-1",
     }
     reading = {
         "slot_id": "value",

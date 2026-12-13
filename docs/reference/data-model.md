@@ -159,7 +159,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 - `services.desired_state` records whether the controller wants a worker running,
   stopped, or deleted. `lifecycle_version` fences delayed workload starts.
 - The row and sensor claim commit before the `radar_workloads` row is written.
-  `container_id` holds that row's id and is empty while a start is pending;
+  `workload_id` holds that row's id and is empty while a start is pending;
   `launch_config`, `config_fingerprint` and `collection_fingerprint` identify its
   validated inputs.
 - Reconciliation matches workload rows by service, configuration and lifecycle

@@ -264,8 +264,8 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         connection.execute(
             insert(MonitoringService).values(
                 id=service_id,
-                container_name="radar-" + service_id,
-                mqtt_topic=topics,
+                service_name="radar-" + service_id,
+                topics=topics,
                 desired_state="running",
                 lifecycle_version=1,
             )

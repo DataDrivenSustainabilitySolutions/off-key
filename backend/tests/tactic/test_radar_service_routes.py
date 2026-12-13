@@ -39,7 +39,7 @@ DETAIL = {
     "display_name": "Pump",
     "stream_ids": ["r1"],
     "status": True,
-    "container_name": "radar-s1",
+    "service_name": "radar-s1",
 }
 
 

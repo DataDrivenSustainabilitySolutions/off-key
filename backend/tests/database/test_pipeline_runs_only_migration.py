@@ -22,7 +22,7 @@ def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
     with disposable_database.begin() as connection:
         connection.execute(
             text(
-                "CREATE TABLE IF NOT EXISTS mqtt_topics ("
+                "CREATE TABLE IF NOT EXISTS topics ("
                 "topic text PRIMARY KEY, "
                 "service_id varchar(100) NOT NULL "
                 "REFERENCES services(id) ON DELETE CASCADE)"
@@ -49,7 +49,7 @@ def test_monitors_without_a_pipeline_run_are_removed(disposable_database):
                 ),
                 *(
                     MonitoringService(
-                        id=name, container_name=name, mqtt_topic=[], launch_config={}
+                        id=name, service_name=name, topics=[], launch_config={}
                     )
                     for name in ("pipeline", "form", "bare")
                 ),

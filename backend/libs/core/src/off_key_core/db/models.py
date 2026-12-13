@@ -235,11 +235,10 @@ class MonitoringService(Base):
     __tablename__ = "services"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    container_id: Mapped[str | None] = mapped_column(
-        Text, unique=True, nullable=True
-    )  # (for FastAPI + Docker SDK)
-    container_name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
-    mqtt_topic: Mapped[Any] = mapped_column(JSON, nullable=False)
+    # The monitor's radar_workloads row; empty while its start is pending.
+    workload_id: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
+    service_name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    topics: Mapped[Any] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=func.now())
     operational_stage: Mapped[str] = mapped_column(
         Text, nullable=False, default="stopped"
@@ -254,7 +253,7 @@ class MonitoringService(Base):
         DateTime(timezone=True), nullable=True
     )
     launch_config: Mapped[Any | None] = mapped_column(JSON, nullable=True)
-    # Desired workload state outlives a controller request or Docker API timeout.
+    # Desired workload state outlives a controller request.
     desired_state: Mapped[str] = mapped_column(
         Text, nullable=False, default="running", server_default="running"
     )

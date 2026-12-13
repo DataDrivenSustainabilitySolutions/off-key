@@ -181,7 +181,7 @@ async def _stored_silences(member_database, *, shadow):
             await connection.run_sync(table.create)
         await connection.execute(
             insert(MonitoringService).values(
-                id="monitor", container_name="monitor", mqtt_topic=[]
+                id="monitor", service_name="monitor", topics=[]
             )
         )
     config = form_radar_config(None, ["telemetry/pump/a"], RadarConfig, shadow=shadow)

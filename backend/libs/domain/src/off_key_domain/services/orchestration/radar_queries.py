@@ -89,8 +89,8 @@ def service_summary(
     operational_status.pop("pipeline_state", None)
     summary = {
         "id": service.id,
-        "container_id": service.container_id,
-        "container_name": service.container_name,
+        "workload_id": service.workload_id,
+        "service_name": service.service_name,
         "display_name": configuration.get("display_name"),
         "monitoring_strategy": (
             labels.get("monitoring_strategy") if labels else monitoring.get("strategy")
@@ -99,7 +99,7 @@ def service_summary(
             labels.get("radar_model_type") if labels else monitoring.get("model_type")
         ),
         # Catalogue readings the monitor watches; its topics stay inside.
-        "stream_ids": catalogue.watched_by(service.mqtt_topic),
+        "stream_ids": catalogue.watched_by(service.topics),
         "status": service.active,
         "operational_status": operational_status,
         "shadow": _shadow(configuration),
@@ -149,7 +149,7 @@ class RadarServiceQueries:
 
         # One read answers the whole listing.
         probes = await self.workloads.statuses_and_labels(
-            [item.container_id for item in services]
+            [item.workload_id for item in services]
         )
         return [
             service_summary(
@@ -167,7 +167,7 @@ class RadarServiceQueries:
 
         # The pool's report of the workload
         workload_status, labels = await self.workloads.get_status_and_labels(
-            service.container_id
+            service.workload_id
         )
 
         configuration = getattr(service, "launch_config", None) or {}
@@ -176,14 +176,14 @@ class RadarServiceQueries:
 
         return {
             "id": service.id,
-            "container_id": service.container_id,
-            "container_name": service.container_name,
+            "workload_id": service.workload_id,
+            "service_name": service.service_name,
             "display_name": configuration.get("display_name"),
             "configuration": {
                 "monitoring": monitoring,
                 "performance_config": configuration.get("performance_config") or {},
             },
-            "stream_ids": catalogue.watched_by(service.mqtt_topic),
+            "stream_ids": catalogue.watched_by(service.topics),
             "status": service.active,
             "workload_status": workload_status,
             "operational_status": _public_status(

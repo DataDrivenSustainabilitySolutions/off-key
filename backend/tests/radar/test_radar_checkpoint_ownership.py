@@ -46,8 +46,8 @@ async def store(disposable_database, monkeypatch):
         connection.execute(
             insert(MonitoringService).values(
                 id="overlap-monitor",
-                container_name="overlap-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="overlap-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
     clear_radar_runtime_settings_cache()

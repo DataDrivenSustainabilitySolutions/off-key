@@ -352,7 +352,7 @@ async def test_listing_reads_every_monitor_in_one_query(pool_database):
     assert await manager.list_managed_ids() == {first.id}
     assert await manager.statuses_and_labels([first.id, None, "missing"]) == [
         ("pending", {"radar_service_id": "radar-a"}),
-        ("no_container_id", {}),
+        ("no_workload_id", {}),
         ("not_found", {}),
     ]
     async with sessions() as session:

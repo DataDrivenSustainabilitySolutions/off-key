@@ -51,8 +51,8 @@ async def test_replacement_replays_the_log_after_its_checkpoint_exactly_once(
         await session.execute(
             insert(MonitoringService).values(
                 id="replay-monitor",
-                container_name="replay-monitor",
-                mqtt_topic=topics,
+                service_name="replay-monitor",
+                topics=topics,
                 desired_state="running",
                 lifecycle_version=1,
             )
@@ -194,8 +194,8 @@ async def test_managed_restore_requires_history_after_first_observation(
         connection.execute(
             insert(MonitoringService).values(
                 id="history-monitor",
-                container_name="history-monitor",
-                mqtt_topic=config.subscription_topics,
+                service_name="history-monitor",
+                topics=config.subscription_topics,
             )
         )
     monkeypatch.setenv("ENVIRONMENT", "development")

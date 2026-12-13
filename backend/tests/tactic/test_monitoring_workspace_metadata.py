@@ -22,8 +22,8 @@ from tests.support.orchestration import scalars_result
 
 def configuration():
     return FormMonitorConfig(
-        container_name="stable-workload",
-        mqtt_topics=["telemetry/room-input/temperature"],
+        service_name="stable-workload",
+        topics=["telemetry/room-input/temperature"],
         display_name="Climate",
         monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
     ).model_dump(mode="json")
@@ -32,10 +32,10 @@ def configuration():
 def row(config=None):
     return SimpleNamespace(
         id="monitor",
-        container_id="workload",
-        container_name="stable-workload",
+        workload_id="workload",
+        service_name="stable-workload",
         launch_config=config,
-        mqtt_topic=["telemetry/room-input/temperature"],
+        topics=["telemetry/room-input/temperature"],
         active=True,
         created_at=None,
     )
@@ -68,8 +68,8 @@ def test_service_names_are_strict_at_both_boundaries(value):
         RadarServiceLabel(display_name=value)
     with pytest.raises(ValidationError):
         FormMonitorConfig(
-            container_name="stable",
-            mqtt_topics=["telemetry/room-input/value"],
+            service_name="stable",
+            topics=["telemetry/room-input/value"],
             display_name=value,
         )
 
@@ -118,12 +118,12 @@ async def test_rename_preserves_launch_settings_and_identity_and_locks_the_row(c
         **(config or {}),
         "display_name": "New climate name",
     }
-    assert (record.id, record.container_id, record.container_name) == (
+    assert (record.id, record.workload_id, record.service_name) == (
         "monitor",
         "workload",
         "stable-workload",
     )
-    assert record.mqtt_topic == ["telemetry/room-input/temperature"]
+    assert record.topics == ["telemetry/room-input/temperature"]
     assert "FOR UPDATE" in str(service.session.execute.await_args.args[0])
     radar.lock_collection_configuration.assert_awaited_once_with(service.session)
     service.session.commit.assert_awaited_once()

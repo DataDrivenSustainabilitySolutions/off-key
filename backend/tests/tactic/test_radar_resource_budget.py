@@ -99,13 +99,13 @@ async def test_concurrent_monitor_admissions_share_real_database_capacity_lock(
             orchestration = RadarOrchestrationService.__new__(RadarOrchestrationService)
             orchestration.session = session
             await orchestration._assert_topics_available(
-                mqtt_topics=[f"telemetry/entity/{name}"], container_name=name
+                topics=[f"telemetry/entity/{name}"], service_name=name
             )
             session.add(
                 MonitoringService(
                     id=name,
-                    container_name=name,
-                    mqtt_topic=[f"telemetry/entity/{name}"],
+                    service_name=name,
+                    topics=[f"telemetry/entity/{name}"],
                     desired_state="running",
                     operational_stage="starting",
                 )
@@ -123,12 +123,12 @@ async def test_concurrent_monitor_admissions_share_real_database_capacity_lock(
         async with sessions() as session:
             rows = (await session.scalars(select(MonitoringService))).all()
             assert len(rows) == 1
-            assert rows[0].container_id is None  # Pending intent consumes capacity.
+            assert rows[0].workload_id is None  # Pending intent consumes capacity.
             orchestration = RadarOrchestrationService.__new__(RadarOrchestrationService)
             orchestration.session = session
             # Retrying the accepted request does not allocate another worker.
             await orchestration._assert_topics_available(
-                mqtt_topics=rows[0].mqtt_topic, container_name=rows[0].container_name
+                topics=rows[0].topics, service_name=rows[0].service_name
             )
             await session.rollback()
     finally:

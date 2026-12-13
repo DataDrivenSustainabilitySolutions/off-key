@@ -20,7 +20,7 @@ def form_pipeline(
     run_id="run",
 ) -> PipelineExecutionConfig:
     """The bound execution TACTIC would start for this form configuration."""
-    form = {"container_name": "form-monitor", "mqtt_topics": list(topics)}
+    form = {"service_name": "form-monitor", "topics": list(topics)}
     if monitoring is not None:
         form["monitoring"] = (
             monitoring.model_dump(mode="json")
@@ -81,7 +81,7 @@ def form_launch(*, runtime_image=None, **fields) -> RadarStartConfig:
         runtime_image=runtime_image,
         pipeline=form_pipeline(
             form.monitoring,
-            form.mqtt_topics,
+            form.topics,
             performance_config=form.performance_config,
         ),
     )

@@ -72,6 +72,9 @@ APPLIED_CHECKSUMS = {
     "021_wave_b2_event_time_and_discrete_streams.sql": (
         "940da49daf85d8b8f53d476bf6f3f2fce42a83593261aa70c5af6a0fd5b7b488"
     ),
+    "022_monitor_names.sql": (
+        "78a65daedd8d49fb7f15b79dcfa9f3a49e5413d681d77a7879244218331f59c2"
+    ),
 }
 
 

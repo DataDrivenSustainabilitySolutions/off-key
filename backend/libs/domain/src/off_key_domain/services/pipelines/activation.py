@@ -239,9 +239,9 @@ class PipelineActivations:
             fingerprint=execution_fingerprint(definition, bindings),
         )
         config = RadarStartConfig(
-            container_name=f"pipeline-{service_id}",
+            service_name=f"pipeline-{service_id}",
             display_name=request.display_name,
-            mqtt_topics=topics,
+            topics=topics,
             monitoring=derive_monitoring_config(definition),
             performance_config=performance,
             pipeline=execution,
@@ -523,9 +523,7 @@ class PipelineActivations:
             for item in pending
         ):
             raise ConflictError("Another activation already replaces this service")
-        claims = sorted(
-            set(topics) | set(predecessor.mqtt_topic if predecessor else [])
-        )
+        claims = sorted(set(topics) | set(predecessor.topics if predecessor else []))
         starting = next(
             (item for item in pending if first_overlap(claims, item.claim_topics)),
             None,
@@ -549,7 +547,7 @@ class PipelineActivations:
                 item
                 for item in active
                 if item.id != request.replace_service_id
-                and first_overlap(claims, item.mqtt_topic or [])
+                and first_overlap(claims, item.topics or [])
             ),
             None,
         )
@@ -729,7 +727,7 @@ class PipelineActivations:
         row = await self._owned_row(row.id, token, "validated")
         config = RadarStartConfig.model_validate(row.launch_config)
         fingerprint = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics
+            self.session, config.topics
         )
         if fingerprint != row.collection_fingerprint:
             raise PreflightRejected("Inputs changed after runtime preflight")
@@ -760,9 +758,7 @@ class PipelineActivations:
         config = RadarStartConfig.model_validate(row.launch_config)
         report = await validator.run(row.id, config.pipeline, row.image_digest)
         row = await self._owned_row(row.id, token, "preflighting")
-        expected = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics
-        )
+        expected = await monitoring_collection_fingerprint(self.session, config.topics)
         if (
             expected != row.collection_fingerprint
             or report["catalog_id"] != pipeline_catalog_id()

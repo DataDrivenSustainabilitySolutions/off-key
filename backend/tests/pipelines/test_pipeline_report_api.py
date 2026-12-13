@@ -67,8 +67,8 @@ async def test_http_reports_are_bounded_and_member_can_inspect_selected_run(
         revision = await library.publish(design.id, PipelinePublish(expected_version=1))
         execution = bound_execution(revision)
         config = RadarStartConfig(
-            container_name="historical-maximum",
-            mqtt_topics=[binding.accepted_topic for binding in execution.bindings],
+            service_name="historical-maximum",
+            topics=[binding.accepted_topic for binding in execution.bindings],
             pipeline=execution,
         )
         service_id = str(uuid4())

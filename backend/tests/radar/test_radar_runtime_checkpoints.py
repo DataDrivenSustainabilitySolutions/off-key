@@ -234,8 +234,8 @@ async def test_real_detector_restores_in_replacement_process(
         connection.execute(
             insert(MonitoringService).values(
                 id="monitor",
-                container_name="radar-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="radar-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
     engine = create_async_engine(
@@ -326,8 +326,8 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
         connection.execute(
             insert(MonitoringService).values(
                 id="monitor",
-                container_name="radar-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="radar-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
     from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache

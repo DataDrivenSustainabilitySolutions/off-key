@@ -45,8 +45,8 @@ async def signed_graph_writer(pipeline_database, monkeypatch):
         session.add(
             MonitoringService(
                 id=activation.service_id,
-                container_name=run.launch_config["container_name"],
-                mqtt_topic=run.launch_config["mqtt_topics"],
+                service_name=run.launch_config["service_name"],
+                topics=run.launch_config["topics"],
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="operational",

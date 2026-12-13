@@ -105,7 +105,7 @@ def execution_fingerprint(
 
 def form_inputs(config: FormMonitorConfig) -> list[tuple[str, str]]:
     """Sensor keys with their topics, in the sorted order form detectors use."""
-    topics = normalize_static_monitoring_topics(config.mqtt_topics)
+    topics = normalize_static_monitoring_topics(config.topics)
     keys = derive_monitoring_sensor_keys(
         topics, sensor_key_strategy=config.performance_config.sensor_key_strategy
     )

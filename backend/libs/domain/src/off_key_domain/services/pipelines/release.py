@@ -92,7 +92,7 @@ async def _prepare_graph_run(session, monitor, config, workloads):
     image = await PipelinePreflight(workloads).resolve_image()
     config = config.model_copy(
         update={
-            "container_name": f"pipeline-{service_id}",
+            "service_name": f"pipeline-{service_id}",
             "pipeline": execution,
             "runtime_image": image,
         }

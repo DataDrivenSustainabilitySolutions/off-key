@@ -88,7 +88,7 @@ async def test_starting_a_monitor_hands_on_its_performance_config():
     }
     # The form TACTIC derives keeps the display name and full feature names.
     form = setup.form(["telemetry/charger-1/sine", "telemetry/charger-1/cosine"])
-    assert form.container_name == form.display_name == "radar-charger-1"
+    assert form.service_name == form.display_name == "radar-charger-1"
     assert form.performance_config.sensor_key_strategy == "full_hierarchy"
     assert form.performance_config.hold_intervals == 4.0
 
@@ -99,7 +99,7 @@ async def test_starting_a_monitor_hands_on_its_performance_config():
         {"reading_ids": []},
         {"reading_ids": ["L1", "L1"]},
         {"reading_ids": ["L 1"]},
-        {"mqtt_topics": ["telemetry/c1/L1"]},
+        {"topics": ["telemetry/c1/L1"]},
         {"performance_config": {"sensor_key_strategy": "leaf"}},
         {"strategy": "adaptive_stream"},
     ],
@@ -206,8 +206,8 @@ def test_tactic_builds_static_launch(monkeypatch):
     launch = _launch(
         "svc-static",
         form_launch(
-            container_name="radar",
-            mqtt_topics=[
+            service_name="radar",
+            topics=[
                 "telemetry/c1/L1",
                 "telemetry/c1/L2",
                 "telemetry/c1/L3",
@@ -268,7 +268,7 @@ def test_tactic_builds_static_launch(monkeypatch):
 def test_a_monitor_launch_carries_no_broker_settings(monkeypatch):
     _validator(monkeypatch)
     settings = TacticSettings()
-    config = form_launch(container_name="radar", mqtt_topics=["telemetry/c1/L1"])
+    config = form_launch(service_name="radar", topics=["telemetry/c1/L1"])
     module = "off_key_domain.services.orchestration.radar_launch"
     with patch(f"{module}.get_tactic_settings", return_value=settings):
         launch = _launch("svc", config)
@@ -285,8 +285,8 @@ def test_tactic_builds_adaptive_launch(monkeypatch):
     launch = _launch(
         "svc-dynamic",
         form_launch(
-            container_name="radar",
-            mqtt_topics=["telemetry/charger-1/L1"],
+            service_name="radar",
+            topics=["telemetry/charger-1/L1"],
             performance_config={},
             monitoring={
                 "strategy": "adaptive_stream",
@@ -314,8 +314,8 @@ def test_tactic_resolves_minimal_adaptive_request(monkeypatch):
     _launch(
         "svc-dynamic-default",
         form_launch(
-            container_name="radar",
-            mqtt_topics=["telemetry/charger-1/L1"],
+            service_name="radar",
+            topics=["telemetry/charger-1/L1"],
             monitoring={"strategy": "adaptive_stream"},
             performance_config={},
         ),

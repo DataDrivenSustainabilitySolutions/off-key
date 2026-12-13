@@ -213,8 +213,8 @@ async def test_real_preflight_handoff_recovery_and_newer_stop(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=row.launch_config["mqtt_topics"],
-                container_name="competing-legacy",
+                topics=row.launch_config["topics"],
+                service_name="competing-legacy",
             )
     await drive_activation(sessions, workloads, second.id)
     async with sessions() as session:
@@ -322,8 +322,8 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=row.launch_config["mqtt_topics"],
-                container_name="competing-legacy",
+                topics=row.launch_config["topics"],
+                service_name="competing-legacy",
             )
 
     await drive_activation(sessions, workloads, activation.id)
@@ -331,7 +331,7 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
         services = list(
             await session.scalars(
                 select(MonitoringService.id).where(
-                    MonitoringService.container_name == created[0].container_name
+                    MonitoringService.service_name == created[0].service_name
                 )
             )
         )
@@ -344,8 +344,8 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=created[0].mqtt_topic,
-                container_name="competing-legacy",
+                topics=created[0].topics,
+                service_name="competing-legacy",
             )
     assert services == [activation.service_id]
     assert len(monitors) == 1

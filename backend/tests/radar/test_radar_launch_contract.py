@@ -36,8 +36,8 @@ GOLDEN_FINGERPRINTS = {
 
 def _static_config():
     return form_launch(
-        container_name="radar-static",
-        mqtt_topics=["telemetry/c1/L1", "telemetry/c1/L2"],
+        service_name="radar-static",
+        topics=["telemetry/c1/L1", "telemetry/c1/L2"],
         performance_config={
             "sensor_key_strategy": "leaf",
             "minimum_hold_seconds": 20.0,
@@ -55,8 +55,8 @@ def _static_config():
 
 def _adaptive_config():
     return form_launch(
-        container_name="radar-adaptive",
-        mqtt_topics=["telemetry/charger-1/L1"],
+        service_name="radar-adaptive",
+        topics=["telemetry/charger-1/L1"],
         monitoring={
             "strategy": "adaptive_stream",
             "model_type": "aberrant_online_isolation_forest",
@@ -69,8 +69,8 @@ def _adaptive_config():
 
 def _pipeline_config():
     return RadarStartConfig(
-        container_name="radar-pipeline",
-        mqtt_topics=["telemetry/entity/a"],
+        service_name="radar-pipeline",
+        topics=["telemetry/entity/a"],
         pipeline=minimal_static_execution(),
     )
 

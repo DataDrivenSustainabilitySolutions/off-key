@@ -16,11 +16,11 @@ from off_key_core.config.database import get_database_settings
 from off_key_core.config.logging import get_logging_settings
 from off_key_core.config.logs import logger
 from off_key_core.config.telemetry import get_telemetry_settings
-from off_key_core.db.base import get_async_engine
+from off_key_core.db.base import get_engine
 from off_key_domain.config.config import get_tactic_settings
 from off_key_domain.config.system_live import get_system_live_settings
 
-from .roles import Role, build_role_app, parse_roles, wait_and_bootstrap_schema
+from .roles import Role, build_role_app, parse_roles, wait_and_apply_migrations
 
 LOGGING_CONFIG = Path(__file__).parent / "logging.yaml"
 
@@ -50,9 +50,9 @@ def _validation_specs(
 
 async def _run_migrate() -> None:
     try:
-        await wait_and_bootstrap_schema()
+        await wait_and_apply_migrations()
     finally:
-        await get_async_engine().dispose()
+        get_engine().dispose()
 
 
 def build_parser() -> argparse.ArgumentParser:

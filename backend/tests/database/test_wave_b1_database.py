@@ -192,7 +192,7 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
 
             # 3. Push a batch with Idempotency-Key -> durable commit
             push_svc = PushIngestService(session)
-            t1 = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
+            t1 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
             t2 = t1 + timedelta(seconds=10)
             batch = [
                 {"metric": "edge/temp_c", "value": 25.5, "timestamp": t1.isoformat()},
@@ -237,7 +237,7 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
             state = await session.get(CollectionState, "r-temp")
             assert state is not None
             assert state.value == 26.0
-            assert state.received_at == t2
+            assert state.event_time == t2
 
             # 4. OTLP JSON metrics commit through the same pipeline
             t3 = t2 + timedelta(seconds=10)

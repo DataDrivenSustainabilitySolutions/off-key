@@ -51,6 +51,8 @@ stack_domain_environment: &domain
   SYSTEM_LIVE_SOCKS_PROXIES: "{{ system_live_socks_proxies | default({}) | to_json }}"
   SYSTEM_HTTP_ALLOWED_ORIGINS: "{{ system_http_allowed_origins | default([]) | to_json }}"
   SYSTEM_HTTP_CREDENTIALS: "{{ system_http_credentials | default({}) | to_json }}"
+  CREDENTIAL_ENCRYPTION_KEY: "{{ credential_encryption_key | default('') }}"
+  CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: "{{ credential_encryption_key_previous | default('') }}"
   TACTIC_RADAR_WORKLOAD_LIFECYCLE: "{{ tactic_radar_workload_lifecycle }}"
   TACTIC_POOL_MEMORY_LIMIT: "{{ tactic_pool_memory_limit | default('512m') }}"
   TACTIC_RADAR_MAX_ACTIVE_MONITORS: "{{ tactic_radar_max_active_monitors | default(20) }}"

@@ -94,6 +94,7 @@ for deployment, administrator setup and source attribution.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
+| `EMAIL_NOTIFICATIONS_ENABLED` | `true` (`false` in `compose.appliance.yml`) | Set `false` to boot without SMTP or alert recipients; when `true`, `SMTP_SERVER`, `EMAIL_FROM`, and valid `ANOMALY_ALERT_RECIPIENTS` are required |
 | `EMAIL_USERNAME` | Local Mailpit user | SMTP username when credentials are enabled |
 | `EMAIL_PASSWORD` | Not documented | SMTP password when credentials are enabled |
 | `EMAIL_FROM` | Local placeholder address | Valid sender address |
@@ -103,7 +104,7 @@ for deployment, administrator setup and source attribution.
 | `MAIL_SSL_TLS` | `false` | Enable implicit TLS when required by the provider |
 | `USE_CREDENTIALS` | `false` | Enables SMTP username/password authentication |
 | `VALIDATE_CERTS` | `false` | Enable certificate validation outside local Mailpit use |
-| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated recipient addresses |
+| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated recipient addresses (optional when `EMAIL_NOTIFICATIONS_ENABLED=false`) |
 
 ## PostgreSQL and TimescaleDB
 

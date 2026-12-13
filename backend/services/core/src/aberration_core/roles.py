@@ -12,8 +12,8 @@ from off_key_api_gateway.app import build_app as build_gateway_app
 from off_key_api_gateway.app import lifespan as gateway_lifespan
 from off_key_api_gateway.settings import AppSettings, DemoSettings, get_app_settings
 from off_key_core.config.logs import logger
-from off_key_core.db.base import get_async_engine, get_async_session_local
-from off_key_core.db.schema import bootstrap_schema
+from off_key_core.db.base import get_async_session_local, get_engine
+from off_key_core.db.migrate import apply_migrations
 from off_key_domain.config.config import (
     RadarWorkloadLifecycle,
     TacticConfig,
@@ -64,18 +64,26 @@ def parse_roles(raw: str) -> frozenset[Role]:
     return frozenset(parsed)
 
 
-async def wait_and_bootstrap_schema(
+def _ping_database() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("SELECT 1"))
+
+
+def _apply_migrations_sync() -> dict:
+    with get_engine().begin() as conn:
+        return apply_migrations(conn)
+
+
+async def wait_and_apply_migrations(
     *,
     max_retries: int = 30,
     delay: float = 2.0,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> None:
-    """Wait for PostgreSQL availability and apply idempotent schema bootstrap."""
-    engine = get_async_engine()
+) -> dict:
+    """Wait for PostgreSQL availability and apply ledger-tracked SQL migrations."""
     for attempt in range(1, max_retries + 1):
         try:
-            async with engine.begin() as conn:
-                await conn.execute(text("SELECT 1"))
+            await asyncio.to_thread(_ping_database)
             break
         except Exception as exc:
             logger.warning(
@@ -90,10 +98,28 @@ async def wait_and_bootstrap_schema(
                 ) from exc
             await sleep(delay)
 
-    logger.info("Bootstrapping database schema")
-    async with engine.begin() as conn:
-        await conn.run_sync(bootstrap_schema)
-    logger.info("Database schema bootstrap complete")
+    logger.info("Applying database migrations")
+    for attempt in range(1, max_retries + 1):
+        try:
+            result = await asyncio.to_thread(_apply_migrations_sync)
+            logger.info(
+                "Database migrations complete (fresh=%s applied=%d)",
+                result.get("fresh", False),
+                len(result.get("applied", ())),
+            )
+            return result
+        except ValueError as exc:
+            if "Another database upgrade is in progress" not in str(exc):
+                raise
+            logger.warning(
+                "Database migration lock busy (attempt %d/%d); retrying",
+                attempt,
+                max_retries,
+            )
+            if attempt >= max_retries:
+                raise
+            await sleep(delay)
+    raise RuntimeError("Database migration retries exhausted")
 
 
 async def _teardown_ephemeral_radar_workloads(phase: str) -> None:
@@ -194,7 +220,7 @@ def _compose_lifespan(roles: frozenset[Role], *, bootstrap_schema_on_start: bool
         async with AsyncExitStack() as stack:
             try:
                 if bootstrap_schema_on_start:
-                    await wait_and_bootstrap_schema()
+                    await wait_and_apply_migrations()
                 app.state.schema_ready = True
                 if Role.CONTROL in roles:
                     config = get_tactic_settings().config

@@ -1,10 +1,10 @@
-"""Current-schema bootstrap and database declaration checks."""
+"""Current-schema migration bootstrap and database declaration checks."""
 
-from contextlib import asynccontextmanager
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aberration_core.roles import wait_and_bootstrap_schema
+from aberration_core.roles import wait_and_apply_migrations
 from off_key_core.db.models import MonitoringEvidence, MonitoringService
 from off_key_core.db.schema import bootstrap_schema, validate_existing_schema
 from sqlalchemy.dialects import postgresql
@@ -13,23 +13,31 @@ from sqlalchemy.schema import CreateTable
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [None, RuntimeError("obsolete schema")])
-async def test_bootstrap_runs_schema_bootstrap_and_propagates_errors(failure):
-    connection = AsyncMock()
-    connection.run_sync.side_effect = failure
+async def test_bootstrap_runs_ledger_migrations_and_propagates_errors(failure):
+    connection = MagicMock()
 
-    @asynccontextmanager
-    async def begin():
+    @contextmanager
+    def begin():
         yield connection
 
     engine = MagicMock()
     engine.begin = begin
-    with patch("aberration_core.roles.get_async_engine", return_value=engine):
+    apply_mock = MagicMock(
+        side_effect=failure
+        if failure is not None
+        else (lambda _conn: {"fresh": True, "applied": ["000_baseline.sql"]})
+    )
+    with (
+        patch("aberration_core.roles.get_engine", return_value=engine),
+        patch("aberration_core.roles.apply_migrations", apply_mock),
+    ):
         if failure is None:
-            await wait_and_bootstrap_schema(max_retries=1, delay=0)
+            result = await wait_and_apply_migrations(max_retries=1, delay=0)
+            assert result == {"fresh": True, "applied": ["000_baseline.sql"]}
         else:
             with pytest.raises(RuntimeError, match="obsolete schema"):
-                await wait_and_bootstrap_schema(max_retries=1, delay=0)
-    connection.run_sync.assert_awaited_once_with(bootstrap_schema)
+                await wait_and_apply_migrations(max_retries=1, delay=0)
+    apply_mock.assert_called_once_with(connection)
 
 
 def test_unsupported_schema_is_rejected_before_any_ddl():
@@ -103,10 +111,10 @@ def test_monitoring_evidence_strategy_payload_ddl_supports_both_lanes():
 @pytest.mark.asyncio
 async def test_database_wait_retries_until_the_connection_answers():
     attempts = 0
-    connection = AsyncMock()
+    connection = MagicMock()
 
-    @asynccontextmanager
-    async def begin():
+    @contextmanager
+    def begin():
         nonlocal attempts
         attempts += 1
         if attempts < 3:
@@ -116,16 +124,20 @@ async def test_database_wait_retries_until_the_connection_answers():
     engine = MagicMock()
     engine.begin = begin
     sleep = AsyncMock()
-    with patch("aberration_core.roles.get_async_engine", return_value=engine):
-        await wait_and_bootstrap_schema(max_retries=3, delay=2.0, sleep=sleep)
+    apply_mock = MagicMock(return_value={"fresh": False, "applied": []})
+    with (
+        patch("aberration_core.roles.get_engine", return_value=engine),
+        patch("aberration_core.roles.apply_migrations", apply_mock),
+    ):
+        await wait_and_apply_migrations(max_retries=3, delay=2.0, sleep=sleep)
     assert sleep.await_args_list == [((2.0,),), ((2.0,),)]
-    connection.run_sync.assert_awaited_once_with(bootstrap_schema)
+    apply_mock.assert_called_once_with(connection)
 
 
 @pytest.mark.asyncio
 async def test_database_wait_raises_after_exhausting_retries():
-    @asynccontextmanager
-    async def begin():
+    @contextmanager
+    def begin():
         raise ConnectionError("offline")
         yield  # pragma: no cover
 
@@ -133,8 +145,8 @@ async def test_database_wait_raises_after_exhausting_retries():
     engine.begin = begin
     sleep = AsyncMock()
     with (
-        patch("aberration_core.roles.get_async_engine", return_value=engine),
+        patch("aberration_core.roles.get_engine", return_value=engine),
         pytest.raises(RuntimeError, match="Database not available after 2 attempts"),
     ):
-        await wait_and_bootstrap_schema(max_retries=2, delay=0.5, sleep=sleep)
+        await wait_and_apply_migrations(max_retries=2, delay=0.5, sleep=sleep)
     assert sleep.await_args_list == [((0.5,),)]

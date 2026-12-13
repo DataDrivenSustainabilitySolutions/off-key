@@ -17,7 +17,7 @@ from off_key_core.security.envelope import (
     SealedEnvelope,
 )
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config.system_live import (
@@ -30,6 +30,22 @@ from ...errors import ConflictError, NotFoundError, ValidationError
 from .broker_access import DbCredentials
 
 CREDENTIAL_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+CREDENTIAL_REFRESH_CHANNEL = "off_key_credentials_changed"
+
+
+async def _notify_credential_change(
+    session: AsyncSession, protocol: str, credential_id: str
+) -> None:
+    """Wake running collectors on PostgreSQL after a credential write or delete."""
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            select(
+                func.pg_notify(
+                    CREDENTIAL_REFRESH_CHANNEL, f"{protocol}:{credential_id}"
+                )
+            )
+        )
 
 
 def _secret_hint(secret: str) -> str:
@@ -290,6 +306,7 @@ class SourceCredentialService:
             row.data_nonce = sealed.data_nonce
             row.updated_at = now
         await self.session.flush()
+        await _notify_credential_change(self.session, payload.protocol, credential_id)
         return _to_metadata(row, keyring.primary_id)
 
     async def delete_credential(self, credential_id: str) -> None:
@@ -312,8 +329,10 @@ class SourceCredentialService:
                     f"Credential '{credential_id}' is still referenced by saved "
                     f"source(s): {names}. Remove the reference before deleting it."
                 )
+        protocol = row.protocol
         await self.session.delete(row)
         await self.session.flush()
+        await _notify_credential_change(self.session, protocol, credential_id)
 
     async def rotate_kek(self) -> KekRotationResult:
         """Re-wrap DEKs currently encrypted under a previous KEK onto the primary."""

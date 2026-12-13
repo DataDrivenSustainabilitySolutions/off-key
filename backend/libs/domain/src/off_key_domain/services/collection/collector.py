@@ -17,6 +17,7 @@ from typing import Any
 
 from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_engine, get_async_session_local
+from off_key_core.db.ingest import SourceCredential
 from off_key_core.db.locks import SYSTEM_INGRESS_LOCK
 from off_key_core.db.models import CollectionState
 from off_key_core.db.system import SystemCollectionConfiguration
@@ -50,7 +51,10 @@ from ..catalogue.broker_access import (
     peer,
     resolve_broker,
 )
-from ..catalogue.source_credentials import load_db_credentials
+from ..catalogue.source_credentials import (
+    CREDENTIAL_REFRESH_CHANNEL,
+    load_db_credentials,
+)
 from ..catalogue.system_live_http import HttpPollWorker
 from ..catalogue.system_live_mqtt import LiveMqttWorker
 from .buffer import CollectionBuffer
@@ -63,6 +67,55 @@ REFUSED = float("-inf")
 # The API asks the collector to retry a broker now by notifying this channel.
 RECONNECT_CHANNEL = "off_key_ingress_reconnect"
 RETRY_HINT = "It is retried automatically; reconnect to try again now."
+
+
+def _referenced_credential_refs(
+    definition: SystemCollectionDefinition | None,
+) -> set[tuple[str, str]]:
+    if definition is None:
+        return set()
+    return {
+        (conn.protocol, conn.credential_ref)
+        for conn in definition.document.connections
+        if conn.protocol != "push" and conn.credential_ref
+    }
+
+
+def _credential_secret_tuple(cred: Any) -> tuple[Any, ...]:
+    if cred is None:
+        return (None,)
+    password = getattr(cred, "password", None)
+    token = getattr(cred, "token", None)
+    return (
+        type(cred),
+        getattr(cred, "username", None),
+        getattr(cred, "header", None),
+        password.get_secret_value() if password is not None else None,
+        token.get_secret_value() if token is not None else None,
+    )
+
+
+def _credential_equal(left: Any, right: Any) -> bool:
+    return _credential_secret_tuple(left) == _credential_secret_tuple(right)
+
+
+async def _load_credential_versions(
+    session: AsyncSession, refs: set[tuple[str, str]]
+) -> dict[tuple[str, str], datetime]:
+    """Fetch updated_at timestamps for referenced DB source credentials."""
+    if not refs:
+        return {}
+    ids = {cred_id for _, cred_id in refs}
+    rows = (
+        await session.execute(
+            select(
+                SourceCredential.protocol,
+                SourceCredential.id,
+                SourceCredential.updated_at,
+            ).where(SourceCredential.id.in_(ids))
+        )
+    ).all()
+    return {(row[0], row[1]): row[2] for row in rows if (row[0], row[1]) in refs}
 
 
 class SystemCollector:
@@ -137,6 +190,8 @@ class SystemCollector:
         self.reconnects: set[asyncio.Task[Any]] = set()
         self._shutdown = asyncio.Event()
         self._db_credentials: DbCredentials = {}
+        self._credential_versions: dict[tuple[str, str], datetime] = {}
+        self._active_definition: SystemCollectionDefinition | None = None
 
     async def start(self) -> None:
         self._shutdown.clear()
@@ -148,15 +203,24 @@ class SystemCollector:
     async def stop(self) -> None:
         self._shutdown.set()
         if self.task:
-            self.task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.task
+            timeout = self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS + 2.0
+            try:
+                await asyncio.wait_for(asyncio.shield(self.task), timeout=timeout)
+            except TimeoutError:
+                self.task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.task
+            except asyncio.CancelledError:
+                self.task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.task
+                raise
             self.task = None
-        await self._stop_workers()
+        await self._stop_workers(clear_buffer=True)
         uncommitted = await self.writer.stop(drain=False)
         self._release_uncommitted_items(uncommitted)
 
-    async def _stop_workers(self) -> None:
+    async def _stop_workers(self, *, clear_buffer: bool = True) -> None:
         with self.guard:
             workers, self.workers = self.workers, []
             self.generation = None
@@ -171,8 +235,9 @@ class SystemCollector:
             self.quiet = set()
             self.readings = {}
             self.cadences = {}
-            dropped_tokens = self.buffer.pause()
-            self._release_stamp_tokens(dropped_tokens)
+            if clear_buffer:
+                dropped_tokens = self.buffer.pause()
+                self._release_stamp_tokens(dropped_tokens)
         await asyncio.gather(
             *(asyncio.to_thread(item.stop) for item in workers),
             return_exceptions=True,
@@ -242,11 +307,7 @@ class SystemCollector:
             for stream in selected
             if stream.source_id in push_connection_ids
         }
-        refs = {
-            (conn.protocol, conn.credential_ref)
-            for conn in definition.document.connections
-            if conn.protocol != "push" and conn.credential_ref
-        }
+        refs = _referenced_credential_refs(definition)
         async with self._session_factory() as session:
             if self.ownership is not None:
                 await self.ownership.fence(session)
@@ -258,11 +319,13 @@ class SystemCollector:
                 )
             else:
                 await session.execute(delete(CollectionState))
+            self._credential_versions = await _load_credential_versions(session, refs)
             self._db_credentials = await load_db_credentials(
                 session, refs=refs, settings=self.settings
             )
             await session.commit()
 
+        self._active_definition = definition
         self._configure_sources(definition)
         self.revision = row.revision
         self._applied_fingerprint = runtime_fingerprint(definition)
@@ -473,6 +536,34 @@ class SystemCollector:
             source = self.sources.get(connection_id)
             if source is None or self.generation is None:
                 return False
+            connection, _ = source
+            cred_ref = (
+                (connection.protocol, connection.credential_ref)
+                if connection.protocol != "push" and connection.credential_ref
+                else None
+            )
+        if cred_ref is not None:
+            with suppress(Exception):
+                async with self._session_factory() as session:
+                    if self.ownership is not None:
+                        await self.ownership.fence(session)
+                    refreshed = await load_db_credentials(
+                        session, refs={cred_ref}, settings=self.settings
+                    )
+                    versions = await _load_credential_versions(session, {cred_ref})
+                with self.guard:
+                    if cred_ref in refreshed:
+                        self._db_credentials[cred_ref] = refreshed[cred_ref]
+                    else:
+                        self._db_credentials.pop(cred_ref, None)
+                    if cred_ref in versions:
+                        self._credential_versions[cred_ref] = versions[cred_ref]
+                    else:
+                        self._credential_versions.pop(cred_ref, None)
+        with self.guard:
+            source = self.sources.get(connection_id)
+            if source is None or self.generation is None:
+                return False
             worker = self._detach(connection_id)
             self.retries.pop(connection_id, None)
             self.failures.pop(connection_id, None)
@@ -480,6 +571,59 @@ class SystemCollector:
         if worker is not None:
             await asyncio.to_thread(worker.stop)
         return True
+
+    async def refresh_credentials(self) -> list[str]:
+        """Reload referenced DB credentials and reconnect only affected sources."""
+        async with self.effects:
+            return await self._refresh_credentials_locked()
+
+    async def _refresh_credentials_locked(self) -> list[str]:
+        definition = self._active_definition
+        if definition is None or self.generation is None:
+            return []
+        refs = _referenced_credential_refs(definition)
+        if not refs:
+            self._credential_versions = {}
+            return []
+        async with self._session_factory() as session:
+            if self.ownership is not None:
+                await self.ownership.fence(session)
+            new_versions = await _load_credential_versions(session, refs)
+            new_creds = await load_db_credentials(
+                session, refs=refs, settings=self.settings
+            )
+        changed_refs = {
+            ref
+            for ref in refs
+            if not _credential_equal(self._db_credentials.get(ref), new_creds.get(ref))
+        }
+        self._credential_versions = new_versions
+        self._db_credentials = new_creds
+        if not changed_refs:
+            return []
+
+        reconnected: list[str] = []
+        detached: list[Any] = []
+        with self.guard:
+            if self.generation is None:
+                return []
+            for connection_id, (connection, topics) in list(self.sources.items()):
+                ref = (connection.protocol, connection.credential_ref)
+                if ref not in changed_refs:
+                    continue
+                worker = self._detach(connection_id)
+                if worker is not None:
+                    detached.append(worker)
+                self.retries.pop(connection_id, None)
+                self.failures.pop(connection_id, None)
+                self._connect(connection, topics, self.generation)
+                reconnected.append(connection_id)
+        if detached:
+            await asyncio.gather(
+                *(asyncio.to_thread(item.stop) for item in detached),
+                return_exceptions=True,
+            )
+        return sorted(reconnected)
 
     def _admit_stream(
         self,
@@ -657,6 +801,21 @@ class SystemCollector:
             if emitted == 0:
                 await asyncio.sleep(0.02)
 
+    async def _drain_buffer_to_writer(self, deadline: float) -> None:
+        """Flush buffered observations into TelemetryWriter before stopping it."""
+        while time.monotonic() < deadline:
+            if self.writer.fatal_error is not None:
+                return
+            emitted = await self._emit_once()
+            if emitted == 0 and self.buffer.metrics()["original_queue"] == 0:
+                return
+            if emitted == 0:
+                await asyncio.sleep(0.02)
+
+    async def _sleep_or_shutdown(self, seconds: float) -> None:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(self._shutdown.wait(), timeout=seconds)
+
     async def _run(self) -> None:
         while not self._shutdown.is_set():
             try:
@@ -667,7 +826,7 @@ class SystemCollector:
                 await self._stop_workers()
                 logger.exception("System collector interrupted; retrying")
             if not self._shutdown.is_set():
-                await asyncio.sleep(5)
+                await self._sleep_or_shutdown(5.0)
 
     async def _run_owned(self) -> None:
         async with get_async_engine().connect() as ownership:
@@ -688,9 +847,25 @@ class SystemCollector:
             finally:
                 with suppress(Exception):
                     await stop_listening()
-                await self._stop_workers()
-                uncommitted = await self.writer.stop(drain=completed)
-                self._release_uncommitted_items(uncommitted)
+                if completed and self.writer.fatal_error is None:
+                    deadline = (
+                        time.monotonic()
+                        + self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
+                    )
+                    await self._stop_workers(clear_buffer=False)
+                    with suppress(Exception):
+                        await self._drain_buffer_to_writer(deadline)
+                    uncommitted = await self.writer.stop(
+                        drain=self.writer.fatal_error is None
+                    )
+                    with self.guard:
+                        dropped_tokens = self.buffer.pause()
+                        self._release_stamp_tokens(dropped_tokens)
+                    self._release_uncommitted_items(uncommitted)
+                else:
+                    await self._stop_workers(clear_buffer=True)
+                    uncommitted = await self.writer.stop(drain=False)
+                    self._release_uncommitted_items(uncommitted)
                 self.ownership = self.writer.ownership = None
                 with suppress(Exception):
                     await lease.release(ownership)
@@ -704,10 +879,19 @@ class SystemCollector:
             self.reconnects.add(task)
             task.add_done_callback(self.reconnects.discard)
 
+        def credentials_changed(_connection, _pid, _channel, _payload):
+            task = loop.create_task(self.refresh_credentials())
+            self.reconnects.add(task)
+            task.add_done_callback(self.reconnects.discard)
+
         await driver.add_listener(RECONNECT_CHANNEL, requested)
+        await driver.add_listener(CREDENTIAL_REFRESH_CHANNEL, credentials_changed)
 
         async def stop_listening():
             await driver.remove_listener(RECONNECT_CHANNEL, requested)
+            await driver.remove_listener(
+                CREDENTIAL_REFRESH_CHANNEL, credentials_changed
+            )
 
         return stop_listening
 
@@ -774,6 +958,7 @@ class SystemCollector:
             and self._applied_fingerprint == fingerprint
         ):
             # Label/cosmetic changes do not alter streams, topics or sampling.
+            self._active_definition = definition
             self.revision = row.revision
             self.collection_state["revision"] = row.revision
             return definition
@@ -791,6 +976,8 @@ class SystemCollector:
             if self.writer.fatal_error is not None:
                 raise self.writer.fatal_error
             async with self.effects:
+                refs = _referenced_credential_refs(self._active_definition)
+                versions: dict[tuple[str, str], datetime] | None = None
                 async with self._session_factory() as session:
                     await lease.fence(session)
                     row = await session.scalar(
@@ -798,9 +985,16 @@ class SystemCollector:
                             SystemCollectionConfiguration.id == 1
                         )
                     )
+                    if row is not None and refs:
+                        versions = await _load_credential_versions(session, refs)
                 if row is not None:
                     try:
                         definition = await self._reconcile_row(row)
+                        if (
+                            versions is not None
+                            and versions != self._credential_versions
+                        ):
+                            await self._refresh_credentials_locked()
                         await self._supervise()
                         await self._save_status(row.revision, definition)
                     except Exception:
@@ -817,4 +1011,4 @@ class SystemCollector:
                         with suppress(Exception):
                             await self._save_status(row.revision, None)
                         raise
-            await asyncio.sleep(2)
+            await self._sleep_or_shutdown(2.0)

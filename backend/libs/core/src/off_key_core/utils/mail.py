@@ -13,10 +13,18 @@ from ..config.logs import (
 from ..schemas.alarms import Alarm
 
 
+class EmailNotificationsDisabledError(RuntimeError):
+    """Raised when interactive mail delivery is attempted while email is disabled."""
+
+
 @lru_cache(maxsize=1)
 def get_mail_config() -> ConnectionConfig:
     """Create and cache FastMail connection config."""
     settings = get_email_settings()
+    if not settings.EMAIL_NOTIFICATIONS_ENABLED:
+        raise EmailNotificationsDisabledError(
+            "Email notifications are disabled (EMAIL_NOTIFICATIONS_ENABLED=false)."
+        )
     return ConnectionConfig(
         MAIL_USERNAME=settings.EMAIL_USERNAME,
         MAIL_PASSWORD=settings.EMAIL_PASSWORD.get_secret_value(),
@@ -76,6 +84,15 @@ async def send_alarm_email(alarm: Alarm):
     """Tell the configured alert recipients about an alarm, by catalogue name."""
     start_time = time.time()
     settings = get_email_settings()
+    recipients = settings.anomaly_alert_recipients_list
+    if not settings.EMAIL_NOTIFICATIONS_ENABLED or not recipients:
+        logger.info(
+            "event=mail.alarm_skipped alarm_id=%s alarm_type=%s "
+            "reason=notifications_disabled",
+            alarm.alarm_id,
+            alarm.alarm_type,
+        )
+        return
     source = alarm.device_label or "an unknown device"
     readings = ", ".join(alarm.reading_labels.values()) or "not recorded"
 
@@ -89,7 +106,6 @@ async def send_alarm_email(alarm: Alarm):
     Value: {alarm.value}
     Alarm ID: {alarm.alarm_id}
     """
-        recipients = settings.anomaly_alert_recipients_list
         message = MessageSchema(
             subject=f"Alarm on {source}",
             recipients=recipients,

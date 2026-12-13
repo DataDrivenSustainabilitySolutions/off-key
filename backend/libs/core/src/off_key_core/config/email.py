@@ -24,31 +24,45 @@ class EmailSettings(BaseSettings):
         frozen=True,
     )
 
-    EMAIL_USERNAME: str
-    EMAIL_PASSWORD: SecretStr
-    EMAIL_FROM: str
+    EMAIL_NOTIFICATIONS_ENABLED: bool = True
+    EMAIL_USERNAME: str = ""
+    EMAIL_PASSWORD: SecretStr = SecretStr("")
+    EMAIL_FROM: str = ""
     FRONTEND_BASE_URL: str
-    SMTP_SERVER: str
-    SMTP_PORT: int
-    MAIL_STARTTLS: bool
-    MAIL_SSL_TLS: bool
-    USE_CREDENTIALS: bool
-    VALIDATE_CERTS: bool
-    ANOMALY_ALERT_RECIPIENTS: str
+    SMTP_SERVER: str = ""
+    SMTP_PORT: int = 587
+    MAIL_STARTTLS: bool = True
+    MAIL_SSL_TLS: bool = False
+    USE_CREDENTIALS: bool = False
+    VALIDATE_CERTS: bool = True
+    ANOMALY_ALERT_RECIPIENTS: str = ""
 
     @field_validator("ANOMALY_ALERT_RECIPIENTS")
     @classmethod
     def validate_anomaly_alert_recipients(cls, value: str) -> str:
         recipients = [email.strip() for email in value.split(",") if email.strip()]
         if not recipients:
-            raise ValueError("ANOMALY_ALERT_RECIPIENTS must include at least one email")
+            return ""
         validated = _RECIPIENTS_ADAPTER.validate_python(recipients)
         return ",".join(str(email) for email in validated)
 
     @model_validator(mode="after")
-    def check_tls_exclusivity(self) -> "EmailSettings":
+    def check_email_configuration(self) -> "EmailSettings":
         if self.MAIL_STARTTLS and self.MAIL_SSL_TLS:
             raise ValueError("MAIL_STARTTLS and MAIL_SSL_TLS are mutually exclusive")
+        if self.EMAIL_NOTIFICATIONS_ENABLED:
+            if not self.ANOMALY_ALERT_RECIPIENTS:
+                raise ValueError(
+                    "ANOMALY_ALERT_RECIPIENTS must include at least one email"
+                )
+            if not self.SMTP_SERVER.strip():
+                raise ValueError(
+                    "SMTP_SERVER must be set when EMAIL_NOTIFICATIONS_ENABLED is true"
+                )
+            if not self.EMAIL_FROM.strip():
+                raise ValueError(
+                    "EMAIL_FROM must be set when EMAIL_NOTIFICATIONS_ENABLED is true"
+                )
         return self
 
     @property
@@ -58,6 +72,8 @@ class EmailSettings(BaseSettings):
             for email in self.ANOMALY_ALERT_RECIPIENTS.split(",")
             if email.strip()
         ]
+        if not recipients:
+            return []
         return [str(email) for email in _RECIPIENTS_ADAPTER.validate_python(recipients)]
 
 

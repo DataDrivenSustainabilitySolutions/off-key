@@ -40,6 +40,17 @@ docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_
 Characteristics:
 
 - Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
+- Starts with `EMAIL_NOTIFICATIONS_ENABLED=false` by default so no SMTP server is required on first boot; set `EMAIL_NOTIFICATIONS_ENABLED=true` with valid SMTP and `ANOMALY_ALERT_RECIPIENTS` to enable alert and invitation emails.
+- Set `CREDENTIAL_ENCRYPTION_KEY` (32-byte hex or base64url secret) in `.env` to store encrypted MQTT/HTTP source credentials from the UI.
+- Both initial startup and `--role migrate` run the same ledger-tracked migration runner (`off_key_core.db.migrate`), so upgrading to a new release tag follows one repeatable sequence:
+
+```bash
+docker compose -f compose.appliance.yml pull
+docker compose -f compose.appliance.yml stop core radar
+docker compose -f compose.appliance.yml run --rm core /app/bin/python -m aberration_core --role migrate
+docker compose -f compose.appliance.yml up -d
+```
+
 - `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
 - Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
 

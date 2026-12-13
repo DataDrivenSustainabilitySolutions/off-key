@@ -60,7 +60,7 @@ def test_role_all_starts_schema_control_ingest_api_in_order_and_stops_in_reverse
         finally:
             events.append("api:stop")
 
-    monkeypatch.setattr(core_roles, "wait_and_bootstrap_schema", fake_bootstrap)
+    monkeypatch.setattr(core_roles, "wait_and_apply_migrations", fake_bootstrap)
     monkeypatch.setattr(core_roles, "_control_lifespan", fake_control)
     monkeypatch.setattr(core_roles, "_ingest_lifespan", fake_ingest)
     monkeypatch.setattr(core_roles, "gateway_lifespan", fake_gateway)

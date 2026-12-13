@@ -2,8 +2,8 @@
 
 import pytest
 from off_key_core.schemas.radar import MonitorTiming
-from off_key_mqtt_radar.state_cache import SensorStateCache
-from off_key_mqtt_radar.telemetry_log import LogClock
+from off_key_radar.state_cache import SensorStateCache
+from off_key_radar.telemetry_log import LogClock
 
 
 class Clock:

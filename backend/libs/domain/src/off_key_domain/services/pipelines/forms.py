@@ -75,7 +75,7 @@ def _form_request(config: FormMonitorConfig, readings: dict) -> PipelineApplyReq
     return PipelineApplyRequest(
         definition=definition.model_copy(update={"input_slots": slots}),
         bindings=bindings,
-        display_name=(config.display_name or config.container_name)[:120],
+        display_name=(config.display_name or config.service_name)[:120],
         idempotency_key=f"form-{uuid4()}",
     )
 

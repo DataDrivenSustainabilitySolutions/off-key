@@ -4,9 +4,9 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from off_key_mqtt_radar.activity import ActivityTracker, evaluate_activity
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.models import AnomalyResult, Reading
+from off_key_radar.activity import ActivityTracker, evaluate_activity
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.models import AnomalyResult, Reading
 
 
 def _result(phase="ready", **context):
@@ -182,7 +182,7 @@ def test_observations_a_gate_holds_back_are_progress_not_a_stall():
 
 
 def test_uptime_follows_the_monotonic_clock_and_reports_utc(monkeypatch):
-    from off_key_mqtt_radar import health_monitor
+    from off_key_radar import health_monitor
 
     clock = SimpleNamespace(
         monotonic=lambda: 50.0,

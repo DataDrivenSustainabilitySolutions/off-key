@@ -189,13 +189,6 @@ radar_pool_preflight_capacity: "2"
 radar_pool_memory_limit: 4G
 tactic_pool_memory_limit: 512m
 tactic_radar_max_active_monitors: "16"
-tactic_radar_default_mqtt_broker_host:      localhost
-tactic_radar_default_mqtt_broker_port:      "1883"
-tactic_radar_default_mqtt_use_tls:          "false"
-tactic_radar_default_mqtt_client_id_prefix: radar
-tactic_radar_default_mqtt_use_auth:         "false"
-tactic_radar_default_mqtt_username:         ""
-tactic_radar_default_mqtt_qos:              "0"
 tactic_radar_default_memory_limit_mb:       "384"
 tactic_radar_default_max_queue_size: "256"
 tactic_radar_default_checkpoint_interval:   "10000"

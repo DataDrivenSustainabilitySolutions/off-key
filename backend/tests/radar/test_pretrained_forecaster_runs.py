@@ -18,14 +18,14 @@ from off_key_core.models.pipelines import (
 )
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
-from off_key_mqtt_radar.execution_errors import ObservationRejected
-from off_key_mqtt_radar.preflight import preflight
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.dojo.replay import Replay, detection_config
+from off_key_radar.execution_errors import ObservationRejected
+from off_key_radar.preflight import preflight
 
 from tests.support import forecast_service
 from tests.support.fused_pipeline import bound, reading

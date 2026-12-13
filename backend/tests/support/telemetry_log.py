@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest_asyncio
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations
-from off_key_mqtt_radar import database as radar_database
+from off_key_radar import database as radar_database
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

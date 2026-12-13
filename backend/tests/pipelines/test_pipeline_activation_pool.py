@@ -39,7 +39,6 @@ from off_key_domain.services.pipelines.preflight_cleanup import (
 from sqlalchemy import select
 
 from tests.support.form_pipeline import form_pipeline
-from tests.support.mqtt import mqtt_broker
 from tests.support.radar_pool import RUNTIME, running_pool
 
 pytestmark = pytest.mark.radar_integration
@@ -51,42 +50,37 @@ NOWHERE = "registry/radar:nowhere"
 @pytest_asyncio.fixture
 async def activation_runtime(pipeline_database, monkeypatch):
     url = pipeline_database.kw["bind"].url
-    async with mqtt_broker() as (_, port):
-        environment = {
-            "ENVIRONMENT": "development",
-            # The pool's children inherit these, as from a deployed replica.
-            "POSTGRES_USER": url.username,
-            "POSTGRES_PASSWORD": url.password or "",
-            "POSTGRES_HOST": url.host,
-            "POSTGRES_PORT": str(url.port or 5432),
-            "POSTGRES_DB": url.database,
-            "TACTIC_RADAR_IMAGE": RUNTIME,
-            "TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST": "127.0.0.1",
-            "TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT": str(port),
-            "TACTIC_RADAR_DEFAULT_MQTT_USE_TLS": "false",
-            "TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH": "false",
-            "TACTIC_RADAR_DEFAULT_HEALTH_CHECK_INTERVAL": "1",
-            "TACTIC_RADAR_STARTUP_GRACE_SECONDS": "0.1",
-        }
-        for name, value in environment.items():
-            monkeypatch.setenv(name, value)
-        monkeypatch.setattr(
-            radar_workloads, "get_async_session_local", lambda: pipeline_database
-        )
+    environment = {
+        "ENVIRONMENT": "development",
+        # The pool's children inherit these, as from a deployed replica.
+        "POSTGRES_USER": url.username,
+        "POSTGRES_PASSWORD": url.password or "",
+        "POSTGRES_HOST": url.host,
+        "POSTGRES_PORT": str(url.port or 5432),
+        "POSTGRES_DB": url.database,
+        "TACTIC_RADAR_IMAGE": RUNTIME,
+        "TACTIC_RADAR_DEFAULT_HEALTH_CHECK_INTERVAL": "1",
+        "TACTIC_RADAR_STARTUP_GRACE_SECONDS": "0.1",
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(
+        radar_workloads, "get_async_session_local", lambda: pipeline_database
+    )
+    clear_tactic_settings_caches()
+    workloads = RadarWorkloadManager()
+    activations = []
+    engine = pipeline_database.kw["bind"]
+    try:
+        async with running_pool(
+            engine, code=None, poll_seconds=0.2, lease_seconds=10.0
+        ):
+            yield pipeline_database, workloads, activations
+            for activation in activations:
+                await workloads.remove_intent(activation.service_id, None)
+                await PipelinePreflight(workloads).remove_for(activation.id)
+    finally:
         clear_tactic_settings_caches()
-        workloads = RadarWorkloadManager()
-        activations = []
-        engine = pipeline_database.kw["bind"]
-        try:
-            async with running_pool(
-                engine, code=None, poll_seconds=0.2, lease_seconds=10.0
-            ):
-                yield pipeline_database, workloads, activations
-                for activation in activations:
-                    await workloads.remove_intent(activation.service_id, None)
-                    await PipelinePreflight(workloads).remove_for(activation.id)
-        finally:
-            clear_tactic_settings_caches()
 
 
 async def drive_activation(sessions, workloads, identifier, *, until="succeeded"):
@@ -219,8 +213,8 @@ async def test_real_preflight_handoff_recovery_and_newer_stop(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=row.launch_config["mqtt_topics"],
-                container_name="competing-legacy",
+                topics=row.launch_config["topics"],
+                service_name="competing-legacy",
             )
     await drive_activation(sessions, workloads, second.id)
     async with sessions() as session:
@@ -328,8 +322,8 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=row.launch_config["mqtt_topics"],
-                container_name="competing-legacy",
+                topics=row.launch_config["topics"],
+                service_name="competing-legacy",
             )
 
     await drive_activation(sessions, workloads, activation.id)
@@ -337,7 +331,7 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
         services = list(
             await session.scalars(
                 select(MonitoringService.id).where(
-                    MonitoringService.container_name == created[0].container_name
+                    MonitoringService.service_name == created[0].service_name
                 )
             )
         )
@@ -350,8 +344,8 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
-                mqtt_topics=created[0].mqtt_topic,
-                container_name="competing-legacy",
+                topics=created[0].topics,
+                service_name="competing-legacy",
             )
     assert services == [activation.service_id]
     assert len(monitors) == 1

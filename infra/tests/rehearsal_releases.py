@@ -17,12 +17,13 @@ image_sources = load_script("image_sources")
 REGISTRY = "offkey-smoke-registry"
 BUILDS = {
     "core": ("off-key-core", "services/core"),
-    "mqtt_radar": ("off-key-mqtt-radar", "services/mqtt/radar"),
+    "mqtt_radar": ("off-key-mqtt-radar", "services/radar"),
     "forecast": ("off-key-forecast", "services/forecast/service"),
     "frontend": ("off-key-frontend", None),
 }
 PACKAGE_NAMES = {
     "off-key-core": "aberration-core",
+    "off-key-mqtt-radar": "off-key-radar",
 }
 MODEL_SERVICES = {
     "core": "core",

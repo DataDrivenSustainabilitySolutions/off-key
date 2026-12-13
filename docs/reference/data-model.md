@@ -165,20 +165,21 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 - `services.desired_state` records whether the controller wants a worker running,
   stopped, or deleted. `lifecycle_version` fences delayed workload starts.
-- The row and sensor claim commit before Docker creation. `container_id` can be
-  empty during a recoverable pending creation; `launch_config`,
-  `config_fingerprint` and `collection_fingerprint` identify its validated inputs.
-- Reconciliation adopts matching workloads by deterministic name and verifies
-  service, configuration and generation labels. Ambiguous Docker outcomes retain
-  the row and claim; stop or delete persists intent before removing the worker.
+- The row and sensor claim commit before the `radar_workloads` row is written.
+  `workload_id` holds that row's id and is empty while a start is pending;
+  `launch_config`, `config_fingerprint` and `collection_fingerprint` identify its
+  validated inputs.
+- Reconciliation matches workload rows by service, configuration and lifecycle
+  version. Stop or delete persists intent first, and the claim is released only
+  after the RADAR pool reports that the child ended.
 
 ## Data access paths
 
 - Frontend → API (domain services in process) → database.
-- The TACTIC worker reads and writes through the same services in the background.
-- MQTT Proxy writes telemetry through the shared backend service layer.
+- TACTIC (core's `control` role) reads and writes through the same services in the background.
+- The direct collector (core's `ingest` role) and push ingest write telemetry through the shared telemetry sink.
 - RADAR writes monitoring evidence and anomalies.
-- DB Sync initializes the current schema and exposes schema readiness. Startup does
+- Core's `migrate` role (part of `--role all`) initializes the current schema and exposes schema readiness at `/ready/schema`. Startup does
   not migrate historical development schemas. An obsolete table shape fails
   readiness without rewriting existing data; use a fresh development database.
   Current tables, indexes, identity synchronization, and TimescaleDB policies are

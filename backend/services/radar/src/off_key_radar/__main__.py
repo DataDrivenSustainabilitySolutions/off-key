@@ -15,7 +15,7 @@ from off_key_core.config.logs import bind_log_context, logger
 from .config.config import get_radar_config, read_radar_launch
 from .service import get_radar_service
 
-LOGGER = "off_key_mqtt_radar"
+LOGGER = "off_key_radar"
 
 
 def use_launch_log_level(level: str) -> None:

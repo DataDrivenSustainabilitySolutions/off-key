@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.models import AnomalyResult
-from off_key_mqtt_radar.result_records import ResultProjector
-from off_key_mqtt_radar.tables import ANOMALY_TABLE
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.models import AnomalyResult
+from off_key_radar.result_records import ResultProjector
+from off_key_radar.tables import ANOMALY_TABLE
 
 
 def _with_input_reference(result, context: dict) -> dict:
@@ -581,7 +581,7 @@ async def test_stop_flushes_remaining_records_when_cancelled(db_config, monkeypa
         raise asyncio.CancelledError
 
     monkeypatch.setattr(
-        "off_key_mqtt_radar.database.asyncio.wait_for",
+        "off_key_radar.database.asyncio.wait_for",
         cancelled_wait_for,
     )
 
@@ -621,7 +621,7 @@ async def test_session_factory_failure_retains_snapshot(
     writer = DatabaseWriter(db_config)
     writer.write_queue.append(sample_anomaly_result)
     monkeypatch.setattr(
-        "off_key_mqtt_radar.database.get_radar_async_session_factory",
+        "off_key_radar.database.get_radar_async_session_factory",
         MagicMock(side_effect=ValueError("database configuration unavailable")),
     )
     await writer._flush_batch()
@@ -724,7 +724,7 @@ def test_build_records_scopes_alarm_to_monitor(service_id):
 
 @pytest.mark.asyncio
 async def test_retry_batch_persists_value_type(monkeypatch):
-    monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("off_key_radar.database.asyncio.sleep", AsyncMock())
     session = AsyncMock()
     writer = _retrying_writer(session)
     batch_snapshot = [
@@ -744,7 +744,7 @@ async def test_retry_batch_persists_value_type(monkeypatch):
 async def test_retry_reuses_the_rows_projected_for_the_failed_flush(
     monkeypatch, mock_async_session
 ):
-    monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("off_key_radar.database.asyncio.sleep", AsyncMock())
     writer = _retrying_writer(mock_async_session)
     results = [
         _scored_result(aligned_vector=False, conformal_pvalue=0.001, anomaly_score=0.02)
@@ -761,7 +761,7 @@ async def test_retry_reuses_the_rows_projected_for_the_failed_flush(
 
 @pytest.mark.asyncio
 async def test_retry_batch_logs_exhaustion_and_increments_errors(monkeypatch, caplog):
-    monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("off_key_radar.database.asyncio.sleep", AsyncMock())
     session = AsyncMock()
     session.execute.side_effect = RuntimeError("db down")
     writer = _retrying_writer(session)
@@ -796,7 +796,7 @@ async def test_retry_batch_logs_exhaustion_and_increments_errors(monkeypatch, ca
 async def test_retry_only_requeues_uncommitted_chunks(
     monkeypatch, chunk_outcomes, raises
 ):
-    monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("off_key_radar.database.asyncio.sleep", AsyncMock())
     session = AsyncMock()
     writer = _retrying_writer(session)
     writer._record_alarms = AsyncMock(
@@ -862,7 +862,7 @@ async def test_flush_batch_requeues_snapshot_when_writing_or_retrying_fails(
 
 
 def test_evidence_keeps_each_combined_detectors_inputs():
-    from off_key_mqtt_radar.result_records import _normalize_detector_inputs
+    from off_key_radar.result_records import _normalize_detector_inputs
 
     assert _normalize_detector_inputs(
         {"pca": {"L1_dev": 0.01}, "iforest": {"L1": 16.0, "L2": 15.8}}
@@ -875,7 +875,7 @@ def test_evidence_keeps_each_combined_detectors_inputs():
 
 
 def test_evidence_keeps_what_each_forecaster_step_expected():
-    from off_key_mqtt_radar.result_records import _normalize_forecasts
+    from off_key_radar.result_records import _normalize_forecasts
 
     whole = {
         "detector_id": "timestral",

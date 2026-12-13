@@ -15,8 +15,7 @@ source =
     backend/services/api/gateway/src
     backend/services/db/sync/src
     backend/services/middleware/tactic/src
-    backend/services/mqtt/proxy/src
-    backend/services/mqtt/radar/src
+    backend/services/radar/src
 
 [report]
 skip_empty = true

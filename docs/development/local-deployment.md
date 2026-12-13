@@ -2,8 +2,8 @@
 
 Use this workflow to exercise a branch as a complete local application. It builds
 the current checkout with the normal Dockerfiles and locked dependencies, serves
-the compiled frontend through Nginx, and runs the authenticated gateway, TACTIC,
-TimescaleDB, schema bootstrap, source broker, and Mailpit.
+the compiled frontend through Nginx, and runs core (API, TACTIC, collector and
+schema bootstrap), the RADAR pool, TimescaleDB, source broker, and Mailpit.
 
 Each checkout gets its own Compose project, application image tags, database,
 and captured email. Default ports differ from the ordinary stack,
@@ -46,8 +46,8 @@ unchanged. Use normal mode when your images require registry authentication.
 | Application       | <http://127.0.0.1:5174>             |
 | Monitoring home   | <http://127.0.0.1:5174/>           |
 | Entity directory     | <http://127.0.0.1:5174/entities>   |
-| Gateway health    | <http://127.0.0.1:8002/health>      |
-| TACTIC readiness  | <http://127.0.0.1:8003/ready>       |
+| Core health       | <http://127.0.0.1:8002/health>      |
+| Core readiness    | <http://127.0.0.1:8002/ready>       |
 | Captured email    | <http://127.0.0.1:8026>             |
 | Local source MQTT | `127.0.0.1:1886`                    |
 
@@ -336,7 +336,7 @@ volume (run `make local-stop`, then `docker volume rm` the project's
 `postgres_data` volume), then rebuild and start the services as for a first run, including the
 RADAR runtime image, and set up the administrator again. Later releases apply
 their migrations to the baseline database: stop application writers before
-applying them, then rebuild/recreate the API, TACTIC, collector and DB sync.
+applying them, then rebuild and recreate `core`, `mqtt-radar` and `dojo-worker`.
 
 A source's catalogue for local import belongs under the ignored
 `infra/stack/state/`. It contains configuration only; MQTT passwords and private

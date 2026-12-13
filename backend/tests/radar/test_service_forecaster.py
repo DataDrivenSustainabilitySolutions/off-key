@@ -12,8 +12,8 @@ from off_key_core.schemas.forecast import QUANTILE_LEVELS
 from off_key_forecast.api import create_app
 from off_key_forecast.providers import naive_providers
 from off_key_forecast.registry import ModelRegistry
-from off_key_mqtt_radar.execution_errors import FatalExecutionError, ObservationRejected
-from off_key_mqtt_radar.forecasting import (
+from off_key_radar.execution_errors import FatalExecutionError, ObservationRejected
+from off_key_radar.forecasting import (
     ForecastClient,
     ForecastServiceError,
     ServiceForecaster,
@@ -180,7 +180,7 @@ def test_checkpoint_keeps_the_values_and_reconnects(service, monkeypatch):
 
 
 def test_worker_reads_the_service_address_from_its_environment(monkeypatch):
-    from off_key_mqtt_radar.forecasting import service_client
+    from off_key_radar.forecasting import service_client
 
     monkeypatch.delenv("FORECAST_API_URL", raising=False)
     with pytest.raises(ValueError, match="not configured"):
@@ -353,7 +353,7 @@ class _Clock:
     def __init__(self, monkeypatch):
         self.now = 1000.0
         monkeypatch.setattr(
-            "off_key_mqtt_radar.forecasting.time.monotonic", lambda: self.now
+            "off_key_radar.forecasting.time.monotonic", lambda: self.now
         )
 
 
@@ -458,7 +458,7 @@ def test_preflight_of_a_timestral_design_names_the_service_without_calling_it(
     monkeypatch,
 ):
     from off_key_core.schemas.radar import AdaptiveStreamConfig
-    from off_key_mqtt_radar.preflight import DetectorConfigurationError, preflight
+    from off_key_radar.preflight import DetectorConfigurationError, preflight
 
     from tests.support.form_pipeline import form_radar_config
 

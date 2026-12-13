@@ -202,11 +202,11 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
     )
     revision = "a" * 40
     config = form_launch(
-        container_name="first",
-        mqtt_topics=["telemetry/charger-1/sine"],
+        service_name="first",
+        topics=["telemetry/charger-1/sine"],
         monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
     )
-    config2 = config.model_copy(update={"container_name": "stopping"})
+    config2 = config.model_copy(update={"service_name": "stopping"})
     workloads = SimpleNamespace()
     removed = []
     created = []
@@ -235,7 +235,7 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
         catalog=SimpleNamespace(
             streams=lambda **kw: [
                 SimpleNamespace(
-                    accepted_topic=config.mqtt_topics[0],
+                    accepted_topic=config.topics[0],
                     value_type="number",
                     signature=("fixture",),
                 )
@@ -257,17 +257,17 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
                 [
                     MonitoringService(
                         id="old-id",
-                        container_id="old",
-                        container_name="first",
-                        mqtt_topic=config.mqtt_topics,
+                        workload_id="old",
+                        service_name="first",
+                        topics=config.topics,
                         launch_config=config.model_dump(mode="json"),
                     ),
                     stored_run(config, "old-id"),
                     MonitoringService(
                         id="stopping-id",
-                        container_id="stopping",
-                        container_name="stopping",
-                        mqtt_topic=config.mqtt_topics,
+                        workload_id="stopping",
+                        service_name="stopping",
+                        topics=config.topics,
                         launch_config=config2.model_dump(mode="json"),
                         stop_requested_at=datetime.now(UTC),
                     ),
@@ -396,8 +396,8 @@ async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_remov
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     config = form_launch(
-        container_name="pending",
-        mqtt_topics=["telemetry/charger-1/sine"],
+        service_name="pending",
+        topics=["telemetry/charger-1/sine"],
     )
     workloads = SimpleNamespace(
         remove_intent=AsyncMock(
@@ -411,12 +411,12 @@ async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_remov
             session.add(
                 MonitoringService(
                     id="pending-id",
-                    container_id=None,
-                    container_name=config.container_name,
+                    workload_id=None,
+                    service_name=config.service_name,
                     desired_state="running",
                     config_fingerprint="known-configuration",
                     lifecycle_version=1,
-                    mqtt_topic=config.mqtt_topics,
+                    topics=config.topics,
                     launch_config=config.model_dump(mode="json"),
                 )
             )
@@ -473,14 +473,14 @@ async def test_abort_reopens_writes_and_stops_monitors_it_did_not_restart(
     try:
         async with AsyncSession(engine) as session:
             launch = form_launch(
-                container_name="kept",
-                mqtt_topics=["telemetry/charger-1/sine"],
+                service_name="kept",
+                topics=["telemetry/charger-1/sine"],
                 monitoring={
                     "strategy": "static_baseline",
                     "model_type": "pyod_iforest",
                 },
             )
-            waiting = launch.model_copy(update={"container_name": "waiting"})
+            waiting = launch.model_copy(update={"service_name": "waiting"})
             session.add_all(stored_revision(launch))
             await session.flush()
             for service_id, config, workload in (
@@ -490,9 +490,9 @@ async def test_abort_reopens_writes_and_stops_monitors_it_did_not_restart(
                 session.add(
                     MonitoringService(
                         id=service_id,
-                        container_id=workload,
-                        container_name=config.container_name,
-                        mqtt_topic=config.mqtt_topics,
+                        workload_id=workload,
+                        service_name=config.service_name,
+                        topics=config.topics,
                         launch_config=config.model_dump(mode="json"),
                     )
                 )
@@ -570,8 +570,8 @@ async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
     try:
         async with sessions() as session:
             launch = form_launch(
-                container_name="paused-for-release",
-                mqtt_topics=["telemetry/charger-1/sine"],
+                service_name="paused-for-release",
+                topics=["telemetry/charger-1/sine"],
                 monitoring={
                     "strategy": "static_baseline",
                     "model_type": "pyod_iforest",
@@ -580,9 +580,9 @@ async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
             session.add(
                 MonitoringService(
                     id="paused-monitor",
-                    container_id=None,
-                    container_name=launch.container_name,
-                    mqtt_topic=launch.mqtt_topics,
+                    workload_id=None,
+                    service_name=launch.service_name,
+                    topics=launch.topics,
                     desired_state="running",
                     stop_requested_at=None,
                     config_fingerprint="target-release-fingerprint",
@@ -628,7 +628,7 @@ async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
         async with sessions() as session:
             paused = await session.get(MonitoringService, "paused-monitor")
             assert paused is not None
-            assert paused.container_id is None
+            assert paused.workload_id is None
             assert paused.desired_state == "running"
             assert paused.operational_stage == "starting"
     finally:

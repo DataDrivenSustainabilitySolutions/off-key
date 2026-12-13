@@ -1,5 +1,5 @@
 {
- "migration": "022_dojo_delivery_order.sql",
+ "migration": "022_monitor_names.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -19,14 +19,6 @@
    "deleted_count INTEGER",
    "expires_at TIMESTAMP WITH TIME ZONE NOT NULL",
    "id TEXT NOT NULL"
-  ],
-  "alarm_notifications": [
-   "PrimaryKeyConstraint(alarm_id)",
-   "alarm_id TEXT NOT NULL",
-   "attempts INTEGER NOT NULL DEFAULT 0",
-   "due_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "queued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "timestamp TIMESTAMP WITH TIME ZONE NOT NULL"
   ],
   "anomalies": [
    "PrimaryKeyConstraint(alarm_id, timestamp)",
@@ -72,8 +64,6 @@
   ],
   "dojo_dataset_points": [
    "PrimaryKeyConstraint(series_id, timestamp)",
-   "log_seq BIGINT",
-   "received_at TIMESTAMP WITH TIME ZONE",
    "series_id TEXT NOT NULL",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
    "value FLOAT NOT NULL"
@@ -491,22 +481,22 @@
   "services": [
    "CheckConstraint(ck_services_desired_state)",
    "PrimaryKeyConstraint(id)",
-   "UniqueConstraint(container_id)",
-   "UniqueConstraint(container_name)",
+   "UniqueConstraint(service_name)",
+   "UniqueConstraint(workload_id)",
    "collection_fingerprint TEXT",
    "config_fingerprint TEXT",
-   "container_id TEXT",
-   "container_name TEXT NOT NULL",
    "created_at TIMESTAMP WITHOUT TIME ZONE",
    "desired_state TEXT NOT NULL DEFAULT running",
    "id TEXT NOT NULL",
    "launch_config JSON",
    "lifecycle_version INTEGER NOT NULL DEFAULT 1",
-   "mqtt_topic JSON NOT NULL",
    "operational_stage TEXT NOT NULL",
    "operational_status JSONB NOT NULL",
    "operational_updated_at TIMESTAMP WITH TIME ZONE",
-   "stop_requested_at TIMESTAMP WITH TIME ZONE"
+   "service_name TEXT NOT NULL",
+   "stop_requested_at TIMESTAMP WITH TIME ZONE",
+   "topics JSON NOT NULL",
+   "workload_id TEXT"
   ],
   "source_credentials": [
    "CheckConstraint(ck_source_credentials_kind)",

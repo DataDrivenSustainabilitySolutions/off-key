@@ -37,9 +37,9 @@ def stops(monkeypatch, tmp_path):
             [
                 MonitoringService(
                     id=str(index),
-                    container_id=f"ctr-{index}",
-                    container_name=f"monitor-{index}",
-                    mqtt_topic=[f"telemetry/{index}"],
+                    workload_id=f"ctr-{index}",
+                    service_name=f"monitor-{index}",
+                    topics=[f"telemetry/{index}"],
                     operational_stage="operational",
                     operational_status={"stage": "operational"},
                 )
@@ -98,7 +98,7 @@ async def test_partial_pause_survives_rollback_and_reconciliation_finishes(stops
         pending = session.get(MonitoringService, "1")
         snapshot = _ServiceSnapshot.capture(pending)
         observation = await reconciler._inspect(
-            snapshot, {snapshot.container_id: "running"}
+            snapshot, {snapshot.workload_id: "running"}
         )
         await reconciler._apply_observation(
             AsyncMock(

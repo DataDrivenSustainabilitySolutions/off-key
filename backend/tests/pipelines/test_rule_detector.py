@@ -20,15 +20,15 @@ from off_key_core.schemas.pipeline_versions import (
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig
 from off_key_domain.models.catalog import available_models
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.preflight import preflight
-from off_key_mqtt_radar.rules import FeatureScore, resolve_rule_detector
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.preflight import preflight
+from off_key_radar.rules import FeatureScore, resolve_rule_detector
 
 from tests.support.boundary_pipeline import MAD
 from tests.support.fused_pipeline import bound, reading

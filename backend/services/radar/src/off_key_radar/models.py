@@ -1,5 +1,5 @@
 """
-Database models for MQTT RADAR service.
+Database models for the RADAR service.
 
 Results, messages and health snapshots exchanged between RADAR components.
 """

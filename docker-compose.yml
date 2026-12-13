@@ -42,7 +42,6 @@ x-email-env: &email-env
 # The API serves the domain and the TACTIC worker runs it in the background;
 # both read the same domain settings.
 x-tactic-env: &tactic-env
-  TACTIC_RADAR_DEFAULT_MQTT_USERNAME: "${TACTIC_RADAR_DEFAULT_MQTT_USERNAME:-}"
   SYSTEM_LIVE_ENABLED: "${SYSTEM_LIVE_ENABLED:-false}"
   SYSTEM_COLLECTION_ENABLED: "${SYSTEM_COLLECTION_ENABLED:-true}"
   SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS: "${SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS:-15}"
@@ -59,10 +58,6 @@ x-tactic-env: &tactic-env
   CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: "${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}"
   INGEST_MAX_PAST_SECONDS: "${INGEST_MAX_PAST_SECONDS:-3600}"
   INGEST_MAX_FUTURE_SECONDS: "${INGEST_MAX_FUTURE_SECONDS:-300}"
-  TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST: "${TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST}"
-  TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT: "${TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT}"
-  TACTIC_RADAR_DEFAULT_MQTT_USE_TLS: "${TACTIC_RADAR_DEFAULT_MQTT_USE_TLS}"
-  TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH: "${TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH}"
   TACTIC_RADAR_WORKLOAD_LIFECYCLE: "${TACTIC_RADAR_WORKLOAD_LIFECYCLE}"
   TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: "${TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB:-384}"
   TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE: "${TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE:-256}"
@@ -171,8 +166,8 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-mqtt-radar
-        SERVICE_ROOT: services/mqtt/radar
+        SERVICE_NAME: off-key-radar
+        SERVICE_ROOT: services/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
       <<: [*runtime-env, *logging-env, *radar-login, *database-env]
@@ -180,7 +175,7 @@ services:
       RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-8}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
       RADAR_CHECKPOINT_SECRET: "${RADAR_CHECKPOINT_SECRET:-off-key-development-checkpoints-change-before-production}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.pool" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.pool" ]
     depends_on:
       core:
         condition: service_healthy
@@ -206,14 +201,14 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-mqtt-radar
-        SERVICE_ROOT: services/mqtt/radar
+        SERVICE_NAME: off-key-radar
+        SERVICE_ROOT: services/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
       <<: [*runtime-env, *logging-env, *radar-login, *database-env]
       DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.dojo" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.dojo" ]
     depends_on:
       core:
         condition: service_healthy

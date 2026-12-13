@@ -103,7 +103,7 @@ async def relaunch_release_monitor(session, service_id: str, config) -> None:
     status = RadarOperationalStatus(
         stage="starting", detail="Restarting after a release."
     )
-    service.container_id = None
+    service.workload_id = None
     service.lifecycle_version = version
     service.launch_config = config.model_dump(mode="json")
     service.config_fingerprint = launch.fingerprint()

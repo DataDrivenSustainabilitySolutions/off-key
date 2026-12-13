@@ -16,10 +16,10 @@ from off_key_core.models.dojo_runs import (
 from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment
-from off_key_mqtt_radar.calibration_comparison import CalibrationComparison
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.calibration_comparison import CalibrationComparison
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.dojo.replay import Replay, detection_config
+from off_key_radar.pipelines.plan import ExecutionPlan
 
 from tests.support.boundary_pipeline import CALIBRATION, TRAINING, boundary_definition
 from tests.support.fused_pipeline import bound

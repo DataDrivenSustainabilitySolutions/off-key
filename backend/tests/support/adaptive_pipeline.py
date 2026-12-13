@@ -9,7 +9,7 @@ from off_key_core.schemas.pipelines import (
     PipelineDefinition,
     PipelineExecutionConfig,
 )
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.config.config import AnomalyDetectionConfig
 
 
 def adaptive_pipeline_config(

@@ -105,7 +105,7 @@ startup order and failure modes.
 
 ## From a source to an alarm
 
-This is the main data path. Once TACTIC's direct collector commits a reading to
+This is the main data path. Once core's direct collector commits a reading to
 the telemetry log, it is durable: monitors and the Dojo read it from there and
 can restart without losing it. Before that commit, the collector holds readings
 in a bounded memory buffer, so a crash there can lose the readings still queued.
@@ -114,7 +114,7 @@ in a bounded memory buffer, so a crash there can lose the readings still queued.
 sequenceDiagram
   autonumber
   participant S as Source
-  participant T as TACTIC (direct collector)
+  participant T as Core (direct collector)
   participant DB as Database
   participant R as Monitor (RADAR)
   participant UI as Web app
@@ -133,7 +133,7 @@ sequenceDiagram
 | --- | --- | --- |
 | **Describe** | A member saves brokers, entities, topics and payload fields in **Sources**. The catalogue is one versioned document. | One authoritative definition, export and import as a file. |
 | **Select** | Recording is switched on per reading. Saving a definition alone records nothing. | Cost and privacy stay under explicit control. |
-| **Ingest & Collect** | TACTIC subscribes to MQTT topics or polls HTTP paths, parses selected fields, samples them in a bounded buffer and commits `telemetry` and `collection_state` atomically. Each row gets a `log_seq`, assigned in commit order. | One direct path with no internal broker hop and a strict order that readers can resume from. |
+| **Ingest & Collect** | Core's collector subscribes to MQTT topics or polls HTTP paths, parses selected fields, samples them in a bounded buffer and commits `telemetry` and `collection_state` atomically. Each row gets a `log_seq`, assigned in commit order. | One direct path with no internal broker hop and a strict order that readers can resume from. |
 | **Detect** | Each monitor reads its readings from the log by `log_seq`, in order, and saves its position with its checkpoint. A slow or restarted monitor catches up; nothing is dropped. | Replay and live use the same code and the same clock rules. |
 | **Explain** | Every scored observation becomes a `monitoring_evidence` row; an alarm also becomes an `anomalies` row. Charts draw both. | Every alarm can be traced to the numbers that caused it. |
 
@@ -280,7 +280,7 @@ flowchart TB
     runtime["services/core: aberration_core<br/>CLI & --role composition"] --> gw
     runtime --> domain
     runtime --> core
-    radar["services/mqtt/radar<br/>RADAR + Dojo worker"] --> core
+    radar["services/radar<br/>RADAR + Dojo worker"] --> core
     radar --> aberrant[["aberrant"]]
     fc["services/forecast/service"]
   end
@@ -330,7 +330,7 @@ them on purpose.
 | --- | --- |
 | **The database is the coordinator.** | Intent, leases, heartbeats and positions are rows. Services restart freely and pick up from the database. |
 | **Write intent first, then act.** | Activations, stops and catalogue changes are stored before any remote work, and resumed after a crash. |
-| **One owner per concern.** | TACTIC talks to sources, the collector writes telemetry, RADAR writes evidence, the API serves people. |
+| **One owner per concern.** | The collector talks to sources and writes telemetry, TACTIC starts and stops monitors, RADAR writes evidence, the API serves people. |
 | **Replay equals live.** | Monitors and the Dojo read the same stored data with the same code and clock rules, so a test in the Dojo predicts live behavior. |
 | **Every alarm is explainable.** | Evidence stores what each detector saw and scored, and why the policy alarmed. |
 | **Schemas are defined once.** | Pydantic models in core generate the browser types and the design-file schema. |

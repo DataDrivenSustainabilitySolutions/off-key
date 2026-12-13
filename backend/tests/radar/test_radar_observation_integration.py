@@ -3,10 +3,10 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from off_key_mqtt_radar import service as service_module
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar import service as service_module
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.service import RadarService
 
 from tests.support.form_pipeline import form_radar_config
 from tests.support.mqtt import tiny_adaptive_monitoring, wait_until

@@ -8,14 +8,11 @@ from off_key_core.db.migrate import apply_migrations, migration_files
 from off_key_core.db.models import CollectionState, Telemetry
 from off_key_domain.repositories.data import TelemetryRepository
 from off_key_domain.repositories.telemetry_history import read_history
-from off_key_domain.services.collection.models import (
-    CollectionStateUpdate,
-    CollectionWriteItem,
-    TelemetryRecord,
-)
+from off_key_domain.services.collection.models import CollectionWriteItem
+from off_key_domain.services.collection.samples import Sample
 from off_key_domain.services.collection.writer import TelemetryWriter
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -292,20 +289,13 @@ async def test_collection_state_keeps_the_newest_event_when_older_ones_arrive_la
 
     def item(value: float, event_at: datetime, received_at: datetime):
         return CollectionWriteItem(
-            telemetry=TelemetryRecord(
-                reading_id="r-late",
-                timestamp=event_at,
-                received_at=received_at,
-                value=value,
-                created=received_at,
-            ),
-            state=CollectionStateUpdate(
+            sample=Sample(
                 reading_id="r-late",
                 value=value,
-                received_at=received_at,
                 event_time=event_at,
-                is_snapshot=False,
-            ),
+                received_at=received_at,
+                snapshot=False,
+            )
         )
 
     writer = TelemetryWriter(

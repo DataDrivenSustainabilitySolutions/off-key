@@ -1,6 +1,6 @@
 """Credential-free, bounded constructor preflight in the target worker image.
 
-``python -m off_key_mqtt_radar.preflight`` reads a ``PreflightLaunch`` from
+``python -m off_key_radar.preflight`` reads a ``PreflightLaunch`` from
 standard input, or from the JSON file ``--config`` names, and writes one
 machine-readable report.
 No broker client, database session, or service supervision is constructed.

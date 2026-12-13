@@ -7,17 +7,17 @@ import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.schemas.radar import StaticBaselineConfig
-from off_key_mqtt_radar import service as service_module
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar import service as service_module
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
 )
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -51,8 +51,8 @@ async def test_replacement_replays_the_log_after_its_checkpoint_exactly_once(
         await session.execute(
             insert(MonitoringService).values(
                 id="replay-monitor",
-                container_name="replay-monitor",
-                mqtt_topic=topics,
+                service_name="replay-monitor",
+                topics=topics,
                 desired_state="running",
                 lifecycle_version=1,
             )
@@ -194,8 +194,8 @@ async def test_managed_restore_requires_history_after_first_observation(
         connection.execute(
             insert(MonitoringService).values(
                 id="history-monitor",
-                container_name="history-monitor",
-                mqtt_topic=config.subscription_topics,
+                service_name="history-monitor",
+                topics=config.subscription_topics,
             )
         )
     monkeypatch.setenv("ENVIRONMENT", "development")

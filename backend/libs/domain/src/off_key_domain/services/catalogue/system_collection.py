@@ -290,9 +290,9 @@ class SystemCollectionService:
             select(MonitoringService).where(monitor_claim_condition())
         )
         return [
-            {"id": item.id, "name": item.container_name}
+            {"id": item.id, "name": item.service_name}
             for item in monitors
-            if _matches(item, item.mqtt_topic)
+            if _matches(item, item.topics)
         ]
 
     async def sync_structure(self, document, *, actor, pause_monitors=False):

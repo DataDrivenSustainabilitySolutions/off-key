@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 from off_key_core.schemas.pipelines import BoundInput
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import Reading
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.feature_validation import TelemetryFeatureValidator
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.message_processor import MessageProcessor
+from off_key_radar.models import Reading
 
 
 def test_coverage_counters_are_thread_safe_and_checkpoint_round_trips():

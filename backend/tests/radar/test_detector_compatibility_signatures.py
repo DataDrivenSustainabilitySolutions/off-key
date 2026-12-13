@@ -9,10 +9,10 @@ import json
 from importlib import metadata
 
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import RuntimeCheckpointCodec
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import RuntimeCheckpointCodec
 
 from tests.support.form_pipeline import form_radar_config
 from tests.support.pipelines import minimal_static_execution

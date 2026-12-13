@@ -218,7 +218,7 @@
           {{ ['docker', 'run', '--detach', '--rm', '--name', stack_name ~ '-release-preflight',
               '--network', stack_name ~ '_app-network']
              + release_preflight_environment_args
-             + [mqtt_radar_image, '/app/bin/python', '-m', 'off_key_mqtt_radar.pool'] }}
+             + [mqtt_radar_image, '/app/bin/python', '-m', 'off_key_radar.pool'] }}
       no_log: true
 
     - name: Stop active monitors with a durable restart plan

@@ -377,7 +377,7 @@ def test_local_compose_builds_current_artifacts_and_isolates_services(launcher):
     assert pool["environment"]["RADAR_POOL_RUNTIME"] == pool["image"]
     assert services["core"]["environment"]["TACTIC_RADAR_IMAGE"] == pool["image"]
     for service in services.values():
-        assert "container_name" not in service
+        assert "service_name" not in service
         assert all(port["host_ip"] == "127.0.0.1" for port in service.get("ports", []))
         if "build" in service:
             assert service["image"].startswith(f"{project}-")

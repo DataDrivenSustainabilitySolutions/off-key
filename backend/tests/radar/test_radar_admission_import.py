@@ -12,7 +12,7 @@ def test_admission_import_needs_only_radar_runtime_environment():
             sys.executable,
             "-c",
             "import asyncio, sys; "
-            "from off_key_mqtt_radar.admission import require_monitor_admission; "
+            "from off_key_radar.admission import require_monitor_admission; "
             "assert 'off_key_core.db.models' not in sys.modules; "
             "asyncio.run(require_monitor_admission('standalone', None))",
         ],
@@ -34,8 +34,8 @@ def test_package_import_loads_no_runtime_modules():
         [
             sys.executable,
             "-c",
-            "import sys, off_key_mqtt_radar; "
-            "loaded = [m for m in sys.modules if m.startswith('off_key_mqtt_radar.')]; "
+            "import sys, off_key_radar; "
+            "loaded = [m for m in sys.modules if m.startswith('off_key_radar.')]; "
             "assert not loaded, loaded",
         ],
         cwd=Path(sys.executable).parent,

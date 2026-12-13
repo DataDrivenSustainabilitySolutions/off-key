@@ -30,7 +30,7 @@ from off_key_core.models.pipelines import (
 )
 from off_key_core.schemas.pipeline_versions import derived_strategy
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.calibration_catalog import generate_calibration_catalog
+from off_key_radar.calibration_catalog import generate_calibration_catalog
 
 from tests.support.boundary_pipeline import boundary_definition
 from tests.support.fused_pipeline import fused_definition

@@ -12,9 +12,9 @@ from off_key_core.models.pipelines import (
 from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.pipelines import PipelineDefinition, PipelineExecutionConfig
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import StaticConformalDetectionService
 
 
 def minimal_static_execution(topic="telemetry/entity/a"):

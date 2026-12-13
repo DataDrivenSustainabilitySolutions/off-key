@@ -32,7 +32,7 @@ from off_key_domain.services.pipelines.release import (
 from sqlalchemy import select, text
 
 # A saved launch can be restarted without reading the old workload.
-_LAUNCH_KEYS = ("container_name", "mqtt_topics", "monitoring")
+_LAUNCH_KEYS = ("service_name", "topics", "monitoring")
 RELEASE_ABORTED_DETAIL = (
     "A release stopped before this monitor restarted. Start it again."
 )
@@ -62,7 +62,7 @@ async def prepare_operation(session, workloads, revision: str):
             raise ValueError("An active monitor has no saved launch configuration")
         snapshot = {
             "service_id": service.id,
-            "workload_id": service.container_id,
+            "workload_id": service.workload_id,
             "stopped": False,
             "restarted": False,
             "config": None,
@@ -117,7 +117,7 @@ async def reserve(session, revision: str) -> dict:
     operation.monitors = [
         {
             "service_id": service.id,
-            "workload_id": service.container_id,
+            "workload_id": service.workload_id,
             "config": service.launch_config,
             "active": service.stop_requested_at is None,
             "stopped": False,
@@ -284,7 +284,7 @@ async def finish_static(session, revision: str) -> dict:
         if service.stop_requested_at is not None:
             continue
         await verify_monitor(session, monitor["service_id"], lock=True)
-        if service.container_id != monitor["workload_id"]:
+        if service.workload_id != monitor["workload_id"]:
             raise ValueError("A static release replaced an existing monitor worker")
     operation.phase = "complete"
     operation.updated_at = datetime.now(UTC)
@@ -329,7 +329,7 @@ async def abort(session, revision: str) -> dict:
         )
         if service is None:
             continue
-        if monitor.get("restarted") or service.container_id:
+        if monitor.get("restarted") or service.workload_id:
             restarted.append(service_id)
             continue
         complete_stop(service, RELEASE_ABORTED_DETAIL)

@@ -10,21 +10,21 @@ from off_key_core.models.pipeline_combine import Mute, row_step
 from off_key_core.models.pipeline_prepare import stage_split
 from off_key_core.models.pipelines import compile_pipeline, validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition, PipelineRuntimeState
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.calibration_comparison import CalibrationComparison
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.pipelines.diagnostics import (
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.calibration_comparison import CalibrationComparison
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.pipelines.diagnostics import (
     DiagnosticLimits,
     PipelineDiagnostics,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import (
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import (
     PrepareRejected,
     PrepareStage,
     Withheld,
 )
-from off_key_mqtt_radar.result_records import ResultProjector
+from off_key_radar.result_records import ResultProjector
 
 from tests.support.conformal_run import (
     ControlledExecutor,

@@ -29,13 +29,13 @@ from off_key_core.schemas.pipelines import (
     PipelineDefinition,
     PipelineExecutionConfig,
 )
-from off_key_mqtt_radar.pipelines.adapters import adaptive_graph
-from off_key_mqtt_radar.pipelines.diagnostics import (
+from off_key_radar.pipelines.adapters import adaptive_graph
+from off_key_radar.pipelines.diagnostics import (
     DiagnosticLimits,
     PipelineDiagnostics,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import PrepareStage
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import PrepareStage
 from pydantic import BaseModel, ConfigDict, Field
 
 

@@ -10,7 +10,7 @@ from off_key_core.models.pipeline_prepare import (
     kernel,
 )
 from off_key_core.models.pipeline_scope import EXPECTATIONS
-from off_key_mqtt_radar.pipelines.steps import (
+from off_key_radar.pipelines.steps import (
     STEPS,
     batch_component,
     online_component,

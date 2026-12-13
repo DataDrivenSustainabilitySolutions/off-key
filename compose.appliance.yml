@@ -251,7 +251,7 @@ services:
 
   radar:
     image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
-    command: ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
+    command: ["/app/bin/python", "-m", "off_key_radar.pool"]
     environment:
       <<: [*radar-login, *database-env]
       ENVIRONMENT: production

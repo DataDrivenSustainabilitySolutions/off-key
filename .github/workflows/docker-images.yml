@@ -40,8 +40,8 @@ jobs:
             context: ./backend
             file: ./backend/Dockerfile
             build_args: |
-              SERVICE_NAME=off-key-mqtt-radar
-              SERVICE_ROOT=services/mqtt/radar
+              SERVICE_NAME=off-key-radar
+              SERVICE_ROOT=services/radar
             target: ""
           - service: forecast
             image_name: off-key-forecast

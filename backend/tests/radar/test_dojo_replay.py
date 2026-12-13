@@ -26,16 +26,16 @@ from off_key_core.models.pipeline_calibration import CALIBRATORS
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment, RunSteps
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar import calibration_comparison as comparison_module
-from off_key_mqtt_radar.dojo import worker as worker_module
-from off_key_mqtt_radar.dojo.replay import (
+from off_key_radar import calibration_comparison as comparison_module
+from off_key_radar.dojo import worker as worker_module
+from off_key_radar.dojo.replay import (
     STEP_SAMPLES,
     Replay,
     ReplayResult,
     detection_config,
 )
-from off_key_mqtt_radar.dojo.settings import DojoWorkerSettings
-from off_key_mqtt_radar.dojo.worker import (
+from off_key_radar.dojo.settings import DojoWorkerSettings
+from off_key_radar.dojo.worker import (
     STALE_ERROR,
     DojoWorker,
     WorkerOptions,
@@ -584,7 +584,7 @@ async def test_slow_result_write_does_not_fail_its_own_heartbeat(
 async def test_cancelled_initialization_closes_the_late_replay(
     dojo_engine, monkeypatch
 ):
-    from off_key_mqtt_radar.dojo import worker as worker_module
+    from off_key_radar.dojo import worker as worker_module
 
     engine, sessions = dojo_engine
     await seed(sessions)

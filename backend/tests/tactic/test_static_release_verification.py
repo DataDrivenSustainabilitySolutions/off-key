@@ -75,7 +75,7 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
         revision="a" * 40, phase="quiescing", monitors=[monitor]
     )
     service = SimpleNamespace(
-        container_id="original-worker",
+        workload_id="original-worker",
         stop_requested_at=None,
         active=True,
         operational_updated_at=datetime.now(UTC),
@@ -90,7 +90,7 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
     elif fault == "restarted":
         monitor["restarted"] = True
     elif fault == "changed-worker":
-        service.container_id = "new-worker"
+        service.workload_id = "new-worker"
     elif fault == "unhealthy":
         service.operational_updated_at -= timedelta(hours=1)
     session = SimpleNamespace(
@@ -111,4 +111,4 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
             "phase": "complete"
         }
         session.commit.assert_awaited_once()
-        assert service.container_id == "original-worker"
+        assert service.workload_id == "original-worker"

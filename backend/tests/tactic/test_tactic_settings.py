@@ -48,15 +48,8 @@ def test_radar_lifecycle_override_is_respected():
 
 
 GOLDEN_OVERRIDES = {
-    "TACTIC_SERVICE_NAME": "tactic-golden",
-    "TACTIC_HOST": "127.0.0.1",
-    "TACTIC_PORT": 8100,
-    "TACTIC_LOG_LEVEL": "debug",
     "TACTIC_POOL_MEMORY_LIMIT": "1g",
     "TACTIC_POOL_RESTART_MONITORS": False,
-    "TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST": "broker",
-    "TACTIC_RADAR_DEFAULT_MQTT_USE_TLS": True,
-    "TACTIC_RADAR_DEFAULT_MQTT_USERNAME": "radar",
     "TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE": 128,
     "TACTIC_RADAR_DEFAULT_LOG_LEVEL": "warning",
     "TACTIC_RADAR_IMAGE": "registry.example/radar:golden",
@@ -85,10 +78,6 @@ def test_config_is_built_field_for_field_from_settings(monkeypatch):
             if value != defaults[section][key]
         }
     assert changed == {
-        "service_name": "tactic-golden",
-        "host": "127.0.0.1",
-        "port": 8100,
-        "log_level": "DEBUG",
         "radar_image": "registry.example/radar:golden",
         "pipeline_max_concurrent_preflights": 3,
         "forecast_api_url": "http://forecast:8020",
@@ -96,9 +85,6 @@ def test_config_is_built_field_for_field_from_settings(monkeypatch):
         "radar_workload_lifecycle": "persistent",
         "pool.memory_limit": "1g",
         "pool.restart_monitors": False,
-        "radar_defaults.mqtt_broker_host": "broker",
-        "radar_defaults.mqtt_use_tls": True,
-        "radar_defaults.mqtt_username": "radar",
         "radar_defaults.max_queue_size": 128,
         "radar_defaults.log_level": "WARNING",
     }
@@ -110,11 +96,8 @@ def test_config_is_built_field_for_field_from_settings(monkeypatch):
 
 def test_every_tactic_setting_maps_to_one_config_field():
     """Settings follow <prefix><FIELD>; exceptions are named here with a reason."""
-    from off_key_domain.config.config import (
-        PoolConfig,
-        RadarDefaultsConfig,
-        TacticConfig,
-    )
+    from off_key_core.schemas.radar_launch import RadarLimits
+    from off_key_domain.config.config import PoolConfig, TacticConfig
 
     derived = {
         # The environment-dependent lifecycle policy.
@@ -125,10 +108,7 @@ def test_every_tactic_setting_maps_to_one_config_field():
     mapped = (
         {f"TACTIC_{name.upper()}" for name in TacticConfig.model_fields}
         | {f"TACTIC_POOL_{name.upper()}" for name in PoolConfig.model_fields}
-        | {
-            f"TACTIC_RADAR_DEFAULT_{name.upper()}"
-            for name in RadarDefaultsConfig.model_fields
-        }
+        | {f"TACTIC_RADAR_DEFAULT_{name.upper()}" for name in RadarLimits.model_fields}
     ) - {
         "TACTIC_POOL",
         "TACTIC_RADAR_DEFAULTS",

@@ -122,7 +122,7 @@ services:
   # time, so the replica count is the number of runs that execute at once.
   dojo-worker:
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.dojo" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.dojo" ]
     networks:
       - app-network
     deploy:
@@ -144,7 +144,7 @@ services:
   # Scale replicas for more monitors.
   mqtt-radar:
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.pool" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.pool" ]
     # Monitors read the stored telemetry log; nothing here reaches a broker.
     networks:
       - app-network

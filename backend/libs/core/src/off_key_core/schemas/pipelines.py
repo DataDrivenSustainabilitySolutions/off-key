@@ -1421,7 +1421,7 @@ class PipelineServiceView(PipelineModel):
 
 
 class MonitorSummary(BaseModel):
-    """A monitor as the API shows it; container and Docker details stay inside."""
+    """A monitor as the API shows it; workload details stay inside."""
 
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 

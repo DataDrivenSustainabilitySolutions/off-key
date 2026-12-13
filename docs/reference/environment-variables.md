@@ -144,7 +144,7 @@ both passwords from the superuser password unless the vault sets
 
 ## Direct telemetry collection
 
-TACTIC's in-process `SystemCollector` subscribes to configured external MQTT
+Core's in-process `SystemCollector` (the `ingest` role) subscribes to configured external MQTT
 brokers and polls HTTP sources directly, buffering measurements in memory and
 committing `telemetry` and `collection_state` atomically to TimescaleDB.
 
@@ -169,10 +169,6 @@ TACTIC writes each monitor and preflight job as a row of `radar_workloads`; repl
 | `TACTIC_RADAR_IMAGE` | `${MQTT_RADAR_IMAGE}` | The runtime TACTIC pins new monitors and preflight jobs to |
 | `TACTIC_POOL_MEMORY_LIMIT` | `512m` | Memory one child may use before the pool kills it (reported as exit 137) |
 | `TACTIC_POOL_RESTART_MONITORS` | `true` | Restart a crashed monitor child, within the crash budget |
-| `TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST` | `localhost` | Default MQTT host in TACTIC settings (unused by TimescaleDB-backed monitors) |
-| `TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT` | `1883` | Default MQTT port in TACTIC settings |
-| `TACTIC_RADAR_DEFAULT_MQTT_USE_TLS` | `false` | Default MQTT TLS toggle in TACTIC settings |
-| `TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH` | `false` | Default MQTT authentication toggle in TACTIC settings |
 | `TACTIC_RADAR_WORKLOAD_LIFECYCLE` | `ephemeral` | `ephemeral` or `persistent` |
 | `TACTIC_PIPELINE_AUTHORING_ENABLED` | `true` | Enables creating and editing pipeline designs, publication and new activations in the visual workbench. Set `false` to place authoring in read-only mode while keeping existing graph execution, inspection, stopping and release recovery available. |
 | `TACTIC_PIPELINE_PREFLIGHT_TIMEOUT_SECONDS` | `90` | Constructor preflight deadline, 5–300 seconds. Jobs run in the pool with a scrubbed environment: no broker or database credentials and no subscriptions. |

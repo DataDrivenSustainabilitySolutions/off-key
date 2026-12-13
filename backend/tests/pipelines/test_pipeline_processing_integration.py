@@ -16,19 +16,19 @@ from off_key_core.models.pipelines import (
     execution_fingerprint,
     pipeline_catalog_id,
 )
-from off_key_mqtt_radar import database as radar_database
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.admission import (
+from off_key_radar import database as radar_database
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.admission import (
     require_monitor_admission,
 )
-from off_key_mqtt_radar.config.config import (
+from off_key_radar.config.config import (
     AnomalyDetectionConfig,
     RadarConfig,
     use_radar_config,
 )
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.execution_errors import FatalExecutionError
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.execution_errors import FatalExecutionError
+from off_key_radar.service import RadarService
 from sqlalchemy import insert, text
 
 from tests.support.adaptive_pipeline import adaptive_pipeline_config
@@ -75,8 +75,8 @@ async def pipeline_environment(disposable_database, monkeypatch):
         connection.execute(
             insert(MonitoringService).values(
                 id=SERVICE_ID,
-                container_name="radar-pipeline-integration",
-                mqtt_topic=[item.accepted_topic for item in execution.bindings],
+                service_name="radar-pipeline-integration",
+                topics=[item.accepted_topic for item in execution.bindings],
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="starting",

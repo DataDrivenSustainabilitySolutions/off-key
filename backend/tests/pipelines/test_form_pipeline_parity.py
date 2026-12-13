@@ -7,8 +7,8 @@ import pytest
 from off_key_core.models.pipelines import form_inputs, lower_form_monitor
 from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.radar import FormMonitorConfig
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 
 from tests.support.form_pipeline import form_pipeline
@@ -21,8 +21,8 @@ STANDARD = {"type": "standard_scaler", "with_std": True}
 def static_form():
     params = {"n_estimators": 50, "contamination": 0.1, "random_state": 42}
     return {
-        "container_name": "radar-c1",
-        "mqtt_topics": TOPICS,
+        "service_name": "radar-c1",
+        "topics": TOPICS,
         "monitoring": {
             "strategy": "static_baseline",
             "model_type": "pyod_iforest",
@@ -48,8 +48,8 @@ def adaptive_form(*steps):
     # Aberrant forests draw an unseeded state unless the form sets one.
     params = {"seed": 7}
     return {
-        "container_name": "radar-c1",
-        "mqtt_topics": TOPICS,
+        "service_name": "radar-c1",
+        "topics": TOPICS,
         "monitoring": {
             "strategy": "adaptive_stream",
             "model_type": "aberrant_online_isolation_forest",
@@ -65,7 +65,7 @@ def adaptive_form(*steps):
 def detector(form):
     parsed = FormMonitorConfig.model_validate(form)
     config = AnomalyDetectionConfig(
-        pipeline=form_pipeline(parsed.monitoring, parsed.mqtt_topics)
+        pipeline=form_pipeline(parsed.monitoring, parsed.topics)
     )
     return [key for key, _ in form_inputs(parsed)], (
         RadarService._detector_service_class(config)(config)

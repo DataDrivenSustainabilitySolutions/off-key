@@ -44,7 +44,7 @@ BACKEND = [
         "backend",
         "python",
         "-m",
-        "off_key_mqtt_radar.catalog",
+        "off_key_radar.catalog",
         "--check",
     ],
     [

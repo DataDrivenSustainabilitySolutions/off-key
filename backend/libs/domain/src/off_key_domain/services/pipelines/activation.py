@@ -244,9 +244,9 @@ class PipelineActivations:
             select(SystemConfiguration.revision).where(SystemConfiguration.id == 1)
         )
         config = RadarStartConfig(
-            container_name=f"pipeline-{service_id}",
+            service_name=f"pipeline-{service_id}",
             display_name=request.display_name,
-            mqtt_topics=topics,
+            topics=topics,
             monitoring=derive_monitoring_config(definition),
             performance_config=performance,
             pipeline=execution,
@@ -536,7 +536,7 @@ class PipelineActivations:
             | set(claimed_reading_ids(predecessor))
         )
         claims = sorted(
-            set(topics) | set(predecessor.mqtt_topic if predecessor else [])
+            set(topics) | set(predecessor.topics if predecessor else [])
         )
 
         def _overlaps(item, fallback_topics) -> bool:
@@ -568,7 +568,7 @@ class PipelineActivations:
                 item
                 for item in active
                 if item.id != request.replace_service_id
-                and _overlaps(item, item.mqtt_topic or [])
+                and _overlaps(item, item.topics or [])
             ),
             None,
         )
@@ -749,7 +749,7 @@ class PipelineActivations:
         config = RadarStartConfig.model_validate(row.launch_config)
         reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
         fingerprint = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics, reading_ids=reading_ids or None
+            self.session, config.topics, reading_ids=reading_ids or None
         )
         if fingerprint != row.collection_fingerprint:
             raise PreflightRejected("Inputs changed after runtime preflight")
@@ -782,7 +782,7 @@ class PipelineActivations:
         row = await self._owned_row(row.id, token, "preflighting")
         reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
         expected = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics, reading_ids=reading_ids or None
+            self.session, config.topics, reading_ids=reading_ids or None
         )
         if (
             expected != row.collection_fingerprint

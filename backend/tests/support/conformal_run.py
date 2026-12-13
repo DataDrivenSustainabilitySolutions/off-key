@@ -3,7 +3,7 @@
 import concurrent.futures
 
 from off_key_core.schemas.radar import StaticMartingaleConfig
-from off_key_mqtt_radar.martingales import MartingaleAlarmController
+from off_key_radar.martingales import MartingaleAlarmController
 
 
 class FakeConformalDetector:

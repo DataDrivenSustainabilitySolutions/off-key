@@ -41,8 +41,8 @@ STOP_CONCURRENCY = 8
 @dataclass(frozen=True, slots=True)
 class _ServiceSnapshot:
     id: str
-    container_id: str | None
-    container_name: str
+    workload_id: str | None
+    service_name: str
     desired_state: str
     lifecycle_version: int
     stop_requested_at: datetime | None
@@ -54,8 +54,8 @@ class _ServiceSnapshot:
     def capture(cls, service: MonitoringService) -> "_ServiceSnapshot":
         return cls(
             service.id,
-            service.container_id,
-            service.container_name,
+            service.workload_id,
+            service.service_name,
             service.desired_state,
             service.lifecycle_version,
             service.stop_requested_at,
@@ -66,7 +66,7 @@ class _ServiceSnapshot:
 
     def matches(self, service: MonitoringService) -> bool:
         return (
-            service.container_id == self.container_id
+            service.workload_id == self.workload_id
             and service.lifecycle_version == self.lifecycle_version
             and service.desired_state == self.desired_state
             and service.stop_requested_at == self.stop_requested_at
@@ -150,11 +150,11 @@ class RadarStatusReconciliationService:
         semaphore = asyncio.Semaphore(STOP_CONCURRENCY)
         statuses = dict(
             zip(
-                [item.container_id for item in snapshots],
+                [item.workload_id for item in snapshots],
                 [
                     state
                     for state, _ in await self.workloads.statuses_and_labels(
-                        [item.container_id for item in snapshots]
+                        [item.workload_id for item in snapshots]
                     )
                 ],
                 strict=True,
@@ -202,13 +202,13 @@ class RadarStatusReconciliationService:
             snapshot
             for snapshot in snapshots
             if snapshot.config_fingerprint
-            and snapshot.container_id
+            and snapshot.workload_id
             and snapshot.desired_state == "running"
             and snapshot.stop_requested_at is None
         ]
 
         found = await asyncio.gather(
-            *(self.workloads.crashes(item.container_id) for item in watched),
+            *(self.workloads.crashes(item.workload_id) for item in watched),
             return_exceptions=True,
         )
         for snapshot, tasks in zip(watched, found, strict=True):
@@ -276,13 +276,13 @@ class RadarStatusReconciliationService:
             or snapshot.desired_state != "running"
         ):
             if snapshot.config_fingerprint:
-                await self.workloads.remove_intent(snapshot.id, snapshot.container_id)
+                await self.workloads.remove_intent(snapshot.id, snapshot.workload_id)
             else:
-                await self._remove_workload_if_present(snapshot.container_id)
+                await self._remove_workload_if_present(snapshot.workload_id)
             return "stop_confirmed"
-        if snapshot.config_fingerprint and snapshot.container_id is None:
+        if snapshot.config_fingerprint and snapshot.workload_id is None:
             return "pending_creation"
-        return statuses[snapshot.container_id]
+        return statuses[snapshot.workload_id]
 
     async def _apply_observation(
         self, session: AsyncSession, snapshot: _ServiceSnapshot, observation: str
@@ -392,5 +392,5 @@ class RadarStatusReconciliationService:
             hours=self.terminal_service_retention_hours
         )
 
-    async def _remove_workload_if_present(self, container_id: str | None) -> bool:
-        return await self.workloads.remove(container_id)
+    async def _remove_workload_if_present(self, workload_id: str | None) -> bool:
+        return await self.workloads.remove(workload_id)

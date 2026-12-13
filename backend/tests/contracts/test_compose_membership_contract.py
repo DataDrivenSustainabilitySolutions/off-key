@@ -17,7 +17,7 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
         pytest.skip("Docker Compose is required for deployment contract checks")
     source = ROOT / "docker-compose.yml"
     fixture = {
-        "TACTIC_RADAR_DEFAULT_MQTT_USERNAME": "fixture-managed-radar",
+        "TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE": "128",
         "TELEMETRY_RETENTION_DAYS": "30",
     }
     env_file = tmp_path / ".env"
@@ -68,7 +68,7 @@ def test_compose_scopes_secrets_and_preserves_service_settings(tmp_path):
         for key in services["frontend"]["environment"]
     )
     expected = {
-        "core": ("TACTIC_RADAR_DEFAULT_MQTT_USERNAME", "TELEMETRY_RETENTION_DAYS"),
+        "core": ("TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE", "TELEMETRY_RETENTION_DAYS"),
     }
     for service, keys in expected.items():
         for key in keys:

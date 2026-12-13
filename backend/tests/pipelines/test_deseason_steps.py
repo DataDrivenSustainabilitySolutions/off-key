@@ -20,8 +20,8 @@ from off_key_core.schemas.pipelines import (
     PipelineDefinition,
     PipelineExecutionConfig,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import PrepareStage
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import PrepareStage
 from pydantic import ValidationError
 
 from tests.support.pipelines import template

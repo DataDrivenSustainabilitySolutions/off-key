@@ -45,7 +45,7 @@ def fresh_settings():
 @pytest.fixture
 def sample_anomaly_result():
     """Create a sample anomaly result."""
-    from off_key_mqtt_radar.models import AnomalyResult
+    from off_key_radar.models import AnomalyResult
 
     timestamp = datetime.now(UTC)
     return AnomalyResult(

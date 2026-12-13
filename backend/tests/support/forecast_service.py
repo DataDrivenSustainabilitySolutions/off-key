@@ -13,7 +13,7 @@ from off_key_core.models.adaptive import TIMESTRAL_CHECKPOINTS
 from off_key_forecast.api import create_app
 from off_key_forecast.providers.naive import SeasonalNaiveProvider
 from off_key_forecast.registry import ModelRegistry
-from off_key_mqtt_radar.forecasting import ForecastClient, ForecastServiceError
+from off_key_radar.forecasting import ForecastClient, ForecastServiceError
 
 _STATE: dict = {}
 
@@ -60,5 +60,5 @@ def start(
     monkeypatch.setitem(_STATE, "calls", [])
     monkeypatch.setitem(_STATE, "down", False)
     monkeypatch.setitem(_STATE, "registry", registry)
-    monkeypatch.setattr("off_key_mqtt_radar.forecasting.service_client", client)
+    monkeypatch.setattr("off_key_radar.forecasting.service_client", client)
     return _STATE

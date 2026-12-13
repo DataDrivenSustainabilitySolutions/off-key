@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from off_key_core.config import bootstrap
 from off_key_core.schemas.radar_launch import RadarLimits
-from off_key_mqtt_radar import __main__ as entrypoint
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar import __main__ as entrypoint
+from off_key_radar.service import RadarService
 
 from tests.support.form_pipeline import form_monitor_launch
 

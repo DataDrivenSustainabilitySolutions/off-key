@@ -1,7 +1,7 @@
 """The design's learning policy decides which scored observations are learned."""
 
 from off_key_core.schemas.pipelines import LearnEverything, LearnSkippingAlarms
-from off_key_mqtt_radar.learning_gate import LearningGate
+from off_key_radar.learning_gate import LearningGate
 
 
 def test_learning_everything_admits_every_observation():

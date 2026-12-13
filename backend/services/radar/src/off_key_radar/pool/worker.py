@@ -270,7 +270,7 @@ class RadarPool:
             return
         while len(self.dojo_children) < self.options.dojo_workers:
             process = await asyncio.create_subprocess_exec(
-                *self.command("off_key_mqtt_radar.dojo"),
+                *self.command("off_key_radar.dojo"),
                 env=child_environment("dojo"),
                 start_new_session=True,
             )

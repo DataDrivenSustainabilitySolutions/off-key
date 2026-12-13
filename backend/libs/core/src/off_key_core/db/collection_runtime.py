@@ -60,7 +60,7 @@ async def monitoring_collection_fingerprint(
     *,
     reading_ids: list[str] | None = None,
 ) -> str:
-    """Validate selected aligned inputs without touching Docker or ML runtimes."""
+    """Validate selected aligned inputs without touching the pool or ML runtimes."""
     collection = await read_collection_runtime(session)
     if reading_ids is not None:
         by_id = {

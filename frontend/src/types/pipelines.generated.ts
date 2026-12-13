@@ -38,6 +38,7 @@ export type BoundInput = {
   accepted_topic: string;
   input_key: string;
   unit?: string | null;
+  value_type?: "number" | "boolean" | "text" | "identifier";
 };
 
 export type CalculateParameters = {
@@ -172,6 +173,7 @@ export type ExpectedValueParameters = {
 export type FeatureDescription = {
   name: string;
   slots: Array<string>;
+  value_type?: "number" | "boolean" | "text" | "identifier";
   minimum?: number | null;
   maximum?: number | null;
   raw?: boolean;
@@ -239,6 +241,7 @@ export type InputSlot = {
   id: string;
   label: string;
   unit?: string | null;
+  value_type?: "number" | "boolean" | "text" | "identifier";
 };
 
 export type IssueFix = {
@@ -688,6 +691,7 @@ export type PipelineReadingMetadata = {
   reading_id: string;
   label: string;
   unit: string | null;
+  value_type?: "number" | "boolean" | "text" | "identifier";
   entity_id: string;
   device_id: string | null;
   entity_label: string;

@@ -202,7 +202,13 @@ async def read_history(
         aggregates=_SUMMARY,
     )
     if not summaries:
-        return MeasurementHistory(representation="raw", points=[])
+        return await _read_boolean_history(
+            session,
+            reading_id=reading_id,
+            start=start,
+            end=end,
+            buckets=buckets,
+        )
     count = sum(row[4] for row in summaries)
     first = min(row[5] for row in summaries)
     last = max(row[6] for row in summaries)
@@ -264,6 +270,107 @@ async def read_history(
                 end=right.isoformat(),
             )
         )
+    return result
+
+
+_BOOL_SUMMARY = text("""
+    SELECT count(*) AS size, min(timestamp) AS first, max(timestamp) AS last
+    FROM telemetry
+    WHERE reading_id = :reading_id
+      AND value_bool IS NOT NULL
+      AND timestamp >= :start
+      AND timestamp <= :end
+""")
+
+_BOOL_EXTREMES = text("""
+    SELECT
+        date_bin(:width, timestamp, :epoch) AS bucket,
+        min(ARRAY[
+            EXTRACT(EPOCH FROM timestamp),
+            CASE WHEN value_bool THEN 1.0 ELSE 0.0 END
+        ]) AS first,
+        max(ARRAY[
+            EXTRACT(EPOCH FROM timestamp),
+            CASE WHEN value_bool THEN 1.0 ELSE 0.0 END
+        ]) AS last,
+        min(ARRAY[
+            CASE WHEN value_bool THEN 1.0 ELSE 0.0 END,
+            EXTRACT(EPOCH FROM timestamp)
+        ]) AS low,
+        max(ARRAY[
+            CASE WHEN value_bool THEN 1.0 ELSE 0.0 END,
+            -EXTRACT(EPOCH FROM timestamp)
+        ]) AS high
+    FROM telemetry
+    WHERE reading_id = :reading_id
+      AND value_bool IS NOT NULL
+      AND timestamp >= :start
+      AND timestamp <= :end
+    GROUP BY bucket
+    ORDER BY bucket
+""")
+
+
+async def _read_boolean_history(
+    session: AsyncSession,
+    *,
+    reading_id: str,
+    start: datetime,
+    end: datetime,
+    buckets: int,
+) -> MeasurementHistory:
+    summary = (
+        await session.execute(
+            _BOOL_SUMMARY,
+            {"reading_id": reading_id, "start": start, "end": end},
+        )
+    ).one()
+    count, first, last = summary[0], summary[1], summary[2]
+    if not count or first is None or last is None:
+        return MeasurementHistory(representation="raw", points=[])
+    result = MeasurementHistory(
+        representation="raw",
+        points=[],
+        sample_count=int(count),
+        extent=(first.isoformat(), last.isoformat()),
+    )
+    span_ms = (end - start).total_seconds() * 1000
+    columns = buckets * RAW_COLUMNS_PER_BUCKET
+    if count > columns * 4:
+        column_ms = history_interval(span_ms, columns, None)
+        result.column_ms = column_ms
+        thinned = (
+            await session.execute(
+                _BOOL_EXTREMES,
+                {
+                    "reading_id": reading_id,
+                    "start": start,
+                    "end": end,
+                    "width": timedelta(milliseconds=column_ms),
+                    "epoch": EPOCH,
+                },
+            )
+        ).all()
+        result.points = _thinned_readings(thinned)
+        return result
+    rows = await session.execute(
+        select(Telemetry.timestamp, Telemetry.value_bool)
+        .where(
+            Telemetry.reading_id == reading_id,
+            Telemetry.value_bool.is_not(None),
+            Telemetry.timestamp >= start,
+            Telemetry.timestamp <= end,
+        )
+        .order_by(Telemetry.timestamp)
+    )
+    result.points = [
+        MeasurementBucket(
+            timestamp=ts.isoformat(),
+            value=1.0 if flag else 0.0,
+        )
+        for ts, flag in rows.all()
+        if flag is not None
+    ]
     return result
 
 

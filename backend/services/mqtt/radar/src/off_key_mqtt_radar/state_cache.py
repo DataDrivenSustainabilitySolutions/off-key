@@ -41,19 +41,29 @@ from pydantic import FiniteFloat, TypeAdapter
 
 DEFAULT_MAX_CHARGERS = 10000
 DEFAULT_MAX_SENSOR_KEYS = 100
+DEFAULT_DISCRETE_HOLD_SECONDS = 7 * 86400.0
+ScalarValue = float | bool | str
 
 
-def _extract_numeric_value(values: dict[str, float], sensor_type: str) -> float | None:
-    """The one number that represents this reading: its own key, ``value`` or
+def _extract_scalar_value(
+    values: Mapping[str, ScalarValue], sensor_type: str
+) -> ScalarValue | None:
+    """The one value that represents this reading: its own key, ``value`` or
     the only value present."""
-    if sensor_type in values and isinstance(values[sensor_type], int | float):
-        return float(values[sensor_type])
-    if "value" in values and isinstance(values["value"], int | float):
-        return float(values["value"])
+    if sensor_type in values and isinstance(
+        values[sensor_type], bool | int | float | str
+    ):
+        raw = values[sensor_type]
+        return raw if isinstance(raw, bool | str) else float(raw)
+    if "value" in values and isinstance(values["value"], bool | int | float | str):
+        raw = values["value"]
+        return raw if isinstance(raw, bool | str) else float(raw)
     if len(values) == 1:
         only_value = next(iter(values.values()))
-        if isinstance(only_value, int | float):
-            return float(only_value)
+        if isinstance(only_value, bool | int | float | str):
+            return (
+                only_value if isinstance(only_value, bool | str) else float(only_value)
+            )
     return None
 
 
@@ -61,7 +71,7 @@ def _extract_numeric_value(values: dict[str, float], sensor_type: str) -> float 
 class _Reading:
     """The latest accepted value of one reading."""
 
-    value: float
+    value: ScalarValue
     event_timestamp: float
     # When this worker received it, on the receipt clock.
     received: float
@@ -85,6 +95,7 @@ class SensorStateCache:
         *,
         max_chargers: int = DEFAULT_MAX_CHARGERS,
         held: Mapping[str, float] | None = None,
+        discrete_sensors: set[str] | None = None,
         clock: Callable[[], float] | None = None,
         monotonic: Callable[[], float] | None = None,
     ):
@@ -95,6 +106,8 @@ class SensorStateCache:
             timing: How long each reading's last value stays usable.
             held: Seconds a held reading's last value stays usable, by feature
                 key; never less than ``timing`` gives it.
+            discrete_sensors: Boolean/text/identifier inputs that publish on
+                change; defaulted to held unless overridden in ``held``.
             clock, monotonic: Wall and receipt clocks. A Dojo replay passes the
                 event time for both, so historical data ages as it did live.
         """
@@ -103,7 +116,14 @@ class SensorStateCache:
         self._lock = Lock()
         self.timing = timing or MonitorTiming()
         self.required_sensors = set(required_sensors)
-        self.held = dict(held or {})
+        self.discrete_sensors = set(discrete_sensors or ())
+        self.held = {
+            **{
+                sensor: DEFAULT_DISCRETE_HOLD_SECONDS
+                for sensor in self.discrete_sensors
+            },
+            **dict(held or {}),
+        }
         self.required_sensor_order = tuple(sorted(self.required_sensors))
         self.max_chargers = max_chargers
         self._max_sensor_keys = max(DEFAULT_MAX_SENSOR_KEYS, len(self.required_sensors))
@@ -114,7 +134,7 @@ class SensorStateCache:
         self,
         charger_id: str,
         sensor_type: str,
-        values: dict[str, float],
+        values: Mapping[str, ScalarValue],
         *,
         sample_timestamp: float | None = None,
         received_monotonic: float | None = None,
@@ -146,7 +166,7 @@ class SensorStateCache:
                     input_timestamps={sensor_type: event_timestamp},
                     sample_timestamp=event_timestamp,
                 )
-            value = _extract_numeric_value(values, sensor_type)
+            value = _extract_scalar_value(values, sensor_type)
             if value is None:
                 return AlignmentUpdate(
                     status="observation_rejected",
@@ -357,7 +377,7 @@ class AlignmentUpdate:
     """Structured alignment outcome for observability and flow control."""
 
     status: AlignmentStatus
-    features: dict[str, float] | None = None
+    features: dict[str, ScalarValue] | None = None
     missing_sensors: tuple[str, ...] = ()
     pending_sensors: tuple[str, ...] = ()
     stale_sensors: tuple[str, ...] = ()

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Any
 
 from off_key_core.models.pipeline_parameters import fusion_mode
 from off_key_core.models.pipeline_prepare import StageSplit, stage_split
@@ -45,6 +46,19 @@ class ExecutionPlan:
 
     def names(self, identifier: str) -> list[str]:
         return self._names[identifier]
+
+    def feature_types(self, identifier: str) -> dict[str, str]:
+        return {
+            item.name: item.value_type
+            for item in self.compiled.features.get(identifier, [])
+        }
+
+    def numeric_names(self, identifier: str) -> list[str]:
+        return [
+            item.name
+            for item in self.compiled.features.get(identifier, [])
+            if item.value_type == "number"
+        ]
 
     @cached_property
     def source_id(self) -> str:
@@ -93,8 +107,8 @@ class ExecutionPlan:
         ]
 
     def detector_features(self, detector_id: str) -> list[str]:
-        """The features one detector scores, in their order."""
-        return self.names(self.detector_inputs[detector_id])
+        """The numeric features one detector scores, in their order."""
+        return self.numeric_names(self.detector_inputs[detector_id])
 
     def reads(self, detector_id: str) -> frozenset[str]:
         """The nodes whose features reach a detector, its input included."""
@@ -145,23 +159,24 @@ class ExecutionPlan:
 
     @cached_property
     def input_columns(self) -> list[str]:
-        """What the learned stage reads: the readings, or the prepared features."""
+        """Learned stage inputs: numeric readings, or prepared numeric features."""
         if self.stage is None:
-            return self.names(self.source_id)
-        return self.stage.columns(self._names)
+            return self.numeric_names(self.source_id)
+        return self.stage.columns({key: self.numeric_names(key) for key in self._names})
 
     @cached_property
     def _expected_inputs(self) -> frozenset[str]:
         return frozenset(item.input_key for item in self.execution.bindings)
 
     @cached_property
-    def _slot_inputs(self) -> list[tuple[str, str]]:
+    def _slot_inputs(self) -> list[tuple[str, str, str]]:
         by_slot = {item.slot_id: item.input_key for item in self.execution.bindings}
         return [
-            (slot.id, by_slot[slot.id]) for slot in self.compiled.definition.input_slots
+            (slot.id, by_slot[slot.id], slot.value_type)
+            for slot in self.compiled.definition.input_slots
         ]
 
-    def bind(self, data: dict[str, float]) -> dict[str, float]:
+    def bind(self, data: dict[str, Any]) -> dict[str, float | bool | str]:
         expected = self._expected_inputs
         if set(data) != expected:
             raise ObservationRejected(
@@ -169,8 +184,23 @@ class ExecutionPlan:
                 f"missing={sorted(expected - data.keys())}, "
                 f"extra={sorted(data.keys() - expected)}"
             )
-        return {slot: float(data[key]) for slot, key in self._slot_inputs}
+        bound: dict[str, float | bool | str] = {}
+        for slot, key, value_type in self._slot_inputs:
+            raw = data[key]
+            if value_type == "boolean":
+                if not isinstance(raw, bool):
+                    raise ValueError(f"Slot {slot!r} requires a boolean value")
+                bound[slot] = raw
+            elif value_type in ("text", "identifier"):
+                if not isinstance(raw, str):
+                    raise ValueError(f"Slot {slot!r} requires a text value")
+                bound[slot] = raw
+            else:
+                if isinstance(raw, bool):
+                    raise ValueError(f"Slot {slot!r} requires a numeric value")
+                bound[slot] = float(raw)
+        return bound
 
     @property
     def output_features(self) -> list[str]:
-        return self.names(self.feature_output_id)
+        return self.numeric_names(self.feature_output_id)

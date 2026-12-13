@@ -115,6 +115,18 @@
           ],
           "default": null,
           "title": "Unit"
+        },
+        "value_type": {
+          "default": "number",
+          "description": "Value type of the bound reading (number, boolean, text, or identifier).",
+          "enum": [
+            "number",
+            "boolean",
+            "text",
+            "identifier"
+          ],
+          "title": "Value Type",
+          "type": "string"
         }
       },
       "required": [

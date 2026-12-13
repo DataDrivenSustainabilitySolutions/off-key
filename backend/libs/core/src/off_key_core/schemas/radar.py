@@ -200,6 +200,13 @@ class MonitorTiming(BaseModel):
     future_tolerance_seconds: float = Field(
         default=5.0, ge=0.0, le=300.0, allow_inf_nan=False
     )
+    out_of_order_seconds: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=300.0,
+        allow_inf_nan=False,
+        exclude_if=lambda value: value == 0.0,
+    )
 
     def timing(self) -> "MonitorTiming":
         """These settings alone, also from a configuration that extends them."""

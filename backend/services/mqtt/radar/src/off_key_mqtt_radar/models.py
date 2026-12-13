@@ -70,10 +70,12 @@ class Reading:
     """One value of a bound reading, as the telemetry log hands it over."""
 
     reading_id: str
-    value: float | None
+    value: float | bool | str | None
     received_at: datetime
-    # The monitor's clock when the reading was received.
+    # The monitor's receipt clock when the reading was received.
     received_monotonic: float
+    # Canonical event_time (when measured at the source; defaults to received_at).
+    event_at: datetime | None = None
     # The reading's telemetry log position, when it came from the log.
     log_seq: int | None = None
     # Its step refreshes the diagnostic observation however recently the last
@@ -81,6 +83,10 @@ class Reading:
     # of the log's tail, so a burst never leaves the observation on its first
     # step.
     sample: bool = False
+
+    @property
+    def effective_event_at(self) -> datetime:
+        return self.event_at if self.event_at is not None else self.received_at
 
 
 @dataclass

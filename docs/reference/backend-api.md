@@ -154,8 +154,8 @@ values are stored.
 | --- | --- | --- | --- |
 | `GET` | `/devices` | Catalogue devices with their `reading_ids`, `online` and `last_seen` | Query: optional `active` |
 | `GET` | `/devices/{device_id}/readings` | The catalogue readings of one device | Path: `device_id` |
-| `GET` | `/readings/{reading_id}/measurements` | Recorded values of one reading | Query: `limit`, cursor fields, `paginated` |
-| `GET` | `/readings/{reading_id}/measurements/buckets` | Recorded history as original samples, averages with ranges, or legacy extrema | Query: `start` (omit for all stored history), `end` (default now), `buckets` (10–2000, default 600), optional `view` (`auto` or `raw`), `window_ms` |
+| `GET` | `/readings/{reading_id}/measurements` | Recorded values of one reading (`float`, `bool`, or `str` with `timestamp` event time and `received_at` receipt time) | Query: `limit`, cursor fields, `paginated` |
+| `GET` | `/readings/{reading_id}/measurements/buckets` | Recorded history as original samples, averages with ranges, or legacy extrema (boolean readings return raw `0.0`/`1.0` state points) | Query: `start` (omit for all stored history), `end` (default now), `buckets` (10–2000, default 600), optional `view` (`auto` or `raw`), `window_ms` |
 | `GET` | `/readings/{reading_id}/profile` | What the reading looks like: interval, range, gaps, daily and weekly rhythm, flat spells | Query: `days` (1–90, default 14) |
 
 With `view=auto`, dense ranges return epoch-aligned bucket means calculated from
@@ -250,9 +250,10 @@ Authorization: Bearer <token>
 The catalogue `document` holds `brokers`, `devices`, `readings` and `groups`;
 devices and readings name their broker as `broker_id`. A broker's `protocol` is
 `mqtt`, `http` or `push`. On an HTTP broker a reading's `topic` is its request
-path, and the reading may carry a `timestamp_pointer`; the field is absent from
-readings that have none. On a `push` source a reading's `topic` is its metric
-name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
+path; both MQTT and HTTP readings may carry a `timestamp_pointer` (RFC 6901
+JSON pointer to an ISO-8601 or Unix epoch event timestamp) and the field is
+absent from readings that have none. On a `push` source a reading's `topic` is
+its metric name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
 `manage_sources`, which TACTIC checks.
 
 | Method | Path | Purpose | Access |

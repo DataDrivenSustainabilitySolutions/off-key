@@ -429,20 +429,26 @@ class PipelineActivations:
         streams = {
             stream.definition.id: stream
             for stream in snapshot.catalog.streams(selected_only=True)
-            if stream.value_type == "number"
         }
         if set(request.bindings) != {slot.id for slot in definition.input_slots}:
             raise ValidationError("Bind every named input slot exactly once")
         if len(set(request.bindings.values())) != len(request.bindings):
-            raise ValidationError("Each input must bind a distinct numeric reading")
+            raise ValidationError("Each input must bind a distinct catalogue reading")
         try:
             selected = {
                 slot: streams[reading] for slot, reading in request.bindings.items()
             }
         except KeyError as exc:
             raise ValidationError(
-                "Input bindings require selected numeric catalogue readings"
+                "Input bindings require selected catalogue readings"
             ) from exc
+        for slot in definition.input_slots:
+            stream = selected[slot.id]
+            if stream.value_type != slot.value_type:
+                raise ValidationError(
+                    f"Input slot '{slot.id}' expects a {slot.value_type} reading, "
+                    f"not {stream.value_type}"
+                )
         topics = [selected[slot.id].accepted_topic for slot in definition.input_slots]
         keys = derive_monitoring_sensor_keys(
             topics, sensor_key_strategy=performance.sensor_key_strategy
@@ -456,6 +462,7 @@ class PipelineActivations:
                 accepted_topic=selected[slot.id].accepted_topic,
                 input_key=key_by_topic[selected[slot.id].accepted_topic],
                 unit=selected[slot.id].definition.unit,
+                value_type=selected[slot.id].value_type,
             )
             for slot in definition.input_slots
         ]
@@ -487,6 +494,7 @@ class PipelineActivations:
                     reading_id=reading.id,
                     label=reading.label,
                     unit=reading.unit,
+                    value_type=reading.value_type,
                     entity_id=binding.entity_id,
                     device_id=reading.device_id,
                     entity_label=device.label if device else source.label,

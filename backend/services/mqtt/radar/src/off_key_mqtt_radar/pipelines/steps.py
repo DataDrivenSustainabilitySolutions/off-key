@@ -90,9 +90,9 @@ def _online(constructor: Callable[..., Any]) -> OnlineBuilder:
 
 def _projection(constructor: Callable[..., Any]) -> OnlineBuilder:
     def build(plan: ExecutionPlan, node, parents: list[str], params: dict) -> Any:
-        scope = step_scope(node.component, node.params, plan.names(parents[0]))
+        scope = step_scope(node.component, node.params, plan.numeric_names(parents[0]))
         # The components are the step's last output names, after any kept features.
-        components = plan.names(node.id)[len(scope.output_names()) :]
+        components = plan.numeric_names(node.id)[len(scope.output_names()) :]
         return NamedProjection(
             constructor(features=list(scope.selected), **params), components
         )
@@ -101,7 +101,7 @@ def _projection(constructor: Callable[..., Any]) -> OnlineBuilder:
 
 
 def _expected_value(plan: ExecutionPlan, node, parents: list[str], params: dict) -> Any:
-    scope = step_scope(node.component, node.params, plan.names(parents[0]))
+    scope = step_scope(node.component, node.params, plan.numeric_names(parents[0]))
     # The scope lists the target first, then the features it is expected from.
     return OnlineExpectedValue(
         scope.selected[0],
@@ -240,5 +240,6 @@ def online_component(plan: ExecutionPlan, node, parents: list[str]) -> Any:
     if not is_scoped(node.component, node.params):
         return transformer
     return ScopedStep(
-        transformer, step_scope(node.component, node.params, plan.names(parents[0]))
+        transformer,
+        step_scope(node.component, node.params, plan.numeric_names(parents[0])),
     )

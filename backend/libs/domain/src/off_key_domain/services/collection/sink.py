@@ -66,7 +66,7 @@ class TelemetrySink:
                 index_elements=["reading_id"],
                 set_={
                     key: getattr(state_stmt.excluded, key)
-                    for key in ("value", "received_at", "is_snapshot")
+                    for key in ("value", "received_at", "event_time", "is_snapshot")
                 },
                 where=state_stmt.excluded.received_at >= CollectionState.received_at,
             )

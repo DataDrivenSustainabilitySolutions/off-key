@@ -131,7 +131,7 @@ class SystemCollectionService:
         ):
             await self._validate_access_with_db(proposed)
         affected = await self.affected(runtime.catalog, proposed)
-        numeric = [item for item in streams if item.value_type == "number"]
+        persisted = list(streams)
         before = {
             stream.id: stream.policy or runtime.catalog.document.default_policy
             for stream in runtime.catalog.document.streams
@@ -161,11 +161,11 @@ class SystemCollectionService:
             selected_readings=len(streams),
             sampled_rows_per_day_ceiling=sum(
                 ceil(86400 / item.policy.interval_seconds)
-                for item in numeric
+                for item in persisted
                 if item.policy.mode == "sample"
             ),
             original_rate_readings=sum(
-                item.policy.mode == "original" for item in numeric
+                item.policy.mode == "original" for item in persisted
             ),
             affected_monitors=affected,
             changed_readings=starts + stops + rates,

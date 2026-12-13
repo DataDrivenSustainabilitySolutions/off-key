@@ -308,12 +308,16 @@ class SystemDocument(SystemModel):
 
     def _validate_request_paths(self) -> None:
         polled = {item.id for item in self.connections if item.protocol == "http"}
+        pushed = {item.id for item in self.connections if item.protocol == "push"}
         for stream in self.streams:
-            if stream.connection_id not in polled:
-                if stream.timestamp_pointer is not None:
-                    raise ValueError("Only an HTTP reading has a source timestamp")
-            elif not stream.topic.startswith("/") or _has_control(
-                stream.topic, forbid_space=True
+            if stream.connection_id in pushed and stream.timestamp_pointer is not None:
+                raise ValueError(
+                    "A push reading carries sample timestamps directly instead of "
+                    "a timestamp_pointer"
+                )
+            if stream.connection_id in polled and (
+                not stream.topic.startswith("/")
+                or _has_control(stream.topic, forbid_space=True)
             ):
                 raise ValueError(
                     "An HTTP reading needs a request path that starts with / "

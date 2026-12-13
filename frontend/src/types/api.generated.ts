@@ -499,8 +499,9 @@ export type ManualAlarmThresholdConfig = {
 
 export type Measurement = {
   timestamp: string;
-  value: number | null;
+  value: number | boolean | string | null;
   created: string;
+  received_at?: string | null;
 };
 
 export type MeasurementBucket = {
@@ -600,6 +601,7 @@ export type MonitorTiming = {
   hold_intervals?: number;
   minimum_hold_seconds?: number;
   future_tolerance_seconds?: number;
+  out_of_order_seconds?: number;
 };
 
 export type Notice = {

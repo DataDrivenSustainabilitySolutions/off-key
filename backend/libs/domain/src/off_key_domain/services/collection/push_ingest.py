@@ -18,6 +18,7 @@ from off_key_core.db.maintenance import (
 from off_key_core.db.system import SystemConfiguration
 from off_key_core.schemas.system import SystemDocument
 from off_key_core.utils.payload_decode import _scalar
+from off_key_core.utils.timestamps import parse_event_timestamp
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
@@ -82,24 +83,7 @@ class PushIngestGate:
 def _parse_timestamp(raw: Any, fallback: datetime) -> datetime:
     if raw is None:
         return fallback
-    if isinstance(raw, datetime):
-        dt = raw
-    elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        # Accept Unix seconds (or milliseconds when clearly > year 2286 in seconds).
-        numeric = float(raw)
-        if abs(numeric) > 1e11:
-            numeric /= 1000.0
-        dt = datetime.fromtimestamp(numeric, tz=UTC)
-    elif isinstance(raw, str):
-        text_val = raw.strip()
-        if text_val.endswith("Z"):
-            text_val = text_val[:-1] + "+00:00"
-        dt = datetime.fromisoformat(text_val)
-    else:
-        raise ValueError("Unsupported timestamp format")
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
+    return parse_event_timestamp(raw)
 
 
 def _is_transient_db_error(exc: Exception) -> bool:
@@ -321,6 +305,7 @@ class PushIngestService:
             IngestionSample(
                 reading_id=stream.definition.id,
                 timestamp=ts,
+                received_at=now,
                 value=value,
                 is_snapshot=False,
             ),

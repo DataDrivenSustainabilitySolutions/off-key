@@ -140,8 +140,19 @@ class TelemetryRepository:
         after_timestamp: datetime | None,
         after_created: datetime | None,
         after_event_timestamp: datetime | None,
-    ) -> list[tuple[datetime, float | None, datetime | None]]:
-        query = select(Telemetry.timestamp, Telemetry.value, Telemetry.created).where(
+    ) -> list[
+        tuple[datetime, float | bool | str | None, datetime | None, datetime | None]
+    ]:
+        query = select(
+            Telemetry.timestamp,
+            Telemetry.value,
+            Telemetry.value_bool,
+            Telemetry.value_text,
+            Telemetry.created,
+            func.coalesce(
+                Telemetry.received_at, Telemetry.created, Telemetry.timestamp
+            ).label("received_at"),
+        ).where(
             Telemetry.reading_id == reading_id,
         )
         if after_timestamp is not None:
@@ -165,15 +176,36 @@ class TelemetryRepository:
 
         query = query.limit(limit)
         result = await self._session.execute(query)
-        return [
-            (timestamp, value, created) for timestamp, value, created in result.all()
-        ]
+        rows: list[
+            tuple[datetime, float | bool | str | None, datetime | None, datetime | None]
+        ] = []
+        for (
+            timestamp,
+            value,
+            value_bool,
+            value_text,
+            created,
+            received_at,
+        ) in result.all():
+            resolved: float | bool | str | None
+            if value is not None:
+                resolved = value
+            elif value_bool is not None:
+                resolved = value_bool
+            else:
+                resolved = value_text
+            rows.append((timestamp, resolved, created, received_at))
+        return rows
 
     async def first_timestamp(self, *, reading_id: str) -> datetime | None:
         return await self._session.scalar(
             select(func.min(Telemetry.timestamp)).where(
                 Telemetry.reading_id == reading_id,
-                Telemetry.value.is_not(None),
+                or_(
+                    Telemetry.value.is_not(None),
+                    Telemetry.value_bool.is_not(None),
+                    Telemetry.value_text.is_not(None),
+                ),
             )
         )
 

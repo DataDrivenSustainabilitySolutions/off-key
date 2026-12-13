@@ -153,14 +153,29 @@ def test_source_credential_write_masks_secrets_and_validates_protocol_kinds():
 def test_ingestion_sample_row_conversion():
     ts = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
     num = IngestionSample(reading_id="r1", timestamp=ts, value=42)
-    assert num.telemetry_row() == {"reading_id": "r1", "timestamp": ts, "value": 42.0}
+    assert num.telemetry_row() == {
+        "reading_id": "r1",
+        "timestamp": ts,
+        "received_at": ts,
+        "value": 42.0,
+        "value_bool": None,
+        "value_text": None,
+    }
     assert num.state_row() == {
         "reading_id": "r1",
         "value": 42,
         "received_at": ts,
+        "event_time": ts,
         "is_snapshot": False,
     }
 
     flag = IngestionSample(reading_id="r2", timestamp=ts, value=True)
-    assert flag.telemetry_row() is None
+    assert flag.telemetry_row() == {
+        "reading_id": "r2",
+        "timestamp": ts,
+        "received_at": ts,
+        "value": None,
+        "value_bool": True,
+        "value_text": None,
+    }
     assert flag.state_row()["value"] is True

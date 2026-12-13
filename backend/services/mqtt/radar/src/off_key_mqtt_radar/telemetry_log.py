@@ -14,6 +14,7 @@ clocks follow the wall clock, so a silent reading still goes stale.
 """
 
 import asyncio
+import heapq
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
@@ -30,9 +31,17 @@ from .models import Reading
 
 DEFAULT_MAX_LATENESS_SECONDS = 3600.0
 HEAD_RECENT_WINDOW_SECONDS = 86_400.0
+MAX_REORDER_BUFFER = 4096
 
 _READ = text("""
-    SELECT log_seq, reading_id, timestamp, value
+    SELECT
+        log_seq,
+        reading_id,
+        timestamp,
+        COALESCE(received_at, timestamp) AS received_at,
+        value,
+        value_bool,
+        value_text
     FROM telemetry
     WHERE reading_id IN :readings AND log_seq > :position
     ORDER BY log_seq
@@ -40,7 +49,14 @@ _READ = text("""
 """).bindparams(bindparam("readings", expanding=True))
 
 _READ_BOUNDED = text("""
-    SELECT log_seq, reading_id, timestamp, value
+    SELECT
+        log_seq,
+        reading_id,
+        timestamp,
+        COALESCE(received_at, timestamp) AS received_at,
+        value,
+        value_bool,
+        value_text
     FROM telemetry
     WHERE reading_id IN :readings
       AND log_seq > :position
@@ -75,6 +91,16 @@ _OLDEST_CHUNK_START = text("""
 """)
 
 
+def _row_scalar_value(row: Any) -> float | bool | str | None:
+    value = row.value
+    if value is not None:
+        return value
+    value_bool = getattr(row, "value_bool", None)
+    if value_bool is not None:
+        return value_bool
+    return getattr(row, "value_text", None)
+
+
 class LogClock:
     """The monitor's wall and receipt clock.
 
@@ -96,6 +122,74 @@ class LogClock:
         return time.time() if self.now is None else self.now
 
 
+class EventTimeReorderBuffer:
+    """Bounded min-heap reordering readings by ``(event_at, log_seq)``."""
+
+    def __init__(
+        self,
+        window_seconds: float,
+        *,
+        max_size: int = MAX_REORDER_BUFFER,
+    ) -> None:
+        if window_seconds <= 0.0:
+            raise ValueError("Reorder window must be positive")
+        self.window_seconds = float(window_seconds)
+        self.max_size = max(1, int(max_size))
+        self._heap: list[tuple[datetime, int, float, Reading]] = []
+        self._max_seen_event_at: datetime | None = None
+        self._emitted_watermark: datetime | None = None
+
+    @property
+    def empty(self) -> bool:
+        return not self._heap
+
+    def __len__(self) -> int:
+        return len(self._heap)
+
+    def min_buffered_log_seq(self) -> int | None:
+        if not self._heap:
+            return None
+        return min(entry[1] for entry in self._heap)
+
+    def push(self, reading: Reading, receipt_seconds: float) -> bool:
+        """Buffer ``reading``, or return False when behind the emitted watermark."""
+        event_at = reading.effective_event_at
+        if self._emitted_watermark is not None and event_at < self._emitted_watermark:
+            return False
+        seq = reading.log_seq if reading.log_seq is not None else 0
+        heapq.heappush(self._heap, (event_at, seq, receipt_seconds, reading))
+        if self._max_seen_event_at is None or event_at > self._max_seen_event_at:
+            self._max_seen_event_at = event_at
+        return True
+
+    def pop_ready(self, *, receipt_now: float | None = None) -> list[Reading]:
+        """Release buffered readings whose reorder window has closed."""
+        ready: list[Reading] = []
+        event_cutoff = (
+            self._max_seen_event_at - timedelta(seconds=self.window_seconds)
+            if self._max_seen_event_at is not None
+            else None
+        )
+        receipt_cutoff = (
+            receipt_now - self.window_seconds if receipt_now is not None else None
+        )
+        while self._heap:
+            event_at, _, pushed_receipt, _ = self._heap[0]
+            overflow = len(self._heap) > self.max_size
+            event_ready = event_cutoff is not None and event_at <= event_cutoff
+            idle_ready = receipt_cutoff is not None and pushed_receipt <= receipt_cutoff
+            if not (overflow or event_ready or idle_ready):
+                break
+            popped_event, _, _, reading = heapq.heappop(self._heap)
+            if (
+                self._emitted_watermark is None
+                or popped_event > self._emitted_watermark
+            ):
+                self._emitted_watermark = popped_event
+            ready.append(reading)
+        return ready
+
+
 async def _no_handler(reading: Reading) -> None:
     raise RuntimeError("Set a handler before reading the log")
 
@@ -113,6 +207,7 @@ class TelemetryLogReader:
         poll_seconds: float = 0.5,
         batch_size: int = 500,
         max_lateness_seconds: float = DEFAULT_MAX_LATENESS_SECONDS,
+        out_of_order_seconds: float = 0.0,
     ) -> None:
         self.session_factory = session_factory
         self.readings = sorted(set(readings))
@@ -123,6 +218,12 @@ class TelemetryLogReader:
         self.poll_seconds = poll_seconds
         self.batch_size = batch_size
         self.max_lateness_seconds = max(0.0, max_lateness_seconds)
+        self.out_of_order_seconds = max(0.0, float(out_of_order_seconds))
+        self._reorder: EventTimeReorderBuffer | None = (
+            EventTimeReorderBuffer(self.out_of_order_seconds)
+            if self.out_of_order_seconds > 0.0
+            else None
+        )
         # The last position read and handed over; None before placing.
         self.cursor: int | None = None
         # The last position the monitor has processed. Its handler records it,
@@ -173,7 +274,7 @@ class TelemetryLogReader:
                         await session.execute(_HEAD, {"readings": self.readings})
                     ).one()
             position = row.log_seq or 0
-            watermark = row.watermark.astimezone(UTC) if row.watermark else now
+            watermark = row.watermark.astimezone(UTC) if row.watermark else None
         elif position > 0 and watermark is None:
             async with self.session_factory() as session:
                 found = await session.scalar(
@@ -262,19 +363,20 @@ class TelemetryLogReader:
                     return
                 await self._hand_over(row, sample=tail or index == len(rows))
             if not rows:
-                self._advance_idle_clock(read_at)
+                await self._advance_idle_clock(read_at)
             self.caught_up = len(rows) < self.batch_size
             if self.caught_up:
                 await self._pause(self.poll_seconds)
 
-    def _advance_idle_clock(self, read_at: float) -> None:
+    async def _advance_idle_clock(self, read_at: float) -> None:
         # Caught up: follow the wall clock as of this read. A batch the
         # collector commits later keeps its earlier receipt times.
+        # Keep watermark_timestamp anchored strictly to observed event times so
+        # idle periods never push chunk exclusion past delayed or backfilled batches.
         self.clock.advance(read_at)
-        if self.watermark_timestamp is not None:
-            now_utc = datetime.fromtimestamp(read_at, tz=UTC)
-            if now_utc > self.watermark_timestamp:
-                self.watermark_timestamp = now_utc
+        if self._reorder is not None:
+            for ready in self._reorder.pop_ready(receipt_now=self.clock()):
+                await self._deliver(ready)
 
     async def _read(self) -> list[Any]:
         params: dict[str, Any] = {
@@ -284,55 +386,83 @@ class TelemetryLogReader:
         }
         if self.watermark_timestamp is not None:
             statement = _READ_BOUNDED
-            params["since"] = self.watermark_timestamp - timedelta(
-                seconds=self.max_lateness_seconds
-            )
+            lateness = max(self.max_lateness_seconds, self.out_of_order_seconds)
+            params["since"] = self.watermark_timestamp - timedelta(seconds=lateness)
         else:
             statement = _READ
         async with self.session_factory() as session:
             result = await session.execute(statement, params)
             return list(result.all())
 
+    async def _deliver(self, reading: Reading) -> None:
+        await self.handler(reading)
+        self.message_count += 1
+
     async def _hand_over(self, row: Any, *, sample: bool = False) -> None:
-        received = row.timestamp.astimezone(UTC)
-        self.clock.advance(received.timestamp())
+        event_at = row.timestamp.astimezone(UTC)
+        raw_received = getattr(row, "received_at", None)
+        received_at = (
+            raw_received.astimezone(UTC) if raw_received is not None else event_at
+        )
+        self.clock.advance(received_at.timestamp())
         self.coverage.record_received()
         reading = Reading(
             reading_id=row.reading_id,
-            value=row.value,
-            received_at=received,
+            value=_row_scalar_value(row),
+            received_at=received_at,
             received_monotonic=self.clock(),
+            event_at=event_at,
             log_seq=row.log_seq,
             sample=sample,
         )
-        await self.handler(reading)
+        if self._reorder is None:
+            await self._deliver(reading)
+            self.cursor = row.log_seq
+            if self.watermark_timestamp is None or event_at > self.watermark_timestamp:
+                self.watermark_timestamp = event_at
+            return
+
+        accepted = self._reorder.push(reading, self.clock())
         self.cursor = row.log_seq
-        if self.watermark_timestamp is None or received > self.watermark_timestamp:
-            self.watermark_timestamp = received
-        self.message_count += 1
+        if self.watermark_timestamp is None or event_at > self.watermark_timestamp:
+            self.watermark_timestamp = event_at
+        if not accepted:
+            self.coverage.record_drop("late_event")
+            self.position = (
+                row.log_seq
+                if self.position is None
+                else max(self.position, row.log_seq)
+            )
+            return
+        for ready in self._reorder.pop_ready(receipt_now=self.clock()):
+            await self._deliver(ready)
 
     def processed_position(self) -> int:
         """The position a checkpoint saves; only a placed reader has one."""
         if self.position is None:
             raise RuntimeError("Place the reader before saving its position")
+        if self._reorder is not None:
+            earliest = self._reorder.min_buffered_log_seq()
+            if earliest is not None:
+                return min(self.position, max(0, earliest - 1))
         return self.position
 
     def processed_watermark(self) -> datetime | None:
-        """Receipt timestamp matching ``processed_position``."""
+        """Event timestamp matching ``processed_position``."""
         return self._processed_watermark
 
-    def record_processed(
-        self, log_seq: int, received_at: datetime | None = None
-    ) -> None:
+    def record_processed(self, log_seq: int, event_at: datetime | None = None) -> None:
         """The monitor's state now includes the reading at ``log_seq``."""
-        self.position = log_seq
-        if received_at is not None:
-            received_utc = received_at.astimezone(UTC)
+        self.position = (
+            log_seq if self.position is None else max(self.position, log_seq)
+        )
+        if event_at is not None:
+            event_utc = event_at.astimezone(UTC)
             if (
                 self._processed_watermark is None
-                or received_utc > self._processed_watermark
+                or event_utc > self._processed_watermark
             ):
-                self._processed_watermark = received_utc
+                self._processed_watermark = event_utc
 
     async def _pause(self, seconds: float) -> None:
         with suppress(TimeoutError):

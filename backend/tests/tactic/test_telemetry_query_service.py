@@ -37,8 +37,9 @@ async def test_telemetry_query_projects_values_and_forwards_cursor():
     cursor_timestamp = datetime(2026, 7, 27, 9, 59, tzinfo=UTC)
     timestamp = datetime(2026, 7, 27, 10, 0, 1, tzinfo=UTC)
     created = datetime(2026, 7, 27, 10, 0, 2, tzinfo=UTC)
+    received = datetime(2026, 7, 27, 10, 0, 2, tzinfo=UTC)
     repository = AsyncMock()
-    repository.list_data.return_value = [(timestamp, 42.5, created)]
+    repository.list_data.return_value = [(timestamp, 42.5, created, received)]
     service = TelemetryQueryService(repository)
 
     result = await service.get_telemetry_data(
@@ -62,6 +63,7 @@ async def test_telemetry_query_projects_values_and_forwards_cursor():
             "timestamp": timestamp.isoformat(),
             "value": 42.5,
             "created": created.isoformat(),
+            "received_at": received.isoformat(),
         }
     ]
 
@@ -76,8 +78,8 @@ async def test_paginated_telemetry_returns_composite_ingestion_cursor():
     last_created = datetime(2026, 7, 27, 10, 0, 2, tzinfo=UTC)
     repository = AsyncMock()
     repository.list_data.return_value = [
-        (first_timestamp, 42.5, first_created),
-        (last_timestamp, 41.5, last_created),
+        (first_timestamp, 42.5, first_created, first_created),
+        (last_timestamp, 41.5, last_created, last_created),
     ]
 
     result = await TelemetryQueryService(repository).get_telemetry_data(
@@ -179,9 +181,9 @@ async def test_profile_reads_the_window_in_buckets_and_the_newest_values():
     ]
     # Newest first, as the table is read; one from before the window.
     repository.list_data.return_value = [
-        (now - timedelta(seconds=10), 4.0, None),
-        (now - timedelta(seconds=20), 2.0, None),
-        (now - timedelta(days=9), 99.0, None),
+        (now - timedelta(seconds=10), 4.0, None, None),
+        (now - timedelta(seconds=20), 2.0, None, None),
+        (now - timedelta(days=9), 99.0, None, None),
     ]
 
     profile = await TelemetryQueryService(repository).get_reading_profile(

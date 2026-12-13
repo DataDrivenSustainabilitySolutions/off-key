@@ -407,7 +407,11 @@ def _validate_windows(compilation: _Compilation) -> None:
             or len(edges) != 1
         ):
             continue
-        names = [item.name for item in compilation.features[edges[0].source]]
+        names = [
+            item.name
+            for item in compilation.features[edges[0].source]
+            if item.value_type == "number"
+        ]
         # The features the step uses: a Rolling relation leaves out the one it
         # compares the others with.
         used = step_scope(node.component, node.params, names).selected
@@ -471,7 +475,11 @@ def _validate_lags(compilation: _Compilation) -> None:
             continue
         label = _label(compilation, identifier)
         columns = compilation.features[edges[0].source]
-        scope = step_scope(node.component, node.params, [item.name for item in columns])
+        scope = step_scope(
+            node.component,
+            node.params,
+            [item.name for item in columns if item.value_type == "number"],
+        )
         _validate_width(compilation, identifier, label, len(scope.added))
         if node.params.get("unit") != "observations":
             # Lags in time look back in time, whatever arrives between.
@@ -599,7 +607,7 @@ def _validate_constants(compilation: _Compilation) -> None:
         ):
             continue
         columns = compilation.features[edges[0].source]
-        names = [item.name for item in columns]
+        names = [item.name for item in columns if item.value_type == "number"]
         used = set(
             step_scope(node.component, node.params, names).selected
             if learned

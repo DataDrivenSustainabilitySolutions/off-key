@@ -45,6 +45,8 @@ button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-
 .source-pending { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .workspace-entity-readings { padding: 22px 0; margin-top: 20px; border-top: 1px solid hsl(var(--border)); }
 .workspace-entity-readings h3 { font-weight: 500; }
+.source-tokens { margin-top: 18px; }
+.source-discovery-list { max-height: 260px; overflow-y: auto; grid-template-columns: 1fr; }
 @media (max-width: 760px) {
   button.source-broker > span:last-child { grid-column: 1; grid-row: auto; }
   /* Phone rows keep two columns: name and count on the left, the action above the state on the right. */

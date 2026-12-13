@@ -377,4 +377,38 @@ describe("dedicated Sources configuration", () => {
     const reading = index.nodes.get(index.objectKeys.get("field")![0]!)!;
     expect(scopeForNode(reading)).toMatchObject({ kind: "reading", reading_id: "field" });
   });
+
+  it("handles push sources with Recording status, ingest tokens, and Discover readings for pull sources", async () => {
+    saved.document.brokers = [
+      { id: "edge-push", label: "Edge Push", protocol: "push", host: "", port: 443, transport: "tcp", tls: false },
+    ];
+    saved.document.readings = [
+      { id: "cpu", label: "CPU", broker_id: "edge-push", topic: "host.cpu", value_type: "number", category: "System" },
+    ];
+    saved.runtime.mode = "collection";
+    saved.runtime.bindings = {
+      cpu: { broker_id: "edge-push", policy: { mode: "original", interval_seconds: 10 } },
+    };
+    saved.runtime.ingress = { revision: 4, status: "applied", sources: {}, readings: {} };
+
+    const router = mount();
+    const overview = await screen.findByRole("region", { name: "Broker overview" });
+    expect(within(overview).getByText("Recording")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check connections" })).toBeNull();
+
+    await act(() => router.navigate("/sources?broker=edge-push"));
+    await screen.findByText("Ingest tokens");
+    expect(screen.getByText("Push ingest")).toBeTruthy();
+    expect(screen.getByText("Metrics")).toBeTruthy();
+    expect(screen.queryByText("Disconnected")).toBeNull();
+    expect(screen.getByText("POST /v1/ingest")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Discover readings" })).toBeNull();
+  });
+
+  it("opens Discover readings for an editable pull source", async () => {
+    mount("/sources?broker=broker");
+    const discoverButton = await screen.findByRole("button", { name: "Discover readings" });
+    fireEvent.click(discoverButton);
+    expect(await screen.findByRole("dialog", { name: "Discover readings · Workshop broker" })).toBeTruthy();
+  });
 });

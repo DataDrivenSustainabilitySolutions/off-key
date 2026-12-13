@@ -1,9 +1,21 @@
 import { apiUtils, type ApiRequestOptions } from "@/lib/api-client";
+import type {
+  IngestTokenCreate,
+  IngestTokenCreated,
+  IngestTokenSummary,
+  KekRotationResult,
+  SourceCredentialMetadata,
+  SourceCredentialWrite,
+  SourceDiscoveryRequest,
+  SourceDiscoveryResult,
+} from "@/types/api.generated";
 import type { RuleChange } from "@/types/system";
 import type { SystemCollectionPreview, SystemConnectionCheck, SystemDocument, SystemSnapshot } from "@/types/system";
 
 const CATALOGUE_ENDPOINT = "/v1/catalogue";
 const RECORDING_ENDPOINT = "/v1/recording";
+const CREDENTIALS_ENDPOINT = "/v1/source-credentials";
+const SOURCES_ENDPOINT = "/v1/sources";
 
 type CollectionStatus = { revision: number; runtime: SystemSnapshot["runtime"] };
 
@@ -24,4 +36,20 @@ export const systemApi = {
   /** Retry a recorded broker now instead of waiting for its automatic retry. */
   reconnectConnection: (connectionId: string, options?: ApiRequestOptions) =>
     apiUtils.post<{ broker_id: string }>(`/v1/brokers/${encodeURIComponent(connectionId)}/reconnect`, undefined, options),
+  listCredentials: (options?: ApiRequestOptions) =>
+    apiUtils.get<SourceCredentialMetadata[]>(CREDENTIALS_ENDPOINT, options),
+  upsertCredential: (credentialId: string, payload: SourceCredentialWrite, options?: ApiRequestOptions) =>
+    apiUtils.put<SourceCredentialMetadata>(`${CREDENTIALS_ENDPOINT}/${encodeURIComponent(credentialId)}`, payload, options),
+  deleteCredential: (credentialId: string, options?: ApiRequestOptions) =>
+    apiUtils.delete<void>(`${CREDENTIALS_ENDPOINT}/${encodeURIComponent(credentialId)}`, options),
+  rotateCredentialKek: (options?: ApiRequestOptions) =>
+    apiUtils.post<KekRotationResult>(`${CREDENTIALS_ENDPOINT}/rotate-kek`, undefined, options),
+  listIngestTokens: (connectionId: string, options?: ApiRequestOptions) =>
+    apiUtils.get<IngestTokenSummary[]>(`${SOURCES_ENDPOINT}/${encodeURIComponent(connectionId)}/tokens`, options),
+  createIngestToken: (connectionId: string, payload: IngestTokenCreate, options?: ApiRequestOptions) =>
+    apiUtils.post<IngestTokenCreated>(`${SOURCES_ENDPOINT}/${encodeURIComponent(connectionId)}/tokens`, payload, options),
+  revokeIngestToken: (connectionId: string, tokenId: string, options?: ApiRequestOptions) =>
+    apiUtils.delete<void>(`${SOURCES_ENDPOINT}/${encodeURIComponent(connectionId)}/tokens/${encodeURIComponent(tokenId)}`, options),
+  discoverSource: (request: SourceDiscoveryRequest, options?: ApiRequestOptions) =>
+    apiUtils.post<SourceDiscoveryResult>(`${SOURCES_ENDPOINT}/discover`, request, options),
 };

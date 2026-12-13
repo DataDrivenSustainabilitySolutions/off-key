@@ -6,6 +6,8 @@ import { SystemLiveControls } from "./SystemLiveControls";
 import { scopeForNode, safeServiceReturn, policyLabel, recordingScopeReadingIds } from "@/domain/system/collectionRules";
 import { useRecording } from "./useRecording";
 import { SourceRecordingInspector } from "./SourceRecordingInspector";
+import { PushTokensSection } from "./PushTokensSection";
+import { SourceDiscoveryDialog } from "./SourceDiscoveryDialog";
 import { POLL_SECONDS, startRecording, stopRecording } from "./recordingEdits";
 import { BrokerCheckMark } from "./BrokerCheck";
 import { checkProblem, checkTone, useBrokerChecks } from "./useBrokerChecks";
@@ -16,7 +18,7 @@ import { brokerRecording } from "@/domain/system/sourceState";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { catalogueSelectionLabel, missingSelectionMessage } from "../workspace/catalogue-navigation";
 import { systemApi } from "@/domain/system/systemApi";
-import type { SystemDocument, SystemRuntime, SystemStream } from "@/types/system";
+import type { SystemConnection, SystemDocument, SystemRuntime, SystemStream } from "@/types/system";
 import "./sources.css";
 
 const Preview = lazy(() => import("../readings/ExplorerPreview"));
@@ -24,8 +26,8 @@ const Preview = lazy(() => import("../readings/ExplorerPreview"));
 type Tone = "positive" | "warning" | "danger" | "neutral";
 /** What a broker row says about recording; a live preview never counts as recording. */
 function brokerStatus(source: { state: string; message?: string | null } | undefined, enabled: number,
-  check?: string): { label: string; tone: Tone; reason?: string } {
-  const label = brokerRecording(source, enabled);
+  protocol?: SystemConnection["protocol"], check?: string): { label: string; tone: Tone; reason?: string } {
+  const label = brokerRecording(source, enabled, protocol);
   const tone: Tone = label === "Recording" ? "positive" : label === "Unreachable" ? "danger" : label === "Not recorded" ? "neutral" : "warning";
   return { label, tone, reason: label === "Unreachable" ? source?.message ?? undefined : label === "Not recorded" ? check : undefined };
 }
@@ -48,13 +50,20 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
   // MQTT topic policies apply across the whole broker, even when reached through an entity.
   const ids = useMemo(() => scope && selected ? recordingScopeReadingIds(document, selected) : streamIds ?? [], [document, scope, selected, streamIds]);
   const recording = useRecording(system.snapshot, system.applyRules);
-  const isPolled = (id: string) => document.brokers.find(item => item.id === id)?.protocol === "http";
+  const protocolOf = (id: string) => document.brokers.find(item => item.id === id)?.protocol;
+  const isPolled = (id: string) => protocolOf(id) === "http";
+  const isPush = (id: string) => protocolOf(id) === "push";
   const brokerChecks = useBrokerChecks();
   const sources = runtime?.ingress?.sources;
-  // A recorded broker already reports its state; only the others need a check.
-  const idleBrokers = document.brokers.filter(item => [undefined, "error"].includes(sources?.[item.id]?.state)).map(item => item.id);
+  // A recorded broker already reports its state; push sources have no pull connection to probe.
+  const idleBrokers = document.brokers
+    .filter(item => item.protocol !== "push" && [undefined, "error"].includes(sources?.[item.id]?.state))
+    .map(item => item.id);
   const selectedBroker = selected?.kind === "connection" ? selected.connectionId : undefined;
+  const selectedConnection = selectedBroker ? document.brokers.find(item => item.id === selectedBroker) : undefined;
+  const selectedIsPush = selectedConnection?.protocol === "push";
   const selectedState = selectedBroker ? sources?.[selectedBroker]?.state : undefined;
+  const [discovering, setDiscovering] = useState(false);
   const [reconnects, setReconnects] = useState<Record<string, { pending: boolean; error?: string }>>({});
   const retryBroker = async (id: string) => {
     setReconnects(current => ({ ...current, [id]: { pending: true } }));
@@ -84,9 +93,12 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     }
     if (recorded) return stop;
     const polled = isPolled(id);
+    const push = isPush(id);
     return <Button variant="outline" size="sm" disabled={busy} title={polled
       ? `Ask this API every ${POLL_SECONDS} seconds and record its readings, also while you are signed out`
-      : "Record every message from this broker, also while you are signed out"}
+      : push
+        ? "Accept and record pushed batches for this source's readings"
+        : "Record every message from this broker, also while you are signed out"}
       aria-label={`Record ${label}`} onClick={() => void recording.save(startRecording(id, polled))}>
       {busy ? "Starting…" : "Record"}</Button>;
   };
@@ -112,9 +124,10 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     }) : <p className="ex-muted">No readings registered for this device.</p>}
   </section>;
   const configuration = scope ? <>
-    {scope.kind === "topic" && <p className="ex-muted">A {isPolled(scope.broker_id) ? "path" : "topic"} setting applies to all matching readings on this broker.</p>}
+    {scope.kind === "topic" && <p className="ex-muted">A {isPolled(scope.broker_id) ? "path" : isPush(scope.broker_id) ? "metric" : "topic"} setting applies to all matching readings on this broker.</p>}
     <SourceRecordingInspector key={JSON.stringify(scope)} scope={scope} ids={ids} document={document}
       runtime={runtime} canEdit={system.canEdit} recording={recording} />
+    {selectedBroker && selectedIsPush && <PushTokensSection key={selectedBroker} connectionId={selectedBroker} canEdit={system.canEdit} />}
   </> : readingLinks;
   const overviewPending = !selected && recording.pending;
   const reconnectError = selectedBroker ? reconnects[selectedBroker]?.error : undefined;
@@ -125,10 +138,13 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       : <div><h1>Sources</h1>
         <p className="app-page-subtitle">Brokers and APIs that send readings, and whether each one is recorded.</p></div>}<div className="ex-workspace-actions">
       {safeReturn !== "/" && <Link to={safeReturn}>Return to monitor setup</Link>}
+      {selectedConnection && selectedConnection.protocol !== "push" && system.canEdit && <Button variant="outline" size="sm"
+        disabled={system.saving} title="Inspect live messages or endpoints and add discovered readings"
+        onClick={() => setDiscovering(true)}>Discover readings</Button>}
       {selectedBroker && system.canEdit && canRetry(selectedState) && <Button variant="outline" size="sm"
         disabled={!!reconnects[selectedBroker]?.pending} title="Retry the recording connection to this broker now"
         onClick={() => void retryBroker(selectedBroker)}>{reconnects[selectedBroker]?.pending ? "Reconnecting…" : "Reconnect recording"}</Button>}
-      {selected && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry} canStart={system.canEdit} canView={!!system.snapshot}
+      {selected && !selectedIsPush && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry} canStart={system.canEdit} canView={!!system.snapshot}
         disabled={system.saving} preview />}
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>
@@ -165,7 +181,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         const enabled = enabledReadings(document, runtime, item.id);
         const source = sources?.[item.id];
         const check = brokerChecks.checks[item.id];
-        const status = brokerStatus(source, enabled, source ? undefined : checkProblem(check));
+        const status = brokerStatus(source, enabled, item.protocol, source ? undefined : checkProblem(check));
         const reason = status.reason ?? reconnects[item.id]?.error;
         const node = index.nodes.get(index.objectKeys.get(item.id)![0]!)!;
         return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
@@ -181,5 +197,16 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         </div>;
       })}
     </section>}
+    {selectedConnection && selectedConnection.protocol !== "push" && (
+      <SourceDiscoveryDialog
+        key={selectedConnection.id}
+        open={discovering}
+        connection={selectedConnection}
+        document={document}
+        revision={system.revision ?? 0}
+        onSave={system.save}
+        onClose={() => setDiscovering(false)}
+      />
+    )}
   </main>;
 }

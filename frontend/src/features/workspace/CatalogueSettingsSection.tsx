@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { serializeSystemDocument } from "@/domain/system/systemDocument";
 import ExplorerSettings from "./ExplorerSettings";
+import { SourceCredentialsSection } from "./SourceCredentialsSection";
 import { useCatalogue } from "./catalogue-context";
 import "./catalogue-settings.css";
 
-/** Import and export for the shared catalogue, shown in the settings overlay. */
+/** Import, export and encrypted credentials for the shared catalogue, shown in the settings overlay. */
 export default function CatalogueSettingsSection() {
   const { system, document, editingLocked, collapseAll, showCollection, selectSource, positions } = useCatalogue();
   const [notice, setNotice] = useState("");
@@ -29,5 +30,6 @@ export default function CatalogueSettingsSection() {
         return true;
       }} />
     {notice && <p role="status" className="catalogue-settings-feedback">{notice}</p>}
+    {system.canEdit && <SourceCredentialsSection canEdit={!editingLocked} />}
   </div>;
 }

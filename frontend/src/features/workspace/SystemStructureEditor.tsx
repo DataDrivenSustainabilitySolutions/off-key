@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
+import { systemApi } from "@/domain/system/systemApi";
 import {
   collectionByKind,
   connectionDefaults,
@@ -11,6 +12,7 @@ import {
   systemRemovalIds,
   upsertSystemEntity,
 } from "@/domain/system/systemDocument";
+import type { SourceCredentialMetadata } from "@/types/api.generated";
 import type {
   SystemConnection,
   SystemDevice,
@@ -59,6 +61,7 @@ export function SystemStructureEditor({
   const [removing, setRemoving] = useState(false);
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState(false);
+  const [credentials, setCredentials] = useState<SourceCredentialMetadata[]>([]);
   const busy = useRef(false);
   const disabled = !canEdit || saving || pending;
   const update = (fields: Partial<Entity>) => {
@@ -70,12 +73,35 @@ export function SystemStructureEditor({
   const device = entity as SystemDevice;
   const stream = entity as SystemStream;
   const group = entity as SystemGroup;
-  const isPolled = (connectionId?: string) =>
-    baseline.brokers.find((item) => item.id === connectionId)?.protocol === "http";
-  // An HTTP API is asked for a request path; an MQTT broker sends topics.
+  const protocolOf = (connectionId?: string) =>
+    baseline.brokers.find((item) => item.id === connectionId)?.protocol;
+  const isPolled = (connectionId?: string) => protocolOf(connectionId) === "http";
+  const isPush = (connectionId?: string) => protocolOf(connectionId) === "push";
+  // An HTTP API is asked for a request path; an MQTT broker sends topics; a push source receives metrics.
   const polled = kind === "connection" ? connection.protocol === "http" : isPolled(stream.broker_id);
-  // Readings hold topics or request paths, which one type cannot take from the other.
+  const push = kind === "connection" ? connection.protocol === "push" : isPush(stream.broker_id);
+  // Readings hold topics, request paths, or metric names, which one type cannot take from another.
   const typeFixed = baseline.readings.some((item) => item.broker_id === entityId);
+
+  useEffect(() => {
+    if (kind !== "connection" || !canEdit) return;
+    const controller = new AbortController();
+    void systemApi
+      .listCredentials({ signal: controller.signal })
+      .then((list) => {
+        if (!controller.signal.aborted) setCredentials(list);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [kind, canEdit]);
+
+  const matchingCredentials = useMemo(
+    () =>
+      kind === "connection" && connection.protocol !== "push"
+        ? credentials.filter((item) => item.protocol === connection.protocol)
+        : [],
+    [credentials, kind, connection.protocol],
+  );
   // The baseline is fixed for the dialog's lifetime, so typing only reruns
   // the search, not the dependency walk.
   const matches = useMemo(() => {
@@ -169,116 +195,139 @@ export function SystemStructureEditor({
               >
                 <option value="mqtt">MQTT broker</option>
                 <option value="http">HTTP API</option>
+                <option value="push">Push HTTP / OTLP</option>
               </select>
               {typeFixed && (
                 <small>The type is fixed while readings use this connection.</small>
               )}
             </label>
-            <label>
-              {polled ? "Host" : "Broker host"}
-              <input
-                aria-label={polled ? "Host" : "Broker host"}
-                placeholder={polled ? "api.example.com" : "mqtt.example.com"}
-                maxLength={253}
-                value={connection.host}
-                onChange={(event) => update({ host: event.target.value })}
-                required
-              />
-            </label>
-            <div className="sp-system-field-pair">
-              <label>
-                Port
-                <input
-                  aria-label={polled ? "Port" : "Broker port"}
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={connection.port}
-                  onChange={(event) =>
-                    update({ port: Number(event.target.value) })
-                  }
-                  required
-                />
-              </label>
-              {polled ? (
+            {push ? (
+              <p className="sp-system-intro">
+                Push sources receive batches at <code>POST /v1/ingest</code> and{" "}
+                <code>POST /v1/ingest/otlp</code> using a scoped ingest token
+                created after saving.
+              </p>
+            ) : (
+              <>
                 <label>
-                  Scheme
-                  <select
-                    aria-label="Scheme"
-                    value={connection.tls ? "https" : "http"}
-                    onChange={(event) => {
-                      const tls = event.target.value === "https";
-                      // The port follows the scheme until one is typed in.
-                      const followed = connection.port === httpPort(!tls);
-                      update({ tls, ...(followed ? { port: httpPort(tls) } : {}) });
-                    }}
-                  >
-                    <option value="https">HTTPS</option>
-                    <option value="http">HTTP</option>
-                  </select>
+                  {polled ? "Host" : "Broker host"}
+                  <input
+                    aria-label={polled ? "Host" : "Broker host"}
+                    placeholder={polled ? "api.example.com" : "mqtt.example.com"}
+                    maxLength={253}
+                    value={connection.host}
+                    onChange={(event) => update({ host: event.target.value })}
+                    required
+                  />
                 </label>
-              ) : (
+                <div className="sp-system-field-pair">
+                  <label>
+                    Port
+                    <input
+                      aria-label={polled ? "Port" : "Broker port"}
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={connection.port}
+                      onChange={(event) =>
+                        update({ port: Number(event.target.value) })
+                      }
+                      required
+                    />
+                  </label>
+                  {polled ? (
+                    <label>
+                      Scheme
+                      <select
+                        aria-label="Scheme"
+                        value={connection.tls ? "https" : "http"}
+                        onChange={(event) => {
+                          const tls = event.target.value === "https";
+                          // The port follows the scheme until one is typed in.
+                          const followed = connection.port === httpPort(!tls);
+                          update({ tls, ...(followed ? { port: httpPort(tls) } : {}) });
+                        }}
+                      >
+                        <option value="https">HTTPS</option>
+                        <option value="http">HTTP</option>
+                      </select>
+                    </label>
+                  ) : (
+                    <label>
+                      Transport
+                      <select
+                        aria-label="Transport"
+                        value={connection.transport}
+                        onChange={(event) =>
+                          update({
+                            transport: event.target
+                              .value as SystemConnection["transport"],
+                            ...(event.target.value === "tcp"
+                              ? { websocket_path: undefined }
+                              : {}),
+                          })
+                        }
+                      >
+                        <option value="tcp">MQTT / TCP</option>
+                        <option value="websocket">MQTT / WebSocket</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {!polled && (
+                  <label className="sp-system-check">
+                    <input
+                      type="checkbox"
+                      checked={connection.tls}
+                      onChange={(event) => update({ tls: event.target.checked })}
+                    />
+                    Use TLS
+                  </label>
+                )}
+                {!polled && connection.transport === "websocket" && (
+                  <label>
+                    WebSocket path
+                    <input
+                      aria-label="WebSocket path"
+                      placeholder="/mqtt"
+                      maxLength={512}
+                      value={connection.websocket_path ?? ""}
+                      onChange={(event) =>
+                        update({ websocket_path: event.target.value || undefined })
+                      }
+                    />
+                  </label>
+                )}
                 <label>
-                  Transport
-                  <select
-                    aria-label="Transport"
-                    value={connection.transport}
-                    onChange={(event) =>
-                      update({
-                        transport: event.target
-                          .value as SystemConnection["transport"],
-                        ...(event.target.value === "tcp"
-                          ? { websocket_path: undefined }
-                          : {}),
-                      })
+                  Credential reference
+                  <input
+                    aria-label="Credential reference"
+                    list={
+                      matchingCredentials.length
+                        ? "source-credential-suggestions"
+                        : undefined
                     }
-                  >
-                    <option value="tcp">MQTT / TCP</option>
-                    <option value="websocket">MQTT / WebSocket</option>
-                  </select>
+                    placeholder="Optional saved credential name"
+                    maxLength={160}
+                    value={connection.credential_ref ?? ""}
+                    onChange={(event) =>
+                      update({ credential_ref: event.target.value || undefined })
+                    }
+                  />
+                  {matchingCredentials.length > 0 && (
+                    <datalist id="source-credential-suggestions">
+                      {matchingCredentials.map((item) => (
+                        <option key={item.id} value={item.id} />
+                      ))}
+                    </datalist>
+                  )}
+                  <small>
+                    Reference a stored source credential (Settings → Catalogue) or
+                    an operator credential. Passwords stay out of exported files.
+                  </small>
                 </label>
-              )}
-            </div>
-            {!polled && (
-              <label className="sp-system-check">
-                <input
-                  type="checkbox"
-                  checked={connection.tls}
-                  onChange={(event) => update({ tls: event.target.checked })}
-                />
-                Use TLS
-              </label>
+              </>
             )}
-            {!polled && connection.transport === "websocket" && (
-              <label>
-                WebSocket path
-                <input
-                  aria-label="WebSocket path"
-                  placeholder="/mqtt"
-                  maxLength={512}
-                  value={connection.websocket_path ?? ""}
-                  onChange={(event) =>
-                    update({ websocket_path: event.target.value || undefined })
-                  }
-                />
-              </label>
-            )}
-            <label>
-              Credential reference
-              <input
-                aria-label="Credential reference"
-                placeholder="Optional saved credential name"
-                maxLength={160}
-                value={connection.credential_ref ?? ""}
-                onChange={(event) =>
-                  update({ credential_ref: event.target.value || undefined })
-                }
-              />
-              <small>
-                Reference credentials configured for this connection. Passwords
-                stay out of exported files.
-              </small>
-            </label>
           </>
         )}
         {(kind === "device" || kind === "stream") && (
@@ -287,122 +336,133 @@ export function SystemStructureEditor({
             <select
               aria-label="Connection"
               value={(kind === "stream" ? stream : device).broker_id ?? ""}
-              onChange={(event) =>
-                update({
-                  broker_id: event.target.value || undefined,
-                  ...(kind === "stream" ? { device_id: undefined } : {}),
-                  ...(kind === "stream" && !isPolled(event.target.value)
-                    ? { timestamp_pointer: undefined }
-                    : {}),
-                })
-              }
-              required={kind === "stream"}
-            >
-              <option value="">
-                {kind === "stream" ? "Choose a connection" : "No connection"}
-              </option>
-              {baseline.brokers.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
+                onChange={(event) =>
+                  update({
+                    broker_id: event.target.value || undefined,
+                    ...(kind === "stream" ? { device_id: undefined } : {}),
+                    ...(kind === "stream" && !isPolled(event.target.value)
+                      ? { timestamp_pointer: undefined }
+                      : {}),
+                    ...(kind === "stream" && isPush(event.target.value)
+                      ? { payload_pointer: undefined }
+                      : {}),
+                  })
+                }
+                required={kind === "stream"}
+              >
+                <option value="">
+                  {kind === "stream" ? "Choose a connection" : "No connection"}
                 </option>
-              ))}
-            </select>
-            {kind === "device" && movingStreams.length > 0 && (
-              <small>
-                Changing the connection moves this device’s{" "}
-                {movingStreams.length}{" "}
-                {movingStreams.length === 1 ? "stream" : "streams"} to the
-                chosen connection. Clearing it keeps existing bindings.
-              </small>
-            )}
-          </label>
-        )}
-        {kind === "device" && (
-          <>
-            <label>
-              Kind
-              <input
-                aria-label="Device kind"
-                placeholder="e.g. weather-station, machine, room"
-                value={device.kind}
-                maxLength={60}
-                onChange={(event) => update({ kind: event.target.value })}
-              />
-            </label>
-            <label>
-              Parent device
-              <select
-                aria-label="Parent device"
-                value={device.parent_id ?? ""}
-                onChange={(event) =>
-                  update({ parent_id: event.target.value || undefined })
-                }
-              >
-                <option value="">No parent</option>
-                {baseline.devices
-                  .filter((item) => item.id !== device.id)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
+                {baseline.brokers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
               </select>
+              {kind === "device" && movingStreams.length > 0 && (
+                <small>
+                  Changing the connection moves this device’s{" "}
+                  {movingStreams.length}{" "}
+                  {movingStreams.length === 1 ? "stream" : "streams"} to the
+                  chosen connection. Clearing it keeps existing bindings.
+                </small>
+              )}
             </label>
-          </>
-        )}
-        {kind === "stream" && (
-          <>
-            <label>
-              Device
-              <select
-                aria-label="Device"
-                value={stream.device_id ?? ""}
-                onChange={(event) =>
-                  update({ device_id: event.target.value || undefined })
-                }
-              >
-                <option value="">No device</option>
-                {baseline.devices
-                  .filter(
-                    (item) =>
-                      !item.broker_id ||
-                      item.broker_id === stream.broker_id,
-                  )
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              {polled ? "Request path" : "MQTT topic"}
-              <input
-                aria-label={polled ? "Request path" : "MQTT topic"}
-                placeholder={
-                  polled ? "/v1/stations/7/latest" : "building/room-a/temperature"
-                }
-                maxLength={512}
-                value={stream.topic}
-                onChange={(event) => update({ topic: event.target.value })}
-                required
-              />
-            </label>
-            <label>
-              Payload field
-              <input
-                aria-label="Payload field"
-                placeholder="Optional JSON pointer, e.g. /temperature"
-                maxLength={512}
-                value={stream.payload_pointer ?? ""}
-                onChange={(event) =>
-                  update({ payload_pointer: event.target.value || undefined })
-                }
-              />
-              <small>
-                Leave empty to use the complete {polled ? "reply" : "message value"}.
-              </small>
-            </label>
+          )}
+          {kind === "device" && (
+            <>
+              <label>
+                Kind
+                <input
+                  aria-label="Device kind"
+                  placeholder="e.g. weather-station, machine, room"
+                  value={device.kind}
+                  maxLength={60}
+                  onChange={(event) => update({ kind: event.target.value })}
+                />
+              </label>
+              <label>
+                Parent device
+                <select
+                  aria-label="Parent device"
+                  value={device.parent_id ?? ""}
+                  onChange={(event) =>
+                    update({ parent_id: event.target.value || undefined })
+                  }
+                >
+                  <option value="">No parent</option>
+                  {baseline.devices
+                    .filter((item) => item.id !== device.id)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </>
+          )}
+          {kind === "stream" && (
+            <>
+              <label>
+                Device
+                <select
+                  aria-label="Device"
+                  value={stream.device_id ?? ""}
+                  onChange={(event) =>
+                    update({ device_id: event.target.value || undefined })
+                  }
+                >
+                  <option value="">No device</option>
+                  {baseline.devices
+                    .filter(
+                      (item) =>
+                        !item.broker_id ||
+                        item.broker_id === stream.broker_id,
+                    )
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {polled ? "Request path" : push ? "Metric name" : "MQTT topic"}
+                <input
+                  aria-label={
+                    polled ? "Request path" : push ? "Metric name" : "MQTT topic"
+                  }
+                  placeholder={
+                    polled
+                      ? "/v1/stations/7/latest"
+                      : push
+                        ? "host.cpu.utilization"
+                        : "building/room-a/temperature"
+                  }
+                  maxLength={512}
+                  value={stream.topic}
+                  onChange={(event) => update({ topic: event.target.value })}
+                  required
+                />
+              </label>
+              {!push && (
+                <label>
+                  Payload field
+                  <input
+                    aria-label="Payload field"
+                    placeholder="Optional JSON pointer, e.g. /temperature"
+                    maxLength={512}
+                    value={stream.payload_pointer ?? ""}
+                    onChange={(event) =>
+                      update({ payload_pointer: event.target.value || undefined })
+                    }
+                  />
+                  <small>
+                    Leave empty to use the complete {polled ? "reply" : "message value"}.
+                  </small>
+                </label>
+              )}
             {polled && (
               <label>
                 Source timestamp

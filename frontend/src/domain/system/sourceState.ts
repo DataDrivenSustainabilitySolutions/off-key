@@ -77,7 +77,12 @@ export function brokerProblem(runtime: SystemRuntime | undefined, connectionId: 
  * What a broker's recording connection is doing, in the words every page uses:
  * Recording, Reconnecting, Unreachable, Starting or Not recorded.
  */
-export function brokerRecording(source: { state: string } | undefined, enabledReadings: number): string {
+export function brokerRecording(
+  source: { state: string } | undefined,
+  enabledReadings: number,
+  protocol?: "mqtt" | "http" | "push",
+): string {
+  if (protocol === "push") return enabledReadings > 0 ? "Recording" : "Not recorded";
   if (source?.state === "connected") return "Recording";
   const problem = source && BROKER_PROBLEMS[source.state];
   if (problem) return problem.summary;

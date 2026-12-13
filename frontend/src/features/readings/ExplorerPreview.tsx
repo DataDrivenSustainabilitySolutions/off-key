@@ -114,9 +114,13 @@ export default function ExplorerPreview({
   const topicCount = useMemo(() => new Set(related.map((item) => JSON.stringify([item.broker_id, item.topic]))).size, [related]);
   const isReading = node.entityKind === "stream";
   const polled = brokersById.get(node.connectionId ?? "")?.protocol === "http";
-  // The whole system and an entity can hold readings of both kinds of source.
+  const push = brokersById.get(node.connectionId ?? "")?.protocol === "push";
+  // The whole system and an entity can hold readings of multiple source kinds.
   const addresses = polled ? "Request paths"
-    : related.some(item => brokersById.get(item.broker_id)?.protocol === "http") ? "Topics and paths" : "MQTT topics";
+    : push ? "Metrics"
+    : related.some(item => brokersById.get(item.broker_id)?.protocol === "http") ? "Topics and paths"
+    : related.some(item => brokersById.get(item.broker_id)?.protocol === "push") ? "Topics and metrics"
+    : "MQTT topics";
   const ancestry = navigationTrail(index, node.key);
   const parent = isReading ? ancestry.slice().reverse().find(ancestor => ancestor.kind === "device" || ancestor.kind === "connection") : undefined;
   const trail = <nav className="ex-preview-trail" aria-label="Catalogue ancestry">
@@ -126,7 +130,7 @@ export default function ExplorerPreview({
   </nav>;
   const title = isReading ? stream?.label ?? node.label : node.label;
   const kind = isReading ? "Reading" : node.kind === "connection" ? "Broker"
-    : node.kind === "device" ? "Device" : node.kind === "topic" ? polled ? "Request path" : "Topic path" : "System";
+    : node.kind === "device" ? "Device" : node.kind === "topic" ? polled ? "Request path" : push ? "Metric name" : "Topic path" : "System";
   // A broker's status is its connection; everything below a broker reports how it is recorded.
   const connectionStatusOnly = node.kind === "connection";
   const editable = canEdit && !saving && !!node.entityKind && !!node.objectId;
@@ -137,16 +141,19 @@ export default function ExplorerPreview({
   const useStoredSample = sampleTime !== undefined && Number.isFinite(sampleTime) && (received == null || sampleTime > received);
   const latest = useStoredSample ? lastSample!.value : useRecorded ? recorded.value : snapshot?.latestValue;
   const receivedAt = useStoredSample ? sampleTime : received;
-  const recording = related.length > 0 && related.every(reading => {
+  const enabledRelated = related.filter(reading => {
     const policy = runtime?.bindings?.[reading.id]?.policy;
     return policy && policy.mode !== "off";
-  });
+  }).length;
+  const recording = related.length > 0 && enabledRelated === related.length;
   const sourceIds = new Set(related.flatMap(reading => runtime?.bindings?.[reading.id]?.broker_id ?? []));
-  const sources = [...sourceIds].flatMap(id => runtime?.ingress?.sources?.[id] ?? []);
+  const pullSourceIds = [...sourceIds].filter(id => brokersById.get(id)?.protocol !== "push");
+  const sources = pullSourceIds.flatMap(id => runtime?.ingress?.sources?.[id] ?? []);
   const recordProblem = sources.find(source => ["error", "blocked"].includes(source.state));
-  const recordConnected = sources.length === sourceIds.size && sources.length > 0 && sources.every(source => source.state === "connected");
+  const recordConnected = sourceIds.size > 0 && sources.length === pullSourceIds.length && sources.every(source => source.state === "connected");
   const persistentConnection = runtime?.ingress?.sources?.[node.connectionId ?? ""];
-  const brokerLabel = persistentConnection ? brokerRecording(persistentConnection, 0)
+  const brokerLabel = push ? brokerRecording(persistentConnection, enabledRelated, "push")
+    : persistentConnection ? brokerRecording(persistentConnection, 0)
     : connectionCheck && connection?.state !== "connected" ? "Unreachable" : liveLabel;
   const label = connectionStatusOnly ? brokerLabel : recording ? recordProblem || runtime?.collection?.status === "disabled" ? "Unavailable"
     : runtime?.collection?.status !== "applied" ? "Applying…"
@@ -159,7 +166,7 @@ export default function ExplorerPreview({
   const now = useNow(1_000, isReading && receivedAt != null && !receiving);
   const stale = isReading && receivedAt != null && !!readingState && !receiving;
   const showStatusDetail = connectionStatusOnly || !isReading || (!recording && status.phase !== "idle");
-  const statusDetail = connectionStatusOnly ? "Broker connection"
+  const statusDetail = connectionStatusOnly ? (push ? "Push ingest" : "Broker connection")
     : recording ? stream && stream.value_type !== "number" ? "Recorded state" : "Recorded history"
       : status.phase === "idle" ? "No live connection"
         : ["error", "blocked", "paused"].includes(status.phase) ? "Live connection inactive"
@@ -184,16 +191,21 @@ export default function ExplorerPreview({
     {stream && <dl><dt>Value type</dt><dd>{stream.value_type}</dd>
       <dt>Category</dt><dd>{stream.category || "Other"}</dd>
     </dl>}
-    {broker && <><dl><dt>Protocol</dt><dd>{broker.protocol === "http" ? "HTTP" : `MQTT · ${broker.transport === "websocket" ? "WebSocket" : "TCP"}`}</dd>
-      <dt>TLS</dt><dd>{broker.tls ? "Enabled" : "Disabled"}</dd>
-    </dl><Binding label="Endpoint" value={`${broker.host}:${broker.port}`} />
-      {broker.websocket_path && <Binding label="WebSocket path" value={broker.websocket_path} />}</>}
+    {broker && (broker.protocol === "push"
+      ? <><dl><dt>Protocol</dt><dd>Push HTTP / OTLP</dd></dl>
+        <Binding label="Endpoint" value="POST /v1/ingest" /></>
+      : <><dl><dt>Protocol</dt><dd>{broker.protocol === "http" ? "HTTP" : `MQTT · ${broker.transport === "websocket" ? "WebSocket" : "TCP"}`}</dd>
+        <dt>TLS</dt><dd>{broker.tls ? "Enabled" : "Disabled"}</dd>
+      </dl><Binding label="Endpoint" value={`${broker.host}:${broker.port}`} />
+        {broker.websocket_path && <Binding label="WebSocket path" value={broker.websocket_path} />}</>)}
     {entity && <><dl><dt>Kind</dt><dd>{entity.kind}</dd>
       <dt>Brokers</dt><dd>{entityBrokers.join(", ") || "Unassigned"}</dd>
       {entity.parent_id && <><dt>Parent device</dt><dd>{entitiesById.get(entity.parent_id)?.label ?? entity.parent_id}</dd></>}
     </dl></>}
     {(stream?.topic ?? node.topic) !== undefined && <Binding key={stream?.topic ?? node.topic}
-      label={polled ? "Request path" : stream || related.length > 0 ? "MQTT topic" : "Topic path"} value={(stream?.topic ?? node.topic)!} />}
+      label={polled ? "Request path"
+        : brokersById.get(stream?.broker_id ?? node.connectionId ?? "")?.protocol === "push" ? "Metric name"
+          : stream || related.length > 0 ? "MQTT topic" : "Topic path"} value={(stream?.topic ?? node.topic)!} />}
     {stream?.payload_pointer && <Binding key={stream.payload_pointer} label="Payload field" value={stream.payload_pointer} />}
     {stream?.timestamp_pointer && <Binding key={stream.timestamp_pointer} label="Source timestamp" value={stream.timestamp_pointer} />}
     {!stream && related.length > 0 && <div className="ex-preview-related">

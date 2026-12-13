@@ -59,19 +59,34 @@ class BrokerRouteAccess:
         )
 
 
+DbCredentials = dict[tuple[str, str], LiveCredential | HttpCredential]
+
+
 def resolve_broker(
     settings: SystemLiveSettings,
     connection: SystemConnection,
     access: BrokerAccess | None,
+    *,
+    db_credentials: DbCredentials | None = None,
 ) -> ResolvedBroker | ResolvedHttpSource | BrokerBlock:
     """Allowlisted or adapter-backed hosts only; named credentials must exist."""
     if connection.protocol == "http":
-        return _resolve_http(settings, connection)
+        return _resolve_http(settings, connection, db_credentials=db_credentials)
     if not settings.allows_host(connection.host) and access is None:
         return "host_not_allowed"
-    credential = settings.SYSTEM_LIVE_CREDENTIALS.get(connection.credential_ref)
-    if connection.credential_ref and credential is None:
-        return "credential_missing"
+    credential: LiveCredential | None = None
+    if connection.credential_ref:
+        db_match = (
+            db_credentials.get(("mqtt", connection.credential_ref))
+            if db_credentials
+            else None
+        )
+        if isinstance(db_match, LiveCredential):
+            credential = db_match
+        else:
+            credential = settings.SYSTEM_LIVE_CREDENTIALS.get(connection.credential_ref)
+        if credential is None:
+            return "credential_missing"
     if credential is None and access is not None:
         credential = access.credential
     proxy = settings.SYSTEM_LIVE_SOCKS_PROXIES.get(connection.host)
@@ -83,15 +98,28 @@ def resolve_broker(
 
 
 def _resolve_http(
-    settings: SystemLiveSettings, connection: SystemConnection
+    settings: SystemLiveSettings,
+    connection: SystemConnection,
+    *,
+    db_credentials: DbCredentials | None = None,
 ) -> ResolvedHttpSource | BrokerBlock:
     """HTTP sources have their own allowlist and credentials: an MQTT login is
     never sent in a request header, and a listed host opens no other port."""
     if not settings.allows_origin(connection):
         return "host_not_allowed"
-    credential = settings.SYSTEM_HTTP_CREDENTIALS.get(connection.credential_ref)
-    if connection.credential_ref and credential is None:
-        return "credential_missing"
+    credential: HttpCredential | None = None
+    if connection.credential_ref:
+        db_match = (
+            db_credentials.get(("http", connection.credential_ref))
+            if db_credentials
+            else None
+        )
+        if isinstance(db_match, HttpCredential):
+            credential = db_match
+        else:
+            credential = settings.SYSTEM_HTTP_CREDENTIALS.get(connection.credential_ref)
+        if credential is None:
+            return "credential_missing"
     proxy = settings.SYSTEM_LIVE_SOCKS_PROXIES.get(connection.host)
     return ResolvedHttpSource(connection, credential, proxy)
 

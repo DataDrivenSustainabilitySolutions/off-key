@@ -170,7 +170,10 @@ async def save_catalogue(
     snapshot = await system.save(change, actor=user.email)
     live = getattr(request.app.state, "system_live", None)
     if live is not None:
-        await live.reconcile(snapshot)
+        db_credentials = await system.resolved_db_credentials(
+            snapshot.document.connections
+        )
+        await live.reconcile(snapshot, db_credentials=db_credentials)
     return _catalogue(snapshot, can_edit=True)
 
 
@@ -214,7 +217,8 @@ async def check_broker(
         ),
         None,
     )
-    return await checker.check(connection, path=path)
+    db_credentials = await system.resolved_db_credentials([connection])
+    return await checker.check(connection, path=path, db_credentials=db_credentials)
 
 
 @brokers_router.post("/{broker_id}/reconnect", response_model=BrokerReconnect)
@@ -331,12 +335,15 @@ async def open_live_view(
     stored. Needs `manage_sources`.
     """
     await system.require_writes()
+    snapshot = await system.read()
+    db_credentials = await system.resolved_db_credentials(snapshot.document.connections)
     try:
         return await live.acquire(
-            await system.read(),
+            snapshot,
             user.id,
             change.expected_revision,
             change.stream_ids,
+            db_credentials=db_credentials,
         )
     except LiveSessionError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
@@ -355,12 +362,15 @@ async def renew_live_view(
     Needs `manage_sources`.
     """
     await system.require_writes()
+    snapshot = await system.read()
+    db_credentials = await system.resolved_db_credentials(snapshot.document.connections)
     try:
         return await live.renew(
-            await system.read(),
+            snapshot,
             user.id,
             view_id,
             change.stream_ids if change else None,
+            db_credentials=db_credentials,
         )
     except LiveSessionError as exc:
         raise HTTPException(exc.status, str(exc)) from exc

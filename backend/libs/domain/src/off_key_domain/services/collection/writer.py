@@ -7,15 +7,11 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
-from typing import Any, TypeGuard, cast
+from typing import TypeGuard
 
 from off_key_core.config.logging_errors import safe_error_text
 from off_key_core.config.logs import log_performance, logger
-from off_key_core.db.locks import TELEMETRY_LOG_LOCK
-from off_key_core.db.models import CollectionState, Telemetry
 from off_key_core.db.worker_ownership import WorkerOwnership, WorkerOwnershipLost
-from sqlalchemy import CursorResult, text
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +24,7 @@ from .models import (
     WriterPerformanceMetrics,
     WriteStatus,
 )
+from .sink import TelemetrySink
 
 
 class PermanentRecordError(Exception):
@@ -401,38 +398,11 @@ class TelemetryWriter:
             try:
                 if self.ownership is not None:
                     await self.ownership.fence(session)
-                records_written = 0
-                if telemetry_rows:
-                    # Log positions are taken under this lock until commit.
-                    await session.execute(
-                        text("SELECT pg_advisory_xact_lock(:key)"),
-                        {"key": TELEMETRY_LOG_LOCK},
-                    )
-                    stmt = insert(Telemetry).values(telemetry_rows)
-                    stmt = stmt.on_conflict_do_nothing(
-                        index_elements=["reading_id", "timestamp"]
-                    )
-                    insert_result = cast(CursorResult[Any], await session.execute(stmt))
-                    rowcount = insert_result.rowcount
-                    records_written = (
-                        len(telemetry_rows)
-                        if rowcount is None or rowcount < 0
-                        else int(rowcount)
-                    )
-                if state_rows:
-                    state_stmt = insert(CollectionState).values(state_rows)
-                    state_stmt = state_stmt.on_conflict_do_update(
-                        index_elements=["reading_id"],
-                        set_={
-                            key: getattr(state_stmt.excluded, key)
-                            for key in ("value", "received_at", "is_snapshot")
-                        },
-                        where=state_stmt.excluded.received_at
-                        >= CollectionState.received_at,
-                    )
-                    await session.execute(state_stmt)
+                result = await TelemetrySink.write_in_transaction(
+                    session, telemetry_rows, state_rows
+                )
                 await session.commit()
-                return records_written
+                return result.inserted
             except Exception:
                 await session.rollback()
                 raise

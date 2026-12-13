@@ -49,6 +49,9 @@ from .dojo import DojoStudy as DojoStudy
 from .dojo import DojoSuite as DojoSuite
 from .dojo import DojoSuiteDataset as DojoSuiteDataset
 from .evidence_clock import MonitoringEvidenceClock as MonitoringEvidenceClock
+from .ingest import IngestIdempotencyKey as IngestIdempotencyKey
+from .ingest import IngestToken as IngestToken
+from .ingest import SourceCredential as SourceCredential
 from .pipelines import (
     MonitorEventRecord as MonitorEventRecord,
 )

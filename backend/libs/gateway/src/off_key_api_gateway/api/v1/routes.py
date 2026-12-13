@@ -12,16 +12,22 @@ from . import (
     dojo,
     evidence,
     favorites,
+    ingest,
+    ingest_tokens,
     members,
     monitors,
     pipelines,
     roles,
+    source_credentials,
 )
 
 router = APIRouter()
 router.include_router(demo_router, prefix="/demo", tags=["demo"])
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
+# Scoped ingest tokens authenticate push writes only; member JWTs and agent keys
+# are refused here.
+router.include_router(ingest.router, prefix="/ingest", tags=["ingest"])
 # A key passes here only on a route that opens itself to keys.
 protected = APIRouter(dependencies=[Depends(current_caller)])
 
@@ -83,6 +89,10 @@ protected.include_router(catalogue.router, prefix="/catalogue", tags=["catalogue
 protected.include_router(
     catalogue.brokers_router, prefix="/brokers", tags=["catalogue"]
 )
+protected.include_router(
+    source_credentials.router, prefix="/source-credentials", tags=["catalogue"]
+)
+protected.include_router(ingest_tokens.router, prefix="/sources", tags=["catalogue"])
 protected.include_router(
     catalogue.recording_router, prefix="/recording", tags=["recording"]
 )

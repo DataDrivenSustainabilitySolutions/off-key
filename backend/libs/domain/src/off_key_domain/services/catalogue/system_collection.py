@@ -30,6 +30,7 @@ from ...errors import ConflictError, ValidationError
 from ..orchestration.collection_monitors import CollectionMonitorService
 from .broker_access import BrokerRouteAccess, resolve_broker
 from .collection_rule_edits import apply_rule_edits, policy_metadata
+from .source_credentials import load_db_credentials
 
 
 class SystemCollectionService:
@@ -128,7 +129,7 @@ class SystemCollectionService:
             previous_inputs.get(item.accepted_topic) != item.signature
             for item in streams
         ):
-            self._validate_access(proposed)
+            await self._validate_access_with_db(proposed)
         affected = await self.affected(runtime.catalog, proposed)
         numeric = [item for item in streams if item.value_type == "number"]
         before = {
@@ -176,19 +177,46 @@ class SystemCollectionService:
         )
         return proposed, preview
 
-    @staticmethod
-    def _validate_access(definition):
+    async def _validate_access_with_db(self, definition) -> None:
         selected = {item.source_id for item in definition.streams(selected_only=True)}
         if not selected:
+            return
+        refs = {
+            (connection.protocol, connection.credential_ref)
+            for connection in definition.document.connections
+            if connection.id in selected
+            and connection.protocol != "push"
+            and connection.credential_ref
+        }
+        settings = get_system_live_settings()
+        db_credentials = await load_db_credentials(
+            self.session, refs=refs, settings=settings
+        )
+        self._validate_access(definition, db_credentials=db_credentials)
+
+    @staticmethod
+    def _validate_access(definition, *, db_credentials=None) -> None:
+        selected = {item.source_id for item in definition.streams(selected_only=True)}
+        if not selected:
+            return
+        pull_connections = [
+            connection
+            for connection in definition.document.connections
+            if connection.id in selected and connection.protocol != "push"
+        ]
+        if not pull_connections:
             return
         settings = get_system_live_settings()
         if not settings.SYSTEM_COLLECTION_ENABLED:
             raise ValidationError("Collection is disabled by the operator.")
         access = BrokerRouteAccess(settings)
-        for connection in definition.document.connections:
-            if connection.id not in selected:
-                continue
-            resolved = resolve_broker(settings, connection, access(connection))
+        for connection in pull_connections:
+            resolved = resolve_broker(
+                settings,
+                connection,
+                access(connection),
+                db_credentials=db_credentials,
+            )
             polled = connection.protocol == "http"
             if resolved == "host_not_allowed":
                 raise ValidationError(
@@ -239,7 +267,7 @@ class SystemCollectionService:
     async def sync_structure(self, document, *, actor, pause_monitors=False):
         runtime, proposed = await self.current(document)
         if runtime_fingerprint(runtime.catalog) != runtime_fingerprint(proposed):
-            self._validate_access(proposed)
+            await self._validate_access_with_db(proposed)
         affected = await self.affected(runtime.catalog, proposed)
         await self.protect_monitors(affected, pause_monitors, proposed)
         await self.persist(proposed, actor=actor)

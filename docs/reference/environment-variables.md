@@ -235,6 +235,13 @@ tested main commit. Images are recorded in the verified server release; local
 | `SYSTEM_HTTP_ALLOWED_ORIGINS` | `[]` | Origins (`https://host` or `http://host:port`) of the HTTP APIs that may be polled; see [HTTP sources](../operations/system-collection.md#http-sources) |
 | `SYSTEM_HTTP_CREDENTIALS` | Private JSON mapping | Credential reference to a bearer token, a Basic login or a token under a named header |
 | `SYSTEM_HTTP_MIN_POLL_SECONDS` | `1` | Shortest time between two requests for one request path (1–3600) |
+| `CREDENTIAL_ENCRYPTION_KEY` | empty (optional secret) | 32-byte KEK (base64url or 64 hex chars) wrapping per-record AES-256-GCM DEKs for DB-stored source credentials (`source_credentials`) |
+| `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` | empty (optional secret) | Previous 32-byte KEK kept during zero-downtime key rotation until `POST /v1/source-credentials/rotate-kek` re-wraps all rows |
+| `SYSTEM_ALLOW_UNRESTRICTED_SOURCES` | `false` | Opt-in self-hosted appliance toggle permitting MQTT/HTTP hosts outside operator allowlists while continuing to block cloud-metadata and link-local HTTP SSRF addresses |
+| `PUSH_INGEST_MAX_BYTES` | `1048576` | Maximum request body size in bytes (`1024–16777216`) accepted by `POST /v1/ingest` and `POST /v1/ingest/otlp` before returning `413` |
+| `PUSH_INGEST_MAX_BATCH_SIZE` | `5000` | Maximum samples per push ingest request (`1–50000`) before returning `413` |
+| `PUSH_INGEST_MAX_INFLIGHT` | `8` | Maximum concurrent push ingest DB commits per API process (`1–128`) before failing fast with `503` + `Retry-After` |
+| `PUSH_INGEST_QUEUE_TIMEOUT_SECONDS` | `0.5` | Maximum seconds a push ingest request waits for an inflight commit slot before failing fast with `503` + `Retry-After` |
 
 See [Deployment modes](../operations/deployment-modes.md) and [Collection](../operations/system-collection.md) for deployment and catalog setup.
 

@@ -66,6 +66,9 @@ APPLIED_CHECKSUMS = {
     "019_drop_mqtt_topics.sql": (
         "ed91f313ead7b1fa24fdd7e54d061d4cbc26b05253ae2b3c03084863eb77fc9a"
     ),
+    "020_wave_b1_ingest_and_credentials.sql": (
+        "3fa5bc2c7ec7fcd520c5e61739f33707dd1c1fa3738bd6e31f2025c416a82909"
+    ),
 }
 
 

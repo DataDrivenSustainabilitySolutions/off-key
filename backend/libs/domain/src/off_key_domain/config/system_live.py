@@ -2,12 +2,14 @@
 and polled HTTP APIs, for temporary observation and for recording."""
 
 import base64
+import ipaddress
 import json
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from off_key_core.config.validation import SECRETS_DIR
+from off_key_core.security.envelope import KeyRing
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -199,6 +201,18 @@ class SystemLiveSettings(BaseSettings):
     COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS: float = Field(
         default=10.0, ge=1.0, le=120.0
     )
+    # Envelope encryption KEKs for DB-stored source credentials (32-byte key in
+    # base64url or hex; optional previous key enables zero-downtime rotation).
+    CREDENTIAL_ENCRYPTION_KEY: SecretStr = SecretStr("")
+    CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: SecretStr = SecretStr("")
+    # Opt-in mode for single-operator self-hosted appliances: allow MQTT/HTTP
+    # hosts outside operator allowlists while still blocking cloud metadata SSRF.
+    SYSTEM_ALLOW_UNRESTRICTED_SOURCES: bool = False
+    # Push HTTP ingest (/v1/ingest and /v1/ingest/otlp) bounds & backpressure.
+    PUSH_INGEST_MAX_BYTES: int = Field(default=1_048_576, ge=1024, le=16_777_216)
+    PUSH_INGEST_MAX_BATCH_SIZE: int = Field(default=5_000, ge=1, le=50_000)
+    PUSH_INGEST_MAX_INFLIGHT: int = Field(default=8, ge=1, le=128)
+    PUSH_INGEST_QUEUE_TIMEOUT_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
 
     @field_validator(
         "SYSTEM_LIVE_CREDENTIALS",
@@ -238,15 +252,46 @@ class SystemLiveSettings(BaseSettings):
     def exact_hosts(cls, hosts: list[str]) -> list[str]:
         return [_exact_host(host) for host in hosts]
 
+    def keyring(self) -> KeyRing:
+        return KeyRing.from_raw(
+            self.CREDENTIAL_ENCRYPTION_KEY.get_secret_value(),
+            self.CREDENTIAL_ENCRYPTION_KEY_PREVIOUS.get_secret_value(),
+        )
+
+    @staticmethod
+    def _is_metadata_or_link_local(host: str) -> bool:
+        lowered = host.strip().lower().rstrip(".")
+        if lowered in {
+            "metadata.google.internal",
+            "metadata.goog",
+            "instance-data",
+        }:
+            return True
+        try:
+            addr = ipaddress.ip_address(lowered)
+        except ValueError:
+            return False
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        return addr.is_link_local
+
     def allows_host(self, host: str) -> bool:
-        return host in self.SYSTEM_LIVE_ALLOWED_HOSTS
+        if host in self.SYSTEM_LIVE_ALLOWED_HOSTS:
+            return True
+        return self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES and bool(host)
 
     def allows_origin(self, connection) -> bool:
         """Whether the operator listed this HTTP source's scheme, host and port."""
         host = f"[{connection.host}]" if ":" in connection.host else connection.host
         scheme = "https" if connection.tls else "http"
         origin = f"{scheme}://{host}:{connection.port}"
-        return origin in self.SYSTEM_HTTP_ALLOWED_ORIGINS
+        if origin in self.SYSTEM_HTTP_ALLOWED_ORIGINS:
+            return True
+        if not self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES:
+            return False
+        return bool(connection.host) and not self._is_metadata_or_link_local(
+            connection.host
+        )
 
     def route_for(self, host: str) -> BrokerRoute | None:
         return next(

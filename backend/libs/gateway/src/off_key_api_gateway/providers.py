@@ -10,6 +10,7 @@ from functools import partial
 
 from fastapi import Depends, HTTPException, Request
 from off_key_core.db.base import get_db_async
+from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.repositories import (
     AnomalyRepository,
     FavoriteRepository,
@@ -22,9 +23,18 @@ from off_key_domain.services.accounts.remembered_sessions import (
 )
 from off_key_domain.services.accounts.users import UserService
 from off_key_domain.services.catalogue.broker_check import BrokerCheck
+from off_key_domain.services.catalogue.discovery import SourceDiscoveryService
+from off_key_domain.services.catalogue.source_credentials import (
+    SourceCredentialService,
+)
 from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.catalogue.system_live import (
     SystemLiveService,
+)
+from off_key_domain.services.collection.ingest_tokens import IngestTokenService
+from off_key_domain.services.collection.push_ingest import (
+    PushIngestGate,
+    PushIngestService,
 )
 from off_key_domain.services.data import (
     AlarmService,
@@ -115,6 +125,51 @@ def get_alarm_actions(session: AsyncSession = RequestSession) -> AlarmActions:
 def get_system_service(session: AsyncSession = RequestSession) -> SystemService:
     """Saved catalogue, collection status and policy changes."""
     return SystemService(session)
+
+
+def get_source_credential_service(
+    session: AsyncSession = RequestSession,
+) -> SourceCredentialService:
+    """Envelope-encrypted DB source credentials."""
+    return SourceCredentialService(session)
+
+
+def get_ingest_token_service(
+    session: AsyncSession = RequestSession,
+) -> IngestTokenService:
+    """Scoped push ingest tokens."""
+    return IngestTokenService(session)
+
+
+def get_source_discovery_service(
+    request: Request,
+    session: AsyncSession = RequestSession,
+) -> SourceDiscoveryService:
+    """Bounded MQTT/HTTP source auto-discovery sharing concurrency slots."""
+    settings = get_system_live_settings()
+    slots = getattr(request.app.state, "source_discovery_slots", None)
+    if slots is None:
+        import asyncio
+
+        slots = asyncio.Semaphore(settings.SYSTEM_CONNECTION_CHECK_CONCURRENCY)
+        request.app.state.source_discovery_slots = slots
+    return SourceDiscoveryService(session, settings=settings, slots=slots)
+
+
+def get_push_ingest_service(
+    request: Request,
+    session: AsyncSession = RequestSession,
+) -> PushIngestService:
+    """Batched HTTP/OTLP push ingestion sharing a process-wide backpressure gate."""
+    settings = get_system_live_settings()
+    gate = getattr(request.app.state, "push_ingest_gate", None)
+    if gate is None:
+        gate = PushIngestGate(
+            max_inflight=settings.PUSH_INGEST_MAX_INFLIGHT,
+            acquire_timeout=settings.PUSH_INGEST_QUEUE_TIMEOUT_SECONDS,
+        )
+        request.app.state.push_ingest_gate = gate
+    return PushIngestService(session, gate=gate, settings=settings)
 
 
 def get_live_service(request: Request) -> SystemLiveService:

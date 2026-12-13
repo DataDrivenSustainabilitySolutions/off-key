@@ -29,6 +29,7 @@ from off_key_core.db.models import (
     MonitoringService,
     PipelineRun,
 )
+from off_key_core.schemas.radar import RadarStartConfig
 from off_key_domain.services.accounts.members import MemberService
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
@@ -431,6 +432,19 @@ async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_remov
             operation = await session.get(DeploymentMaintenance, 1)
             assert operation.phase == "preparing"
             assert operation.monitors[0]["stopped"] is False
+            # A relaunch belongs to the commit that marks the monitor stopped;
+            # interrupted before it, the release still sees the old launch.
+            await release.relaunch_release_monitor(
+                session,
+                "pending-id",
+                RadarStartConfig.model_validate(operation.monitors[0]["config"]),
+            )
+            await session.rollback()
+            retained = await session.get(
+                MonitoringService, "pending-id", populate_existing=True
+            )
+            assert retained.lifecycle_version == 1
+            operation = await session.get(DeploymentMaintenance, 1)
             assert (await deployment.begin(session, orchestration, "a" * 40))[
                 "phase"
             ] == "stopped"

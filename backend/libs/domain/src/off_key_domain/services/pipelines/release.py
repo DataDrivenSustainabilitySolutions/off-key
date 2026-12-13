@@ -84,7 +84,8 @@ async def relaunch_release_monitor(session, service_id: str, config) -> None:
     """Point a monitor whose worker stopped at its release launch.
 
     The monitor keeps its id, run and checkpoint, so its worker resumes what it
-    learned unless its configuration or model runtime changed.
+    learned unless its configuration or model runtime changed. The caller commits
+    this together with the release's record that the monitor stopped.
     """
     service = await session.get(
         MonitoringService, service_id, with_for_update=True, populate_existing=True
@@ -116,4 +117,3 @@ async def relaunch_release_monitor(session, service_id: str, config) -> None:
     if run is not None:
         run.execution = config.pipeline.model_dump(mode="json")
         run.launch_config = config.model_dump(mode="json")
-    await session.commit()

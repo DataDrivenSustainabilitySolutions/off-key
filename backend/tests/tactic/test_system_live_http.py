@@ -380,7 +380,7 @@ def test_http_credentials_are_read_from_one_private_json_value(monkeypatch):
     credential = settings.SYSTEM_HTTP_CREDENTIALS["credentials/weather"]
     assert credential.request_header() == ("Authorization", "Bearer abc")
     assert "abc" not in repr(settings.SYSTEM_HTTP_CREDENTIALS)
-    assert settings.allows_origin(
+    assert settings.lists_origin(
         SystemConnection(
             id="api",
             label="API",

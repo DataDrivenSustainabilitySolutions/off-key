@@ -27,6 +27,8 @@ class ResolvedBroker:
     connection: SystemConnection
     credential: LiveCredential | None
     proxy: LiveSocksProxy | None
+    # Admitted only by unrestricted mode: its addresses are checked on connect.
+    guarded: bool = False
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class ResolvedHttpSource:
     connection: SystemConnection
     credential: HttpCredential | None
     proxy: LiveSocksProxy | None
+    guarded: bool = False
 
 
 BrokerBlock = Literal["host_not_allowed", "credential_missing"]
@@ -72,7 +75,8 @@ def resolve_broker(
     """Allowlisted or adapter-backed hosts only; named credentials must exist."""
     if connection.protocol == "http":
         return _resolve_http(settings, connection, db_credentials=db_credentials)
-    if not settings.allows_host(connection.host) and access is None:
+    listed = access is not None or settings.lists_host(connection.host)
+    if not listed and not settings.admits_unlisted(connection.host):
         return "host_not_allowed"
     credential: LiveCredential | None = None
     if connection.credential_ref:
@@ -94,7 +98,7 @@ def resolve_broker(
         proxy = access.proxy
     if access is not None and access.require_tls:
         connection = connection.model_copy(update={"tls": True})
-    return ResolvedBroker(connection, credential, proxy)
+    return ResolvedBroker(connection, credential, proxy, guarded=not listed)
 
 
 def _resolve_http(
@@ -105,7 +109,8 @@ def _resolve_http(
 ) -> ResolvedHttpSource | BrokerBlock:
     """HTTP sources have their own allowlist and credentials: an MQTT login is
     never sent in a request header, and a listed host opens no other port."""
-    if not settings.allows_origin(connection):
+    listed = settings.lists_origin(connection)
+    if not listed and not settings.admits_unlisted(connection.host):
         return "host_not_allowed"
     credential: HttpCredential | None = None
     if connection.credential_ref:
@@ -121,7 +126,7 @@ def _resolve_http(
         if credential is None:
             return "credential_missing"
     proxy = settings.SYSTEM_LIVE_SOCKS_PROXIES.get(connection.host)
-    return ResolvedHttpSource(connection, credential, proxy)
+    return ResolvedHttpSource(connection, credential, proxy, guarded=not listed)
 
 
 def peer(connection: SystemConnection) -> str:

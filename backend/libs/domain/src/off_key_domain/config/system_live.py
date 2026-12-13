@@ -2,7 +2,6 @@
 and polled HTTP APIs, for temporary observation and for recording."""
 
 import base64
-import ipaddress
 import json
 from functools import lru_cache
 from typing import Annotated, Literal, Self
@@ -23,6 +22,8 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from ..services.catalogue.address_guard import name_blocked
 
 
 class LiveCredential(BaseModel):
@@ -210,7 +211,8 @@ class SystemLiveSettings(BaseSettings):
     CREDENTIAL_ENCRYPTION_KEY: SecretStr = SecretStr("")
     CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: SecretStr = SecretStr("")
     # Opt-in mode for single-operator self-hosted appliances: allow MQTT/HTTP
-    # hosts outside operator allowlists while still blocking cloud metadata SSRF.
+    # hosts outside operator allowlists, except addresses inside the stack or
+    # reserved ranges (see services/catalogue/address_guard.py).
     SYSTEM_ALLOW_UNRESTRICTED_SOURCES: bool = False
     # Push HTTP ingest (/v1/ingest and /v1/ingest/otlp) bounds & backpressure.
     PUSH_INGEST_MAX_BYTES: int = Field(default=1_048_576, ge=1024, le=16_777_216)
@@ -265,39 +267,25 @@ class SystemLiveSettings(BaseSettings):
             self.CREDENTIAL_ENCRYPTION_KEY_PREVIOUS.get_secret_value(),
         )
 
-    @staticmethod
-    def _is_metadata_or_link_local(host: str) -> bool:
-        lowered = host.strip().lower().rstrip(".")
-        if lowered in {
-            "metadata.google.internal",
-            "metadata.goog",
-            "instance-data",
-        }:
-            return True
-        try:
-            addr = ipaddress.ip_address(lowered)
-        except ValueError:
-            return False
-        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        return addr.is_link_local
+    def lists_host(self, host: str) -> bool:
+        """Whether the operator listed this MQTT broker host."""
+        return host in self.SYSTEM_LIVE_ALLOWED_HOSTS
 
-    def allows_host(self, host: str) -> bool:
-        if host in self.SYSTEM_LIVE_ALLOWED_HOSTS:
-            return True
-        return self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES and bool(host)
-
-    def allows_origin(self, connection) -> bool:
+    def lists_origin(self, connection) -> bool:
         """Whether the operator listed this HTTP source's scheme, host and port."""
         host = f"[{connection.host}]" if ":" in connection.host else connection.host
         scheme = "https" if connection.tls else "http"
-        origin = f"{scheme}://{host}:{connection.port}"
-        if origin in self.SYSTEM_HTTP_ALLOWED_ORIGINS:
-            return True
-        if not self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES:
-            return False
-        return bool(connection.host) and not self._is_metadata_or_link_local(
-            connection.host
+        return (
+            f"{scheme}://{host}:{connection.port}" in self.SYSTEM_HTTP_ALLOWED_ORIGINS
+        )
+
+    def admits_unlisted(self, host: str) -> bool:
+        """Unrestricted mode admits any other host whose name is not internal;
+        its resolved addresses are checked again when its socket opens."""
+        return (
+            self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES
+            and bool(host)
+            and not name_blocked(host)
         )
 
     def route_for(self, host: str) -> BrokerRoute | None:

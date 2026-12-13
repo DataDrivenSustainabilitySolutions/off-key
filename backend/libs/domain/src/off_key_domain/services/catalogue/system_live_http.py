@@ -25,6 +25,7 @@ from socks import SOCKS5
 from socks import create_connection as proxied_connection
 
 from ...config.system_live import HttpCredential, LiveSocksProxy
+from .address_guard import BlockedAddress, guarded_connection
 
 # One socket operation and one whole request, in seconds.
 SOCKET_TIMEOUT = 5.0
@@ -78,8 +79,10 @@ class HttpSession:
         proxy: LiveSocksProxy | None,
         *,
         timeout: float = SOCKET_TIMEOUT,
+        guarded: bool = False,
     ):
         self.host = connection.host
+        self.connect = guarded_connection if guarded else socket.create_connection
         self.port = connection.port
         # Default trust store, server hostname checks, no insecure TLS option.
         self.tls = ssl.create_default_context() if connection.tls else None
@@ -109,7 +112,7 @@ class HttpSession:
     def _open(self) -> http.client.HTTPConnection:
         address = (self.host, self.port)
         if self.proxy is None:
-            raw = socket.create_connection(address, self._left())
+            raw = self.connect(address, self._left())
         else:
             raw = proxied_connection(
                 address,
@@ -212,6 +215,7 @@ class HttpPollWorker:
         on_state: Callable,
         *,
         proxy: LiveSocksProxy | None = None,
+        guarded: bool = False,
         interval: float = 5.0,
         session_factory=HttpSession,
         clock=time.monotonic,
@@ -221,7 +225,11 @@ class HttpPollWorker:
         self.on_state = on_state
         self.interval = interval
         self.clock = clock
-        self.session = session_factory(connection, credential, proxy)
+        self.session = (
+            session_factory(connection, credential, proxy, guarded=True)
+            if guarded
+            else session_factory(connection, credential, proxy)
+        )
         self.guard = RLock()
         self.intervals = self._intervals(topics)
         self.due = dict.fromkeys(self.intervals, 0.0)
@@ -319,7 +327,9 @@ class HttpPollWorker:
             ready = self.clock() + pause
             self.due = {key: max(value, ready) for key, value in self.due.items()}
             self.statuses.clear()
-        if isinstance(error, ssl.SSLError):
+        if isinstance(error, BlockedAddress):
+            self._give_up(str(error))
+        elif isinstance(error, ssl.SSLError):
             self._say("reconnecting", TLS_FAILED)
         elif isinstance(error, http.client.HTTPException):
             self._say("reconnecting", NOT_HTTP)

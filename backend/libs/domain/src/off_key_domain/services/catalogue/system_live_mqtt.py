@@ -11,6 +11,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 from socks import SOCKS5
 
 from ...config.system_live import LiveCredential, LiveSocksProxy
+from .address_guard import guard_client
 
 
 def configure_client(
@@ -18,8 +19,13 @@ def configure_client(
     connection: SystemConnection,
     credential: LiveCredential | None,
     proxy: LiveSocksProxy | None,
+    *,
+    guarded: bool = False,
 ) -> None:
-    """Apply a saved connection's proxy route, credential, TLS and WebSocket path."""
+    """Apply a saved connection's proxy route, credential, TLS and WebSocket path.
+    A ``guarded`` client connects only to addresses the address guard allows."""
+    if guarded:
+        guard_client(client)
     if proxy is not None:
         client.proxy_set(
             proxy_type=SOCKS5,
@@ -61,6 +67,7 @@ class LiveMqttWorker:
         on_state: Callable,
         *,
         proxy: LiveSocksProxy | None = None,
+        guarded: bool = False,
         client_factory=Client,
     ):
         self.connection = connection
@@ -87,7 +94,7 @@ class LiveMqttWorker:
         self.client.on_subscribe = self._subscribed
         self.client.on_disconnect = self._disconnected
         self.client.on_message = self._message
-        configure_client(self.client, connection, credential, proxy)
+        configure_client(self.client, connection, credential, proxy, guarded=guarded)
 
     def start(self) -> None:
         self.client.connect_async(

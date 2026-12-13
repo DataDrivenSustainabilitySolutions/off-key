@@ -488,7 +488,7 @@ class SystemLiveService:
             state.update(state="blocked", message=resolved)
             return
         connection, proxy = resolved.connection, resolved.proxy
-        options = {"proxy": proxy} if proxy is not None else {}
+        guarded = resolved.guarded
 
         def receive(topic, payload, retained):
             self._receive(generation, connection.id, topic, payload, retained)
@@ -507,7 +507,8 @@ class SystemLiveService:
                     interval=max(
                         self.settings.SYSTEM_HTTP_MIN_POLL_SECONDS, PREVIEW_POLL_SECONDS
                     ),
-                    **options,
+                    proxy=proxy,
+                    guarded=guarded,
                 )
             else:
                 worker = self.worker_factory(
@@ -516,7 +517,8 @@ class SystemLiveService:
                     resolved.credential,
                     receive,
                     report,
-                    **options,
+                    proxy=proxy,
+                    guarded=guarded,
                 )
             self.workers.append(worker)
             self.connection_workers[connection.id] = worker

@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config.system_live import SystemLiveSettings, get_system_live_settings
 from ...errors import NotFoundError, ValidationError
+from .address_guard import BlockedAddress
 from .broker_access import (
     BrokerRouteAccess,
     DbCredentials,
@@ -256,7 +257,13 @@ def discover_mqtt_blocking(
         transport="websockets" if connection.transport == "websocket" else "tcp",
         reconnect_on_failure=False,
     )
-    configure_client(client, connection, resolved.credential, resolved.proxy)
+    configure_client(
+        client,
+        connection,
+        resolved.credential,
+        resolved.proxy,
+        guarded=resolved.guarded,
+    )
 
     def on_connect(cli, _userdata, _flags, reason_code, _properties=None):
         if getattr(reason_code, "is_failure", False):
@@ -278,6 +285,8 @@ def discover_mqtt_blocking(
         client.connect(connection.host, connection.port, keepalive=30)
         client.loop_start()
         done.wait(timeout=duration_seconds)
+    except BlockedAddress as error:
+        connect_error.append(str(error))
     except OSError:
         connect_error.append("Could not connect to the MQTT broker for discovery.")
     finally:
@@ -315,6 +324,7 @@ def discover_http_blocking(
         resolved.credential,
         resolved.proxy,
         timeout=min(timeout_seconds, 5.0),
+        **({"guarded": True} if resolved.guarded else {}),
     )
     devices_map: dict[str, DiscoveredDevice] = {}
     streams: list[DiscoveredStream] = []
@@ -329,6 +339,9 @@ def discover_http_blocking(
             except TimeoutError:
                 errors.append(DiscoveryPathError(path=path, error="Request timed out."))
                 continue
+            except BlockedAddress as error:
+                errors.append(DiscoveryPathError(path=path, error=str(error)))
+                break
             except Exception:
                 errors.append(
                     DiscoveryPathError(

@@ -83,7 +83,14 @@ class _FakeWorker:
     instances: ClassVar[list["_FakeWorker"]] = []
 
     def __init__(
-        self, connection, topics, credential, on_message, on_state, proxy=None
+        self,
+        connection,
+        topics,
+        credential,
+        on_message,
+        on_state,
+        proxy=None,
+        guarded=False,
     ):
         self.connection = connection
         self.topics = topics

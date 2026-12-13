@@ -354,6 +354,7 @@ class SystemCollector:
                     receive,
                     report,
                     proxy=resolved.proxy,
+                    guarded=resolved.guarded,
                 )
             else:
                 worker = LiveMqttWorker(
@@ -363,6 +364,7 @@ class SystemCollector:
                     receive,
                     report,
                     proxy=resolved.proxy,
+                    guarded=resolved.guarded,
                 )
             self.workers.append(worker)
             self.source_workers[connection.id] = worker

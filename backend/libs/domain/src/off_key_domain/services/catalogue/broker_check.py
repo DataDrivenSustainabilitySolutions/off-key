@@ -22,6 +22,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 from socks import ProxyError
 
 from ...config.system_live import SystemLiveSettings
+from .address_guard import BlockedAddress
 from .broker_access import ResolvedBroker, ResolvedHttpSource, peer, resolve_broker
 from .system_live_http import NOT_HTTP, HttpSession
 from .system_live_mqtt import CREDENTIAL_REFUSALS, configure_client
@@ -42,6 +43,7 @@ _CONNECT_FAILURES = (
         "The TLS handshake failed; check the port, TLS setting and certificate.",
     ),
     (socket.gaierror, "unreachable", "The {peer} host name could not be resolved."),
+    (BlockedAddress, "blocked", str(BlockedAddress())),
     (TimeoutError, "timeout", "The {peer} did not respond in time."),
     (
         WebsocketConnectionError,
@@ -109,7 +111,13 @@ def probe(
     client.connect_timeout = timeout
     replies = []
     client.on_connect = lambda _c, _u, _flags, reason, _p: replies.append(reason)
-    configure_client(client, connection, resolved.credential, resolved.proxy)
+    configure_client(
+        client,
+        connection,
+        resolved.credential,
+        resolved.proxy,
+        guarded=resolved.guarded,
+    )
     started = clock()
     deadline = started + timeout
     try:
@@ -150,7 +158,11 @@ def probe_http(
     limit and discarded.
     """
     session = session_factory(
-        resolved.connection, resolved.credential, resolved.proxy, timeout=timeout
+        resolved.connection,
+        resolved.credential,
+        resolved.proxy,
+        timeout=timeout,
+        **({"guarded": True} if resolved.guarded else {}),
     )
     started = clock()
     try:

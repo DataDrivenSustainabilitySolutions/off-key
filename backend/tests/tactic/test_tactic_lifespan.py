@@ -60,7 +60,7 @@ async def test_lifespan_releases_resources_when_serving_raises(monkeypatch):
     app = FastAPI()
     lifespan = core_roles._compose_lifespan(
         frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
-        bootstrap_schema_on_start=False,
+        schema=None,
     )
 
     with pytest.raises(RuntimeError, match="request handling failed"):
@@ -84,7 +84,7 @@ async def test_a_failed_startup_is_never_ready_and_tears_nothing_down_twice(
     app = FastAPI()
     lifespan = core_roles._compose_lifespan(
         frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
-        bootstrap_schema_on_start=False,
+        schema=None,
     )
 
     with pytest.raises(ConnectionError, match="database unavailable"):
@@ -128,7 +128,7 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     app = FastAPI()
     lifespan = core_roles._compose_lifespan(
         frozenset({core_roles.Role.CONTROL, core_roles.Role.INGEST}),
-        bootstrap_schema_on_start=False,
+        schema=None,
     )
 
     async with lifespan(app):

@@ -6,6 +6,7 @@ from off_key_core.models.pipelines import (
     form_inputs,
     lower_form_monitor,
 )
+from off_key_core.schemas.collection_policy import DEFAULT_INGEST_MAX_PAST_SECONDS
 from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
 from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch
@@ -130,5 +131,5 @@ def form_monitor_launch(
         service_id=service_id,
         lifecycle_version=1,
         pipeline=form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"]),
-        **fields,
+        **({"log_max_lateness_seconds": DEFAULT_INGEST_MAX_PAST_SECONDS} | fields),
     )

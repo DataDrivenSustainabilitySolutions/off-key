@@ -1,4 +1,4 @@
-"""Live PostgreSQL/TimescaleDB integration tests for PR 1 Data-Path Integrity."""
+"""Data-path integrity against live PostgreSQL/TimescaleDB."""
 
 from __future__ import annotations
 

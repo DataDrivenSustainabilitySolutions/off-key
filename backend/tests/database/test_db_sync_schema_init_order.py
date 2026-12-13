@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aberration_core.roles import wait_and_apply_migrations
+from off_key_core.db.migrate import MigrationLockBusyError
 from off_key_core.db.models import MonitoringEvidence, MonitoringService
 from off_key_core.db.schema import bootstrap_schema, validate_existing_schema
 from sqlalchemy.dialects import postgresql
@@ -150,3 +151,52 @@ async def test_database_wait_raises_after_exhausting_retries():
     ):
         await wait_and_apply_migrations(max_retries=2, delay=0.5, sleep=sleep)
     assert sleep.await_args_list == [((0.5,),)]
+
+
+@pytest.mark.asyncio
+async def test_migration_waits_while_another_upgrade_holds_the_lock():
+    connection = MagicMock()
+
+    @contextmanager
+    def begin():
+        yield connection
+
+    engine = MagicMock()
+    engine.begin = begin
+    sleep = AsyncMock()
+    apply_mock = MagicMock(
+        side_effect=[
+            MigrationLockBusyError("Another database upgrade is in progress"),
+            {"fresh": False, "applied": []},
+        ]
+    )
+    with (
+        patch("aberration_core.roles.get_engine", return_value=engine),
+        patch("aberration_core.roles.apply_migrations", apply_mock),
+    ):
+        result = await wait_and_apply_migrations(max_retries=3, delay=1.0, sleep=sleep)
+    assert result == {"fresh": False, "applied": []}
+    assert apply_mock.call_count == 2
+    assert sleep.await_args_list == [((1.0,),)]
+
+
+@pytest.mark.asyncio
+async def test_other_migration_errors_are_not_retried():
+    connection = MagicMock()
+
+    @contextmanager
+    def begin():
+        yield connection
+
+    engine = MagicMock()
+    engine.begin = begin
+    sleep = AsyncMock()
+    apply_mock = MagicMock(side_effect=ValueError("history differs"))
+    with (
+        patch("aberration_core.roles.get_engine", return_value=engine),
+        patch("aberration_core.roles.apply_migrations", apply_mock),
+        pytest.raises(ValueError, match="history differs"),
+    ):
+        await wait_and_apply_migrations(max_retries=3, delay=1.0, sleep=sleep)
+    apply_mock.assert_called_once()
+    sleep.assert_not_awaited()

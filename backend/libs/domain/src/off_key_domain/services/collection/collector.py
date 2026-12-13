@@ -543,7 +543,7 @@ class SystemCollector:
                 else None
             )
         if cred_ref is not None:
-            with suppress(Exception):
+            try:
                 async with self._session_factory() as session:
                     if self.ownership is not None:
                         await self.ownership.fence(session)
@@ -551,6 +551,13 @@ class SystemCollector:
                         session, refs={cred_ref}, settings=self.settings
                     )
                     versions = await _load_credential_versions(session, {cred_ref})
+            except Exception:
+                logger.exception(
+                    "Could not reload the stored login of source %s; "
+                    "reconnecting with the login it had",
+                    connection_id,
+                )
+            else:
                 with self.guard:
                     if cred_ref in refreshed:
                         self._db_credentials[cred_ref] = refreshed[cred_ref]
@@ -853,8 +860,13 @@ class SystemCollector:
                         + self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
                     )
                     await self._stop_workers(clear_buffer=False)
-                    with suppress(Exception):
+                    try:
                         await self._drain_buffer_to_writer(deadline)
+                    except Exception:
+                        logger.exception(
+                            "Could not hand buffered readings to the writer "
+                            "before shutdown"
+                        )
                     uncommitted = await self.writer.stop(
                         drain=self.writer.fatal_error is None
                     )

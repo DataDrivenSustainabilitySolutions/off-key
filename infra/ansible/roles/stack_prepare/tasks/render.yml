@@ -135,6 +135,18 @@
   when: broker_route_enabled | bool
   no_log: true
 
+# Core decrypts the source logins members store; without a key it refuses to
+# store any. A rotation keeps the previous key until every login is re-wrapped.
+- name: Define the source credential encryption keys (vault credential_encryption_key, optional)
+  set_fact:
+    deployment_secret_material: >-
+      {{ deployment_secret_material | combine({item.key: item.value}) }}
+  loop: >-
+    {{ {'credential_encryption_key': credential_encryption_key | default(''),
+        'credential_encryption_key_previous': credential_encryption_key_previous | default('')}
+       | dict2items | selectattr('value') | list }}
+  no_log: true
+
 - name: Name content-addressed deployment secrets
   set_fact:
     deployment_secret_names: >-

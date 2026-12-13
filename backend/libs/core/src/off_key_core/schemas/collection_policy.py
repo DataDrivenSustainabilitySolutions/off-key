@@ -1,6 +1,6 @@
 """Explicit opt-in policies and bounded scalar values shared by ingestion."""
 
-from typing import Final, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,6 +16,9 @@ SUPPORTED_COLLECTION_MODES: Final[dict[str, tuple[CollectionMode, ...]]] = {
 # Shared live-intake event-time acceptance bounds and clock-skew guard so RADAR's
 # chunk-pruned log reader provably retains every committed live row.
 DEFAULT_INGEST_MAX_PAST_SECONDS: Final[float] = 3600.0
+# How far behind receipt an event time may lie. Core intake rejects older events
+# and RADAR's log reader looks back this far, so both take it from core's setting.
+IngestMaxPastSeconds = Annotated[float, Field(ge=60.0, le=2_592_000.0)]
 DEFAULT_INGEST_MAX_FUTURE_SECONDS: Final[float] = 300.0
 CLOCK_SKEW_MARGIN_SECONDS: Final[float] = 60.0
 

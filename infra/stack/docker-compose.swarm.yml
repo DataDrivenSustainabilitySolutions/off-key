@@ -30,7 +30,8 @@ services:
 
   core:
     image: "${CORE_IMAGE:-off-key-core:latest}"
-    # Runs schema bootstrap, API/MCP, control loops, and direct telemetry collection.
+    # Runs API/MCP, control loops, and direct telemetry collection. The release
+    # job migrates behind the maintenance fence; core only verifies the result.
     networks:
       app-network:
         aliases:
@@ -39,9 +40,10 @@ services:
     # Clients reach the API under /api, which the proxy strips; the root path
     # puts that prefix in the OpenAPI `servers` entry and keeps /api/docs working.
     command: ["/app/bin/python", "-m", "aberration_core",
-              "--role", "all", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
+              "--role", "all", "--schema", "verify",
+              "--host", "0.0.0.0", "--port", "8000", "--root-path", "/api"]
     # Liveness only: Swarm replaces a task that stops answering. The long start
-    # period covers slow starts such as a migration holding the database lock.
+    # period covers slow starts such as a database still recovering.
     healthcheck:
       test: ["CMD", "/app/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 15s

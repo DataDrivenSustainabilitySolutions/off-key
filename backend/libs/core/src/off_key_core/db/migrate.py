@@ -23,6 +23,10 @@ class RetiredSchemaError(ValueError):
     """The database predates the schema baseline and must be reset."""
 
 
+class MigrationLockBusyError(RuntimeError):
+    """Another process holds the migration lock; retry once it finishes."""
+
+
 def migration_files() -> dict[str, str]:
     directory = files("off_key_core").joinpath("db/migrations")
     return {
@@ -95,7 +99,7 @@ def apply_migrations(
     if not connection.scalar(
         text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK}
     ):
-        raise ValueError("Another database upgrade is in progress")
+        raise MigrationLockBusyError("Another database upgrade is in progress")
     connection.execute(text("SET LOCAL lock_timeout = '5s'"))
     connection.execute(text("SET LOCAL statement_timeout = '120s'"))
     status = migration_status(connection, migrations)

@@ -10,6 +10,14 @@ services:
       - source: system_broker_routes
         target: SYSTEM_BROKER_ROUTES
 {% endif %}
+{% if 'credential_encryption_key' in deployment_secret_names %}
+      - source: credential_encryption_key
+        target: CREDENTIAL_ENCRYPTION_KEY
+{% endif %}
+{% if 'credential_encryption_key_previous' in deployment_secret_names %}
+      - source: credential_encryption_key_previous
+        target: CREDENTIAL_ENCRYPTION_KEY_PREVIOUS
+{% endif %}
 
   # Monitors read the stored telemetry log, so the pool holds no broker login.
   mqtt-radar:

@@ -1,4 +1,4 @@
-"""TDD tests for PR 2 live collector credential refresh and graceful shutdown drain."""
+"""Live collector credential refresh and graceful shutdown drain."""
 
 from __future__ import annotations
 
@@ -192,6 +192,70 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
         assert reconnected == []
         assert b1_v2.stopped is False
         assert b2_worker.stopped is False
+    finally:
+        await collector.writer.stop(drain=False)
+
+
+@pytest.mark.asyncio
+async def test_reconnect_logs_a_credential_reload_failure_and_keeps_the_old_login(
+    monkeypatch, caplog
+):
+    """A key or decryption error on reconnect is reported, not swallowed."""
+    _FakeWorker.instances.clear()
+    monkeypatch.setattr(collector_module, "LiveMqttWorker", _FakeWorker)
+    stored = {
+        ("mqtt", "cred-1"): LiveCredential(username="u1", password=SecretStr("p1")),
+        ("mqtt", "cred-2"): LiveCredential(username="u2", password=SecretStr("p2")),
+    }
+    failing = False
+
+    async def fake_load_creds(session, *, refs=None, settings=None):
+        if failing:
+            raise ValueError("credential key does not decrypt cred-1")
+        keys = refs if refs is not None else stored.keys()
+        return {k: stored[k] for k in keys if k in stored}
+
+    async def fake_load_versions(session, refs):
+        return {}
+
+    monkeypatch.setattr(collector_module, "load_db_credentials", fake_load_creds)
+    monkeypatch.setattr(
+        collector_module, "_load_credential_versions", fake_load_versions
+    )
+
+    class _Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def execute(self, stmt, params=None):
+            return _fake_execute_result(stmt)
+
+        async def commit(self):
+            pass
+
+    settings = SystemLiveSettings(
+        SYSTEM_LIVE_ALLOWED_HOSTS=["b1.example", "b2.example"]
+    )
+    collector = SystemCollector(settings=settings, session_factory=lambda: _Session())
+    await collector.writer.start()
+    try:
+        cat = _two_broker_catalog()
+        row = SimpleNamespace(revision=1, document=cat.model_dump(mode="json"))
+        await collector._reconcile_row(row)
+        first = next(w for w in _FakeWorker.instances if w.connection.id == "b1")
+
+        failing = True
+        with caplog.at_level("ERROR"):
+            assert await collector.reconnect("b1") is True
+
+        assert "Could not reload the stored login of source b1" in caplog.text
+        assert first.stopped is True
+        replacement = _FakeWorker.instances[-1]
+        assert replacement.connection.id == "b1"
+        assert replacement.credential.password.get_secret_value() == "p1"
     finally:
         await collector.writer.stop(drain=False)
 

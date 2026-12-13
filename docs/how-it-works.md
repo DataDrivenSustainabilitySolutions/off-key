@@ -293,7 +293,7 @@ flowchart TB
 | Rule | Enforced by |
 | --- | --- |
 | Pipeline and Dojo schemas are defined once, as Pydantic models in `off_key_core`. Frontend types and the design-file JSON Schema are generated from them. | `make check` fails while generated files are stale. |
-| A fresh database is built from the ORM models; only existing databases run migrations. | `aberration-core` schema bootstrap and the release workflow |
+| A fresh database is built from the ORM models; only existing databases run migrations. | `aberration-core --schema apply` on the appliance and local stacks; the release job in production, where core starts with `--schema verify` |
 | Backend library layers only import downward: `aberration_core → off_key_api_gateway → off_key_domain → off_key_core`. | `backend/tests/contracts/test_architecture_boundaries.py` |
 | Frontend folders may only import downward: `app → pages → features → domain → shared`. | ESLint (`frontend/eslint-layers.js`) |
 | The control plane imports no numeric library. | RADAR catalogue snapshot check |

@@ -20,19 +20,25 @@ from off_key_core.db.base import get_engine
 from off_key_domain.config.config import get_tactic_settings
 from off_key_domain.config.system_live import get_system_live_settings
 
-from .roles import Role, build_role_app, parse_roles, wait_and_apply_migrations
+from .roles import (
+    Role,
+    SchemaStartup,
+    build_role_app,
+    parse_roles,
+    wait_and_apply_migrations,
+)
 
 LOGGING_CONFIG = Path(__file__).parent / "logging.yaml"
 
 
 def _validation_specs(
-    roles: frozenset[Role], *, bootstrap_schema_on_start: bool
+    roles: frozenset[Role], *, schema: SchemaStartup
 ) -> list[tuple[str, Callable[[], Any]]]:
     specs: list[tuple[str, Callable[[], Any]]] = [
         ("logging", get_logging_settings),
         ("database", get_database_settings),
     ]
-    if bootstrap_schema_on_start or Role.MIGRATE in roles:
+    if schema is SchemaStartup.APPLY or Role.MIGRATE in roles:
         specs.append(("telemetry", get_telemetry_settings))
     if Role.API in roles:
         seen = {name for name, _ in specs}
@@ -81,9 +87,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="ASGI root_path prefix when served behind a stripping proxy (e.g. /api).",
     )
     parser.add_argument(
-        "--skip-schema-bootstrap",
-        action="store_true",
-        help="Skip running bootstrap_schema() on server startup.",
+        "--schema",
+        type=SchemaStartup,
+        choices=list(SchemaStartup),
+        default=SchemaStartup.APPLY,
+        help=(
+            "apply (default): migrate the database on start. verify: refuse to "
+            "start unless a release job already applied every migration."
+        ),
     )
     return parser
 
@@ -96,18 +107,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     except ValueError as exc:
         parser.error(str(exc))
 
-    bootstrap_on_start = not args.skip_schema_bootstrap
     start_service(
         "aberration-core",
         LOGGING_CONFIG,
-        _validation_specs(roles, bootstrap_schema_on_start=bootstrap_on_start),
+        _validation_specs(roles, schema=args.schema),
         context="Aberration core configuration",
     )
 
     if roles == frozenset({Role.MIGRATE}):
-        logger.info(
-            "Running aberration-core one-shot schema bootstrap (--role migrate)"
-        )
+        logger.info("Running aberration-core one-shot migration (--role migrate)")
         asyncio.run(_run_migrate())
         return
 
@@ -118,7 +126,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.host,
         args.port,
     )
-    app = build_role_app(roles, bootstrap_schema_on_start=bootstrap_on_start)
+    app = build_role_app(roles, schema=args.schema)
     uvicorn.run(
         app,
         host=args.host,

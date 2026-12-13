@@ -42,7 +42,7 @@ Characteristics:
 - Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
 - Starts with `EMAIL_NOTIFICATIONS_ENABLED=false` by default so no SMTP server is required on first boot; set `EMAIL_NOTIFICATIONS_ENABLED=true` with valid SMTP and `ANOMALY_ALERT_RECIPIENTS` to enable alert and invitation emails.
 - Set `CREDENTIAL_ENCRYPTION_KEY` (32-byte hex or base64url secret) in `.env` to store encrypted MQTT/HTTP source credentials from the UI.
-- Both initial startup and `--role migrate` run the same ledger-tracked migration runner (`off_key_core.db.migrate`), so upgrading to a new release tag follows one repeatable sequence:
+- Both initial startup and `--role migrate` run the same ledger-tracked migration runner (`off_key_core.db.migrate`), so upgrading to a new release tag follows one repeatable sequence. Production starts core with `--schema verify` instead: the release job migrates behind its maintenance fence, and core refuses to start while a migration is pending.
 
 ```bash
 docker compose -f compose.appliance.yml pull

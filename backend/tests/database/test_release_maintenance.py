@@ -17,6 +17,7 @@ from off_key_core.db.migrate import (
     BASELINE,
     LEDGER,
     MIGRATION_LOCK,
+    MigrationLockBusyError,
     RetiredSchemaError,
     apply_migrations,
     migration_files,
@@ -151,7 +152,7 @@ def test_failed_migration_rolls_back_ddl_and_ledger_and_lock_blocks_competitors(
         owner.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK}
         )
-        with pytest.raises(ValueError, match="Another database upgrade"):
+        with pytest.raises(MigrationLockBusyError):
             apply_migrations(competitor)
 
 

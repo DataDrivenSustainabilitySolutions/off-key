@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from aberration_core import cli as core_cli
 from aberration_core import roles as core_roles
-from aberration_core.roles import Role, build_role_app, parse_roles
+from aberration_core.roles import Role, SchemaStartup, build_role_app, parse_roles
 from fastapi.testclient import TestClient
 from off_key_api_gateway.settings import AppSettings
 from off_key_domain.config.config import RadarWorkloadLifecycle
@@ -140,7 +140,7 @@ def test_worker_only_role_exposes_only_health_and_readiness_probes(monkeypatch):
         ),
     )
 
-    app = build_role_app(parse_roles("control"), bootstrap_schema_on_start=False)
+    app = build_role_app(parse_roles("control"), schema=None)
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 200
@@ -199,11 +199,12 @@ def test_cli_api_role_runs_uvicorn_with_root_path(monkeypatch):
             "8123",
             "--root-path",
             "/api",
-            "--skip-schema-bootstrap",
+            "--schema",
+            "verify",
         ]
     )
     assert captured["roles"] == frozenset({Role.API})
-    assert captured["bootstrap_schema_on_start"] is False
+    assert captured["schema"] is SchemaStartup.VERIFY
     assert captured["app"] is sentinel_app
     assert captured["uvicorn"]["host"] == "127.0.0.1"
     assert captured["uvicorn"]["port"] == 8123

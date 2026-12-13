@@ -118,9 +118,7 @@ def test_api_page_documents_every_gateway_route_and_no_other():
 
 
 def test_api_page_documents_the_workers_probes_and_no_other():
-    worker = build_role_app(
-        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
-    )
+    worker = build_role_app(frozenset({Role.CONTROL, Role.INGEST}), schema=None)
     routes = {
         (method, route.path)
         for route in worker.routes

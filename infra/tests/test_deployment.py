@@ -118,6 +118,14 @@ class DeploymentTests(unittest.TestCase):
             ),
             ("prod-moved", "prod", {"broker_route_nfs_addr": "100.100.10.99"}),
             ("prod-rotated", "prod", {"cloudflare_tunnel_token": TOKEN + "rotated"}),
+            (
+                "prod-credential-keys",
+                "prod",
+                {
+                    "credential_encryption_key": "a" * 64,
+                    "credential_encryption_key_previous": "b" * 64,
+                },
+            ),
             ("prod-ephemeral", "prod", all_off),
             (
                 "prod-ingress-disabled",
@@ -716,6 +724,37 @@ class DeploymentTests(unittest.TestCase):
                         for secret in definition.get("secrets", [])
                     }
                     self.assertEqual(actual, expected.get(service, {}))
+
+    def test_credential_encryption_keys_reach_core_only_as_secrets(self):
+        keys = {
+            "credential_encryption_key": "CREDENTIAL_ENCRYPTION_KEY",
+            "credential_encryption_key_previous": "CREDENTIAL_ENCRYPTION_KEY_PREVIOUS",
+        }
+        for name in ("prod", "prod-credential-keys"):
+            result = self.results[name]
+            for model in ("config", "swarm_config"):
+                for service, definition in result[model]["services"].items():
+                    with self.subTest(case=name, model=model, service=service):
+                        self.assertFalse(
+                            set(keys.values()) & set(definition.get("environment", {}))
+                        )
+        self.assertFalse(
+            set(keys) & set(self.results["prod"]["deployment_secret_material"])
+        )
+        result = self.results["prod-credential-keys"]
+        for key in keys:
+            self.assertEqual(
+                result["deployment_secret_material"][key], result["inputs"][key]
+            )
+        for model in ("config", "swarm_config"):
+            for service, definition in result[model]["services"].items():
+                with self.subTest(model=model, service=service):
+                    mounted = {
+                        secret["source"]: secret["target"]
+                        for secret in definition.get("secrets", [])
+                        if secret["source"] in keys
+                    }
+                    self.assertEqual(mounted, keys if service == "core" else {})
 
     def test_forecast_service_is_internal_pinned_and_reached_with_a_secret_token(
         self,

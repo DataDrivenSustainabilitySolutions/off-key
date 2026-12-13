@@ -27,10 +27,10 @@ from tests.support.pipelines import minimal_static_execution
 
 MODULE = "off_key_domain.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
-    "static": "a825280cf3c96b2ed3240c47daa091e5666f5f187c618bc303c83205a8da20a3",
+    "static": "717ca590afb8e7d31a2dbe31cc30fd3b2061896c9bc77323b1a86211f05a8c21",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "1e3dbd76dd7719387db7de51c2b9b5c163dd6646c93c465ffe5c01d5fa420669",
-    "pipeline": "5c2a11744038189edc5f636e1bbeffe26931a9b6be4f7eec386bdfd24eb35739",
+    "adaptive": "c58c2909d62ff660a0f32ad4fd45e437c0a6e18d4f465d4dc06da396133a6784",
+    "pipeline": "f94e0dd1164dacbae111753d94a1474b6924e068c947e85ec544654cf14c46d6",
 }
 
 
@@ -179,3 +179,27 @@ def test_a_reading_without_a_silence_limit_leaves_it_out():
     stream = SystemStream(id="r", label="R", connection_id="c", topic="t")
     assert "max_silence_seconds" not in stream.model_dump(mode="json")
     assert "max_silence_seconds" not in stream.model_dump(mode="json", by_alias=True)
+
+
+def test_radar_looks_back_as_far_as_core_accepts(monkeypatch):
+    """RADAR's log lookback comes from core's intake bound, not its own environment."""
+    from off_key_domain.config.system_live import get_system_live_settings
+
+    monkeypatch.setenv("INGEST_MAX_PAST_SECONDS", "7200")
+    get_system_live_settings.cache_clear()
+    try:
+        launch = _launch(CONFIGS["pipeline"]())
+    finally:
+        get_system_live_settings.cache_clear()
+
+    runtime = radar_config(MonitorLaunch.model_validate_json(launch.model_dump_json()))
+
+    assert runtime.log_max_lateness_seconds == 7200.0
+
+
+def test_a_launch_without_the_lookback_is_refused():
+    launch = _launch(CONFIGS["pipeline"]()).model_dump(mode="json")
+    del launch["log_max_lateness_seconds"]
+
+    with pytest.raises(ValueError, match="log_max_lateness_seconds"):
+        MonitorLaunch.model_validate(launch)

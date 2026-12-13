@@ -279,6 +279,7 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         service_id=service_id,
         lifecycle_version=1,
         pipeline=form_pipeline(monitoring, topics),
+        log_max_lateness_seconds=3600.0,
         limits=RadarLimits(
             checkpoint_interval=5,
             health_check_interval=0.5,

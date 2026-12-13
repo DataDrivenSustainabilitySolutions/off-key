@@ -378,9 +378,7 @@ def _open_to_keys(app, auth):
 
 def test_the_worker_serves_its_probes_and_nothing_else():
     """Every external call reaches the API; worker-only roles serve only probes."""
-    worker = build_role_app(
-        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
-    )
+    worker = build_role_app(frozenset({Role.CONTROL, Role.INGEST}), schema=None)
     found = {route for route, _, _ in _routes(worker)}
     assert found == {"GET /health", "GET /ready", "GET /ready/schema"}
 

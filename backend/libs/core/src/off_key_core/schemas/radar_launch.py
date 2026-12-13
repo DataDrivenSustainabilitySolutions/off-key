@@ -13,6 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
+from .collection_policy import IngestMaxPastSeconds
 from .pipelines import PipelineExecutionConfig
 from .radar import PerformanceConfig
 
@@ -65,6 +66,9 @@ class MonitorLaunch(BaseModel):
     # Quiet seconds after which a bound reading raises a silence alarm, by input
     # key, from its catalogue entry; other readings learn theirs.
     silence_after_seconds: dict[str, int] = Field(default_factory=dict)
+    # How far behind receipt core accepts event times; the log reader looks back
+    # this far so it never skips a row core committed.
+    log_max_lateness_seconds: IngestMaxPastSeconds
     # The pool runtime this launch is pinned to; None means TACTIC's default.
     runtime_image: str | None = Field(default=None, max_length=512, pattern=r"^\S+$")
 

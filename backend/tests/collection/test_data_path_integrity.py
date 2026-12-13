@@ -1,4 +1,4 @@
-"""TDD tests for PR 1 Data-Path Integrity findings."""
+"""Data-path integrity: intake bounds, safe log pruning, duplicate-safe sink."""
 
 from __future__ import annotations
 

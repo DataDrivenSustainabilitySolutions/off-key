@@ -1,4 +1,4 @@
-"""Live PostgreSQL/TimescaleDB integration tests for PR 2 migrations & credentials."""
+"""Ledger migrations and stored credentials against live PostgreSQL/TimescaleDB."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from aberration_core.roles import wait_and_apply_migrations
+from aberration_core.roles import (
+    wait_and_apply_migrations,
+    wait_and_verify_migrations,
+)
 from off_key_core.db.migrate import (
     apply_migrations,
     migration_files,
@@ -55,8 +58,8 @@ async def test_core_migrate_initializes_ledger_and_upgrades_cleanly(
     # Simulate an older release by adding a synthetic pending SQL migration and
     # verifying wait_and_apply_migrations applies it transactionally.
     extended = dict(migration_files())
-    extended["999_pr2_synthetic_test.sql"] = (
-        "CREATE TABLE IF NOT EXISTS _pr2_upgrade_marker (id integer PRIMARY KEY);"
+    extended["999_synthetic_upgrade.sql"] = (
+        "CREATE TABLE IF NOT EXISTS _upgrade_marker (id integer PRIMARY KEY);"
     )
     with (
         patch("aberration_core.roles.get_engine", return_value=disposable_database),
@@ -66,9 +69,40 @@ async def test_core_migrate_initializes_ledger_and_upgrades_cleanly(
 
     with disposable_database.connect() as conn:
         verified = verify_migrations(conn, extended)
-        assert "999_pr2_synthetic_test.sql" in verified["applied"]
-        exists = conn.scalar(text("SELECT to_regclass('_pr2_upgrade_marker')"))
+        assert "999_synthetic_upgrade.sql" in verified["applied"]
+        exists = conn.scalar(text("SELECT to_regclass('_upgrade_marker')"))
         assert exists is not None
+
+
+@pytest.mark.asyncio
+async def test_a_verifying_start_refuses_an_unmigrated_database_and_changes_nothing(
+    disposable_database,
+):
+    """Production's core start leaves migrating to the fenced release job."""
+    with (
+        patch("aberration_core.roles.get_engine", return_value=disposable_database),
+        pytest.raises(ValueError, match="migration ledger is missing"),
+    ):
+        await wait_and_verify_migrations(max_retries=1, delay=0)
+    with disposable_database.connect() as conn:
+        assert migration_status(conn)["fresh"] is True
+
+    with disposable_database.begin() as conn:
+        apply_migrations(conn)
+    extended = dict(migration_files())
+    extended["999_pending.sql"] = "CREATE TABLE _pending_marker (id integer);"
+    with (
+        patch("aberration_core.roles.get_engine", return_value=disposable_database),
+        patch("off_key_core.db.migrate.migration_files", return_value=extended),
+        pytest.raises(ValueError, match="not been fully applied"),
+    ):
+        await wait_and_verify_migrations(max_retries=1, delay=0)
+    with disposable_database.connect() as conn:
+        assert conn.scalar(text("SELECT to_regclass('_pending_marker')")) is None
+
+    with patch("aberration_core.roles.get_engine", return_value=disposable_database):
+        verified = await wait_and_verify_migrations(max_retries=1, delay=0)
+    assert verified["pending"] == []
 
 
 @pytest.mark.asyncio

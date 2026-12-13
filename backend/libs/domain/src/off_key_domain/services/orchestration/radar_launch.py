@@ -9,6 +9,7 @@ from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch
 
 from ...config.config import get_radar_runtime_settings, get_tactic_settings
+from ...config.system_live import get_system_live_settings
 from ...models.catalog import validate_model_params
 
 
@@ -52,6 +53,7 @@ def build_monitor_launch(
         limits=get_tactic_settings().config.radar_defaults.limits(),
         shadow=config.shadow,
         silence_after_seconds=config.silence_after_seconds,
+        log_max_lateness_seconds=get_system_live_settings().INGEST_MAX_PAST_SECONDS,
         runtime_image=config.runtime_image,
     )
 

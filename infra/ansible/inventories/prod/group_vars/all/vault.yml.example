@@ -8,6 +8,10 @@ radar_checkpoint_secret: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_SECRET"
 # Optional. Token shared by the forecast service and the workers that call it. Left
 # out, a release derives it from jwt_secret. To set your own: openssl rand -hex 32
 # forecast_api_token: "CHANGE_ME_generate_with_openssl_rand_hex_32"
+# Optional. Encrypts the source logins members store; without it core stores none.
+# Generate with: openssl rand -hex 32. To rotate, move the old value to
+# credential_encryption_key_previous until every login is re-wrapped.
+# credential_encryption_key: "CHANGE_ME_generate_with_openssl_rand_hex_32"
 
 # Reusable auth key for the prod management tailnet. The prod inventory maps this to
 # tailscale_os_authkey so new managers/workers can join during provision-prod.

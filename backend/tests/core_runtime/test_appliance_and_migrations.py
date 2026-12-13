@@ -1,4 +1,4 @@
-"""TDD tests for PR 2 appliance config, email toggle, and Compose key delivery."""
+"""Appliance configuration, the email toggle and Compose key delivery."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 import yaml
 from aberration_core import cli as core_cli
-from aberration_core.roles import parse_roles
+from aberration_core.roles import SchemaStartup, parse_roles
 from off_key_core.config.email import get_email_settings
 from off_key_core.schemas.alarms import Alarm
 from off_key_core.utils import mail
@@ -52,9 +52,7 @@ def test_appliance_example_env_passes_core_config_validation(monkeypatch):
         if value is not None:
             monkeypatch.setenv(key, str(value))
 
-    specs = core_cli._validation_specs(
-        parse_roles("all"), bootstrap_schema_on_start=True
-    )
+    specs = core_cli._validation_specs(parse_roles("all"), schema=SchemaStartup.APPLY)
     for _name, loader in specs:
         loader()  # Must not raise ValidationError (e.g. on empty alert recipients).
 

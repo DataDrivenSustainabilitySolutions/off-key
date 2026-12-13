@@ -201,9 +201,7 @@ async def test_role_changes_carry_only_the_fields_sent(gateway, services):
 async def test_the_worker_serves_probes_only_and_grants_no_cross_origin_access():
     """Browsers reach the API alone; the worker answers its probes and nothing
     else."""
-    worker = build_role_app(
-        frozenset({Role.CONTROL, Role.INGEST}), bootstrap_schema_on_start=False
-    )
+    worker = build_role_app(frozenset({Role.CONTROL, Role.INGEST}), schema=None)
     async with asgi_client(worker) as client:
         response = await client.get(
             "/health", headers={"Origin": "https://evil.example"}

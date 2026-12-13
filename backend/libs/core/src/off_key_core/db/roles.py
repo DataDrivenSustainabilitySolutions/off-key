@@ -66,85 +66,19 @@ def _ensure_login(connection: Connection, role: str, password: str) -> None:
     _run(connection, f"{verb} ROLE %I WITH {_LOGIN} PASSWORD %L", role, password)
 
 
-_FOREIGN_OBJECTS = """
-    SELECT kind, name FROM (
-        SELECT CASE c.relkind
-                   WHEN 'S' THEN 'SEQUENCE'
-                   WHEN 'v' THEN CASE WHEN EXISTS (
-                       SELECT 1
-                       FROM timescaledb_information.continuous_aggregates a
-                       WHERE a.view_schema = n.nspname AND a.view_name = c.relname
-                   ) THEN 'MATERIALIZED VIEW' ELSE 'VIEW' END
-                   WHEN 'm' THEN 'MATERIALIZED VIEW'
-                   WHEN 'f' THEN 'FOREIGN TABLE'
-                   ELSE 'TABLE'
-               END AS kind,
-               format('%I.%I', n.nspname, c.relname) AS name,
-               c.relowner AS owner,
-               c.relkind IN ('r', 'p') AS table_first
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public'
-          AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
-          AND NOT EXISTS (
-              SELECT 1 FROM pg_depend d
-              WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
-                AND d.deptype IN ('e', 'a', 'i')
-          )
-        UNION ALL
-        SELECT CASE p.prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END,
-               p.oid::regprocedure::text, p.proowner, false
-        FROM pg_proc p
-        WHERE p.pronamespace = 'public'::regnamespace
-          AND NOT EXISTS (
-              SELECT 1 FROM pg_depend d
-              WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
-                AND d.deptype = 'e'
-          )
-        UNION ALL
-        SELECT CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END,
-               t.oid::regtype::text, t.typowner, false
-        FROM pg_type t
-        WHERE t.typnamespace = 'public'::regnamespace
-          AND t.typtype IN ('e', 'd')
-          AND NOT EXISTS (
-              SELECT 1 FROM pg_depend d
-              WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid
-                AND d.deptype = 'e'
-          )
-    ) objects
-    WHERE owner <> CAST(:core AS regrole)
-    ORDER BY table_first DESC, name
-"""
-
-
-def _hand_over_schema(connection: Connection, database: str) -> int:
-    """Make ``aberration_core`` the owner of the database and of every object a
-    superuser created in ``public`` before these roles existed."""
+def _prepare_schema_ownership(connection: Connection, database: str) -> None:
+    """Grant database and public schema ownership to ``aberration_core``."""
     _run(connection, "ALTER DATABASE %I OWNER TO %I", database, CORE_ROLE)
     _run(connection, "ALTER SCHEMA public OWNER TO %I", CORE_ROLE)
     _run(connection, "REVOKE ALL ON DATABASE %I FROM PUBLIC", database)
     _run(connection, "REVOKE CREATE ON SCHEMA public FROM PUBLIC")
     _run(connection, "GRANT CONNECT ON DATABASE %I TO %I", database, RADAR_ROLE)
-    objects = connection.execute(text(_FOREIGN_OBJECTS), {"core": CORE_ROLE}).all()
-    # Tables first: chunks and identity sequences follow their table.
-    for kind, name in objects:
-        connection.exec_driver_sql(f"ALTER {kind} {name} OWNER TO {CORE_ROLE}")
-    jobs = connection.execute(
-        text(
-            "UPDATE _timescaledb_config.bgw_job "
-            "SET owner = CAST(:core AS regrole) "
-            "WHERE id >= 1000 AND owner <> CAST(:core AS regrole)"
-        ),
-        {"core": CORE_ROLE},
-    ).rowcount
-    return len(objects) + jobs
 
 
 def provision_roles(
     connection: Connection, *, core_password: str, radar_password: str
 ) -> dict:
-    """Create or update both logins and hand the schema to ``aberration_core``.
+    """Create or update both logins and prepare schema ownership for ``aberration_core``.
 
     Idempotent; the caller is a superuser and owns the transaction.
     """
@@ -152,9 +86,9 @@ def provision_roles(
     connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS timescaledb")
     _ensure_login(connection, CORE_ROLE, core_password)
     _ensure_login(connection, RADAR_ROLE, radar_password)
-    moved = _hand_over_schema(connection, database)
+    _prepare_schema_ownership(connection, database)
     grant_service_access(connection)
-    return {"database": database, "roles": [CORE_ROLE, RADAR_ROLE], "moved": moved}
+    return {"database": database, "roles": [CORE_ROLE, RADAR_ROLE]}
 
 
 def grant_service_access(connection: Connection) -> None:

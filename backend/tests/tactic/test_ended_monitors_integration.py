@@ -124,7 +124,7 @@ async def ended_db(disposable_database):
                     service_id=service_id,
                     run_id=f"run-{service_id}",
                     launch_config={},
-                    claim_topics=[],
+                    claim_reading_ids=[],
                     collection_fingerprint="fingerprint",
                     phase="succeeded" if handed_off else "failed",
                     retirement_started=handed_off,

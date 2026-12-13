@@ -19,10 +19,9 @@ LAST_ALARM_WINDOW = timedelta(days=30)
 
 
 def _watched_reading_ids(
-    service: MonitoringService, catalogue: SystemCollectionDefinition
+    service: MonitoringService, _catalogue: SystemCollectionDefinition
 ) -> list[str]:
-    bound = claimed_reading_ids(service)
-    return bound if bound else catalogue.watched_by(service.topics)
+    return sorted(claimed_reading_ids(service))
 
 
 async def alarm_activity(

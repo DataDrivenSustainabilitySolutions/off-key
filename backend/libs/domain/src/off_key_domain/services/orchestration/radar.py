@@ -18,7 +18,6 @@ from off_key_core.db.models import (
 from off_key_core.db.pipeline_claims import (
     claim_owners,
     claimed_reading_ids,
-    first_overlap,
     first_reading_overlap,
     monitor_claim_condition,
     pending_activations,
@@ -258,24 +257,14 @@ class RadarOrchestrationService:
         for active_service in active_services:
             if active_service.service_name == service_name:
                 continue
-            active_reading_ids = claimed_reading_ids(active_service)
-            if reading_ids and active_reading_ids:
-                shared_reading = first_reading_overlap(reading_ids, active_reading_ids)
-                if shared_reading is not None:
-                    raise ValueError(
-                        f"Reading '{shared_reading}' is already watched by active "
-                        f"service '{active_service.service_name}'. A reading can "
-                        "belong to only one monitoring service."
-                    )
-                continue
-            overlap = first_overlap(topics, active_service.topics or [])
-            if overlap is not None:
-                requested_topic, active_topic = overlap
+            shared_reading = first_reading_overlap(
+                reading_ids or [], claimed_reading_ids(active_service)
+            )
+            if shared_reading is not None:
                 raise ValueError(
-                    f"MQTT topic '{requested_topic}' overlaps active service "
-                    f"'{active_service.service_name}' topic "
-                    f"'{active_topic}'. A sensor stream can belong to only "
-                    "one monitoring service."
+                    f"Reading '{shared_reading}' is already watched by active "
+                    f"service '{active_service.service_name}'. A reading can "
+                    "belong to only one monitoring service."
                 )
 
     async def _pipeline_claims(
@@ -285,14 +274,12 @@ class RadarOrchestrationService:
         for activation in activations:
             if activation.id == activation_id:
                 continue
-            claimed_ids = claimed_reading_ids(activation)
-            if reading_ids and claimed_ids:
-                if first_reading_overlap(reading_ids, claimed_ids) is not None:
-                    raise ValueError(
-                        "A pending pipeline activation reserves requested inputs"
-                    )
-                continue
-            if first_overlap(topics, activation.claim_topics) is not None:
+            if (
+                first_reading_overlap(
+                    reading_ids or [], claimed_reading_ids(activation)
+                )
+                is not None
+            ):
                 raise ValueError(
                     "A pending pipeline activation reserves requested inputs"
                 )

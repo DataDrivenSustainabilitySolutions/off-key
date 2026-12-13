@@ -1,10 +1,9 @@
-"""One persisted claim projection for legacy services and graph activations."""
+"""Persisted reading-ID claim rules for monitors and pipeline activations."""
 
 from collections.abc import Iterable
 
 from sqlalchemy import select
 
-from ..utils.mqtt_topics import mqtt_topic_filters_overlap
 from .models import MonitoringService, PipelineActivation
 
 TERMINAL_ACTIVATION_PHASES = frozenset({"succeeded", "cancelled", "failed"})
@@ -41,24 +40,30 @@ async def require_no_pipeline_activation(session) -> None:
 
 def claimed_reading_ids(record) -> list[str]:
     """Return unique reading IDs claimed by a monitor or pending activation."""
-    launch = getattr(record, "launch_config", None)
-    if not isinstance(launch, dict):
-        return []
-    pipeline = launch.get("pipeline")
-    if not isinstance(pipeline, dict):
-        return []
-    bindings = pipeline.get("bindings")
-    if not isinstance(bindings, list):
-        return []
     seen: list[str] = []
-    for item in bindings:
-        reading_id = (
-            item.get("reading_id")
-            if isinstance(item, dict)
-            else getattr(item, "reading_id", None)
-        )
-        if isinstance(reading_id, str) and reading_id and reading_id not in seen:
-            seen.append(reading_id)
+    explicit = getattr(record, "claim_reading_ids", None)
+    if isinstance(explicit, list):
+        for reading_id in explicit:
+            if isinstance(reading_id, str) and reading_id and reading_id not in seen:
+                seen.append(reading_id)
+    launch = getattr(record, "launch_config", None)
+    if isinstance(launch, dict):
+        pipeline = launch.get("pipeline")
+        if isinstance(pipeline, dict):
+            bindings = pipeline.get("bindings")
+            if isinstance(bindings, list):
+                for item in bindings:
+                    reading_id = (
+                        item.get("reading_id")
+                        if isinstance(item, dict)
+                        else getattr(item, "reading_id", None)
+                    )
+                    if (
+                        isinstance(reading_id, str)
+                        and reading_id
+                        and reading_id not in seen
+                    ):
+                        seen.append(reading_id)
     return seen
 
 
@@ -70,18 +75,6 @@ def first_reading_overlap(
     for reading_id in requested:
         if str(reading_id) in claimed_set:
             return str(reading_id)
-    return None
-
-
-def first_overlap(
-    requested: Iterable[str], claimed: Iterable[str]
-) -> tuple[str, str] | None:
-    """Return the first requested/claimed filter pair that can match one topic."""
-    claimed = [str(topic) for topic in claimed]
-    for topic in requested:
-        for other in claimed:
-            if mqtt_topic_filters_overlap(topic, other):
-                return topic, other
     return None
 
 

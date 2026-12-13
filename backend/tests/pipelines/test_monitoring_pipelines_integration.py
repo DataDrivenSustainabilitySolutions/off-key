@@ -163,10 +163,10 @@ async def test_activation_binding_and_persisted_union_claims(pipeline_database):
             for item in snapshot.catalog.streams()
             if item.definition.id == "current"
         )
-        assert row.claim_topics == [topic]
+        assert row.claim_reading_ids == ["current"]
         with pytest.raises(ValueError, match="pending pipeline activation"):
             await RadarOrchestrationService(session)._assert_topics_available(
-                topics=[topic], service_name="legacy"
+                topics=[topic], service_name="legacy", reading_ids=["current"]
             )
         await session.rollback()
         with pytest.raises(ValueError, match="pending pipeline activations"):

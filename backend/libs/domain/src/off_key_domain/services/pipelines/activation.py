@@ -28,7 +28,6 @@ from off_key_core.db.pipeline_claims import (
     TERMINAL_ACTIVATION_PHASES,
     claim_owners,
     claimed_reading_ids,
-    first_overlap,
     first_reading_overlap,
     monitor_claim_condition,
     pending_activations,
@@ -292,7 +291,7 @@ class PipelineActivations:
             else None,
             retirement_started=False,
             phase="requested",
-            claim_topics=claims,
+            claim_reading_ids=claims,
             collection_fingerprint=collection_fingerprint,
             launch_config=launch,
             cancel_requested=False,
@@ -535,20 +534,11 @@ class PipelineActivations:
             {binding.reading_id for binding in bindings}
             | set(claimed_reading_ids(predecessor))
         )
-        claims = sorted(
-            set(topics) | set(predecessor.topics if predecessor else [])
-        )
 
-        def _overlaps(item, fallback_topics) -> bool:
-            item_ids = claimed_reading_ids(item)
-            if requested_ids and item_ids:
-                return first_reading_overlap(requested_ids, item_ids) is not None
-            return first_overlap(claims, fallback_topics) is not None
+        def _overlaps(item) -> bool:
+            return first_reading_overlap(requested_ids, claimed_reading_ids(item)) is not None
 
-        starting = next(
-            (item for item in pending if _overlaps(item, item.claim_topics)),
-            None,
-        )
+        starting = next((item for item in pending if _overlaps(item)), None)
         if starting is not None:
             raise ConflictError(
                 f"{_named(starting.launch_config, starting.service_id)} is starting "
@@ -567,8 +557,7 @@ class PipelineActivations:
             (
                 item
                 for item in active
-                if item.id != request.replace_service_id
-                and _overlaps(item, item.topics or [])
+                if item.id != request.replace_service_id and _overlaps(item)
             ),
             None,
         )
@@ -589,7 +578,7 @@ class PipelineActivations:
                 f"RADAR capacity reached: {len(owners)} of {limit} monitors run or "
                 "start. Stop another monitor before activation"
             )
-        return claims
+        return requested_ids
 
     async def cancel(self, identifier):
         await lock_collection_configuration(self.session)

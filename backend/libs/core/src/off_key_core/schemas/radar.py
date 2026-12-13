@@ -726,13 +726,7 @@ class _MonitorLaunch(BaseModel):
 
 
 class FormMonitorConfig(_MonitorLaunch):
-    """A setup-form monitor, before TACTIC turns it into a bound pipeline.
-
-    It is also the shape of launches saved before every monitor ran as a
-    pipeline; a release converts those.
-    """
-
-    launch_version: Literal[1] = 1
+    """In-memory form monitor configuration before lowering to a bound pipeline."""
 
     @model_validator(mode="after")
     def validate_feature_schema(self) -> "FormMonitorConfig":

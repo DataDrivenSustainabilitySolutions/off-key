@@ -2,14 +2,13 @@
 
 from types import SimpleNamespace
 
-from off_key_core.db.pipeline_claims import claim_owners, first_overlap
+from off_key_core.db.pipeline_claims import claim_owners, first_reading_overlap
 
 
-def test_first_overlap_returns_the_first_matching_filter_pair():
-    assert first_overlap(["a/b", "c/+"], ["x/y", "c/d"]) == ("c/+", "c/d")
-    assert first_overlap(["a/#"], ["a/b/c"]) == ("a/#", "a/b/c")
-    assert first_overlap(["a/b"], ["a/c", "b/#"]) is None
-    assert first_overlap([], ["a/b"]) is None
+def test_first_reading_overlap_returns_the_first_shared_reading_id():
+    assert first_reading_overlap(["r-1", "r-2"], ["r-3", "r-2"]) == "r-2"
+    assert first_reading_overlap(["r-1"], ["r-2", "r-3"]) is None
+    assert first_reading_overlap([], ["r-1"]) is None
 
 
 def test_claim_owners_count_targets_once_and_release_replaced_services():

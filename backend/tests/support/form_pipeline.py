@@ -78,7 +78,7 @@ def form_launch(*, runtime_image=None, **fields) -> RadarStartConfig:
     """The pipeline launch that replaces a setup-form launch with these fields."""
     form = FormMonitorConfig.model_validate(fields)
     return RadarStartConfig(
-        **form.model_dump(exclude={"launch_version", "monitoring"}),
+        **form.model_dump(exclude={"monitoring"}),
         runtime_image=runtime_image,
         pipeline=form_pipeline(
             form.monitoring,

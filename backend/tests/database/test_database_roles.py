@@ -3,7 +3,6 @@
 from datetime import UTC, datetime
 
 import pytest
-from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.roles import (
     CORE_ROLE,
@@ -78,7 +77,10 @@ def _assert_core_cannot_escape(core) -> None:
 
 
 def test_a_fresh_database_is_migrated_by_the_core_role(disposable_database):
-    _provision(disposable_database)
+    result = _provision(disposable_database)
+    assert result["roles"] == [CORE_ROLE, RADAR_ROLE]
+    # Provisioning is idempotent when run repeatedly on an initialized database.
+    assert _provision(disposable_database)["roles"] == [CORE_ROLE, RADAR_ROLE]
     core = _login(disposable_database, CORE_ROLE, CORE_PASSWORD)
     radar = _login(disposable_database, RADAR_ROLE, RADAR_PASSWORD)
     try:
@@ -91,66 +93,85 @@ def test_a_fresh_database_is_migrated_by_the_core_role(disposable_database):
         radar.dispose()
 
 
-def test_a_superuser_built_schema_is_handed_to_the_core_role(
-    disposable_database, monkeypatch
+def test_radar_role_can_exercise_full_runtime_read_and_write_tables(
+    disposable_database,
 ):
-    monkeypatch.setenv("TELEMETRY_STORAGE_CAP_GB", "5")
-    get_telemetry_settings.cache_clear()
-    with disposable_database.begin() as connection:
-        apply_migrations(connection)
-
-    result = _provision(disposable_database)
-    assert result["moved"] > 0
-    assert _provision(disposable_database)["moved"] == 0
-
+    """Verify aberration_radar reads telemetry and writes runtime output tables."""
+    _provision(disposable_database)
     core = _login(disposable_database, CORE_ROLE, CORE_PASSWORD)
     radar = _login(disposable_database, RADAR_ROLE, RADAR_PASSWORD)
+    now = datetime.now(UTC)
     try:
         with core.begin() as connection:
-            assert apply_migrations(connection)["applied"] == []
-            assert not connection.scalar(
-                text(
-                    "SELECT count(*) FROM pg_class c "
-                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                    "WHERE (n.nspname = 'public' OR c.relname ~ "
-                    "'^_(hyper|materialized_hypertable|compressed_hypertable)_') "
-                    "AND c.relkind IN ('r', 'p', 'v', 'm') "
-                    "AND c.relowner <> CAST(:core AS regrole)"
-                ),
-                {"core": CORE_ROLE},
-            )
-            assert connection.scalars(
-                text(
-                    "SELECT DISTINCT owner FROM timescaledb_information.jobs "
-                    "WHERE job_id >= 1000"
-                )
-            ).all() == [CORE_ROLE]
-        monkeypatch.delenv("TELEMETRY_STORAGE_CAP_GB")
-        get_telemetry_settings.cache_clear()
-        with core.begin() as connection:
             apply_migrations(connection)
-            assert not connection.scalar(
+            connection.execute(
                 text(
-                    "SELECT count(*) FROM timescaledb_information.jobs "
-                    "WHERE proc_name = 'off_key_storage_cap'"
+                    "INSERT INTO services (id, service_name, topics) "
+                    "VALUES ('svc-role', 'svc-role', '[]'::json)"
                 )
             )
-        _assert_radar_is_confined(core, radar)
+            connection.execute(
+                text(
+                    "INSERT INTO telemetry (reading_id, timestamp, received_at, value) "
+                    "VALUES ('room.temp', :at, :at, 22.5)"
+                ),
+                {"at": now},
+            )
+        with radar.begin() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM telemetry")) == 1
+            connection.execute(
+                text(
+                    "INSERT INTO anomalies "
+                    "(alarm_id, timestamp, service_id, reading_ids, readings_key, "
+                    "anomaly_type, anomaly_value) "
+                    "VALUES ('alm-1', :at, 'svc-role', '[\"room.temp\"]'::jsonb, "
+                    "'k1', 'score', 0.99)"
+                ),
+                {"at": now},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO alarm_notifications (alarm_id, timestamp) "
+                    "VALUES ('alm-1', :at)"
+                ),
+                {"at": now},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO radar_runtime_checkpoints "
+                    "(service_id, format_version, configuration_fingerprint, "
+                    "runtime_fingerprint, processed_count, saved_at, payload, "
+                    "signature) "
+                    "VALUES ('svc-role', 1, 'cfg', 'rt', 1, :at, E'\\\\x01', 'sig')"
+                ),
+                {"at": now},
+            )
+            assert connection.scalar(text("SELECT count(*) FROM anomalies")) == 1
+            assert (
+                connection.scalar(text("SELECT count(*) FROM alarm_notifications")) == 1
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT count(*) FROM radar_runtime_checkpoints")
+                )
+                == 1
+            )
     finally:
-        get_telemetry_settings.cache_clear()
         core.dispose()
         radar.dispose()
 
 
-def test_a_superuser_bootstrap_still_grants_radar_new_tables(disposable_database):
+def test_core_migrations_grant_radar_new_tables(disposable_database):
     _provision(disposable_database)
-    with disposable_database.begin() as connection:
-        apply_migrations(connection)
-        connection.exec_driver_sql("CREATE TABLE later_table (id int)")
-        apply_migrations(connection)
+    core = _login(disposable_database, CORE_ROLE, CORE_PASSWORD)
     radar = _login(disposable_database, RADAR_ROLE, RADAR_PASSWORD)
     try:
+        with core.begin() as connection:
+            apply_migrations(connection)
+            connection.exec_driver_sql("CREATE TABLE later_table (id int)")
+            apply_migrations(connection)
         with radar.connect() as connection:
             connection.execute(text("SELECT count(*) FROM later_table"))
     finally:
+        core.dispose()
         radar.dispose()

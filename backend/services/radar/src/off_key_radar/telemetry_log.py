@@ -42,7 +42,7 @@ _READ = text("""
         log_seq,
         reading_id,
         timestamp,
-        COALESCE(received_at, timestamp) AS received_at,
+        received_at,
         value,
         value_bool,
         value_text
@@ -57,7 +57,7 @@ _READ_BOUNDED = text("""
         log_seq,
         reading_id,
         timestamp,
-        COALESCE(received_at, timestamp) AS received_at,
+        received_at,
         value,
         value_bool,
         value_text
@@ -70,19 +70,19 @@ _READ_BOUNDED = text("""
 """).bindparams(bindparam("readings", expanding=True))
 
 _HEAD = text("""
-    SELECT max(log_seq) AS log_seq, max(COALESCE(received_at, timestamp)) AS watermark
+    SELECT max(log_seq) AS log_seq, max(received_at) AS watermark
     FROM telemetry
     WHERE reading_id IN :readings
 """).bindparams(bindparam("readings", expanding=True))
 
 _HEAD_RECENT = text("""
-    SELECT max(log_seq) AS log_seq, max(COALESCE(received_at, timestamp)) AS watermark
+    SELECT max(log_seq) AS log_seq, max(received_at) AS watermark
     FROM telemetry
     WHERE reading_id IN :readings AND timestamp >= :since
 """).bindparams(bindparam("readings", expanding=True))
 
 _POSITION_TIMESTAMP = text("""
-    SELECT COALESCE(received_at, timestamp)
+    SELECT received_at
     FROM telemetry
     WHERE reading_id IN :readings AND log_seq = :position
     LIMIT 1

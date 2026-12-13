@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.models import CollectionState, Telemetry
-from sqlalchemy import and_, func, or_, text
+from sqlalchemy import and_, or_, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -147,10 +147,6 @@ def _state_upsert(samples: Sequence[Sample]):
             for sample in samples
         ]
     )
-    incoming_time = func.coalesce(stmt.excluded.event_time, stmt.excluded.received_at)
-    current_time = func.coalesce(
-        CollectionState.event_time, CollectionState.received_at
-    )
     return stmt.on_conflict_do_update(
         index_elements=["reading_id"],
         set_={
@@ -167,7 +163,7 @@ def _state_upsert(samples: Sequence[Sample]):
                     CollectionState.is_snapshot.is_(True),
                     stmt.excluded.is_snapshot.is_(False),
                 ),
-                incoming_time >= current_time,
+                stmt.excluded.event_time >= CollectionState.event_time,
             ),
         ),
     )

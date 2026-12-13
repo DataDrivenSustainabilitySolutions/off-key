@@ -268,20 +268,14 @@ class SystemCollectionService:
         return changed_topics, changed_readings
 
     async def affected(self, before, after):
-        changed_topics, changed_readings = self._changed_inputs(before, after)
-        if not changed_topics and not changed_readings:
+        _changed_topics, changed_readings = self._changed_inputs(before, after)
+        if not changed_readings:
             return []
 
-        def _matches(record, fallback_topics) -> bool:
-            bound = claimed_reading_ids(record)
-            if bound:
-                return bool(changed_readings.intersection(bound))
-            return bool(changed_topics.intersection(fallback_topics or []))
+        def _matches(record) -> bool:
+            return bool(changed_readings.intersection(claimed_reading_ids(record)))
 
-        if any(
-            _matches(item, item.claim_topics)
-            for item in await pending_activations(self.session)
-        ):
+        if any(_matches(item) for item in await pending_activations(self.session)):
             raise ConflictError(
                 "A pending pipeline activation reserves these inputs. "
                 "Finish or cancel it before changing their collection."
@@ -292,7 +286,7 @@ class SystemCollectionService:
         return [
             {"id": item.id, "name": item.service_name}
             for item in monitors
-            if _matches(item, item.topics)
+            if _matches(item)
         ]
 
     async def sync_structure(self, document, *, actor, pause_monitors=False):

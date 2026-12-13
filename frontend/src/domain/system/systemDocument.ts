@@ -1,4 +1,5 @@
 import type { CollectionPolicy } from "@/types/collection";
+import type { DiscoveredDevice, DiscoveredStream } from "@/types/api.generated";
 import type {
   SystemConnection,
   SystemDevice,
@@ -16,7 +17,9 @@ export const httpPort = (tls: boolean) => (tls ? 443 : 80);
 export const connectionDefaults = (protocol: SystemConnection["protocol"]) =>
   protocol === "http"
     ? { protocol, port: httpPort(true), transport: "tcp" as const, tls: true }
-    : { protocol, port: DEFAULT_MQTT_PORT, transport: "tcp" as const, tls: false };
+    : protocol === "push"
+      ? { protocol, host: "", port: DEFAULT_MQTT_PORT, transport: "tcp" as const, tls: false, credential_ref: undefined, websocket_path: undefined }
+      : { protocol, port: DEFAULT_MQTT_PORT, transport: "tcp" as const, tls: false };
 const DEFAULT_POLICY: CollectionPolicy = { mode: "off", interval_seconds: 10 };
 const INVALID_IDS = new Set(["__proto__", "constructor", "prototype"]);
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -122,8 +125,8 @@ function connection(value: unknown, index: number): SystemConnection {
     "credential_ref",
   ]);
   const protocol = item.protocol ?? "mqtt";
-  if (protocol !== "mqtt" && protocol !== "http")
-    fail(`${path}.protocol`, "use mqtt or http");
+  if (protocol !== "mqtt" && protocol !== "http" && protocol !== "push")
+    fail(`${path}.protocol`, "use mqtt, http or push");
   const transport = item.transport ?? "tcp";
   if (transport !== "tcp" && transport !== "websocket")
     fail(`${path}.transport`, "use tcp or websocket");
@@ -138,6 +141,23 @@ function connection(value: unknown, index: number): SystemConnection {
     port > 65535
   )
     fail(`${path}.port`, "use a whole number between 1 and 65535");
+  if (protocol === "push") {
+    const rawHost = item.host === undefined || item.host === null ? "" : text(item.host, `${path}.host`, 253, true);
+    if (rawHost.trim()) fail(`${path}.host`, "a push source does not configure a remote host");
+    if (transport !== "tcp" || (item.websocket_path !== undefined && item.websocket_path !== null))
+      fail(`${path}.transport`, "a push source has no MQTT transport or WebSocket path");
+    if (item.credential_ref !== undefined && item.credential_ref !== null)
+      fail(`${path}.credential_ref`, "a push source uses scoped ingest tokens instead of a credential reference");
+    return {
+      id: id(item.id, `${path}.id`),
+      label: text(item.label, `${path}.label`, 120).trim(),
+      protocol,
+      host: "",
+      port,
+      transport: "tcp",
+      tls: false,
+    };
+  }
   const host = text(item.host, `${path}.host`, 253)
     .toLowerCase()
     .replace(/\.$/, "");
@@ -558,4 +578,78 @@ export function upsertSystemEntity(baseline: SystemDocument, kind: SystemEntityK
       ? { ...item, broker_id: device.broker_id! } : item);
   }
   return validateSystemDocument(candidate);
+}
+
+/** Stable deduplication key for a reading within one source connection. */
+export const discoveredStreamKey = (topic: string, payloadPointer?: string | null) =>
+  `${topic}\0${payloadPointer ?? ""}`;
+
+/**
+ * Merge selected discovered devices and readings into the catalogue for one
+ * connection, skipping duplicates already registered on that connection and
+ * reusing existing devices with the same label.
+ */
+export function mergeDiscoveredEntities(
+  baseline: SystemDocument,
+  connectionId: string,
+  discoveredDevices: readonly DiscoveredDevice[],
+  selectedStreams: readonly DiscoveredStream[],
+): SystemDocument {
+  if (!selectedStreams.length) return baseline;
+  const existingKeys = new Set(
+    baseline.readings
+      .filter((item) => item.broker_id === connectionId)
+      .map((item) => discoveredStreamKey(item.topic, item.payload_pointer)),
+  );
+  const novel = selectedStreams.filter(
+    (item) => !existingKeys.has(discoveredStreamKey(item.topic, item.payload_pointer)),
+  );
+  if (!novel.length) return baseline;
+
+  const existingDevicesByLabel = new Map(
+    baseline.devices
+      .filter((item) => item.broker_id === connectionId)
+      .map((item) => [item.label.trim().toLowerCase(), item.id]),
+  );
+  const discoveredById = new Map(discoveredDevices.map((item) => [item.id, item]));
+  const mappedDevices = new Map<string, string>();
+  const addedDevices: SystemDevice[] = [];
+
+  for (const item of novel) {
+    if (mappedDevices.has(item.device_id)) continue;
+    const discovered = discoveredById.get(item.device_id);
+    const label = (discovered?.label ?? item.device_id).trim() || "Device";
+    const existingId = existingDevicesByLabel.get(label.toLowerCase());
+    if (existingId) {
+      mappedDevices.set(item.device_id, existingId);
+      continue;
+    }
+    const newId = `device:${crypto.randomUUID()}`;
+    mappedDevices.set(item.device_id, newId);
+    existingDevicesByLabel.set(label.toLowerCase(), newId);
+    addedDevices.push({
+      id: newId,
+      label,
+      kind: discovered?.kind || "device",
+      broker_id: connectionId,
+    });
+  }
+
+  const addedStreams: SystemStream[] = novel.map((item) => ({
+    id: `stream:${crypto.randomUUID()}`,
+    label: item.label.trim() || item.topic,
+    broker_id: connectionId,
+    device_id: mappedDevices.get(item.device_id),
+    topic: item.topic,
+    ...(item.payload_pointer ? { payload_pointer: item.payload_pointer } : {}),
+    value_type: item.value_type,
+    category: "Other",
+    policy: { ...DEFAULT_POLICY },
+  }));
+
+  return validateSystemDocument({
+    ...baseline,
+    devices: [...baseline.devices, ...addedDevices],
+    readings: [...baseline.readings, ...addedStreams],
+  });
 }

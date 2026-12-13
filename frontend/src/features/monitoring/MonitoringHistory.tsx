@@ -42,8 +42,13 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
 }) {
   const { resolvedTheme, colors } = useChartColors();
   const key = `monitoring-chart:${historyCache?.owner ?? "local"}:${service.id}:${initialReading ?? "all"}`;
+  const chartable = useMemo(() => {
+    const numeric = inputs.filter(input => (input.stream.value_type ?? "number") === "number");
+    return numeric.length ? numeric : inputs;
+  }, [inputs]);
   const [chosen, setChosen] = useNavigationDraft<string[]>(`${key}:readings`,
-    initialReading ? [initialReading] : inputs.slice(0, MAX_VISIBLE_READINGS).map(input => input.stream.id));
+    initialReading && chartable.some(input => input.stream.id === initialReading)
+      ? [initialReading] : chartable.slice(0, MAX_VISIBLE_READINGS).map(input => input.stream.id));
   const [inspection, setInspection] = useNavigationDraft<Inspection | undefined>(`${key}:inspection`, undefined);
   const [preference, setPreference] = useNavigationDraft<HistoryPreference>(`${key}:presentation`, DEFAULT_HISTORY_PREFERENCE);
   const { ref: chartWidthRef, buckets } = useHistoryWidth();
@@ -52,9 +57,9 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
   const [showResiduals, setShowResiduals] = useNavigationDraft<boolean>(`${key}:residuals`, false);
   const presentation = useHistoryPresentation(service.id);
   const selectedInputs = useMemo(() => {
-    const retained = inputs.filter(input => chosen.includes(input.stream.id)).slice(0, MAX_VISIBLE_READINGS);
-    return retained.length ? retained : inputs.slice(0, MAX_VISIBLE_READINGS);
-  }, [inputs, chosen]);
+    const retained = chartable.filter(input => chosen.includes(input.stream.id)).slice(0, MAX_VISIBLE_READINGS);
+    return retained.length ? retained : chartable.slice(0, MAX_VISIBLE_READINGS);
+  }, [chartable, chosen]);
   const history = useServiceHistory(service.id, selectedInputs, inputs, connections, historyCache);
   const timeZone = useMemo(() => getLocalTimeZone(), []);
   const histories = useMemo(() => new Map([...history.histories].map(([id, value]) => [id, value.telemetry])), [history.histories]);
@@ -157,8 +162,8 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
     </div>
     {!forecasts.length && inputs.length > 1 && <p className="mn-history-scope">
       Joint result across all {inputs.length} inputs. Display selection does not change detection.</p>}
-    {inputs.length > 1 && <details className="mn-history-readings"><summary>Displayed readings · {selectedInputs.length} of {inputs.length}</summary>
-      <fieldset><legend>Choose up to {MAX_VISIBLE_READINGS} readings to display</legend>{inputs.map(input => {
+    {chartable.length > 1 && <details className="mn-history-readings"><summary>Displayed readings · {selectedInputs.length} of {chartable.length}</summary>
+      <fieldset><legend>Choose up to {MAX_VISIBLE_READINGS} readings to display</legend>{chartable.map(input => {
         const checked = selectedInputs.some(selected => selected.stream.id === input.stream.id);
         return <label key={input.stream.id} title={input.path}><input type="checkbox" checked={checked}
           disabled={checked ? selectedInputs.length === 1 : selectedInputs.length >= MAX_VISIBLE_READINGS}

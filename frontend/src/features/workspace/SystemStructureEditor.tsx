@@ -340,11 +340,8 @@ export function SystemStructureEditor({
                   update({
                     broker_id: event.target.value || undefined,
                     ...(kind === "stream" ? { device_id: undefined } : {}),
-                    ...(kind === "stream" && !isPolled(event.target.value)
-                      ? { timestamp_pointer: undefined }
-                      : {}),
                     ...(kind === "stream" && isPush(event.target.value)
-                      ? { payload_pointer: undefined }
+                      ? { timestamp_pointer: undefined, payload_pointer: undefined }
                       : {}),
                   })
                 }
@@ -463,7 +460,7 @@ export function SystemStructureEditor({
                   </small>
                 </label>
               )}
-            {polled && (
+            {!push && (
               <label>
                 Source timestamp
                 <input
@@ -476,8 +473,9 @@ export function SystemStructureEditor({
                   }
                 />
                 <small>
-                  Where the reply says when the value was measured. A poll that
-                  repeats it is not recorded again.
+                  {polled
+                    ? "Where the reply says when the value was measured. A poll that repeats it is not recorded again."
+                    : "Where the message says when the value was measured (ISO-8601 or Unix epoch). Leave empty to use arrival time."}
                 </small>
               </label>
             )}

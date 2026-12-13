@@ -59,7 +59,7 @@ export function buildMonitoringIndex(document: SystemDocument, runtime: SystemRu
   const targets = new Map<string, MonitoringTarget>();
   for (const stream of document.readings) {
     const binding = runtime?.bindings?.[stream.id];
-    if (!binding || stream.value_type !== "number") continue;
+    if (!binding) continue;
     const broker = connections.get(stream.broker_id) ?? stream.broker_id;
     const entity = stream.device_id ? devices.get(stream.device_id) : undefined;
     const named = entity && entity !== broker;

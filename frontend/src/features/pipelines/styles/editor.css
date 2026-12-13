@@ -261,7 +261,7 @@
 
 .pl-slot {
   display: grid;
-  grid-template-columns: 110px minmax(100px, 1fr) minmax(90px, 160px) auto;
+  grid-template-columns: 110px minmax(100px, 1fr) minmax(95px, 130px) minmax(90px, 150px) auto;
   gap: 10px;
   align-items: center;
   border-bottom: 1px solid hsl(var(--border));

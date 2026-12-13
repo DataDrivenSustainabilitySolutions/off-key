@@ -66,8 +66,8 @@ export function featuresView(
   const detector = chosen && detectors.includes(chosen) ? chosen : detectors[0];
   const source = definition.nodes.find((node) => node.kind === "source")?.id;
   const last = detector ? incomingEdges(definition, detector)[0]?.source : undefined;
-  const columns = (last && report?.features[last]) || [];
-  const slots = definition.input_slots.map((slot) => slot.id);
+  const columns = ((last && report?.features[last]) || []).filter((column) => (column.value_type ?? "number") === "number");
+  const slots = definition.input_slots.filter((slot) => (slot.value_type ?? "number") === "number").map((slot) => slot.id);
   const rows = columns.map((column): FeatureRow => {
     const [origin, name] = featurePath(report?.features ?? {}, last!, column.name)[0]!;
     return {

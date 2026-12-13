@@ -20,7 +20,8 @@ export function PipelineReadingPicker({ target, selected, disabled, owned, onCha
         const checked = selected.includes(input.stream.id);
         const reason = input.binding.policy.mode === "off" ? "Not recorded" : owned(input.stream.id) ? "Already monitored"
           : !checked && selected.length >= PIPELINE_LIMITS.slots ? `${PIPELINE_LIMITS.slots} reading limit` : "";
-        const description = [input.stream.unit, reason].filter(Boolean).join(" · ");
+        const typeNote = input.stream.value_type && input.stream.value_type !== "number" ? input.stream.value_type : "";
+        const description = [input.stream.unit, typeNote, reason].filter(Boolean).join(" · ");
         return <label className="pl-reading-option" key={input.stream.id}>
           <input type="checkbox" aria-label={`Monitor ${input.stream.label}`} aria-describedby={description ? `${descriptionId}-${index}` : undefined}
             checked={checked} disabled={!checked && !!reason}

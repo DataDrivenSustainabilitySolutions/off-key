@@ -1005,11 +1005,13 @@ async def test_event_metrics_come_back_when_the_score_metrics_run_out_of_time(
     _, factory = sessions
     _, view = await dataset(factory)
     run_id = await scored_run(factory, view, [0.2] * 120)
-    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT_SECONDS", 0.001)
+    # A 1 ms limit can cancel the statement while it is still being parsed,
+    # which leaves asyncpg mid-error; only the sleep should outlast this one.
+    monkeypatch.setattr(metrics_module, "SCORES_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(
         score_module,
         "SPAN",
-        text("SELECT count(*), min(now()), max(now()) FROM pg_sleep(0.05)"),
+        text("SELECT count(*), min(now()), max(now()) FROM pg_sleep(1)"),
     )
     async with factory() as session:
         result = await DojoMetrics(session).run(run_id)

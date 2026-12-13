@@ -41,7 +41,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `system_configuration` | `id` (singleton) | Current saved catalogue document and its revision. A connection's `protocol` is `mqtt`, `http` or `push`; MQTT and HTTP readings store `timestamp_pointer` only when configured |
 | `system_revisions` | `revision` | Every saved catalogue document, for conflict checks and history |
 | `system_collection_configuration` | `id` (singleton) | Collection policy per reading plus ingress and collector status |
-| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied (carrying both `event_time` and `received_at`), and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
+| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied (carrying both `event_time` and `received_at`; an older event that arrives late never replaces it), and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
 | `source_credentials` | `id` | AES-256-GCM envelope-encrypted MQTT and HTTP source credentials (per-record DEK wrapped by operator KEK), plus non-secret display metadata |
 | `ingest_tokens` | `id` | Source-scoped bearer tokens (`offkey_ingest_*`, stored only as SHA-256 digest and 4-char hint) authorizing `POST /v1/ingest*` writes for one `push` source |
 | `ingest_idempotency_keys` | `(token_id, idempotency_key)` | Bounded 24-hour TTL cache recording normalized batch hashes and committed responses so push retries return the exact first outcome without duplicate writes |

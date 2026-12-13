@@ -461,12 +461,12 @@ class TelemetryWriter:
             for item in batch.items
             if item.telemetry is not None
         ]
-        # Collapse state updates per reading_id to the latest timestamp so one
+        # Collapse state updates per reading_id to the latest event time so one
         # INSERT ... ON CONFLICT DO UPDATE never hits the same PK twice.
         states_by_reading: dict[str, CollectionStateUpdate] = {}
         for item in batch.items:
             previous = states_by_reading.get(item.state.reading_id)
-            if previous is None or item.state.received_at >= previous.received_at:
+            if previous is None or item.state.event_at >= previous.event_at:
                 states_by_reading[item.state.reading_id] = item.state
         state_rows = [state.to_dict() for state in states_by_reading.values()]
 

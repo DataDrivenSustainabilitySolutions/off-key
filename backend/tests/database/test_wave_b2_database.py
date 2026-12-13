@@ -5,12 +5,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations, migration_files
-from off_key_core.db.models import Telemetry
+from off_key_core.db.models import CollectionState, Telemetry
 from off_key_domain.repositories.data import TelemetryRepository
 from off_key_domain.repositories.telemetry_history import read_history
+from off_key_domain.services.collection.models import (
+    CollectionStateUpdate,
+    CollectionWriteItem,
+    TelemetryRecord,
+)
+from off_key_domain.services.collection.writer import TelemetryWriter
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
-from sqlalchemy import insert, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.postgres
@@ -267,5 +273,74 @@ async def test_discrete_rows_rollups_read_apis_and_log_reader(disposable_databas
         text_delivered = next(item for item in delivered if item[0] == "r-text")
         assert text_delivered[2] == base + timedelta(seconds=20)
         assert text_delivered[3] == base + timedelta(seconds=50)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_collection_state_keeps_the_newest_event_when_older_ones_arrive_late(
+    disposable_database,
+):
+    """A late, older event never replaces the latest value, within or across batches."""
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+    event = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
+    received = datetime.now(UTC)
+
+    def item(value: float, event_at: datetime, received_at: datetime):
+        return CollectionWriteItem(
+            telemetry=TelemetryRecord(
+                reading_id="r-late",
+                timestamp=event_at,
+                received_at=received_at,
+                value=value,
+                created=received_at,
+            ),
+            state=CollectionStateUpdate(
+                reading_id="r-late",
+                value=value,
+                received_at=received_at,
+                event_time=event_at,
+                is_snapshot=False,
+            ),
+        )
+
+    writer = TelemetryWriter(
+        async_sessionmaker(engine, expire_on_commit=False),
+        batch_size=10,
+        batch_timeout=0.05,
+    )
+    try:
+        await writer.start()
+        try:
+            await writer.write_item(item(2.0, event + timedelta(seconds=20), received))
+            await writer.write_item(
+                item(
+                    1.0, event + timedelta(seconds=10), received + timedelta(seconds=1)
+                )
+            )
+            await writer.drain()
+            await writer.write_item(item(0.0, event, received + timedelta(seconds=2)))
+            await writer.drain()
+        finally:
+            await writer.stop(drain=True)
+
+        async with async_sessionmaker(engine)() as session:
+            state = await session.get(CollectionState, "r-late")
+            values = (
+                await session.scalars(
+                    select(Telemetry.value)
+                    .where(Telemetry.reading_id == "r-late")
+                    .order_by(Telemetry.timestamp)
+                )
+            ).all()
+        assert values == [0.0, 1.0, 2.0]
+        assert state is not None
+        assert state.value == 2.0
+        assert state.event_time == event + timedelta(seconds=20)
+        assert state.received_at == received
     finally:
         await engine.dispose()

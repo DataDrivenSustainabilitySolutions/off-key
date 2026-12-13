@@ -49,7 +49,7 @@ async def test_pool_claims_preflight_even_when_monitor_capacity_is_full():
             executed.append(dict(params))
             if params["kinds"] == ["preflight"]:
                 return SimpleNamespace(all=lambda: [_fake_row("pf-1", "preflight")])
-            return SimpleNamespace(all=lambda: [])
+            return SimpleNamespace(all=list)
 
     class _Engine:
         @asynccontextmanager
@@ -98,7 +98,7 @@ async def test_preflight_only_replica_uses_full_capacity():
     class _Conn:
         async def execute(self, stmt, params):
             executed.append(dict(params))
-            return SimpleNamespace(all=lambda: [])
+            return SimpleNamespace(all=list)
 
     class _Engine:
         @asynccontextmanager

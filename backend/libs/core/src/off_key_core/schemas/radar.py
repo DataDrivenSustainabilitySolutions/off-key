@@ -159,6 +159,8 @@ class RadarRecoveryStatus(BaseModel):
     restored_log_position: int | None = Field(default=None, ge=0)
     saved_log_position: int | None = Field(default=None, ge=0)
     input_recovery: Literal["log_replay"] | None = None
+    # Why a saved state was set aside and the monitor learns again.
+    relearning_reason: str | None = None
 
 
 class RadarOperationalStatus(BaseModel):

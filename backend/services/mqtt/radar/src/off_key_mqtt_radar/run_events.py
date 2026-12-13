@@ -133,6 +133,7 @@ class RunEventRecorder:
                         "restored_processed_count"
                     ),
                     "restored_saved_at": recovery.get("restored_saved_at"),
+                    "relearning_reason": recovery.get("relearning_reason"),
                 },
             )
             logger.info(

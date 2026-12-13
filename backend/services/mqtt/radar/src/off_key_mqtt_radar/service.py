@@ -31,6 +31,7 @@ from .message_processor import MessageProcessor
 from .models import Reading
 from .runtime_checkpoint import (
     CoverageCheckpoint,
+    IncompatibleCheckpoint,
     ProcessorCheckpoint,
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
@@ -295,6 +296,40 @@ class RadarService:
                 return error
         return None
 
+    def _restore(
+        self,
+        codec: RuntimeCheckpointCodec,
+        record: dict[str, Any],
+        service_cls,
+        anomaly_config: AnomalyDetectionConfig,
+    ) -> RestoredRuntime | None:
+        """The runtime a checkpoint holds; None when the monitor must learn again."""
+        try:
+            snapshot = codec.decode(record)
+        except IncompatibleCheckpoint as reason:
+            logger.warning("event=radar.checkpoint_set_aside reason=%s", reason)
+            self.recovery_status.update(restored=False, relearning_reason=str(reason))
+            return None
+        if record["processed_count"] > 0 and not any(
+            snapshot.observation_watermarks.values()
+        ):
+            raise ValueError("Managed checkpoint is missing observation replay history")
+        self.recovery_status.update(
+            restored_processed_count=record["processed_count"],
+            restored_saved_at=record["saved_at"].isoformat(),
+            restored_log_position=snapshot.log_position,
+            input_recovery="log_replay",
+        )
+        return RestoredRuntime(
+            service=service_cls.from_checkpoint_data(snapshot.detector, anomaly_config),
+            processor=snapshot.processor,
+            coverage=snapshot.coverage.data,
+            observation_watermarks=snapshot.observation_watermarks,
+            log_position=snapshot.log_position,
+            log_watermark=snapshot.log_watermark,
+            restored=True,
+        )
+
     async def _setup_anomaly_detection(self) -> RestoredRuntime:
         """Restore the detector from this service's checkpoint, or start fresh."""
         logger.info("Setting up anomaly detection")
@@ -314,30 +349,7 @@ class RadarService:
                 "restored": record is not None,
             }
             if record is not None:
-                snapshot = codec.decode(record)
-                if record["processed_count"] > 0 and not any(
-                    snapshot.observation_watermarks.values()
-                ):
-                    raise ValueError(
-                        "Managed checkpoint is missing observation replay history"
-                    )
-                restored = RestoredRuntime(
-                    service=service_cls.from_checkpoint_data(
-                        snapshot.detector, anomaly_config
-                    ),
-                    processor=snapshot.processor,
-                    coverage=snapshot.coverage.data,
-                    observation_watermarks=snapshot.observation_watermarks,
-                    log_position=snapshot.log_position,
-                    log_watermark=snapshot.log_watermark,
-                    restored=True,
-                )
-                self.recovery_status.update(
-                    restored_processed_count=record["processed_count"],
-                    restored_saved_at=record["saved_at"].isoformat(),
-                    restored_log_position=snapshot.log_position,
-                    input_recovery="log_replay",
-                )
+                restored = self._restore(codec, record, service_cls, anomaly_config)
         else:
             logger.info(
                 "Database writes disabled, starting fresh", extra=self._log_context

@@ -16,6 +16,13 @@ from .config.config import AnomalyDetectionConfig
 _DOMAIN = b"OFFKEY-RADAR-RUNTIME-CHECKPOINT-V2\x00"
 
 
+# Packages whose own classes are pickled into a checkpoint: any change to them,
+# even an unreleased commit, can change what the pickle means.
+EXACT_PACKAGES = ("nonconform", "aberrant")
+# Scientific dependencies whose patch releases keep the layout of what they pickle.
+MINOR_PACKAGES = ("numpy", "scipy", "scikit-learn", "pyod")
+
+
 def _installed(package: str) -> str:
     """A package's version, with its commit when it is installed from git, as
     unreleased commits share one version but not one pickle layout."""
@@ -23,6 +30,28 @@ def _installed(package: str) -> str:
     origin = distribution.read_text("direct_url.json")
     commit = json.loads(origin).get("vcs_info", {}).get("commit_id") if origin else None
     return f"{distribution.version}+{commit}" if commit else distribution.version
+
+
+def _minor(version: str) -> str:
+    return ".".join(version.split(".")[:2])
+
+
+def model_runtime() -> dict[str, str]:
+    """What a checkpoint's model state depends on.
+
+    A release that keeps all of it restores what monitors learned; one that
+    changes any of it makes them calibrate again.
+    """
+    return {
+        "checkpoint_format": "2",
+        "python": _minor(platform.python_version()),
+        **{package: _minor(metadata.version(package)) for package in MINOR_PACKAGES},
+        **{package: _installed(package) for package in EXACT_PACKAGES},
+    }
+
+
+class IncompatibleCheckpoint(ValueError):
+    """An authentic checkpoint of this monitor that this launch cannot restore."""
 
 
 class ProcessorCheckpoint(BaseModel):
@@ -94,22 +123,7 @@ class RuntimeCheckpointCodec:
             "pipeline_fingerprint": config.pipeline.fingerprint,
         }
         self.configuration_fingerprint = self._fingerprint(configuration)
-        runtime = {
-            "checkpoint_format": 2,
-            "python": platform.python_version(),
-            **{
-                package: _installed(package)
-                for package in (
-                    "numpy",
-                    "scipy",
-                    "scikit-learn",
-                    "pyod",
-                    "nonconform",
-                    "aberrant",
-                )
-            },
-        }
-        self.runtime_fingerprint = self._fingerprint(runtime)
+        self.runtime_fingerprint = self._fingerprint(model_runtime())
 
     @staticmethod
     def _fingerprint(value: dict[str, Any]) -> str:
@@ -137,19 +151,12 @@ class RuntimeCheckpointCodec:
         header = CheckpointHeader.model_validate(values)
         if not hmac.compare_digest(signature, self._sign(header, payload)):
             raise ValueError("Managed checkpoint authentication failed")
-        expected = (
-            self.service_id,
-            self.configuration_fingerprint,
-            self.runtime_fingerprint,
-        )
-        if (
-            header.service_id,
-            header.configuration_fingerprint,
-            header.runtime_fingerprint,
-        ) != expected:
-            raise ValueError(
-                "Managed checkpoint service, configuration or runtime is incompatible"
-            )
+        if header.service_id != self.service_id:
+            raise ValueError("Managed checkpoint belongs to another monitor")
+        if header.configuration_fingerprint != self.configuration_fingerprint:
+            raise IncompatibleCheckpoint("the monitor's configuration changed")
+        if header.runtime_fingerprint != self.runtime_fingerprint:
+            raise IncompatibleCheckpoint("the model runtime changed")
         snapshot = RuntimeCheckpoint.model_validate(pickle.loads(payload))
         if snapshot.detector.get("processed_count") != header.processed_count:
             raise ValueError("Managed checkpoint count does not match its envelope")

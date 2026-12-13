@@ -110,6 +110,84 @@ starting an older application. Restoring a database loses writes newer than the
 backup. Select a reviewed recovery procedure and reconcile the maintenance records
 with the actually restored database; do not pretend this is a routine code rollback.
 
+## PostgreSQL backups and point-in-time restore
+
+With `persist_postgres: true`, PostgreSQL archives every finished WAL segment,
+gzip-compressed, to the `postgres_wal_archive` volume on its node, at the latest
+every `postgres_wal_archive_timeout_seconds` (300 s). The `postgres_backup` role
+installs two systemd timers on every backend node; they act only on the node that
+runs the postgres task:
+
+- `offkey-<stack>-postgres-base` takes a base backup into the same volume every
+  Sunday at 03:30, and once when it is first installed. It keeps the newest
+  `postgres_base_backup_keep` (2) and deletes archived WAL older than the oldest
+  one kept.
+- `offkey-<stack>-postgres-offsite` copies the whole archive to the restic
+  repository named by `postgres_offsite_repository`, encrypted with
+  `postgres_offsite_password`, every 15 minutes. Snapshots older than
+  `postgres_offsite_keep_days` (30) are pruned once a week.
+
+Together they restore the database to any moment since the oldest kept base
+backup, at most 15 minutes behind on the off-host copy. Both timers write their
+outcome for the node exporter; `BackupFailed`, `BaseBackupStale`,
+`OffsiteCopyStale`, `WalArchiveFailing` and `BackupsMissing` (no off-host copy
+configured) alert on it. `journalctl -u offkey-<stack>-postgres-base` shows a
+failed run.
+
+Keep the restic password somewhere other than the vault on the control host too:
+without it the off-host copy cannot be read.
+
+### Restore to a moment
+
+To restore to a moment `T` (UTC), on the node that runs postgres
+(`off-key` is the stack name):
+
+1. Set `AUTO_DEPLOY_ENABLED=false`. Stop every writer, then the database:
+   `docker service scale off-key_core=0 off-key_mqtt-radar=0 off-key_dojo-worker=0`,
+   then `docker service scale off-key_postgres=0`, and wait until
+   `docker ps --filter label=com.docker.swarm.service.name=off-key_postgres -q`
+   prints nothing.
+2. Copy the current data aside before changing it:
+   `docker run --rm -v off-key_postgres_data:/from -v /var/backups/offkey-before-pitr:/to <postgres image> cp -a /from/. /to/`.
+3. If the node itself was lost, do the rest on the backend node that will run
+   postgres now. Fill its archive volume from the off-host copy, using the settings
+   the role wrote to `/etc/offkey/off-key-offsite/` on every backend node:
+
+   ```sh
+   docker run --rm -v off-key_postgres_wal_archive:/archive \
+     -v /etc/offkey/off-key-offsite:/config:ro \
+     -e RESTIC_REPOSITORY_FILE=/config/repository -e RESTIC_PASSWORD_FILE=/config/password \
+     --env-file /etc/offkey/off-key-offsite/environment \
+     <restic image> restore latest --host off-key --target /
+   ```
+
+4. Pick the newest base backup that ended **before** `T`
+   (`docker run --rm -v off-key_postgres_wal_archive:/a <postgres image> ls /a/base`)
+   and unpack it with recovery settings. `infra/scripts/postgres_pitr_prepare.sh`
+   empties the data volume only with `CONFIRM=erase-data`:
+
+   ```sh
+   docker run --rm --entrypoint sh \
+     -e BASE=<backup> -e TARGET='2026-11-16 12:53:56+00' -e CONFIRM=erase-data \
+     -v "$PWD/postgres_pitr_prepare.sh:/prepare.sh:ro" \
+     -v off-key_postgres_data:/var/lib/postgresql/data \
+     -v off-key_postgres_wal_archive:/var/lib/postgresql/wal-archive \
+     <postgres image> /prepare.sh
+   ```
+
+5. `docker service scale off-key_postgres=1` and follow its log until
+   `archive recovery complete`. Transactions that committed after `T` are not
+   restored. If the log says `recovery ended before configured recovery target was
+   reached`, the archive does not reach `T` yet: pick an earlier `T`, or wait for
+   the next archived segment. Check the data, then remove the three recovery lines
+   from `postgresql.auto.conf` (PostgreSQL has already deleted `recovery.signal`).
+6. Scale the writers back to their usual replica counts and reenable automatic
+   deployment.
+
+Unlike the dump restore below, a point-in-time restore keeps sessions that existed
+at `T`. Raise session versions or ask members to sign in again if the restore
+undoes an account change that mattered, such as a revoked session.
+
 ## Existing backup and restore tools
 
 With private local inventory/vault and a verified management SSH connection:

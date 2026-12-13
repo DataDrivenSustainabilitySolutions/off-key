@@ -1,0 +1,23 @@
+---
+# Persistent PostgreSQL archives every WAL segment; these timers make that archive
+# restorable and copy it off the node. See docs/operations/recovery.md.
+
+# systemd OnCalendar expression for base backups, and how many complete ones to keep.
+postgres_base_backup_schedule: "Sun *-*-* 03:30:00"
+postgres_base_backup_keep: 2
+
+# Off-host copy of the archive (base backups and WAL) to a restic repository.
+# Set postgres_offsite_repository (e.g. "s3:https://s3.example.com/bucket/off-key")
+# in vars.yml and postgres_offsite_password in the vault to turn it on; without a
+# repository the BackupsMissing alert reports that only the node holds the archive.
+# postgres_offsite_environment holds the repository's credentials as NAME: value,
+# e.g. AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, also in the vault.
+postgres_offsite_repository: ""
+postgres_offsite_environment: {}
+postgres_offsite_schedule: "*:0/15"
+postgres_offsite_keep_days: 30
+
+postgres_backup_script: /usr/local/lib/offkey/postgres_backup.py
+postgres_backup_unit: "offkey-{{ stack_name }}-postgres"
+postgres_backup_config_dir: "/etc/offkey/{{ stack_name }}-offsite"
+postgres_backup_metrics_dir: /var/lib/offkey-node-metrics

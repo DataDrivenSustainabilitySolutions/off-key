@@ -40,7 +40,8 @@ Never deploy with the example credentials; see
 ### Self-hosted appliance (4 containers)
 
 Run the published GHCR images on a single host without building from source
-(`timescaledb`, `core`, `radar` with a supervised Dojo worker, and `frontend`;
+(`timescaledb`, `core`, `radar` with a supervised Dojo worker, and `frontend`,
+plus a small `backup` container that backs the database up daily into `./backups`;
 add `--profile forecast` for foundation-model forecasting):
 
 ```bash

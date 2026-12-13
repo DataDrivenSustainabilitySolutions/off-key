@@ -2,7 +2,9 @@
 #
 # Runs the complete platform (web app, API/MCP, direct MQTT/HTTP ingestion,
 # live RADAR monitors, and Dojo replays) in four memory-budgeted containers
-# using published GHCR images — no source checkout required.
+# using published GHCR images — no source checkout required. A small fifth
+# container backs the database up into ./backups every day; copy that folder
+# off the host (docs/operations/deployment-modes.md explains restoring).
 #
 # Quick start:
 #   cp .env.appliance.example .env
@@ -45,6 +47,7 @@ services:
       POSTGRES_DB: "${POSTGRES_DB:-aberration}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
     networks:
       - app-network
     restart: unless-stopped
@@ -60,6 +63,58 @@ services:
           memory: "${POSTGRES_MEMORY_LIMIT:-2G}"
         reservations:
           memory: "${POSTGRES_MEMORY_RESERVATION:-512M}"
+
+  # Physical backups through the database's local socket, where the image lets
+  # replication in without a password, so nothing is exposed on the network.
+  # Each backup is a complete data directory: restore it by unpacking it into an
+  # empty postgres_data volume.
+  backup:
+    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15}"
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        keep=$${BACKUP_KEEP:-7}
+        interval=$$(( $${BACKUP_INTERVAL_HOURS:-24} * 3600 ))
+        while :; do
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          if pg_basebackup -h /var/run/postgresql -U "$$POSTGRES_USER" -D "/backups/$$stamp.partial" \
+              -Ft -X stream --checkpoint=fast --compress=gzip; then
+            mv "/backups/$$stamp.partial" "/backups/$$stamp"
+            ls -1d /backups/2*Z | sort -r | tail -n +$$((keep + 1)) | xargs -r rm -rf --
+            echo "Backup $$stamp complete"
+          else
+            rm -rf "/backups/$$stamp.partial"
+            echo "Backup $$stamp failed" >&2
+          fi
+          sleep "$$interval"
+        done
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      BACKUP_KEEP: "${BACKUP_KEEP:-7}"
+      BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS:-24}"
+    volumes:
+      - postgres_socket:/var/run/postgresql
+      - "${BACKUP_DIR:-./backups}:/backups"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    network_mode: none
+    restart: unless-stopped
+    logging: *bounded-logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -n "$$(find /backups -maxdepth 1 -name '2*Z' -mmin -$$(( $${BACKUP_INTERVAL_HOURS:-24} * 120 )))"
+      interval: 5m
+      timeout: 10s
+      start_period: 1h
+    deploy:
+      resources:
+        limits:
+          memory: "${BACKUP_MEMORY_LIMIT:-256M}"
+        reservations:
+          memory: "${BACKUP_MEMORY_RESERVATION:-32M}"
 
   core:
     image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
@@ -250,4 +305,5 @@ networks:
 
 volumes:
   postgres_data:
+  postgres_socket:
   forecast_models:

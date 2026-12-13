@@ -1,0 +1,111 @@
+---
+# Installs the backup timers on every backend node whenever PostgreSQL data is
+# persistent, because the persistence overlay then archives WAL. Swarm may place
+# postgres on any of them; a unit's ExecCondition skips nodes without the task,
+# so only the node holding the data backs it up.
+- name: Back up persistent PostgreSQL
+  when: persist_postgres | default(false) | bool
+  become: true
+  vars:
+    postgres_backup_jobs:
+      - kind: base
+        description: base backup
+        schedule: "{{ postgres_base_backup_schedule }}"
+        delay: 10m
+        arguments: "--keep {{ postgres_base_backup_keep | int }}"
+        enabled: true
+      - kind: offsite
+        description: off-host copy
+        schedule: "{{ postgres_offsite_schedule }}"
+        delay: 2m
+        arguments: >-
+          --image {{ release.images.restic }}
+          --keep-days {{ postgres_offsite_keep_days | int }}
+        enabled: "{{ postgres_offsite_repository | length > 0 }}"
+  block:
+    - name: Require a password for the off-host copy
+      assert:
+        that:
+          - postgres_offsite_password | default('') | length >= 16
+        fail_msg: >-
+          postgres_offsite_repository is set, so the vault needs
+          postgres_offsite_password (at least 16 characters) to encrypt the copy.
+      when: postgres_offsite_repository | length > 0
+
+    - name: Create the script and metrics directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ postgres_backup_script | dirname }}"
+        - "{{ postgres_backup_metrics_dir }}"
+
+    - name: Copy the backup script
+      copy:
+        src: "{{ playbook_dir }}/../scripts/postgres_backup.py"
+        dest: "{{ postgres_backup_script }}"
+        mode: "0755"
+
+    - name: Write the off-host repository settings
+      when: postgres_offsite_repository | length > 0
+      no_log: true
+      block:
+        - name: Create the off-host settings directory
+          file:
+            path: "{{ postgres_backup_config_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Write the off-host repository, password and credentials
+          copy:
+            dest: "{{ postgres_backup_config_dir }}/{{ item.name }}"
+            content: "{{ item.content }}"
+            mode: "0600"
+          loop:
+            - name: repository
+              content: "{{ postgres_offsite_repository }}\n"
+            - name: password
+              content: "{{ postgres_offsite_password }}\n"
+            - name: environment
+              content: |
+                {% for name, value in postgres_offsite_environment | dictsort %}
+                {{ name }}={{ value }}
+                {% endfor %}
+
+    - name: Write the backup services
+      template:
+        src: backup.service.j2
+        dest: "/etc/systemd/system/{{ postgres_backup_unit }}-{{ item.kind }}.service"
+        mode: "0644"
+      loop: "{{ postgres_backup_jobs }}"
+      loop_control:
+        label: "{{ item.kind }}"
+      register: postgres_backup_services
+
+    - name: Write the backup timers
+      template:
+        src: backup.timer.j2
+        dest: "/etc/systemd/system/{{ postgres_backup_unit }}-{{ item.kind }}.timer"
+        mode: "0644"
+      loop: "{{ postgres_backup_jobs }}"
+      loop_control:
+        label: "{{ item.kind }}"
+      register: postgres_backup_timers
+
+    - name: Enable the timers that have work to do
+      systemd:
+        name: "{{ postgres_backup_unit }}-{{ item.kind }}.timer"
+        enabled: "{{ item.enabled | bool }}"
+        state: "{{ 'started' if item.enabled | bool else 'stopped' }}"
+        daemon_reload: "{{ postgres_backup_services.changed or postgres_backup_timers.changed }}"
+      loop: "{{ postgres_backup_jobs }}"
+      loop_control:
+        label: "{{ item.kind }}"
+
+    # Archived WAL is useless until a base backup exists to roll it forward from.
+    - name: Take the first base backup when its timer is new
+      systemd:
+        name: "{{ postgres_backup_unit }}-base.service"
+        state: started
+      when: postgres_backup_timers.results[0].changed

@@ -5,9 +5,11 @@ import signal
 from pathlib import Path
 
 from off_key_core.config.bootstrap import start_service
+from off_key_core.metrics import serve_metrics
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ..config.runtime import get_radar_database_settings
+from .metrics import PoolCollector
 from .settings import RadarPoolSettings
 from .worker import RadarPool
 
@@ -59,6 +61,7 @@ async def main() -> None:
         connect_args={"command_timeout": settings.RADAR_POOL_LEASE_SECONDS / 4},
     )
     pool = RadarPool(engine, settings.options(), stopping.is_set)
+    serve_metrics("radar-pool", PoolCollector(pool))
     server = await serve_health(pool, settings.RADAR_POOL_HEALTH_PORT)
     try:
         await pool.run_forever()

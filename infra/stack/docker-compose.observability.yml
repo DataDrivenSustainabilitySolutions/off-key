@@ -156,6 +156,129 @@ services:
       restart_policy: *restart
       update_config: *update
 
+  # Scrapes core, every RADAR pool replica and every worker's node exporter, and
+  # evaluates the alert rules. It joins the application network only to scrape:
+  # each service serves /metrics on a port no proxy routes. Nothing publishes a port.
+  prometheus:
+    labels: *component
+    cap_drop: [ALL]
+    image: "${PROMETHEUS_IMAGE:-prom/prometheus:v3.17.0}"
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=3GB
+      - --web.listen-address=:9090
+    environment: {GOMEMLIMIT: 384MiB, GOMAXPROCS: "1"}
+    configs:
+      - source: prometheus_config
+        target: /etc/prometheus/prometheus.yml
+      - source: prometheus_alerts
+        target: /etc/prometheus/alerts.yml
+    volumes: [prometheus-data:/prometheus]
+    networks: [observability-network, app-network]
+    logging: *bounded-logs
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr
+      labels: {off-key.component: observability}
+      placement:
+        constraints: [node.role == worker, "node.hostname == ${OBSERVABILITY_NODE:?select the data worker}"]
+      resources:
+        limits:
+          memory: ${PROMETHEUS_MEMORY_LIMIT:-512M}
+          cpus: "${PROMETHEUS_CPU_LIMIT:-0.5}"
+        reservations:
+          memory: ${PROMETHEUS_MEMORY_RESERVATION:-256M}
+          cpus: "${PROMETHEUS_CPU_RESERVATION:-0.1}"
+      restart_policy: *restart
+      update_config: *update
+
+  # Sends firing alerts by email. The only observability service with a route out
+  # of the cluster, for SMTP.
+  alertmanager:
+    labels: *component
+    cap_drop: [ALL]
+    image: "${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.35.1}"
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+      - --cluster.listen-address=
+    environment: {GOMEMLIMIT: 96MiB, GOMAXPROCS: "1"}
+    configs:
+      - source: alertmanager_config
+        target: /etc/alertmanager/alertmanager.yml
+    secrets:
+      - source: alertmanager_smtp_password
+        target: smtp_password
+    volumes: [alertmanager-data:/alertmanager]
+    networks: [observability-network, alert-egress]
+    logging: *bounded-logs
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr
+      labels: {off-key.component: observability}
+      placement:
+        constraints: [node.role == worker, "node.hostname == ${OBSERVABILITY_NODE:?select the data worker}"]
+      resources:
+        limits:
+          memory: ${ALERTMANAGER_MEMORY_LIMIT:-128M}
+          cpus: "${ALERTMANAGER_CPU_LIMIT:-0.25}"
+        reservations:
+          memory: ${ALERTMANAGER_MEMORY_RESERVATION:-32M}
+          cpus: "${ALERTMANAGER_CPU_RESERVATION:-0.05}"
+      restart_policy: *restart
+      update_config: *update
+
+  # Disk space of every worker, and the backup freshness files the backup timers
+  # write into the textfile directory. Read-only; no other collectors run.
+  node-exporter:
+    labels: *component
+    cap_drop: [ALL]
+    image: "${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.13.1}"
+    user: "65534:65534"
+    read_only: true
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.filesystem
+      - --collector.uname
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+)($$|/)
+      - --collector.textfile
+      - --collector.textfile.directory=/textfile
+      - --web.listen-address=:9100
+    hostname: "{{.Node.Hostname}}"
+    environment: {GOMAXPROCS: "1"}
+    volumes:
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind: {propagation: rslave}
+      - type: bind
+        source: /var/lib/offkey-node-metrics
+        target: /textfile
+        read_only: true
+    networks: [observability-network]
+    logging: *bounded-logs
+    deploy:
+      mode: global
+      labels: {off-key.component: observability}
+      placement:
+        constraints: [node.role == worker]
+      resources:
+        limits:
+          memory: ${NODE_EXPORTER_MEMORY_LIMIT:-64M}
+          cpus: "${NODE_EXPORTER_CPU_LIMIT:-0.1}"
+        reservations:
+          memory: ${NODE_EXPORTER_MEMORY_RESERVATION:-16M}
+          cpus: "${NODE_EXPORTER_CPU_RESERVATION:-0.02}"
+      restart_policy: *restart
+      update_config: *update
+
   log-canary:
     image: "${SOCKET_PROXY_IMAGE:?pin the canary runtime image}"
     entrypoint: [/bin/sh, -ec]
@@ -189,11 +312,26 @@ volumes:
   grafana-data:
     driver: local
     driver_opts: {type: none, o: bind, device: "${OBSERVABILITY_DATA_ROOT:?prepare bounded storage}/grafana"}
+  prometheus-data:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${OBSERVABILITY_DATA_ROOT:?prepare bounded storage}/prometheus"}
+  alertmanager-data:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${OBSERVABILITY_DATA_ROOT:?prepare bounded storage}/alertmanager"}
 
 networks:
   observability-network:
     driver: overlay
     internal: true
+    driver_opts: {com.docker.network.driver.mtu: "1280"}
+  # The application stack's own network, declared as in docker-compose.swarm.yml;
+  # both components deploy under one stack name, so this is the same network.
+  app-network:
+    driver: overlay
+    driver_opts: {com.docker.network.driver.mtu: "1280"}
+    attachable: true
+  alert-egress:
+    driver: overlay
     driver_opts: {com.docker.network.driver.mtu: "1280"}
 
 configs:
@@ -227,3 +365,17 @@ configs:
   grafana_dashboard_access:
     name: grafana_dashboard_access_${GRAFANA_DASHBOARD_ACCESS_HASH}
     file: ./grafana-dashboard-access.json
+  prometheus_config:
+    name: prometheus_config_${PROMETHEUS_CONFIG_HASH}
+    file: ./prometheus.yml
+  prometheus_alerts:
+    name: prometheus_alerts_${PROMETHEUS_ALERTS_HASH}
+    file: ./prometheus-alerts.yml
+  alertmanager_config:
+    name: alertmanager_config_${ALERTMANAGER_CONFIG_HASH}
+    file: ./alertmanager.yml
+
+secrets:
+  alertmanager_smtp_password:
+    name: alertmanager_smtp_password_${ALERTMANAGER_SMTP_PASSWORD_HASH}
+    file: ./alertmanager-smtp-password

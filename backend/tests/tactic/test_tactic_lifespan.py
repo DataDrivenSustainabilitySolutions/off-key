@@ -1,5 +1,6 @@
 """The core control and ingest roles start and stop background resources reliably."""
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -19,8 +20,14 @@ def _config() -> SimpleNamespace:
     )
 
 
+@asynccontextmanager
+async def _no_database_probe(_app):
+    yield
+
+
 def _install_lifecycle_fakes(monkeypatch):
     config = _config()
+    monkeypatch.setattr(core_roles, "_probe_lifespan", _no_database_probe)
     reconciliation = MagicMock()
     reconciliation.start = AsyncMock()
     reconciliation.stop = AsyncMock()

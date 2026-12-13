@@ -57,6 +57,13 @@ docker compose -f compose.appliance.yml up -d
 - `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
 - Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
 - Runs one release version, `ABERRATION_TAG`, and a TimescaleDB image pinned by digest. Nothing changes until you change them.
+- A small `backup` container takes a physical backup of the database every
+  `BACKUP_INTERVAL_HOURS` (24) into `BACKUP_DIR` (`./backups`) and keeps the newest
+  `BACKUP_KEEP` (7). Each backup is a folder named by its UTC start time holding
+  `base.tar.gz` and `pg_wal.tar.gz`; an unfinished one ends in `.partial`. The
+  container turns unhealthy when no backup is newer than twice the interval.
+  A backup on the same disk does not survive losing it: copy the finished folders
+  to another machine, for example with a nightly `rsync --exclude '*.partial'`.
 
 ### Releases, upgrades and rollbacks
 
@@ -97,6 +104,28 @@ docker compose -f compose.appliance.yml up -d
 ```
 
 Telemetry and alarms recorded after the copy are lost when you roll back.
+
+### Restore the appliance from a backup
+
+Restoring replaces the whole database with the backup's state; everything newer
+is lost. Members stay signed in with the sessions they had at backup time.
+
+```bash
+compose="docker compose -f compose.appliance.yml"
+backup=backups/20261213T030000Z   # the folder to restore
+$compose stop
+# Keep the current data until the restore is checked.
+$compose run --rm --no-deps -v "$PWD/before-restore:/to" --entrypoint cp \
+  timescaledb -a /var/lib/postgresql/data/. /to/
+$compose run --rm --no-deps -v "$PWD/$backup:/restore:ro" --entrypoint sh \
+  timescaledb -ec 'cd /var/lib/postgresql/data && find . -mindepth 1 -delete &&
+    tar -xzf /restore/base.tar.gz && tar -xzf /restore/pg_wal.tar.gz -C pg_wal &&
+    chown -R postgres:postgres . && chmod 700 .'
+$compose up -d
+```
+
+Check the application, then delete `before-restore`. Restore a backup only into
+the same `POSTGRES_IMAGE` major version that took it.
 
 ## 3. Production Swarm
 

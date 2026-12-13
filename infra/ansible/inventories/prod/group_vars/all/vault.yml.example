@@ -58,3 +58,11 @@ anomaly_alert_recipients: "admin@example.com"
 
 access_token_expire_minutes: "30"
 algorithm: HS256
+
+# Off-host copy of the PostgreSQL archive, used when vars.yml names
+# postgres_offsite_repository. Keep the password outside this server too:
+# without it the copy cannot be read.
+# postgres_offsite_password: "CHANGE_ME_openssl_rand_hex_32"
+# postgres_offsite_environment:
+#   AWS_ACCESS_KEY_ID: "CHANGE_ME"
+#   AWS_SECRET_ACCESS_KEY: "CHANGE_ME"

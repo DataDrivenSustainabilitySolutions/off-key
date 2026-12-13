@@ -1,0 +1,277 @@
+# Alert rules for an Aberration stack. Alertmanager mails each firing alert to the
+# operator recipients. Each description says what happened and what to do next;
+# docs/operations/observability.md lists the metrics, docs/operations/recovery.md
+# the backup procedures. promtool unit tests: prometheus-alerts.test.yml.
+groups:
+  - name: aberration-core
+    rules:
+      - alert: CoreDown
+        expr: up{job="aberration", service="core"} == 0 or absent(up{job="aberration", service="core"})
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: Core does not answer metrics scrapes
+          description: >-
+            Prometheus cannot reach core's metrics port, so the API, collection and
+            monitor control may be down. Check `docker service ps <stack>_core` and
+            its logs in Grafana.
+      - alert: CoreNotReady
+        expr: aberration_core_ready == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Core reports it is not ready
+          description: >-
+            Core answers, but its readiness probe fails: the database stopped
+            answering, or the collector or its telemetry writer stopped. GET /ready
+            on core names the problem.
+      - alert: DatabaseUnreachable
+        expr: aberration_database_probe_failures >= 2
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Core cannot reach the database
+          description: >-
+            Core's database probe has failed {{ $value }} times in a row. Readings
+            are not stored and monitors cannot read. Check the postgres service and
+            its node's disk.
+      - alert: DatabaseConnectionsNearlyExhausted
+        expr: aberration_database_connections / aberration_database_max_connections > 0.85
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: The database is close to its connection limit
+          description: >-
+            {{ $value | humanizePercentage }} of the database's connections are in
+            use. New monitors or requests will be refused at the limit. Look for a
+            service holding idle connections, or raise max_connections.
+      - alert: CoreConnectionPoolExhausted
+        expr: aberration_database_pool_checked_out >= aberration_database_pool_size
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Every database connection of core is in use
+          description: >-
+            Requests wait for a free connection and may time out. Check for slow
+            queries in the database, or for a burst of push uploads.
+
+  - name: aberration-collection
+    rules:
+      - alert: CollectionNotWriting
+        expr: rate(aberration_collection_received_total[10m]) > 0 and rate(aberration_collection_written_total[10m]) == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: Collection receives readings but stores none
+          description: >-
+            Sources deliver messages, but nothing has been committed for ten
+            minutes. Check the database and the collector's logs in the
+            "02 · Collection & persistence" dashboard.
+      - alert: CollectionWriteFailures
+        expr: increase(aberration_collection_write_failed_batches_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Telemetry batches failed to write
+          description: >-
+            {{ $value | humanize }} write batches failed after every retry in 15
+            minutes; their readings are lost. Look for database errors in the
+            collection dashboard.
+      - alert: CollectionWriterBackedUp
+        expr: aberration_collection_writer_queue / aberration_collection_writer_capacity > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: The telemetry writer cannot keep up
+          description: >-
+            The writer's queue has been nearly full for ten minutes, so collection
+            applies backpressure and may drop readings. The database is the limit:
+            check its load and disk.
+      - alert: CollectionDroppingReadings
+        expr: increase(aberration_collection_overload_dropped_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Collection drops readings because its queue is full
+          description: >-
+            {{ $value | humanize }} readings were dropped in 15 minutes and left
+            coverage gaps. Reduce source rates or recording policies, or find why
+            the writer is slow.
+      - alert: PushIngestRefusing
+        expr: sum by (reason) (increase(aberration_push_batches_refused_total[15m])) > 10
+        labels: {severity: warning}
+        annotations:
+          summary: Push uploads are refused ({{ $labels.reason }})
+          description: >-
+            Core answered 503 to {{ $value | humanize }} push batches in 15 minutes
+            because of "{{ $labels.reason }}". Clients retry, but data waits on
+            their side. "busy" means too many uploads at once; "database" means the
+            database is slow or down.
+
+  - name: aberration-monitors
+    rules:
+      - alert: MonitorFallingBehind
+        expr: aberration_monitor_log_lag_seconds > 600
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Monitor {{ $labels.monitor }} is behind its readings
+          description: >-
+            The monitor scores readings that arrived {{ $value | humanizeDuration }}
+            ago, so its alarms come late. Its pool replica may be short of CPU or
+            memory; check the "03 · RADAR & Dojo" dashboard.
+      - alert: MonitorSilent
+        expr: aberration_monitor_heartbeat_age_seconds > 300
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Monitor {{ $labels.monitor }} stopped reporting
+          description: >-
+            A running monitor has not reported for {{ $value | humanizeDuration }}.
+            Its process may be stuck or its pool replica gone. Check the monitor in
+            the app and the RADAR pool's logs.
+      - alert: MonitorsFailed
+        expr: max(aberration_monitor_runs_failed_recently) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} monitor runs failed in the last 15 minutes"
+          description: >-
+            Failed monitors are stopped and detect nothing. Open them in the app
+            to read the error, then fix their pipeline and start them again.
+
+  - name: aberration-radar-pool
+    rules:
+      - alert: RadarPoolDown
+        expr: up{job="aberration", service="mqtt-radar"} == 0 or absent(up{job="aberration", service="mqtt-radar"})
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: A RADAR pool replica does not answer scrapes
+          description: >-
+            Monitors on that replica do not run until another replica claims them.
+            Check `docker service ps <stack>_mqtt-radar`.
+      - alert: RadarPoolUnhealthy
+        expr: aberration_radar_pool_healthy == 0
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: A RADAR pool replica cannot reach the database
+          description: >-
+            The replica's polls fail, so it cannot renew leases or start monitors.
+            It kills its children once the leases are at risk.
+      - alert: RadarPoolLostLeases
+        expr: increase(aberration_radar_pool_lease_losses_total[15m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: A RADAR pool replica killed its monitors
+          description: >-
+            The replica could not renew its leases and fenced itself; its monitors
+            restart elsewhere from their last checkpoint. Look for database stalls.
+      - alert: RadarChildrenCrashing
+        expr: increase(aberration_radar_pool_crashes_total[30m]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: Monitors keep crashing
+          description: >-
+            {{ $value | humanize }} monitor or preflight processes crashed in 30
+            minutes. The crash history of each monitor is in the app.
+      - alert: RadarMemoryKills
+        expr: increase(aberration_radar_pool_memory_kills_total[1h]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Monitors were killed for using too much memory
+          description: >-
+            Raise the monitor's memory limit or simplify its pipeline.
+      - alert: RadarWorkloadAbandoned
+        expr: increase(aberration_radar_pool_gave_up_total[1h]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: A monitor crashed too often and was left failed
+          description: >-
+            The pool stopped restarting it. Read its crash history in the app.
+      - alert: RadarPoolFull
+        expr: sum(aberration_radar_pool_children{kind="monitor"}) >= sum(aberration_radar_pool_capacity)
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: The RADAR pool has no room for another monitor
+          description: >-
+            Every replica runs at capacity; new monitors wait. Scale the mqtt-radar
+            service or raise RADAR_POOL_CAPACITY.
+
+  - name: aberration-storage
+    rules:
+      - alert: DiskFillingUp
+        expr: >-
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"} < 0.15)
+          * on (instance) group_left (nodename) node_uname_info
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.nodename }}: {{ $labels.mountpoint }} is almost full"
+          description: >-
+            Only {{ $value | humanizePercentage }} of the filesystem is free. On the
+            database node, a full disk stops PostgreSQL. Lower
+            TELEMETRY_RETENTION_DAYS or free space.
+      - alert: DiskNearlyFull
+        expr: >-
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"} < 0.05)
+          * on (instance) group_left (nodename) node_uname_info
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.nodename }}: {{ $labels.mountpoint }} is nearly full"
+          description: >-
+            Only {{ $value | humanizePercentage }} is free. Free space now.
+      - alert: WalArchiveFailing
+        expr: increase(aberration_database_wal_archive_failures_total[15m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: PostgreSQL cannot archive its write-ahead log
+          description: >-
+            Unarchived WAL stays in the data directory and fills the disk, and
+            point-in-time restore stops at the last archived segment. Read the
+            archive_command error in the postgres service's log.
+      - alert: WalArchiveStale
+        expr: aberration_database_wal_archiving == 1 and time() - aberration_database_wal_last_archived_timestamp_seconds > 1800
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: No WAL segment archived for 30 minutes
+          description: >-
+            With telemetry flowing, a segment is archived at least every five
+            minutes. Check the postgres service's log for archive_command errors.
+      - alert: BackupFailed
+        expr: aberration_backup_last_attempt_success == 0
+        labels: {severity: critical}
+        annotations:
+          summary: The {{ $labels.kind }} backup of {{ $labels.stack }} failed
+          description: >-
+            The last {{ $labels.kind }} backup run failed. Read its log with
+            `journalctl -u offkey-{{ $labels.stack }}-postgres-{{ $labels.kind }}`
+            on the database node.
+      - alert: BaseBackupStale
+        expr: time() - max by (stack) (aberration_backup_last_success_timestamp_seconds{kind="base"}) > 8 * 86400
+        labels: {severity: critical}
+        annotations:
+          summary: No base backup of {{ $labels.stack }} for over a week
+          description: >-
+            Point-in-time restore needs a weekly base backup. Check the base backup
+            timer on the database node.
+      - alert: OffsiteCopyStale
+        expr: time() - max by (stack) (aberration_backup_last_success_timestamp_seconds{kind="offsite"}) > 2 * 3600
+        labels: {severity: critical}
+        annotations:
+          summary: The off-host backup copy of {{ $labels.stack }} is over two hours old
+          description: >-
+            Losing the database node now loses everything since the last copy.
+            Check the off-host copy timer and the repository's credentials.
+      - alert: BackupsMissing
+        expr: max(aberration_database_wal_archiving) == 1 unless on () count(aberration_backup_last_success_timestamp_seconds{kind="offsite"}) > 0
+        for: 1d
+        labels: {severity: critical}
+        annotations:
+          summary: WAL is archived, but no off-host copy has ever succeeded
+          description: >-
+            The archive lives only on the database node. Run the deploy playbook so
+            it installs the backup timers, and check the off-host repository.

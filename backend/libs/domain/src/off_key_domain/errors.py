@@ -1,5 +1,7 @@
 """Domain-level errors for data-service use cases."""
 
+from typing import Literal
+
 
 class DomainError(Exception):
     """Base class for domain/application errors."""
@@ -32,8 +34,15 @@ class InfrastructureError(DomainError):
 class BackpressureError(DomainError):
     """Raised when ingestion capacity is saturated or the database is unavailable."""
 
-    def __init__(self, message: str, *, retry_after: int = 5) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: Literal["busy", "maintenance", "database"],
+        retry_after: int = 5,
+    ) -> None:
         super().__init__(message)
+        self.reason = reason
         self.retry_after = retry_after
 
 

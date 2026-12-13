@@ -102,7 +102,9 @@ class ResourceBudgetTests(unittest.TestCase):
                     )
         self.assertGreaterEqual(checked, 15)
 
-    def test_appliance_compose_ships_four_budgeted_services_plus_one_shot_jobs(self):
+    def test_appliance_compose_ships_budgeted_services_and_backup_plus_opt_in_forecast(
+        self,
+    ):
         base = [
             "docker",
             "compose",
@@ -115,7 +117,7 @@ class ResourceBudgetTests(unittest.TestCase):
         default_services = default_model["services"]
         self.assertEqual(
             set(default_services),
-            {"timescaledb", "database-roles", "core", "radar", "frontend"},
+            {"timescaledb", "database-roles", "backup", "core", "radar", "frontend"},
         )
         self.assertEqual(default_services["database-roles"]["restart"], "no")
         for name, service in default_services.items():
@@ -144,12 +146,14 @@ class ResourceBudgetTests(unittest.TestCase):
             default_services["core"]["environment"]["TACTIC_RADAR_IMAGE"], runtime
         )
         self.assertNotIn(":", runtime)
-        for name in ("core", "radar", "frontend"):
+        for name in ("database-roles", "core", "radar", "frontend"):
             with self.subTest(versioned=name):
-                self.assertTrue(default_services[name]["image"].endswith(":0.1.0"))
-        self.assertRegex(
-            default_services["timescaledb"]["image"], r"@sha256:[0-9a-f]{64}$"
-        )
+                self.assertTrue(default_services[name]["image"].endswith(":1.0.0"))
+        for name in ("timescaledb", "backup"):
+            with self.subTest(pinned_db=name):
+                self.assertRegex(
+                    default_services[name]["image"], r"@sha256:[0-9a-f]{64}$"
+                )
 
         forecast_model = json.loads(
             run(*base, "--profile", "forecast", "config", "--format", "json").stdout
@@ -157,7 +161,15 @@ class ResourceBudgetTests(unittest.TestCase):
         forecast_services = forecast_model["services"]
         self.assertEqual(
             set(forecast_services),
-            {"timescaledb", "database-roles", "core", "radar", "frontend", "forecast"},
+            {
+                "timescaledb",
+                "database-roles",
+                "backup",
+                "core",
+                "radar",
+                "frontend",
+                "forecast",
+            },
         )
         self.assertGreater(
             _service_memory_bytes(forecast_services["forecast"], "limits"), 0

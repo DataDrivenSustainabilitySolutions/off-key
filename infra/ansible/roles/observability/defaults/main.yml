@@ -13,6 +13,8 @@ observability_files:
   - grafana-dashboard-collection.json
   - grafana-dashboard-radar.json
   - grafana-dashboard-access.json
+  - prometheus.yml
+  - prometheus-alerts.yml
 observability_config_keys:
   ALLOY_DOCKER_CONFIG_HASH: alloy-docker.cfg
   ALLOY_CONFIG_HASH: alloy.alloy
@@ -24,3 +26,9 @@ observability_config_keys:
   GRAFANA_DASHBOARD_COLLECTION_HASH: grafana-dashboard-collection.json
   GRAFANA_DASHBOARD_RADAR_HASH: grafana-dashboard-radar.json
   GRAFANA_DASHBOARD_ACCESS_HASH: grafana-dashboard-access.json
+  PROMETHEUS_CONFIG_HASH: prometheus.yml
+  PROMETHEUS_ALERTS_HASH: prometheus-alerts.yml
+# Firing alerts go to these addresses through the stack's own SMTP settings.
+observability_alert_recipients: "{{ operator_alert_recipients | default([superuser_mail]) }}"
+# Workers' node exporters read backup freshness files from here.
+observability_node_metrics_dir: /var/lib/offkey-node-metrics

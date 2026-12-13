@@ -93,7 +93,7 @@ async def test_ingest_route_enforces_413_body_cap_and_503_retry_after():
 
         # BackpressureError translates to 503 + Retry-After header
         mock_service.ingest_batch.side_effect = BackpressureError(
-            "Database overloaded", retry_after=7
+            "Database overloaded", reason="database", retry_after=7
         )
         r_503 = await client.post(
             "/v1/ingest",

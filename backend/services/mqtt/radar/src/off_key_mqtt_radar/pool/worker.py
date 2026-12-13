@@ -194,6 +194,11 @@ class RadarPool:
         self.command = command or (lambda module: [sys.executable, "-m", module])
         self.last_renewed = time.monotonic()
         self.healthy = False
+        # Since this replica started; Prometheus reads them (pool/metrics.py).
+        self.crashes = 0
+        self.memory_kills = 0
+        self.lease_losses = 0
+        self.gave_up = 0
 
     async def run_forever(self) -> None:
         logger.info(
@@ -296,6 +301,7 @@ class RadarPool:
 
     def kill_all(self) -> None:
         """Fence: kill every child now; another worker may soon claim its row."""
+        self.lease_losses += 1
         logger.error(
             "event=radar_pool.lease_lost worker=%s children=%d",
             self.options.worker_id,
@@ -405,6 +411,7 @@ class RadarPool:
                     limit,
                 )
                 child.killed_for_memory = True
+                self.memory_kills += 1
                 child.process.kill()
 
     def _claim_budgets(self) -> list[tuple[list[str], int]]:
@@ -546,6 +553,7 @@ class RadarPool:
         not_before = None
         hint = MEMORY_HINT if child.killed_for_memory else None
         if crash:
+            self.crashes += 1
             now = datetime.now(UTC)
             async with self.engine.connect() as connection:
                 previous = (
@@ -569,6 +577,7 @@ class RadarPool:
                 if datetime.fromisoformat(str(item.get("ended_at"))) >= window
             )
             if recent >= self.options.max_restarts:
+                self.gave_up += 1
                 state = "failed"
                 detail = f"Crashed {recent} times; not restarted"
             else:

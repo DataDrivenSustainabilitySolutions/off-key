@@ -242,6 +242,9 @@ class TelemetryLogReader:
         self.error_count = 0
         self.caught_up = False
         self.last_read_at: float | None = None
+        # Receipt time of the newest row read; how far behind a reader is that
+        # has not caught up.
+        self.read_received_at: datetime | None = None
         self._failing_since: float | None = None
         self._shutdown = asyncio.Event()
         self._task: asyncio.Task | None = None
@@ -412,6 +415,7 @@ class TelemetryLogReader:
             raw_received.astimezone(UTC) if raw_received is not None else event_at
         )
         self.clock.advance(received_at.timestamp())
+        self.read_received_at = received_at
         self.coverage.record_received()
         reading = Reading(
             reading_id=row.reading_id,
@@ -478,6 +482,18 @@ class TelemetryLogReader:
         with suppress(TimeoutError):
             await asyncio.wait_for(self._shutdown.wait(), seconds)
 
+    def lag_seconds(self, now: datetime) -> float | None:
+        """How far reading trails the log's newest row; 0 once caught up.
+
+        None before the first read finishes. A reader that cannot reach the
+        database keeps the lag of its last read; the heartbeat age shows the rest.
+        """
+        if self.caught_up:
+            return 0.0
+        if self.read_received_at is None:
+            return None
+        return max(0.0, (now - self.read_received_at).total_seconds())
+
     def get_health_status(self) -> dict[str, Any]:
         coverage = self.coverage.snapshot_json()
         status, reason = "healthy", "ok"
@@ -491,6 +507,7 @@ class TelemetryLogReader:
             "position": self.position,
             "cursor": self.cursor,
             "caught_up": self.caught_up,
+            "lag_seconds": self.lag_seconds(datetime.now(UTC)),
             "message_count": self.message_count,
             "error_count": self.error_count,
             "coverage": coverage,

@@ -230,6 +230,7 @@ ask the service which models it holds for the composer.
 | `TELEMETRY_STORAGE_CAP_GB` | empty | Optional storage ceiling for telemetry and monitoring evidence, `0.1–100000` GB (decimal). Every 15 minutes, while over the cap, the oldest completed daily chunk is dropped, even if it is inside the retention window. Empty disables the cap. Restart/redeploy `core` after changing it. |
 | `TELEMETRY_COMPRESS_AFTER_HOURS` | `24` | Age in hours (`24–8760`) after which TimescaleDB compresses completed `telemetry` chunks by `reading_id`. Raise this if monitors routinely replay outages longer than a day. Restart/redeploy `core` after changing it. |
 | `DOJO_BENCHMARK_MIRROR` | empty | Optional base URL the API gateway downloads Dojo benchmark files from, instead of each collection's pinned mirror. Every file is still checked against the SHA-256 the catalogue records, so a mirror must serve identical files. The gateway needs outbound HTTPS to it. |
+| `METRICS_PORT` | empty | Port (`1024–65535`) on which `aberration-core` and the RADAR pool serve Prometheus metrics. Empty serves none. Production sets `9464` |
 | `LOG_LEVEL` | `INFO` | Standard log-level token |
 | `LOG_FORMAT` | `simple` | `simple` writes text lines that end with any `extra=` context as `key=value` pairs; `json` writes one object per line with that context under `extra` |
 | `LOG_REDACT_PII` | `true` | Keep enabled where logs may contain user data |

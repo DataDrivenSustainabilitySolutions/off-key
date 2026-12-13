@@ -73,6 +73,11 @@ oauth2_redirect_url:  "https://auth.aberration.app/oauth2/callback"
 observability_enabled: true
 observability_data_node: DDSS-2
 observability_storage_size_gib: 20
+# Core and every RADAR pool replica serve Prometheus metrics on this port,
+# inside the stack network only. Prometheus and Alertmanager run with the logs.
+metrics_port: "9464"
+# Alert mail goes to these addresses; without the list, to superuser_mail.
+# operator_alert_recipients: ["ops@example.com"]
 
 # ── Database ──────────────────────────────────────────────────────────────────
 
@@ -160,6 +165,13 @@ stack_retired_files:
 # service spec, Swarm recreates the task, and the database starts empty.
 
 persist_postgres:  true
+
+# Persistent PostgreSQL archives every WAL segment on its node; a weekly base backup
+# makes the archive restorable to any moment, and an off-host copy every 15 minutes
+# keeps it when the node is lost (docs/operations/recovery.md). Name a restic
+# repository here and put postgres_offsite_password (and the repository's
+# credentials as postgres_offsite_environment) in the vault.
+# postgres_offsite_repository: "s3:https://s3.example.com/offkey-backups/prod"
 
 # Restore the backup taken at the moment of the flip. Per-service override available as
 # persist_<service>_restore.

@@ -94,3 +94,4 @@ GEMINI.md
 /dev/local/state/
 /deployment-smoke-diagnostics/
 *.pkl
+/backups/

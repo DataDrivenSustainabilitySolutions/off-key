@@ -15,6 +15,11 @@ from off_key_api_gateway.settings import AppSettings
 from off_key_domain.config.config import RadarWorkloadLifecycle
 
 
+@asynccontextmanager
+async def fake_probe(app):
+    yield
+
+
 def test_parse_roles_supports_all_single_and_compound_roles():
     assert parse_roles("all") == frozenset({Role.API, Role.CONTROL, Role.INGEST})
     assert parse_roles("api") == frozenset({Role.API})
@@ -61,6 +66,7 @@ def test_role_all_starts_schema_control_ingest_api_in_order_and_stops_in_reverse
             events.append("api:stop")
 
     monkeypatch.setattr(core_roles, "wait_and_apply_migrations", fake_bootstrap)
+    monkeypatch.setattr(core_roles, "_probe_lifespan", fake_probe)
     monkeypatch.setattr(core_roles, "_control_lifespan", fake_control)
     monkeypatch.setattr(core_roles, "_ingest_lifespan", fake_ingest)
     monkeypatch.setattr(core_roles, "gateway_lifespan", fake_gateway)
@@ -130,6 +136,7 @@ def test_worker_only_role_exposes_only_health_and_readiness_probes(monkeypatch):
             events.append("control:stop")
 
     monkeypatch.setattr(core_roles, "_control_lifespan", fake_control)
+    monkeypatch.setattr(core_roles, "_probe_lifespan", fake_probe)
     monkeypatch.setattr(
         core_roles,
         "get_tactic_settings",

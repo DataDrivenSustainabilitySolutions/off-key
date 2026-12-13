@@ -916,6 +916,8 @@ class SystemCollector:
             "checked_at": now_iso,
             "counters": self.buffer.metrics(),
             "records_written": self.writer.total_records_written,
+            "records_deduplicated": self.writer.total_records_deduplicated,
+            "records_shifted": self.writer.total_records_shifted,
             "diagnostics": self.diagnostics.snapshot(),
         }
         with self.guard:

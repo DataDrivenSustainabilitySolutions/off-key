@@ -129,6 +129,26 @@ while committed rows and state updates are durable together. Device online
 status requires current collection workers and recent fresh receipts; stored
 contact timestamps alone do not keep a silent device online.
 
+## Duplicates and shared timestamps
+
+A sample is stored once per reading, event time and value. Pull collection and
+push ingestion decide this the same way, in the database transaction that
+stores the sample:
+
+- **Repeats:** a sample with the same reading, event time and value as a stored
+  one is a repeat, such as a redelivered MQTT message or a resent push batch. It
+  is not stored again. Push answers count it as `deduplicated`, and collection
+  status counts it as `records_deduplicated`.
+- **Shared timestamps:** a sample whose reading and event time are already taken
+  by a different value is kept, one microsecond later, in arrival order. A
+  10 Hz device that stamps whole seconds therefore keeps all ten values of each
+  second. Collection status counts these as `records_shifted`. Sending the same
+  samples again finds each value in its place and counts them as repeats.
+
+Because repeats are matched by value, a device that reports the same value
+twice on one timestamp records it once. Give such a source a finer timestamp,
+or leave its source timestamp unset so the receipt time is used.
+
 ## Applying configuration
 
 Saves use an expected revision and a PostgreSQL advisory lock. Concurrent edits

@@ -17,10 +17,13 @@ from off_key_domain.config.system_live import SystemLiveSettings
 from off_key_domain.errors import ConflictError
 from off_key_domain.services.catalogue.system_collection import SystemCollectionService
 from off_key_domain.services.collection.push_ingest import PushIngestService
+from off_key_domain.services.collection.push_samples import PushSample
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from tests.support.push import pushed
 
 pytestmark = pytest.mark.postgres
 
@@ -77,10 +80,10 @@ async def _seed_push_source(session_factory) -> IngestToken:
 
 
 @pytest.mark.asyncio
-async def test_duplicate_leaves_history_and_collection_state_unchanged(
+async def test_repeats_are_counted_and_shared_timestamps_keep_every_value(
     disposable_database,
 ):
-    """Duplicate (reading_id, timestamp) leaves history and state unchanged."""
+    """A repeat stores nothing; a different value on one timestamp is kept after it."""
     with disposable_database.begin() as connection:
         apply_migrations(connection)
 
@@ -91,64 +94,56 @@ async def test_duplicate_leaves_history_and_collection_state_unchanged(
         ts1 = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=30)
         ts2 = ts1 + timedelta(seconds=10)
 
-        async with session_factory() as session:
-            service = PushIngestService(session, settings=SystemLiveSettings())
-            r1 = await service.ingest_batch(
-                token,
-                [{"reading_id": "r-temp", "value": 21.0, "timestamp": ts1.isoformat()}],
-            )
-        assert r1.accepted == 1
-        assert r1.deduplicated == 0
-
-        # Second request with same (reading_id, timestamp) and conflicting value 99:
-        async with session_factory() as session:
-            service = PushIngestService(session, settings=SystemLiveSettings())
-            r2 = await service.ingest_batch(
-                token,
-                [{"reading_id": "r-temp", "value": 99.0, "timestamp": ts1.isoformat()}],
-            )
-        assert r2.accepted == 0
-        assert r2.deduplicated == 1
-
-        async with session_factory() as session:
-            row = await session.scalar(
-                select(Telemetry).where(
-                    Telemetry.reading_id == "r-temp", Telemetry.timestamp == ts1
+        async def push(*samples):
+            async with session_factory() as session:
+                service = PushIngestService(session, settings=SystemLiveSettings())
+                return await service.ingest_batch(
+                    token,
+                    [
+                        PushSample("r-temp", None, value, True, ts.isoformat())
+                        for value, ts in samples
+                    ],
                 )
-            )
-            state = await session.get(CollectionState, "r-temp")
-            assert row is not None and row.value == 21.0
-            assert state is not None and state.value == 21.0
 
-        # Intra-batch duplicate (30 then 88 at ts2): first-write-wins for both tables.
-        async with session_factory() as session:
-            service = PushIngestService(session, settings=SystemLiveSettings())
-            r3 = await service.ingest_batch(
-                token,
-                [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 30.0,
-                        "timestamp": ts2.isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 88.0,
-                        "timestamp": ts2.isoformat(),
-                    },
-                ],
-            )
-        assert r3.accepted == 1
-        assert r3.deduplicated == 1
-        async with session_factory() as session:
-            row2 = await session.scalar(
-                select(Telemetry).where(
-                    Telemetry.reading_id == "r-temp", Telemetry.timestamp == ts2
-                )
-            )
-            state2 = await session.get(CollectionState, "r-temp")
-            assert row2 is not None and row2.value == 30.0
-            assert state2 is not None and state2.value == 30.0
+        async def stored():
+            async with session_factory() as session:
+                rows = (
+                    await session.execute(
+                        select(Telemetry.timestamp, Telemetry.value)
+                        .where(Telemetry.reading_id == "r-temp")
+                        .order_by(Telemetry.log_seq)
+                    )
+                ).all()
+                state = await session.get(CollectionState, "r-temp")
+                assert state is not None
+                return [tuple(row) for row in rows], (state.value, state.event_time)
+
+        first = await push((21.0, ts1))
+        assert (first.accepted, first.deduplicated) == (1, 0)
+
+        repeat = await push((21.0, ts1))
+        assert (repeat.accepted, repeat.deduplicated) == (0, 1)
+        assert await stored() == ([(ts1, 21.0)], (21.0, ts1))
+
+        # A device stamping whole seconds sends three values for one second.
+        burst = await push((30.0, ts2), (88.0, ts2), (30.0, ts2))
+        assert (burst.accepted, burst.deduplicated) == (2, 1)
+        after = ts2 + timedelta(microseconds=1)
+        assert await stored() == (
+            [(ts1, 21.0), (ts2, 30.0), (after, 88.0)],
+            (88.0, after),
+        )
+
+        # Redelivering the burst finds every value already stored.
+        redelivered = await push((30.0, ts2), (88.0, ts2))
+        assert (redelivered.accepted, redelivered.deduplicated) == (0, 2)
+
+        # A late different value for an older second never regresses state.
+        late = await push((99.0, ts1))
+        assert (late.accepted, late.deduplicated) == (1, 0)
+        rows, state = await stored()
+        assert rows[-1] == (ts1 + timedelta(microseconds=1), 99.0)
+        assert state == (88.0, after)
     finally:
         await engine.dispose()
 
@@ -170,7 +165,7 @@ async def test_concurrent_same_idempotency_key_serializes_cleanly(disposable_dat
             async with session_factory() as session:
                 service = PushIngestService(session, settings=SystemLiveSettings())
                 return await service.ingest_batch(
-                    token, batch, idempotency_key="retry-key-1"
+                    token, pushed(batch), idempotency_key="retry-key-1"
                 )
 
         res_a, res_b = await asyncio.gather(_submit(), _submit())
@@ -195,13 +190,15 @@ async def test_concurrent_same_idempotency_key_serializes_cleanly(disposable_dat
             with pytest.raises(ConflictError):
                 await service.ingest_batch(
                     token,
-                    [
-                        {
-                            "reading_id": "r-temp",
-                            "value": 99.0,
-                            "timestamp": ts.isoformat(),
-                        }
-                    ],
+                    pushed(
+                        [
+                            {
+                                "reading_id": "r-temp",
+                                "value": 99.0,
+                                "timestamp": ts.isoformat(),
+                            }
+                        ]
+                    ),
                     idempotency_key="retry-key-1",
                 )
     finally:
@@ -244,18 +241,20 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             service = PushIngestService(session, settings=SystemLiveSettings())
             rej = await service.ingest_batch(
                 token,
-                [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 999.0,
-                        "timestamp": (now + timedelta(hours=24)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": -999.0,
-                        "timestamp": (now - timedelta(hours=2)).isoformat(),
-                    },
-                ],
+                pushed(
+                    [
+                        {
+                            "reading_id": "r-temp",
+                            "value": 999.0,
+                            "timestamp": (now + timedelta(hours=24)).isoformat(),
+                        },
+                        {
+                            "reading_id": "r-temp",
+                            "value": -999.0,
+                            "timestamp": (now - timedelta(hours=2)).isoformat(),
+                        },
+                    ]
+                ),
             )
         assert rej.accepted == 0
         assert rej.rejected == 2
@@ -270,13 +269,15 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             service = PushIngestService(session, settings=SystemLiveSettings())
             ok1 = await service.ingest_batch(
                 token,
-                [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 100.0,
-                        "timestamp": (now + timedelta(minutes=4)).isoformat(),
-                    }
-                ],
+                pushed(
+                    [
+                        {
+                            "reading_id": "r-temp",
+                            "value": 100.0,
+                            "timestamp": (now + timedelta(minutes=4)).isoformat(),
+                        }
+                    ]
+                ),
             )
         assert ok1.accepted == 1
 
@@ -293,28 +294,30 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             service = PushIngestService(session, settings=SystemLiveSettings())
             ok2 = await service.ingest_batch(
                 token,
-                [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 1.0,
-                        "timestamp": (now - timedelta(seconds=3)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 2.0,
-                        "timestamp": (now - timedelta(seconds=2)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 3.0,
-                        "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 55.0,
-                        "timestamp": (now - timedelta(minutes=55)).isoformat(),
-                    },
-                ],
+                pushed(
+                    [
+                        {
+                            "reading_id": "r-temp",
+                            "value": 1.0,
+                            "timestamp": (now - timedelta(seconds=3)).isoformat(),
+                        },
+                        {
+                            "reading_id": "r-temp",
+                            "value": 2.0,
+                            "timestamp": (now - timedelta(seconds=2)).isoformat(),
+                        },
+                        {
+                            "reading_id": "r-temp",
+                            "value": 3.0,
+                            "timestamp": (now - timedelta(seconds=1)).isoformat(),
+                        },
+                        {
+                            "reading_id": "r-temp",
+                            "value": 55.0,
+                            "timestamp": (now - timedelta(minutes=55)).isoformat(),
+                        },
+                    ]
+                ),
             )
         assert ok2.accepted == 4
 

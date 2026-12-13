@@ -41,6 +41,11 @@ class CollectionWorkerState(TypedDict, total=False):
     checked_at: str
     counters: dict[str, Any]
     records_written: int
+    # Repeats of stored samples that were not stored again.
+    records_deduplicated: int
+    # Samples stored a few microseconds after a different value that shared
+    # their reading and event time.
+    records_shifted: int
     diagnostics: CollectionDiagnosticsState
     error: str
 

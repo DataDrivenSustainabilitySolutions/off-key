@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 ReadingValue = float | bool | str
+TelemetryColumns = tuple[float | None, bool | None, str | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +23,7 @@ class Sample:
     received_at: datetime
     snapshot: bool = False
 
-    def telemetry_columns(self) -> tuple[float | None, bool | None, str | None]:
+    def telemetry_columns(self) -> TelemetryColumns:
         """The value in the telemetry columns: number, boolean, text."""
         if isinstance(self.value, bool):
             return None, self.value, None

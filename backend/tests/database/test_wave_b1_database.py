@@ -226,11 +226,11 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
                     idempotency_key="idem-001",
                 )
 
-            # Duplicate (reading_id, timestamp) without key -> ON CONFLICT DO NOTHING
-            # and older timestamp does not regress collection_state
+            # A repeat of a stored sample without a key is counted, not stored,
+            # and its older timestamp does not regress collection_state
             res_dup = await push_svc.ingest_batch(
                 token_row,
-                [PushSample("r-temp", None, 10.0, True, t1.isoformat())],
+                [PushSample("r-temp", None, 25.5, True, t1.isoformat())],
             )
             assert res_dup.accepted == 0
             assert res_dup.deduplicated == 1

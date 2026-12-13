@@ -24,7 +24,7 @@ from .models import (
     WriteStatus,
 )
 from .samples import Sample
-from .sink import TelemetrySink
+from .sink import TelemetryCommitResult, TelemetrySink
 
 
 class PermanentRecordError(Exception):
@@ -90,6 +90,10 @@ class TelemetryWriter:
         self.last_successful_write_at: datetime | None = None
         self.total_records_failed = 0
         self.total_records_rejected = 0
+        # Repeats of stored samples, and samples kept beside a different value
+        # on the same event time.
+        self.total_records_deduplicated = 0
+        self.total_records_shifted = 0
         self.total_batches_processed = 0
         self.total_batches_failed = 0
         self.write_latency_sum = 0.0
@@ -389,14 +393,16 @@ class TelemetryWriter:
             del batch.items[0]
         return True
 
-    async def _execute_atomic_commit(self, samples: list[Sample]) -> int:
+    async def _execute_atomic_commit(
+        self, samples: list[Sample]
+    ) -> TelemetryCommitResult:
         async with self._session_factory() as session:
             try:
                 if self.ownership is not None:
                     await self.ownership.fence(session)
                 result = await TelemetrySink.write_in_transaction(session, samples)
                 await session.commit()
-                return result.inserted
+                return result
             except Exception:
                 await session.rollback()
                 raise
@@ -451,10 +457,12 @@ class TelemetryWriter:
 
         start_time = time.time()
         try:
-            records_written = await self._execute_atomic_commit(
+            result = await self._execute_atomic_commit(
                 [item.sample for item in batch.items]
             )
-            self._record_batch_metrics(batch, records_written, start_time)
+            self.total_records_deduplicated += result.deduplicated
+            self.total_records_shifted += result.shifted
+            self._record_batch_metrics(batch, result.inserted, start_time)
             return True
 
         except WorkerOwnershipLost:

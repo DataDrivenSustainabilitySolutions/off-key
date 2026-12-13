@@ -132,6 +132,7 @@ async def test_credential_upsert_reconnects_only_its_source(
             proxy=None,
             session_id=None,
             on_gap=None,
+            guarded=False,
         ):
             self.connection = connection
             self.credential = credential

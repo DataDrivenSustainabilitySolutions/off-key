@@ -10,8 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 _APPEND = text(
-    "INSERT INTO telemetry (reading_id, timestamp, value)"
-    " VALUES (:reading, :timestamp, :value)"
+    "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+    " VALUES (:reading, :timestamp, :timestamp, :value)"
     " ON CONFLICT DO NOTHING"
 )
 

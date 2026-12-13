@@ -138,8 +138,8 @@ def log_reading(engine, topic, value, received):
         )
         connection.execute(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES (:reading, :timestamp, :value)"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES (:reading, :timestamp, :timestamp, :value)"
             ),
             {"reading": topic, "timestamp": received, "value": value},
         )

@@ -442,6 +442,7 @@ class RadarPool:
         if not claims:
             return
         rows = []
+        claimed_at = time.monotonic()
         async with self.engine.begin() as connection:
             for kinds, limit in claims:
                 claimed = (
@@ -457,6 +458,8 @@ class RadarPool:
                     )
                 ).all()
                 rows.extend(claimed)
+        if rows and not self.children:
+            self.last_renewed = claimed_at
         for row in rows:
             if row.previous_state == "running":
                 logger.warning(

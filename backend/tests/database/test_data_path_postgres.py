@@ -98,7 +98,7 @@ async def test_duplicate_leaves_history_and_collection_state_unchanged(
             service = PushIngestService(session, settings=SystemLiveSettings())
             r1 = await service.ingest_batch(
                 token,
-                [{"reading_id": "r-temp", "value": 21.0, "timestamp": ts1.isoformat()}],
+                [PushSample("r-temp", None, 21.0, True, ts1.isoformat())],
             )
         assert r1.accepted == 1
         assert r1.deduplicated == 0
@@ -108,7 +108,7 @@ async def test_duplicate_leaves_history_and_collection_state_unchanged(
             service = PushIngestService(session, settings=SystemLiveSettings())
             r2 = await service.ingest_batch(
                 token,
-                [{"reading_id": "r-temp", "value": 99.0, "timestamp": ts1.isoformat()}],
+                [PushSample("r-temp", None, 99.0, True, ts1.isoformat())],
             )
         assert r2.accepted == 0
         assert r2.deduplicated == 1
@@ -129,16 +129,8 @@ async def test_duplicate_leaves_history_and_collection_state_unchanged(
             r3 = await service.ingest_batch(
                 token,
                 [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 30.0,
-                        "timestamp": ts2.isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 88.0,
-                        "timestamp": ts2.isoformat(),
-                    },
+                    PushSample("r-temp", None, 30.0, True, ts2.isoformat()),
+                    PushSample("r-temp", None, 88.0, True, ts2.isoformat()),
                 ],
             )
         assert r3.accepted == 1
@@ -206,7 +198,7 @@ async def test_concurrent_same_idempotency_key_serializes_cleanly(disposable_dat
     try:
         token = await _seed_push_source(session_factory)
         ts = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
-        batch = [{"reading_id": "r-temp", "value": 42.0, "timestamp": ts.isoformat()}]
+        batch = [PushSample("r-temp", None, 42.0, True, ts.isoformat())]
 
         async def _submit():
             async with session_factory() as session:
@@ -237,13 +229,7 @@ async def test_concurrent_same_idempotency_key_serializes_cleanly(disposable_dat
             with pytest.raises(ConflictError):
                 await service.ingest_batch(
                     token,
-                    [
-                        {
-                            "reading_id": "r-temp",
-                            "value": 99.0,
-                            "timestamp": ts.isoformat(),
-                        }
-                    ],
+                    [PushSample("r-temp", None, 99.0, True, ts.isoformat())],
                     idempotency_key="retry-key-1",
                 )
     finally:
@@ -287,16 +273,20 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             rej = await service.ingest_batch(
                 token,
                 [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 999.0,
-                        "timestamp": (now + timedelta(hours=24)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": -999.0,
-                        "timestamp": (now - timedelta(hours=2)).isoformat(),
-                    },
+                    PushSample(
+                        "r-temp",
+                        None,
+                        999.0,
+                        True,
+                        (now + timedelta(hours=24)).isoformat(),
+                    ),
+                    PushSample(
+                        "r-temp",
+                        None,
+                        -999.0,
+                        True,
+                        (now - timedelta(hours=2)).isoformat(),
+                    ),
                 ],
             )
         assert rej.accepted == 0
@@ -313,11 +303,13 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             ok1 = await service.ingest_batch(
                 token,
                 [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 100.0,
-                        "timestamp": (now + timedelta(minutes=4)).isoformat(),
-                    }
+                    PushSample(
+                        "r-temp",
+                        None,
+                        100.0,
+                        True,
+                        (now + timedelta(minutes=4)).isoformat(),
+                    )
                 ],
             )
         assert ok1.accepted == 1
@@ -336,26 +328,34 @@ async def test_push_time_bounds_and_radar_reader_never_silently_skip_rows(
             ok2 = await service.ingest_batch(
                 token,
                 [
-                    {
-                        "reading_id": "r-temp",
-                        "value": 1.0,
-                        "timestamp": (now - timedelta(seconds=3)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 2.0,
-                        "timestamp": (now - timedelta(seconds=2)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 3.0,
-                        "timestamp": (now - timedelta(seconds=1)).isoformat(),
-                    },
-                    {
-                        "reading_id": "r-temp",
-                        "value": 55.0,
-                        "timestamp": (now - timedelta(minutes=55)).isoformat(),
-                    },
+                    PushSample(
+                        "r-temp",
+                        None,
+                        1.0,
+                        True,
+                        (now - timedelta(seconds=3)).isoformat(),
+                    ),
+                    PushSample(
+                        "r-temp",
+                        None,
+                        2.0,
+                        True,
+                        (now - timedelta(seconds=2)).isoformat(),
+                    ),
+                    PushSample(
+                        "r-temp",
+                        None,
+                        3.0,
+                        True,
+                        (now - timedelta(seconds=1)).isoformat(),
+                    ),
+                    PushSample(
+                        "r-temp",
+                        None,
+                        55.0,
+                        True,
+                        (now - timedelta(minutes=55)).isoformat(),
+                    ),
                 ],
             )
         assert ok2.accepted == 4

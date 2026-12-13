@@ -123,7 +123,9 @@ def _milliseconds(values: list[float]) -> dict[str, float]:
     ordered = sorted(values)
     return {
         "p50_ms": round(statistics.median(ordered) * 1000, 1),
-        "p99_ms": round(ordered[min(len(ordered) - 1, len(ordered) * 99 // 100)] * 1000, 1),
+        "p99_ms": round(
+            ordered[min(len(ordered) - 1, len(ordered) * 99 // 100)] * 1000, 1
+        ),
         "max_ms": round(ordered[-1] * 1000, 1),
     }
 
@@ -190,7 +192,9 @@ async def _run(scratch: URL, seconds: float, rate: int) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--server", required=True, help="admin URL of a disposable server")
+    parser.add_argument(
+        "--server", required=True, help="admin URL of a disposable server"
+    )
     parser.add_argument("--seconds", type=float, default=5.0)
     parser.add_argument(
         "--rate", type=int, default=1000, help="rows a second the collector receives"
@@ -206,7 +210,10 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "machine": {"cpus": os.cpu_count(), "python": platform.python_version()},
+                "machine": {
+                    "cpus": os.cpu_count(),
+                    "python": platform.python_version(),
+                },
                 "timescaledb": not args.plain_postgres,
                 "scenarios": results,
             },

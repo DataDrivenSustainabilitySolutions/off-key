@@ -157,7 +157,9 @@ async def test_a_failed_email_keeps_the_alarms_and_tries_again_later(sessions):
         [alarm_id] = await record_alarms(session, [raised(0)])
         await session.commit()
 
-    assert await AlarmNotifier(sessions=sessions, send=Outbox(failing=True)).notify() == 0
+    assert (
+        await AlarmNotifier(sessions=sessions, send=Outbox(failing=True)).notify() == 0
+    )
     async with sessions() as session:
         notification = await session.get(AlarmNotification, alarm_id)
         assert notification is not None

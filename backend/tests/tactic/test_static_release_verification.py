@@ -55,7 +55,7 @@ async def test_static_verification_requires_live_healthy_existing_monitors(fault
         "wrong-release",
         "wrong-phase",
         "stopped",
-        "replaced",
+        "restarted",
         "changed-worker",
         "unhealthy",
     ],
@@ -65,11 +65,11 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
 ):
     monkeypatch.setattr(deployment, "lock_collection_configuration", AsyncMock())
     monitor = {
-        "previous_id": "monitor",
+        "service_id": "monitor",
         "workload_id": "original-worker",
         "active": True,
         "stopped": False,
-        "replacement_id": None,
+        "restarted": False,
     }
     operation = SimpleNamespace(
         revision="a" * 40, phase="quiescing", monitors=[monitor]
@@ -87,8 +87,8 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
         operation.phase = "stopped"
     elif fault == "stopped":
         monitor["stopped"] = True
-    elif fault == "replaced":
-        monitor["replacement_id"] = "new-monitor"
+    elif fault == "restarted":
+        monitor["restarted"] = True
     elif fault == "changed-worker":
         service.container_id = "new-worker"
     elif fault == "unhealthy":

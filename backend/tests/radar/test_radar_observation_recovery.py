@@ -241,6 +241,70 @@ async def test_managed_restore_requires_history_after_first_observation(
         clear_radar_runtime_settings_cache()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changed,reason",
+    [
+        ("runtime_fingerprint", "the model runtime changed"),
+        ("configuration_fingerprint", "the monitor's configuration changed"),
+    ],
+)
+async def test_a_checkpoint_from_another_model_runtime_makes_the_monitor_learn_again(
+    disposable_database, monkeypatch, changed, reason
+):
+    """A release may change what a checkpoint holds; the monitor keeps its id."""
+    config = form_radar_config(
+        tiny_adaptive_monitoring(),
+        ["telemetry/entity/x"],
+        RadarConfig,
+        service_id="released-monitor",
+    )
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+        connection.execute(
+            insert(MonitoringService).values(
+                id="released-monitor",
+                container_name="released-monitor",
+                mqtt_topic=config.subscription_topics,
+            )
+        )
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    clear_radar_runtime_settings_cache()
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+    writer = DatabaseWriter(
+        config, async_sessionmaker(engine), managed_checkpoints=True
+    )
+    secret = b"release-integration-secret"
+    previous = RuntimeCheckpointCodec("released-monitor", config, secret)
+    setattr(previous, changed, "before-the-release")
+    detector = AdaptiveStreamDetectionService(config)
+    worker = RadarService()
+    worker._checkpoint_codec = RuntimeCheckpointCodec(
+        "released-monitor", config, secret
+    )
+    worker.database_writer = writer
+    restored = None
+    try:
+        await writer.commit_checkpoint(
+            previous.encode(
+                RuntimeCheckpoint(detector=detector.export_checkpoint(), log_position=0)
+            )
+        )
+        restored = await worker._setup_anomaly_detection()
+        assert restored.restored is False
+        assert worker.recovery_status["restored"] is False
+        assert worker.recovery_status["relearning_reason"] == reason
+    finally:
+        detector.shutdown()
+        if restored is not None:
+            restored.service.shutdown()
+        await engine.dispose()
+        clear_radar_runtime_settings_cache()
+
+
 @pytest.mark.parametrize("strategy", ["static_baseline", "adaptive_stream"])
 @pytest.mark.parametrize(
     "field,value",

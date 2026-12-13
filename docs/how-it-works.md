@@ -315,7 +315,8 @@ See [Developer setup](development/setup.md) and
 
 A production release deploys the exact images CI tested. It pauses monitor
 changes, applies pending migrations with writers stopped, then restarts every
-active monitor from its saved configuration with fresh calibration.
+active monitor under its own id. A monitor resumes what it learned unless the
+release changed its configuration or its model runtime; then it calibrates again.
 
 See [Deployment modes](operations/deployment-modes.md) and
 [Production releases](operations/production.md).

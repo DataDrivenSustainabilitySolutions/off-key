@@ -195,11 +195,13 @@ Signed atomic checkpoint I/O remains owned by Offkey. Runtime model information
 includes the resolved model identity and capabilities.
 
 Integrated production releases seed the tested RADAR image on backend nodes, stop
-active workers and restart their saved configurations under new UUIDs with fresh
-calibration. The production workflow verifies them before completing the release.
-Adaptive configuration carries its expected Aberrant version to reject mixed
-versions. Cross-version model pickles are incompatible: preserve them for a
-rollback, but allow the upgraded monitors to warm up and calibrate afresh.
+active workers and restart the same monitors, with the same ids, runs and
+checkpoints, from their saved configurations compiled by the release. The
+production workflow verifies them before completing the release. A checkpoint
+records the model runtime it was written by: Python and the scientific
+dependencies to their minor version, and Aberrant and nonconform exactly. A worker
+whose runtime or configuration differs sets the checkpoint aside and calibrates
+again under the same id, and its run timeline says why.
 Validate the image and the opt-in `test_adaptive_lane_e2e.py` flow against a
 non-production MQTT/PostgreSQL stack before deploying.
 

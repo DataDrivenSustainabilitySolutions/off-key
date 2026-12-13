@@ -130,7 +130,8 @@ After the PR is green and reviewed, merge it. Wait for CI to succeed on main. Un
 Choose a quiet maintenance window. The robot stops old writers, validates a private
 database backup on the database server, upgrades the schema, captures existing
 monitor settings, stops their old workers, deploys the exact images and restarts the
-monitors with fresh calibration. Original telemetry and evidence stay in the database.
+same monitors. They keep what they learned unless the release changed their model
+runtime, in which case they calibrate again. Telemetry and evidence stay in the database.
 
 Watch the workflow result, then check the website, login, Sources and monitor
 status yourself. Quiet chargers may show waiting for data. On the manager,

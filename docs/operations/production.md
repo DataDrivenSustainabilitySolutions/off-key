@@ -29,10 +29,11 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    public landing/docs sites live independently on Cloudflare Pages. A validated
    custom-format backup stays private on the database node.
    SQL and checksum ledger changes commit together under a PostgreSQL advisory lock.
-7. Active monitor configurations are saved, their actual old tasks must stop, and
-   new UUIDs restart the same monitors with fresh calibration. Pending user stop
-   intent is honored. Historical telemetry/evidence remains; old checkpoints are
-   never loaded by a new UUID.
+7. Active monitor configurations are saved and compiled by the release, their old
+   workers must stop (saving a last checkpoint), and the same monitors restart on
+   the target image with their ids, runs and checkpoints. A monitor resumes what it
+   learned unless its configuration or model runtime changed; then it calibrates
+   again. Pending user stop intent is honored.
 8. The stack, image/replica plan, schema/API readiness, collector/catalog routing,
    restarted worker heartbeats and public HTTP routes must pass verification.
    Waiting for charger data is valid. A selected broker that is unreachable or refuses

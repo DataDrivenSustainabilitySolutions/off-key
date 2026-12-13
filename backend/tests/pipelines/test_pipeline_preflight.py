@@ -182,3 +182,28 @@ async def test_cleanup_removes_only_its_own_job():
     absent = Workloads()
     await PipelinePreflight(absent).remove_for("a1")
     assert absent.removed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "phase,preflight_done,kept",
+    [("preparing", False, True), ("preparing", True, False), ("stopped", False, False)],
+)
+async def test_a_release_keeps_the_preflight_of_a_monitor_it_restarts(
+    phase, preflight_done, kept
+):
+    """A restarting monitor keeps its run, so its release preflight is named
+    after that run until the release has its report."""
+    from off_key_domain.services.pipelines.preflight_cleanup import PreflightOrphans
+
+    monitor = {"config": {"pipeline": {"run_id": "run-1"}}}
+    if preflight_done:
+        monitor["preflight"] = {"ok": True}
+    operation = SimpleNamespace(phase=phase, monitors=[monitor, {"config": None}])
+
+    async def get(*args, **kwargs):
+        return operation
+
+    sweep = PreflightOrphans(SimpleNamespace(get=get), workloads=None)
+    assert await sweep._needed("release-run-1") is kept
+    assert await sweep._needed("release-another-run") is False

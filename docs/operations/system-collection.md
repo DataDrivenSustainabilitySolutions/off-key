@@ -173,11 +173,19 @@ with input claims. Monitor stop intent commits before workload removal; complete
 stops remain durable even if a later stop or catalogue save fails.
 
 When the active catalogue or collection revision changes, TACTIC's direct
-collector pauses admission, drains pending database writes, reconfigures its
-buffer and upstream broker/HTTP workers for the new generation, and updates
-`collection_status` and `ingress_status` atomically. Failure remains visible and
-retries; an empty selection is healthy idle. Old queued generations cannot enter
-a new mapping. Turning an input Off preserves previously recorded history.
+collector restarts only the brokers and HTTP APIs whose settings or recorded
+readings changed. Other sources keep their connection, their queued
+observations and their readings' latest state. Observations of changed
+readings are dropped from the buffer, pending database writes are drained, and
+the latest state of those readings is cleared before their new clients start,
+so a remapped reading never shows a value from its old mapping. The collector
+then updates `collection_status` and `ingress_status` atomically. Failure
+remains visible and retries; an empty selection is healthy idle. Turning an
+input Off preserves previously recorded history.
+
+The collector checks stored source logins every two seconds and reconnects only
+the sources whose login changed; a key rotation that leaves a login unchanged
+reconnects nothing.
 
 The direct collector retains a PostgreSQL ownership connection (`SYSTEM_INGRESS_LOCK`).
 Every database write batch takes a transaction fence and verifies ownership before

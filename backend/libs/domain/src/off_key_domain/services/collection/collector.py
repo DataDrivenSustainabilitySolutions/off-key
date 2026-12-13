@@ -52,10 +52,7 @@ from ..catalogue.broker_access import (
     peer,
     resolve_broker,
 )
-from ..catalogue.source_credentials import (
-    CREDENTIAL_REFRESH_CHANNEL,
-    load_db_credentials,
-)
+from ..catalogue.source_credentials import load_db_credentials
 from ..catalogue.system_live_http import HttpPollWorker
 from ..catalogue.system_live_mqtt import LiveMqttWorker
 from .buffer import CollectionBuffer
@@ -137,6 +134,54 @@ def mqtt_session_id(installation: str, connection_id: str) -> str:
     """
     digest = hashlib.sha256(f"{installation}/{connection_id}".encode()).hexdigest()
     return f"abr{digest[:20]}"
+
+
+def _source_signatures(
+    definition: SystemCollectionDefinition | None,
+) -> dict[str, tuple]:
+    """Per pulled source, everything that decides how its client collects."""
+    if definition is None:
+        return {}
+    streams: dict[str, list] = {}
+    for stream in definition.streams(selected_only=True):
+        streams.setdefault(stream.source_id, []).append(stream.signature)
+    return {
+        connection.id: (
+            connection.model_dump(exclude={"label"}),
+            sorted(streams.get(connection.id, []), key=repr),
+        )
+        for connection in definition.document.connections
+        if connection.protocol != "push"
+    }
+
+
+def _unchanged_sources(
+    previous: SystemCollectionDefinition | None, current: SystemCollectionDefinition
+) -> frozenset[str]:
+    """Sources whose client can keep running across a catalogue change."""
+    before = _source_signatures(previous)
+    return frozenset(
+        connection_id
+        for connection_id, signature in _source_signatures(current).items()
+        if signature[1] and before.get(connection_id) == signature
+    )
+
+
+def _unchanged_readings(
+    previous: SystemCollectionDefinition | None, current: SystemCollectionDefinition
+) -> frozenset[str]:
+    """Selected readings collected exactly as before a catalogue change."""
+    if previous is None:
+        return frozenset()
+    before = {
+        stream.reading_id: stream.signature
+        for stream in previous.streams(selected_only=True)
+    }
+    return frozenset(
+        stream.reading_id
+        for stream in current.streams(selected_only=True)
+        if before.get(stream.reading_id) == stream.signature
+    )
 
 
 def _keeps_session(topics: dict[str, list[Any]]) -> bool:
@@ -311,7 +356,7 @@ class SystemCollector:
     async def _apply(
         self, row: SystemCollectionConfiguration, definition: SystemCollectionDefinition
     ) -> None:
-        await self._stop_workers()
+        """Switch to a new catalogue, restarting only the sources it changes."""
         selected = definition.streams(selected_only=True)
         self.collection_state = {
             "revision": row.revision,
@@ -321,20 +366,29 @@ class SystemCollector:
         }
         await self._save_status(row.revision, definition)
 
+        previous = self._active_definition if self.generation is not None else None
+        kept = _unchanged_sources(previous, definition)
+        await self._retire_sources(set(self.sources) - kept)
+        unchanged = _unchanged_readings(previous, definition)
+        if previous is not None:
+            with self.guard:
+                dropped = self.buffer.configure(definition, keep=unchanged)
+                self._release_stamp_tokens(dropped)
+
         async with asyncio.timeout(
             self.settings.COLLECTION_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
         ):
             await self.writer.drain()
 
-        # Clear pull state cache under the ownership fence so removed or remapped
-        # readings cannot expose values from an earlier revision, while preserving
-        # latest state for active push sources.
+        # Clear the latest state of pulled readings whose mapping changed, under
+        # the ownership fence, so a remapped reading cannot show a value from an
+        # earlier revision. Push readings and unchanged readings keep theirs.
         push_connection_ids = {
             conn.id
             for conn in definition.document.connections
             if conn.protocol == "push"
         }
-        push_reading_ids = {
+        keep_state = unchanged | {
             stream.definition.id
             for stream in selected
             if stream.source_id in push_connection_ids
@@ -343,14 +397,13 @@ class SystemCollector:
         async with self._session_factory() as session:
             if self.ownership is not None:
                 await self.ownership.fence(session)
-            if push_reading_ids:
-                await session.execute(
-                    delete(CollectionState).where(
-                        CollectionState.reading_id.not_in(push_reading_ids)
-                    )
+            await session.execute(
+                delete(CollectionState).where(
+                    CollectionState.reading_id.not_in(keep_state)
                 )
-            else:
-                await session.execute(delete(CollectionState))
+                if keep_state
+                else delete(CollectionState)
+            )
             self._credential_versions = await _load_credential_versions(session, refs)
             self._db_credentials = await load_db_credentials(
                 session, refs=refs, settings=self.settings
@@ -360,7 +413,7 @@ class SystemCollector:
             await session.commit()
 
         self._active_definition = definition
-        self._configure_sources(definition)
+        self._configure_sources(definition, kept=kept)
         self.revision = row.revision
         self._applied_fingerprint = runtime_fingerprint(definition)
         self.collection_state = {
@@ -370,16 +423,52 @@ class SystemCollector:
             "idle": not selected,
         }
 
-    def _configure_sources(self, definition: SystemCollectionDefinition) -> None:
+    async def _retire_sources(self, connection_ids: set[str]) -> None:
+        """Stop and forget sources the next catalogue changes or drops."""
         with self.guard:
-            dropped = self.buffer.configure(definition)
-            self._release_stamp_tokens(dropped)
+            workers = [
+                worker
+                for connection_id in connection_ids
+                if (worker := self._detach(connection_id)) is not None
+            ]
+            for connection_id in connection_ids:
+                for registry in (self.sources, self.states, self.retries):
+                    registry.pop(connection_id, None)
+                self.failures.pop(connection_id, None)
+        await asyncio.gather(
+            *(asyncio.to_thread(worker.stop) for worker in workers),
+            return_exceptions=True,
+        )
+
+    def _configure_sources(
+        self,
+        definition: SystemCollectionDefinition,
+        *,
+        kept: frozenset[str] = frozenset(),
+    ) -> None:
+        """Bind the catalogue's readings and start every source not ``kept``.
+
+        The first configuration also loads the buffer; later ones find it
+        already switched by ``_apply``.
+        """
+        with self.guard:
+            if self.generation is None:
+                dropped = self.buffer.configure(definition)
+                self._release_stamp_tokens(dropped)
             self.generation = definition.generation
             selected = definition.streams(selected_only=True)
+            self.bindings = {}
             for stream in selected:
                 self.bindings.setdefault(stream.source_id, {}).setdefault(
                     stream.definition.topic, []
                 ).append(stream)
+            reading_ids = {stream.definition.id for stream in selected}
+            self.readings = {
+                key: value for key, value in self.readings.items() if key in reading_ids
+            }
+            self.cadences = {
+                key: value for key, value in self.cadences.items() if key in reading_ids
+            }
             self._received_at_us = {
                 key: timestamp
                 for key, timestamp in self._received_at_us.items()
@@ -406,9 +495,12 @@ class SystemCollector:
                 topics = self.bindings.get(connection.id)
                 if not topics:
                     continue
-                self._connect(connection, topics, definition.generation)
+                if connection.id in kept:
+                    self.sources[connection.id] = (connection, topics)
+                else:
+                    self._connect(connection, topics)
 
-    def _connect(self, connection, topics, generation, *, quiet: bool = False) -> None:
+    def _connect(self, connection, topics, *, quiet: bool = False) -> None:
         """Start one external source client; quiet retries keep prior failure text."""
         source = peer(connection).capitalize()
         access = self.access_resolver(connection) if self.access_resolver else None
@@ -441,10 +533,10 @@ class SystemCollector:
         attempt = object()
 
         def receive(topic, payload, retained):
-            self._receive(generation, connection.id, topic, payload, retained, attempt)
+            self._receive(connection.id, topic, payload, retained, attempt)
 
         def report(phase, message):
-            self._state(generation, connection.id, phase, message, attempt)
+            self._state(connection.id, phase, message, attempt)
 
         try:
             if isinstance(resolved, ResolvedHttpSource):
@@ -469,7 +561,7 @@ class SystemCollector:
                     session_id=mqtt_session_id(self._installation, connection.id)
                     if self._installation is not None and _keeps_session(topics)
                     else None,
-                    on_gap=lambda: self._gap(generation, connection.id, attempt),
+                    on_gap=lambda: self._gap(connection.id, attempt),
                 )
             self.workers.append(worker)
             self.source_workers[connection.id] = worker
@@ -486,13 +578,10 @@ class SystemCollector:
                 message=f"{source} connection could not be initialized.",
             )
 
-    def _gap(self, generation, connection_id, attempt) -> None:
+    def _gap(self, connection_id, attempt: object) -> None:
         """Count messages a broker sent while its client was away as lost."""
         with self.guard:
-            if (
-                generation == self.generation
-                and self.attempts.get(connection_id) is attempt
-            ):
+            if self.attempts.get(connection_id, REFUSED) is attempt:
                 self.buffer.record_gap(datetime.now(UTC), "session_gaps")
 
     def _poll_intervals(self, topics: dict[str, list[Any]]) -> dict[str, int]:
@@ -505,12 +594,9 @@ class SystemCollector:
             for address, streams in topics.items()
         }
 
-    def _state(self, generation, connection_id, phase, message, attempt=None) -> None:
+    def _state(self, connection_id, phase, message, attempt: object) -> None:
         with self.guard:
-            if (
-                generation != self.generation
-                or self.attempts.get(connection_id) is not attempt
-            ):
+            if self.attempts.get(connection_id, REFUSED) is not attempt:
                 return
             if phase == "connected":
                 self.deadlines.pop(connection_id, None)
@@ -573,49 +659,18 @@ class SystemCollector:
                 if now >= due and connection_id in self.sources:
                     del self.retries[connection_id]
                     connection, topics = self.sources[connection_id]
-                    self._connect(connection, topics, self.generation, quiet=True)
+                    self._connect(connection, topics, quiet=True)
         await asyncio.gather(
             *(asyncio.to_thread(item.stop) for item in retired),
             return_exceptions=True,
         )
 
     async def reconnect(self, connection_id: str) -> bool:
-        """Replace a recorded source's client now, resetting its backoff."""
-        with self.guard:
-            source = self.sources.get(connection_id)
-            if source is None or self.generation is None:
-                return False
-            connection, _ = source
-            cred_ref = (
-                (connection.protocol, connection.credential_ref)
-                if connection.protocol != "push" and connection.credential_ref
-                else None
-            )
-        if cred_ref is not None:
-            try:
-                async with self._session_factory() as session:
-                    if self.ownership is not None:
-                        await self.ownership.fence(session)
-                    refreshed = await load_db_credentials(
-                        session, refs={cred_ref}, settings=self.settings
-                    )
-                    versions = await _load_credential_versions(session, {cred_ref})
-            except Exception:
-                logger.exception(
-                    "Could not reload the stored login of source %s; "
-                    "reconnecting with the login it had",
-                    connection_id,
-                )
-            else:
-                with self.guard:
-                    if cred_ref in refreshed:
-                        self._db_credentials[cred_ref] = refreshed[cred_ref]
-                    else:
-                        self._db_credentials.pop(cred_ref, None)
-                    if cred_ref in versions:
-                        self._credential_versions[cred_ref] = versions[cred_ref]
-                    else:
-                        self._credential_versions.pop(cred_ref, None)
+        """Replace a recorded source's client now, resetting its backoff.
+
+        Its stored login is current: the poll reloads changed logins within
+        two seconds and reconnects the sources that use them.
+        """
         return bool(await self._replace_sources({connection_id}))
 
     async def _replace_sources(self, connection_ids: set[str]) -> list[str]:
@@ -646,16 +701,12 @@ class SystemCollector:
                     continue
                 self.retries.pop(connection_id, None)
                 self.failures.pop(connection_id, None)
-                self._connect(*source, self.generation)
+                self._connect(*source)
                 replaced.append(connection_id)
         return replaced
 
-    async def refresh_credentials(self) -> list[str]:
-        """Reload referenced DB credentials and reconnect only affected sources."""
-        async with self.effects:
-            return await self._refresh_credentials_locked()
-
     async def _refresh_credentials_locked(self) -> list[str]:
+        """Reload referenced stored logins and reconnect only affected sources."""
         definition = self._active_definition
         if definition is None or self.generation is None:
             return []
@@ -725,18 +776,14 @@ class SystemCollector:
 
     def _receive(
         self,
-        generation: str,
         connection_id: str,
         topic: str,
         payload: bytes,
         retained: bool,
-        attempt: object = None,
+        attempt: object,
     ) -> None:
         with self.guard:
-            if (
-                generation != self.generation
-                or self.attempts.get(connection_id) is not attempt
-            ):
+            if self.attempts.get(connection_id, REFUSED) is not attempt:
                 return
             if len(payload) > MAX_PAYLOAD_BYTES:
                 self.dropped += 1
@@ -947,19 +994,10 @@ class SystemCollector:
             self.reconnects.add(task)
             task.add_done_callback(self.reconnects.discard)
 
-        def credentials_changed(_connection, _pid, _channel, _payload):
-            task = loop.create_task(self.refresh_credentials())
-            self.reconnects.add(task)
-            task.add_done_callback(self.reconnects.discard)
-
         await driver.add_listener(RECONNECT_CHANNEL, requested)
-        await driver.add_listener(CREDENTIAL_REFRESH_CHANNEL, credentials_changed)
 
         async def stop_listening():
             await driver.remove_listener(RECONNECT_CHANNEL, requested)
-            await driver.remove_listener(
-                CREDENTIAL_REFRESH_CHANNEL, credentials_changed
-            )
 
         return stop_listening
 

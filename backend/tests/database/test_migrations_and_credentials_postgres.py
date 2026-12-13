@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,10 +28,7 @@ from off_key_domain.services.catalogue.source_credentials import (
 )
 from off_key_domain.services.catalogue.system_collection import SystemCollectionService
 from off_key_domain.services.collection import collector as collector_module
-from off_key_domain.services.collection.collector import (
-    CREDENTIAL_REFRESH_CHANNEL,
-    SystemCollector,
-)
+from off_key_domain.services.collection.collector import SystemCollector
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -199,61 +195,47 @@ async def test_credential_upsert_notifies_and_reloads_live_collector(
             )
             await session.commit()
 
-        # Listen for NOTIFY on CREDENTIAL_REFRESH_CHANNEL and verify delivery.
-        notified: list[str] = []
-        notified_event = asyncio.Event()
+        collector = SystemCollector(settings=settings, session_factory=sessions)
+        await collector.writer.start()
+        try:
+            row = SimpleNamespace(
+                revision=1, document=definition.model_dump(mode="json")
+            )
+            await collector._reconcile_row(row)
+            assert len(created_workers) == 1
+            assert (
+                created_workers[0].credential.password.get_secret_value() == "secret-v1"
+            )
 
-        async with async_engine.connect() as listener_conn:
-            raw = (await listener_conn.get_raw_connection()).driver_connection
+            # Update credential in Postgres without bumping catalogue revision.
+            async with sessions() as session:
+                creds = SourceCredentialService(session, settings=settings)
+                await creds.upsert_credential(
+                    "plant-mqtt",
+                    SourceCredentialWrite(
+                        protocol="mqtt",
+                        kind="userpass",
+                        username="reader",
+                        password=SecretStr("secret-v2"),
+                    ),
+                    created_by=None,
+                )
+                await session.commit()
 
-            def on_notify(_c, _pid, _channel, payload):
-                notified.append(payload)
-                notified_event.set()
-
-            await raw.add_listener(CREDENTIAL_REFRESH_CHANNEL, on_notify)
-            try:
-                collector = SystemCollector(settings=settings, session_factory=sessions)
-                await collector.writer.start()
-                try:
-                    row = SimpleNamespace(
-                        revision=1, document=definition.model_dump(mode="json")
-                    )
-                    await collector._reconcile_row(row)
-                    assert len(created_workers) == 1
-                    assert (
-                        created_workers[0].credential.password.get_secret_value()
-                        == "secret-v1"
-                    )
-
-                    # Update credential in Postgres without bumping catalogue revision.
-                    async with sessions() as session:
-                        creds = SourceCredentialService(session, settings=settings)
-                        await creds.upsert_credential(
-                            "plant-mqtt",
-                            SourceCredentialWrite(
-                                protocol="mqtt",
-                                kind="userpass",
-                                username="reader",
-                                password=SecretStr("secret-v2"),
-                            ),
-                            created_by=None,
-                        )
-                        await session.commit()
-
-                    await asyncio.wait_for(notified_event.wait(), timeout=5.0)
-                    assert notified == ["mqtt:plant-mqtt"]
-
-                    reconnected = await collector.refresh_credentials()
-                    assert reconnected == ["b1"]
-                    assert created_workers[0].stopped is True
-                    assert len(created_workers) == 2
-                    assert (
-                        created_workers[1].credential.password.get_secret_value()
-                        == "secret-v2"
-                    )
-                finally:
-                    await collector.writer.stop(drain=False)
-            finally:
-                await raw.remove_listener(CREDENTIAL_REFRESH_CHANNEL, on_notify)
+            # The collector's poll sees the new version and reconnects b1 only.
+            async with sessions() as session:
+                versions = await collector_module._load_credential_versions(
+                    session, {("mqtt", "plant-mqtt")}
+                )
+            assert versions != collector._credential_versions
+            reconnected = await collector._refresh_credentials_locked()
+            assert reconnected == ["b1"]
+            assert created_workers[0].stopped is True
+            assert len(created_workers) == 2
+            assert (
+                created_workers[1].credential.password.get_secret_value() == "secret-v2"
+            )
+        finally:
+            await collector.writer.stop(drain=False)
     finally:
         await async_engine.dispose()

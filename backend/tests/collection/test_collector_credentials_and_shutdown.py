@@ -143,7 +143,6 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
 
     class _Session:
         async def scalar(self, stmt):
-
             return "test-installation"
 
         async def __aenter__(self):
@@ -178,7 +177,7 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
             LiveCredential(username="u1", password=SecretStr("p1-v1")),
             datetime(2026, 12, 13, 10, 1, 0, tzinfo=UTC),
         )
-        reconnected = await collector.refresh_credentials()
+        reconnected = await collector._refresh_credentials_locked()
         assert reconnected == ["b1"]
         assert len(_FakeWorker.instances) == 2
         b1_v1 = _FakeWorker.instances[1]
@@ -190,7 +189,7 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
             LiveCredential(username="u1", password=SecretStr("p1-v2")),
             datetime(2026, 12, 13, 10, 2, 0, tzinfo=UTC),
         )
-        reconnected = await collector.refresh_credentials()
+        reconnected = await collector._refresh_credentials_locked()
         assert reconnected == ["b1"]
         assert b1_v1.stopped is True
         assert b2_worker.stopped is False
@@ -202,7 +201,7 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
             LiveCredential(username="u1", password=SecretStr("p1-v2")),
             datetime(2026, 12, 13, 10, 3, 0, tzinfo=UTC),
         )
-        reconnected = await collector.refresh_credentials()
+        reconnected = await collector._refresh_credentials_locked()
         assert reconnected == []
         assert b1_v2.stopped is False
         assert b2_worker.stopped is False
@@ -211,23 +210,16 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
 
 
 @pytest.mark.asyncio
-async def test_reconnect_logs_a_credential_reload_failure_and_keeps_the_old_login(
-    monkeypatch, caplog
-):
-    """A key or decryption error on reconnect is reported, not swallowed."""
+async def test_recording_edit_restarts_only_the_source_it_changes(monkeypatch):
+    """Editing b1's reading leaves b2's client, queue and latest state alone."""
     _FakeWorker.instances.clear()
     monkeypatch.setattr(collector_module, "LiveMqttWorker", _FakeWorker)
-    stored = {
-        ("mqtt", "cred-1"): LiveCredential(username="u1", password=SecretStr("p1")),
-        ("mqtt", "cred-2"): LiveCredential(username="u2", password=SecretStr("p2")),
-    }
-    failing = False
 
     async def fake_load_creds(session, *, refs=None, settings=None):
-        if failing:
-            raise ValueError("credential key does not decrypt cred-1")
-        keys = refs if refs is not None else stored.keys()
-        return {k: stored[k] for k in keys if k in stored}
+        return {
+            ref: LiveCredential(username="u", password=SecretStr("p"))
+            for ref in refs or ()
+        }
 
     async def fake_load_versions(session, refs):
         return {}
@@ -236,10 +228,10 @@ async def test_reconnect_logs_a_credential_reload_failure_and_keeps_the_old_logi
     monkeypatch.setattr(
         collector_module, "_load_credential_versions", fake_load_versions
     )
+    state_deletes: list[str] = []
 
     class _Session:
         async def scalar(self, stmt):
-
             return "test-installation"
 
         async def __aenter__(self):
@@ -249,31 +241,59 @@ async def test_reconnect_logs_a_credential_reload_failure_and_keeps_the_old_logi
             return False
 
         async def execute(self, stmt, params=None):
+            if "DELETE FROM collection_state" in str(stmt):
+                state_deletes.append(
+                    str(stmt.compile(compile_kwargs={"literal_binds": True}))
+                )
             return _fake_execute_result(stmt)
 
         async def commit(self):
             pass
 
-    settings = SystemLiveSettings(
-        SYSTEM_LIVE_ALLOWED_HOSTS=["b1.example", "b2.example"]
+    collector = SystemCollector(
+        settings=SystemLiveSettings(
+            SYSTEM_LIVE_ALLOWED_HOSTS=["b1.example", "b2.example"]
+        ),
+        session_factory=lambda: _Session(),
     )
-    collector = SystemCollector(settings=settings, session_factory=lambda: _Session())
     await collector.writer.start()
     try:
-        cat = _two_broker_catalog()
-        row = SimpleNamespace(revision=1, document=cat.model_dump(mode="json"))
-        await collector._reconcile_row(row)
-        first = next(w for w in _FakeWorker.instances if w.connection.id == "b1")
+        first = _two_broker_catalog()
+        await collector._reconcile_row(
+            SimpleNamespace(revision=1, document=first.model_dump(mode="json"))
+        )
+        b1, b2 = (
+            next(w for w in _FakeWorker.instances if w.connection.id == source)
+            for source in ("b1", "b2")
+        )
+        b2.on_message("t/2", b"7.5", False)
+        assert collector.buffer.metrics()["original_queue"] == 1
+        state_deletes.clear()
 
-        failing = True
-        with caplog.at_level("ERROR"):
-            assert await collector.reconnect("b1") is True
+        second = first.model_copy(deep=True)
+        stream = next(s for s in second.document.streams if s.connection_id == "b1")
+        stream.payload_pointer = "/value"
+        second.generation = "gen-2"
+        await collector._reconcile_row(
+            SimpleNamespace(revision=2, document=second.model_dump(mode="json"))
+        )
 
-        assert "Could not reload the stored login of source b1" in caplog.text
-        assert first.stopped is True
-        replacement = _FakeWorker.instances[-1]
-        assert replacement.connection.id == "b1"
-        assert replacement.credential.password.get_secret_value() == "p1"
+        assert b1.stopped is True
+        assert b2.stopped is False
+        assert collector.source_workers["b2"] is b2
+        replacement = collector.source_workers["b1"]
+        assert replacement is not b1 and replacement.connection.id == "b1"
+        # b2's queued observation survived and its messages still count.
+        assert collector.buffer.metrics()["original_queue"] == 1
+        b2.on_message("t/2", b"8.5", False)
+        assert collector.buffer.metrics()["original_queue"] == 2
+        # Only b1's reading loses its latest state.
+        assert len(state_deletes) == 1
+        assert stream.id not in state_deletes[0]
+        b2_reading = next(
+            s.id for s in second.document.streams if s.connection_id == "b2"
+        )
+        assert b2_reading in state_deletes[0]
     finally:
         await collector.writer.stop(drain=False)
 

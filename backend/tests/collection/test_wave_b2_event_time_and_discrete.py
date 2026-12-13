@@ -240,7 +240,6 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
         session_factory=MagicMock(),
     )
     collector._configure_sources(definition)
-    gen = definition.generation
     mqtt_attempt = object()
     http_attempt = object()
     collector.attempts["mqtt-1"] = mqtt_attempt
@@ -252,8 +251,8 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
     ).encode()
 
     # MQTT with valid timestamp_pointer: parses event_time without deduplicating
-    collector._receive(gen, "mqtt-1", "site/power", payload, False, mqtt_attempt)
-    collector._receive(gen, "mqtt-1", "site/power", payload, False, mqtt_attempt)
+    collector._receive("mqtt-1", "site/power", payload, False, mqtt_attempt)
+    collector._receive("mqtt-1", "site/power", payload, False, mqtt_attempt)
     batch = [obs.to_write_item().sample for obs in collector.buffer.take(limit=10)]
     assert len(batch) == 2
     assert batch[0].event_time == event_time
@@ -263,14 +262,14 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
 
     # MQTT with unparseable timestamp_pointer falls back to received_at + counter
     bad_payload = b'{"kw": 14.0, "ts": "garbage"}'
-    collector._receive(gen, "mqtt-1", "site/power", bad_payload, False, mqtt_attempt)
+    collector._receive("mqtt-1", "site/power", bad_payload, False, mqtt_attempt)
     bad_batch = [obs.to_write_item().sample for obs in collector.buffer.take(limit=10)]
     assert len(bad_batch) == 1
     assert bad_batch[0].event_time == bad_batch[0].received_at
     assert collector.buffer.counters["invalid_event_timestamp"] == 1
 
     # HTTP with timestamp_pointer parses event_time AND deduplicates after commit
-    collector._receive(gen, "http-1", "/metrics", payload, False, http_attempt)
+    collector._receive("http-1", "/metrics", payload, False, http_attempt)
     http_batch = [
         obs.to_write_item() for obs in collector.buffer.take(now=1e12, limit=10)
     ]
@@ -281,7 +280,7 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
     collector._on_committed(http_batch)
 
     # Polling the exact same unchanged HTTP timestamp is deduplicated
-    collector._receive(gen, "http-1", "/metrics", payload, False, http_attempt)
+    collector._receive("http-1", "/metrics", payload, False, http_attempt)
     assert collector.buffer.take(now=1e12, limit=10) == []
 
 

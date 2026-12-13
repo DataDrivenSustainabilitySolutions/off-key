@@ -156,3 +156,38 @@ def test_parse_otlp_metrics_json_enforces_max_samples_and_shape():
     }
     with pytest.raises(ValidationError, match="maximum of 2"):
         parse_otlp_metrics_json(payload, max_samples=2)
+
+
+def _otlp_cpu(resource: dict[str, str], attributes: dict[str, str]) -> dict:
+    def attrs(values):
+        return [{"key": k, "value": {"stringValue": v}} for k, v in values.items()]
+
+    point = {"asDouble": 1.0, "attributes": attrs(attributes)}
+    return {
+        "resource": {"attributes": attrs(resource)},
+        "scopeMetrics": [
+            {"metrics": [{"name": "cpu", "gauge": {"dataPoints": [point]}}]}
+        ],
+    }
+
+
+def test_otlp_series_keys_escape_delimiters_so_identities_stay_apart():
+    payload = {
+        "resourceMetrics": [
+            _otlp_cpu({"service.name": "api"}, {"a": "x,b=y"}),
+            _otlp_cpu({"service.name": "api"}, {"a": "x", "b": "y"}),
+            _otlp_cpu({"service.name": "api/edge"}, {}),
+            _otlp_cpu({"service.name": "api", "host.name": "edge"}, {}),
+        ]
+    }
+    topics = [
+        sample.topic
+        for sample in parse_otlp_metrics_json(payload, max_samples=10)
+        if isinstance(sample, PushSample)
+    ]
+    assert topics == [
+        "api/cpu{a=x\\,b\\=y}",
+        "api/cpu{a=x,b=y}",
+        "api\\/edge/cpu",
+        "api/edge/cpu",
+    ]

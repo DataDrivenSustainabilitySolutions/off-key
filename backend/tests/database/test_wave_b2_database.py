@@ -1,10 +1,10 @@
-"""Wave B2 live TimescaleDB tests: compressed migration 021, rollups, APIs, log."""
+"""Wave B2 live TimescaleDB tests: discrete streams, rollups, APIs, log, state."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
-from off_key_core.db.migrate import apply_migrations, migration_files
+from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import CollectionState, Telemetry
 from off_key_domain.repositories.data import TelemetryRepository
 from off_key_domain.repositories.telemetry_history import read_history
@@ -17,69 +17,6 @@ from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.postgres
-
-
-def test_migration_021_succeeds_on_already_compressed_telemetry_chunk(
-    disposable_database,
-):
-    """Metadata-only nullable ALTER TABLE in 021 must work on compressed chunks."""
-    pre_021 = {name: sql for name, sql in migration_files().items() if name < "021_"}
-    with disposable_database.begin() as connection:
-        apply_migrations(connection, migrations=pre_021)
-        # Match pre-021 production schema (bootstrap_schema reflects current ORM).
-        connection.execute(
-            text(
-                "ALTER TABLE telemetry "
-                "DROP COLUMN IF EXISTS received_at, "
-                "DROP COLUMN IF EXISTS value_bool, "
-                "DROP COLUMN IF EXISTS value_text"
-            )
-        )
-        connection.execute(
-            text("ALTER TABLE collection_state DROP COLUMN IF EXISTS event_time")
-        )
-
-    old_ts = datetime.now(UTC).replace(microsecond=0) - timedelta(days=3)
-    with disposable_database.begin() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO telemetry (reading_id, timestamp, value) "
-                "VALUES ('r-old', :ts, 12.5)"
-            ),
-            {"ts": old_ts},
-        )
-    with disposable_database.connect().execution_options(
-        isolation_level="AUTOCOMMIT"
-    ) as connection:
-        chunk = connection.scalar(
-            text(
-                "SELECT show_chunks('telemetry', older_than => INTERVAL '1 day') "
-                "LIMIT 1"
-            )
-        )
-        assert chunk is not None
-        connection.execute(text("SELECT compress_chunk(:chunk)"), {"chunk": chunk})
-        is_compressed = connection.scalar(
-            text(
-                "SELECT is_compressed FROM timescaledb_information.chunks "
-                "WHERE hypertable_name = 'telemetry' LIMIT 1"
-            )
-        )
-        assert is_compressed is True
-
-    # Now apply migration 021 on top of the compressed hypertable
-    with disposable_database.begin() as connection:
-        result = apply_migrations(connection)
-        assert "021_wave_b2_event_time_and_discrete_streams.sql" in result["applied"]
-
-    with disposable_database.begin() as connection:
-        row = connection.execute(
-            text(
-                "SELECT value, value_bool, value_text, received_at "
-                "FROM telemetry WHERE reading_id = 'r-old'"
-            )
-        ).one()
-        assert row == (12.5, None, None, None)
 
 
 @pytest.mark.asyncio

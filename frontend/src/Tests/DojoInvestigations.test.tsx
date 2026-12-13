@@ -75,7 +75,9 @@ describe("Dojo investigations", () => {
     expect(within(conclusion).getByText("Learning from alarms hides faults; keep it off.")).toBeTruthy();
     expect(screen.getByRole("img", { name: "1 supports the answer, 1 contradicts the answer" })).toBeTruthy();
     const record = screen.getByRole("region", { name: "Record" });
-    expect(within(record).getAllByRole("listitem").map(item => item.id)).toEqual(["entry-1", "entry-2", "entry-3", "entry-4", "entry-5"]);
+    // Evidence entries add lists of their own once their runs load; only the record's own items count.
+    const entries = [...within(record).getAllByRole("list")[0].children];
+    expect(entries.map(item => item.id)).toEqual(["entry-1", "entry-2", "entry-3", "entry-4", "entry-5"]);
     // The protocol came after the evidence it should have planned.
     expect(within(record).getByText(/Written after the first evidence/)).toBeTruthy();
     expect(await within(record).findAllByRole("img", { name: /around the case window/ })).toHaveLength(2);

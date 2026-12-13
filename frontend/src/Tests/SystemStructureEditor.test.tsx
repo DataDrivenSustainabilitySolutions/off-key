@@ -208,22 +208,27 @@ describe("generic structure editing", () => {
     ]);
   });
 
-  it("asks an HTTP reading for a request path and an optional source timestamp", async () => {
+  it("asks an HTTP or MQTT reading for an optional source timestamp and clears it on push", async () => {
     const system = fixture();
     system.brokers[1] = { ...system.brokers[1]!, protocol: "http", port: 443, tls: true };
+    system.brokers.push({ id: "broker:push", label: "Push ingest", protocol: "push", host: "", port: 443, transport: "tcp", tls: false });
     const props = common();
     render(<SystemStructureEditor {...props} document={system} kind="stream" />);
-    expect(screen.queryByLabelText("Source timestamp")).toBeNull();
+    expect(screen.getByLabelText("Source timestamp")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "broker:west" } });
     expect(screen.queryByLabelText("MQTT topic")).toBeNull();
     fireEvent.change(screen.getByLabelText("stream name"), { target: { value: "Outside temperature" } });
     fireEvent.change(screen.getByLabelText("Request path"), { target: { value: "/v1/stations/7/latest" } });
     fireEvent.change(screen.getByLabelText("Payload field"), { target: { value: "/temperature" } });
     fireEvent.change(screen.getByLabelText("Source timestamp"), { target: { value: "/observed_at" } });
-    // Only an HTTP reply names its own time, so the field leaves with the connection.
+    // MQTT and HTTP both support source timestamp pointers; push streams carry timestamps directly.
     fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "broker:east" } });
+    expect((screen.getByLabelText("Source timestamp") as HTMLInputElement).value).toBe("/observed_at");
+    fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "broker:push" } });
+    expect(screen.queryByLabelText("Source timestamp")).toBeNull();
     fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "broker:west" } });
     expect((screen.getByLabelText("Source timestamp") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Payload field"), { target: { value: "/temperature" } });
     fireEvent.change(screen.getByLabelText("Source timestamp"), { target: { value: "/observed_at" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(props.onSave).toHaveBeenCalled());

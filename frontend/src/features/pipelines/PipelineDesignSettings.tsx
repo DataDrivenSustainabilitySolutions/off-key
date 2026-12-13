@@ -5,7 +5,7 @@ import { windowTerms } from "./calibrationWindow";
 import type { PipelineCatalog } from "./contracts";
 import { FIXED_THRESHOLD, hasFittedDetector, hasStreamingDetector, learningWindow } from "./learning";
 import { PIPELINE_LIMITS, type GraphDocument } from "./model";
-import { addSlot, removeSlot, renameSlot, setSlotUnit } from "./slots";
+import { addSlot, removeSlot, renameSlot, setSlotUnit, setSlotValueType, type SlotValueType } from "./slots";
 import { observationCount, roughDuration, startupSummary, type Startup } from "./startup";
 import type { HistoryMode } from "./types";
 import { LOCALE } from "@/lib/locale";
@@ -215,7 +215,7 @@ export function PipelineDesignSettings({
       <details className="pl-design-settings">
         <summary>Input slots</summary>
         <p className="pl-help">
-          Units must match the bound readings.
+          Value types and units must match the bound readings.
         </p>
         <div className="pl-slots">
           {definition.input_slots.map((slot) => (
@@ -232,6 +232,25 @@ export function PipelineDesignSettings({
                     setSlots(renameSlot(definition.input_slots, slot.id, event.target.value), `slot-label:${slot.id}`)
                   }
                 />
+              </label>
+              <label className="pl-field">
+                <span>Value type</span>
+                <select
+                  aria-label={`Value type for ${slot.id}`}
+                  value={slot.value_type ?? "number"}
+                  disabled={readOnly}
+                  onChange={(event) =>
+                    setSlots(
+                      setSlotValueType(definition.input_slots, slot.id, event.target.value as SlotValueType),
+                      `slot-type:${slot.id}`,
+                    )
+                  }
+                >
+                  <option value="number">number</option>
+                  <option value="boolean">boolean</option>
+                  <option value="text">text</option>
+                  <option value="identifier">identifier</option>
+                </select>
               </label>
               <label className="pl-field">
                 <span>Expected unit</span>

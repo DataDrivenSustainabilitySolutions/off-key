@@ -18,9 +18,10 @@ function uniqueName(label: string, taken: (id: string) => boolean) {
   return id;
 }
 
-/** One slot per enabled reading of the target, named after the reading. */
+/** One slot per enabled numeric reading of the target, named after the reading. */
 export function targetInputs(target: MonitoringTarget | undefined, reading?: string) {
   const readings = target?.inputs.filter((input) => input.binding.policy.mode !== "off"
+    && (input.stream.value_type ?? "number") === "number"
     && (!reading || !target.inputs.some((item) => item.stream.id === reading) || input.stream.id === reading)) ?? [];
   if (!readings.length) return undefined;
   const used = new Set<string>();
@@ -38,7 +39,9 @@ export function addReading(slots: PipelineDefinition["input_slots"], bindings: R
   const previous = Object.keys(bindings).find((id) => bindings[id] === input.stream.id && !slots.some((slot) => slot.id === id));
   const id = previous ?? uniqueName(input.stream.label, (name) =>
     slots.some((slot) => slot.id === name) || Object.prototype.hasOwnProperty.call(bindings, name));
-  return { slots: [...slots, { id, label: input.stream.label, unit: input.stream.unit ?? null }],
+  const valueType = input.stream.value_type && input.stream.value_type !== "number"
+    ? { value_type: input.stream.value_type } : {};
+  return { slots: [...slots, { id, label: input.stream.label, unit: input.stream.unit ?? null, ...valueType }],
     bindings: { ...bindings, [id]: input.stream.id } };
 }
 
@@ -54,6 +57,7 @@ export function selectReadings(target: MonitoringTarget, slots: PipelineDefiniti
 }
 
 type Slots = PipelineDefinition["input_slots"];
+export type SlotValueType = NonNullable<Slots[number]["value_type"]>;
 
 /** A design-settings slot takes the first free input_N among the slot ids. */
 export function addSlot(slots: Slots): Slots {
@@ -68,5 +72,17 @@ export const renameSlot = (slots: Slots, id: string, label: string): Slots =>
 /** An empty unit means unspecified. */
 export const setSlotUnit = (slots: Slots, id: string, unit: string): Slots =>
   slots.map((slot) => (slot.id === id ? { ...slot, unit: unit || null } : slot));
+
+/** Numeric is the default wire type, omitted to keep designs compact. */
+export const setSlotValueType = (slots: Slots, id: string, valueType: SlotValueType): Slots =>
+  slots.map((slot) => {
+    if (slot.id !== id) return slot;
+    if (valueType === "number") {
+      const rest = { ...slot };
+      delete rest.value_type;
+      return rest;
+    }
+    return { ...slot, value_type: valueType };
+  });
 
 export const removeSlot = (slots: Slots, id: string): Slots => slots.filter((slot) => slot.id !== id);

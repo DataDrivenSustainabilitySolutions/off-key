@@ -1,6 +1,7 @@
 """Prometheus, its alert rules and Alertmanager, as the observability role renders them."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +36,8 @@ def tool(image, entrypoint, *args, mounts=()):
         "--rm",
         "--network",
         "none",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
         "--entrypoint",
         entrypoint,
         *volumes,

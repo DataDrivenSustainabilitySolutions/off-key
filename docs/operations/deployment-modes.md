@@ -32,7 +32,8 @@ For single-host self-hosting without a source build, use the standalone
 
 ```bash
 cp .env.appliance.example .env
-# Edit POSTGRES_PASSWORD, JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+# Edit POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD, RADAR_DATABASE_PASSWORD,
+# JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```
@@ -40,6 +41,7 @@ docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_
 Characteristics:
 
 - Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
+- A one-shot `database-roles` container runs first as the database superuser and creates the `aberration_core` and `aberration_radar` logins; core and radar never hold the superuser password (see [PostgreSQL and TimescaleDB](../reference/environment-variables.md#postgresql-and-timescaledb)).
 - `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
 - Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
 

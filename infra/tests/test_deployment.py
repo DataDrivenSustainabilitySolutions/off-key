@@ -108,6 +108,7 @@ class DeploymentTests(unittest.TestCase):
                 "prod",
                 {
                     "postgres_password": "literal-$OFFKEY_REVIEW_SENTINEL-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-trailing\\",
+                    "core_database_password": "core-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-tail",
                     "jwt_secret": "synthetic-jwt-$OFFKEY_REVIEW_SENTINEL-'\"\\#=\n-tail",
                     "oauth2_client_secret": "literal-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-tail",
                     "broker_route_login": {
@@ -143,11 +144,22 @@ class DeploymentTests(unittest.TestCase):
     def test_credentials_remain_literal_through_compose_and_swarm(self):
         result = self.results["literal-credentials"]
         services, inputs = result["swarm_config"]["services"], result["inputs"]
-        for service in ("postgres", "core"):
-            self.assertEqual(
-                services[service]["environment"]["POSTGRES_PASSWORD"],
-                inputs["postgres_password"],
-            )
+        self.assertEqual(
+            services["postgres"]["environment"]["POSTGRES_PASSWORD"],
+            inputs["postgres_password"],
+        )
+        for service, role in (
+            ("core", "aberration_core"),
+            ("mqtt-radar", "aberration_radar"),
+            ("dojo-worker", "aberration_radar"),
+        ):
+            environment = services[service]["environment"]
+            self.assertEqual(environment["POSTGRES_USER"], role)
+            self.assertNotIn(inputs["postgres_password"], environment.values())
+        self.assertEqual(
+            services["core"]["environment"]["POSTGRES_PASSWORD"],
+            inputs["core_database_password"],
+        )
         self.assertEqual(
             services["core"]["environment"]["JWT_SECRET"], inputs["jwt_secret"]
         )
@@ -160,6 +172,20 @@ class DeploymentTests(unittest.TestCase):
             result["deployment_secret_material"]["system_broker_routes"]
         )
         self.assertEqual(routes[0]["credential"], inputs["broker_route_login"])
+
+    def test_service_database_logins_are_derived_without_vault_entries(self):
+        result = self.results["prod"]
+        services, inputs = result["swarm_config"]["services"], result["inputs"]
+        passwords = {
+            services[service]["environment"]["POSTGRES_PASSWORD"]
+            for service in ("postgres", "core", "mqtt-radar")
+        }
+        self.assertEqual(len(passwords), 3)
+        self.assertEqual(
+            services["mqtt-radar"]["environment"]["POSTGRES_PASSWORD"],
+            services["dojo-worker"]["environment"]["POSTGRES_PASSWORD"],
+        )
+        self.assertNotIn("core_database_password", inputs)
 
     def test_route_node_settings_reach_compose_and_swarm(self):
         for name, result in self.results.items():

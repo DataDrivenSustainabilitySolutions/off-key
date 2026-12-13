@@ -112,6 +112,8 @@ def initialize(args: argparse.Namespace) -> None:
     for key in (
         "JWT_SECRET",
         "POSTGRES_PASSWORD",
+        "CORE_DATABASE_PASSWORD",
+        "RADAR_DATABASE_PASSWORD",
         "EMAIL_PASSWORD",
     ):
         values[key] = secrets.token_hex(32)

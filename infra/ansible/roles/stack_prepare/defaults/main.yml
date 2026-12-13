@@ -23,6 +23,15 @@ broker_route_state_dir: "{{ stack_dir }}/broker-route-data"
 forecast_api_url: http://forecast:8020
 forecast_service_token: >-
   {{ forecast_api_token | default((jwt_secret ~ ':forecast-api-token') | hash('sha256'), true) }}
+
+# Database logins of core (schema owner, no superuser) and of the RADAR pool,
+# its monitors and the Dojo workers (row access only). Each is derived from the
+# superuser password unless the vault sets core_database_password or
+# radar_database_password; the hash does not reveal that password.
+core_postgres_password: >-
+  {{ core_database_password | default((postgres_password ~ ':aberration_core') | hash('sha256'), true) }}
+radar_postgres_password: >-
+  {{ radar_database_password | default((postgres_password ~ ':aberration_radar') | hash('sha256'), true) }}
 # The checkpoints the composer offers, each pinned to the Hugging Face Hub commit
 # its weights were tested at. A checkpoint downloads on first use.
 forecast_timestral_checkpoints:

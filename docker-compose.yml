@@ -13,6 +13,14 @@ x-database-env: &database-env
   POSTGRES_DB: "${POSTGRES_DB}"
   POSTGRES_HOST: "${POSTGRES_HOST}"
   POSTGRES_PORT: "${POSTGRES_PORT}"
+# Services log in as their own least-privilege roles; the superuser above is
+# for the database container and the database-roles job alone.
+x-core-login: &core-login
+  POSTGRES_USER: aberration_core
+  POSTGRES_PASSWORD: "${CORE_DATABASE_PASSWORD}"
+x-radar-login: &radar-login
+  POSTGRES_USER: aberration_radar
+  POSTGRES_PASSWORD: "${RADAR_DATABASE_PASSWORD}"
 x-auth-env: &auth-env
   JWT_SECRET: "${JWT_SECRET}"
   ALGORITHM: "${ALGORITHM}"
@@ -94,6 +102,22 @@ services:
       retries: 3
       start_period: 5s
 
+  # Creates the services' database logins and hands them the schema; runs as
+  # the superuser before core migrates.
+  database-roles:
+    image: "${CORE_IMAGE:-off-key-core:latest}"
+    environment:
+      <<: [*runtime-env, *logging-env, *database-env]
+      CORE_DATABASE_PASSWORD: "${CORE_DATABASE_PASSWORD}"
+      RADAR_DATABASE_PASSWORD: "${RADAR_DATABASE_PASSWORD}"
+    command: ["/app/bin/python", "-m", "off_key_core.db.roles", "apply"]
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: "no"
+
   core:
     build:
       context: ./backend/
@@ -102,7 +126,7 @@ services:
         SERVICE_ROOT: services/core
     image: "${CORE_IMAGE:-off-key-core:latest}"
     environment:
-      <<: [*runtime-env, *logging-env, *database-env, *auth-env, *email-env, *tactic-env]
+      <<: [*runtime-env, *logging-env, *core-login, *database-env, *auth-env, *email-env, *tactic-env]
       APP_NAME: "${APP_NAME}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS}"
       ENABLE_REQUEST_LOGGING: "${ENABLE_REQUEST_LOGGING}"
@@ -113,6 +137,8 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
+      database-roles:
+        condition: service_completed_successfully
     # Runs schema bootstrap, API/MCP, control loops, and direct telemetry collection.
     networks:
       app-network:
@@ -143,7 +169,7 @@ services:
         SERVICE_ROOT: services/mqtt/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
-      <<: [*runtime-env, *logging-env, *database-env]
+      <<: [*runtime-env, *logging-env, *radar-login, *database-env]
       RADAR_POOL_RUNTIME: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
       RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-8}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
@@ -178,7 +204,7 @@ services:
         SERVICE_ROOT: services/mqtt/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
-      <<: [*runtime-env, *logging-env, *database-env]
+      <<: [*runtime-env, *logging-env, *radar-login, *database-env]
       DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
     command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.dojo" ]

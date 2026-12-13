@@ -5,6 +5,10 @@ jwt_secret: "CHANGE_ME"
 # Keep a separate value while pre-membership application images are deployed.
 postgres_password: "CHANGE_ME"
 radar_checkpoint_secret: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_SECRET"
+# Optional. Passwords of the core and RADAR database logins; left out, a release
+# derives each from postgres_password. To set your own: openssl rand -hex 32
+# core_database_password: "CHANGE_ME_generate_with_openssl_rand_hex_32"
+# radar_database_password: "CHANGE_ME_generate_with_openssl_rand_hex_32"
 # Optional. Token shared by the forecast service and the workers that call it. Left
 # out, a release derives it from jwt_secret. To set your own: openssl rand -hex 32
 # forecast_api_token: "CHANGE_ME_generate_with_openssl_rand_hex_32"

@@ -6,7 +6,8 @@
 #
 # Quick start:
 #   cp .env.appliance.example .env
-#   # Edit JWT_SECRET, POSTGRES_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+#   # Edit JWT_SECRET, POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD,
+#   # RADAR_DATABASE_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 #   docker compose -f compose.appliance.yml up -d
 #   docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 #
@@ -25,6 +26,16 @@ x-database-env: &database-env
   POSTGRES_DB: "${POSTGRES_DB:-aberration}"
   POSTGRES_HOST: timescaledb
   POSTGRES_PORT: "5432"
+
+# Services log in as their own least-privilege roles; the superuser above is
+# for the database container and the database-roles job alone.
+x-core-login: &core-login
+  POSTGRES_USER: aberration_core
+  POSTGRES_PASSWORD: "${CORE_DATABASE_PASSWORD:?Set CORE_DATABASE_PASSWORD in .env}"
+
+x-radar-login: &radar-login
+  POSTGRES_USER: aberration_radar
+  POSTGRES_PASSWORD: "${RADAR_DATABASE_PASSWORD:?Set RADAR_DATABASE_PASSWORD in .env}"
 
 services:
   timescaledb:
@@ -61,6 +72,30 @@ services:
         reservations:
           memory: "${POSTGRES_MEMORY_RESERVATION:-512M}"
 
+  # Creates the services' database logins and hands them the schema; runs as
+  # the superuser before core migrates.
+  database-roles:
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
+    command: ["/app/bin/python", "-m", "off_key_core.db.roles", "apply"]
+    environment:
+      <<: *database-env
+      ENVIRONMENT: production
+      CORE_DATABASE_PASSWORD: "${CORE_DATABASE_PASSWORD:?Set CORE_DATABASE_PASSWORD in .env}"
+      RADAR_DATABASE_PASSWORD: "${RADAR_DATABASE_PASSWORD:?Set RADAR_DATABASE_PASSWORD in .env}"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: "no"
+    logging: *bounded-logs
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 64M
+
   core:
     image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
     command:
@@ -76,7 +111,7 @@ services:
       - --root-path
       - /api
     environment:
-      <<: *database-env
+      <<: [*core-login, *database-env]
       ENVIRONMENT: production
       DEBUG: "False"
       APP_NAME: aberration
@@ -119,6 +154,8 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
+      database-roles:
+        condition: service_completed_successfully
     networks:
       app-network:
         aliases:
@@ -148,7 +185,7 @@ services:
     image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
     command: ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
     environment:
-      <<: *database-env
+      <<: [*radar-login, *database-env]
       ENVIRONMENT: production
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOG_FORMAT: "${LOG_FORMAT:-json}"

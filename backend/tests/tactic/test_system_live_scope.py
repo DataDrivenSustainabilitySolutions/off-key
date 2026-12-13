@@ -124,7 +124,7 @@ def test_mqtt_scope_updates_keep_the_socket_and_resubscribe_to_current_topics():
     worker._subscribed(client, None, 1, [good], None)
     state.reset_mock()
     assert worker.update_topics(["room/other"])
-    client.subscribe.assert_called_with([("room/other", 0)])
+    client.subscribe.assert_called_with([("room/other", 1)])
     client.unsubscribe.assert_called_once_with(["room/values"])
     client.disconnect.assert_not_called()
     assert client.connect_async.call_count == 1
@@ -133,7 +133,7 @@ def test_mqtt_scope_updates_keep_the_socket_and_resubscribe_to_current_topics():
     state.assert_called_once_with("connected", None)
     worker._disconnected(client, None, None, good, None)
     worker._connected(client, None, None, good, None)
-    client.subscribe.assert_called_with([("room/other", 0)])
+    client.subscribe.assert_called_with([("room/other", 1)])
     worker.stop()
 
 

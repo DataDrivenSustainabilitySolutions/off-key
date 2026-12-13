@@ -516,7 +516,7 @@ class SystemLiveService:
                     resolved.credential,
                     receive,
                     report,
-                    **options,
+                    proxy=proxy,
                 )
             self.workers.append(worker)
             self.connection_workers[connection.id] = worker

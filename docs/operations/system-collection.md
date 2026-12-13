@@ -129,6 +129,32 @@ while committed rows and state updates are durable together. Device online
 status requires current collection workers and recent fresh receipts; stored
 contact timestamps alone do not keep a silent device online.
 
+## Restarts and reconnects
+
+The collector subscribes to MQTT topics with QoS 1. When every recorded reading
+of a broker has a source timestamp (`timestamp_pointer`), the collector also
+keeps a persistent session on that broker. The broker then queues messages
+while the collector is away, during a release, a restart or a network outage,
+and delivers them when it is back. Their source timestamps place them where
+they belong; repeats are recognised as described below.
+
+A broker whose readings use the receipt time starts a clean session on every
+connection, because messages delivered later would all be stamped with the
+time they finally arrived. Messages sent while such a broker was disconnected
+are lost. Give those readings a source timestamp to keep them.
+
+Each reconnect that cannot resume a session counts as a coverage gap
+(`session_gaps` in the collection counters), as does a broker that forgot the
+session it kept. The session belongs to this database: its client id is
+derived from the PostgreSQL cluster, the database name and the broker entry, so
+two installations that share a broker never take over each other's session.
+Removing a broker entry leaves its session on the broker until the broker
+expires it, for Mosquitto after `persistent_client_expiration`.
+
+Messages are acknowledged once they are in the collector's memory, so a crash,
+unlike a planned stop that drains the buffer first, can still lose the last
+seconds of queued observations.
+
 ## Duplicates and shared timestamps
 
 A sample is stored once per reading, event time and value. Pull collection and

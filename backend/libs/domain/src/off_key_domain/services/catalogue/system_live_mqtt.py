@@ -52,6 +52,14 @@ def refusal_message(reason) -> str:
 
 
 class LiveMqttWorker:
+    """Subscribes to a broker's topics with QoS 1.
+
+    With a ``session_id`` the broker keeps the subscription and queues messages
+    while the worker is away, so a restart resumes where it stopped. Without
+    one, every connection starts clean. ``on_gap`` is called when a reconnect
+    starts without the broker's stored messages.
+    """
+
     def __init__(
         self,
         connection: SystemConnection,
@@ -61,21 +69,26 @@ class LiveMqttWorker:
         on_state: Callable,
         *,
         proxy: LiveSocksProxy | None = None,
+        session_id: str | None = None,
+        on_gap: Callable[[], None] | None = None,
         client_factory=Client,
     ):
         self.connection = connection
         self.topics = topics
         self.on_message = on_message
         self.on_state = on_state
+        self.on_gap = on_gap
+        self.persistent = session_id is not None
         self.pending: set[int] = set()
         self.guard = RLock()
         self.connected = False
+        self.connects = 0
         self.stopping = False
         self.denied = False
         self.client = client_factory(
             CallbackAPIVersion.VERSION2,
-            client_id=f"aberration-live-{uuid4().hex}",
-            clean_session=True,
+            client_id=session_id or f"aberration-live-{uuid4().hex}",
+            clean_session=not self.persistent,
             transport="websockets" if connection.transport == "websocket" else "tcp",
             reconnect_on_failure=True,
         )
@@ -125,7 +138,7 @@ class LiveMqttWorker:
     def _subscribe(self, client, topics: list[str]) -> bool:
         for offset in range(0, len(topics), 64):
             result, mid = client.subscribe(
-                [(topic, 0) for topic in topics[offset : offset + 64]]
+                [(topic, 1) for topic in topics[offset : offset + 64]]
             )
             if result != MQTT_ERR_SUCCESS:
                 self.denied = True
@@ -149,6 +162,10 @@ class LiveMqttWorker:
                 # change or a reconnect starts a new worker.
                 client.disconnect()
                 return
+            resumed = self.persistent and bool(flags.session_present)
+            if self.connects and not resumed and self.on_gap is not None:
+                self.on_gap()
+            self.connects += 1
             self.connected = True
             self.pending.clear()
             self.denied = False

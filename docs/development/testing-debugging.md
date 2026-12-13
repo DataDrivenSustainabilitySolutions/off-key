@@ -29,9 +29,10 @@ measures every backend package; the database, collection and Swarm lanes skip
 unless their environment is set.
 
 Backend tests live under `backend/tests/`, one folder per area: `core`,
-`database` (schema, migrations, DB sync), `gateway`, `tactic`, `radar`,
-`proxy`, `pipelines`, `simulator` (local broker fixtures) and `contracts` (cross-service, deployment
-and documentation contracts). Shared fakes and fixtures live in
+`core_runtime`, `database` (schema and migrations), `collection`,
+`collection_integration`, `gateway`, `tactic`, `radar`, `pipelines`, `forecast`,
+`demo`, `simulator` (local broker fixtures) and `contracts` (cross-service,
+deployment and documentation contracts). Shared fakes and fixtures live in
 `backend/tests/support/`; test modules never import each other.
 
 Expected result: lint and the type check exit with status `0`, and tests
@@ -191,9 +192,9 @@ docker compose logs --tail 200 core
 ### Frontend loads but charger data is empty
 
 1. Confirm that `API_PROXY_TARGET` is reachable from the Vite dev server; built images proxy `/api` through nginx.
-2. Check Gateway liveness at <http://localhost:8000/health>.
-3. Check TACTIC readiness at <http://localhost:8001/ready>.
-4. Inspect the API log for the error, and the TACTIC log for background work.
+2. Check core liveness at <http://localhost:8000/health>.
+3. Check core readiness at <http://localhost:8000/ready>.
+4. Inspect the core log (`docker compose logs core`) for the error.
 
 ### Monitoring start fails
 
@@ -209,16 +210,16 @@ docker compose logs --tail 200 core
     curl --fail http://localhost:8000/v1/monitors
     ```
 
-3. Confirm TACTIC readiness.
-4. Inspect TACTIC and `mqtt-radar` logs for validation, runtime image, or network failures.
+3. Confirm core readiness at <http://localhost:8000/ready>.
+4. Inspect the core and `mqtt-radar` logs for validation, runtime image, or network failures.
 
 ### Telemetry is not arriving
 
 1. Verify that the source publisher is active.
 2. Check the Sources catalog, selected sensors, matching applied revisions and per-broker connection status.
-3. Check TACTIC health and readiness.
-4. Inspect TACTIC logs for parsing, authentication, or database-write errors.
-5. Query the Gateway telemetry endpoint.
+3. Check core health and readiness.
+4. Inspect the core log for parsing, authentication, or database-write errors.
+5. Query the reading's history under `/v1/readings`.
 
 ### Evidence or anomalies are missing
 
@@ -239,9 +240,7 @@ docker compose logs --tail 200 core
 | Component | Address or port |
 | --- | --- |
 | Frontend | `5173` |
-| API Gateway | `8000` |
-| TACTIC | `8001` |
-| DB Sync | Internal `8009` |
+| Core (API, TACTIC, collector) | `8000` |
 | PostgreSQL/TimescaleDB | `5432` |
 | Source broker MQTT | `1884`, host loopback |
 | Mailpit UI / SMTP | `8025` / `1025` |

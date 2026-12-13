@@ -17,13 +17,7 @@ Characteristics:
 
 - Single `core` (`aberration-core`) service running `--role all` by default (schema bootstrap, HTTP/MCP API, control loops, and direct collection with no internal MQTT broker). Roles can be split via `--role api`, `--role control,ingest`, or one-shot `--role migrate`.
 - A local `source-broker` (Mosquitto) for deterministic development.
-- `mqtt-radar` runs as a worker pool; `core` schedules monitor workloads in `radar_workloads`.
-
-Before creating a TACTIC-managed monitoring service for the first time, build its local image:
-
-```bash
-docker compose build mqtt-radar
-```
+- `mqtt-radar` runs as a worker pool; `core` schedules monitor workloads in `radar_workloads`. `--build` builds its image with the others.
 
 ## 2. Self-hosted appliance (4 containers)
 

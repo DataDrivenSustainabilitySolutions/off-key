@@ -9,7 +9,7 @@ Use this page to understand how services depend on one another, how data flows e
 
 ## System shape
 
-The platform runs as a Docker-based service mesh:
+The platform runs as a few containers that share one database:
 
 Visual monitor designs, numerical compilation, activation claims and recovery
 contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
@@ -37,8 +37,8 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 | Service | Owns | Reads from | Writes to | Critical dependencies |
 | --- | --- | --- | --- | --- |
 | Frontend | User workflows and UI state | Core API `/v1` | Browser state | `core`, reached through `/api` on the frontend's own origin |
-| Core (`aberration-core`) | Schema bootstrap, HTTP/MCP route contract, membership, catalogue, live views, direct source collection, pipeline activations and RADAR reconciliation | Database, external MQTT brokers, HTTP sources, model catalogue | Database schema, `telemetry`, `collection_state`, RADAR workload rows | Database |
-| MQTT RADAR | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
+| Core (`aberration-core`) | Schema bootstrap, HTTP/MCP route contract, membership, catalogue, live views, direct source collection, push ingest, pipeline activations and RADAR reconciliation | Database, external MQTT brokers, HTTP sources, push clients, model catalogue | Database schema, `telemetry`, `collection_state`, RADAR workload rows | Database |
+| RADAR pool (`mqtt-radar`) | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
 | Dojo worker | Offline replay of queued Dojo runs | Dojo datasets and run configuration | Run status, progress and results | Database |
 | TimescaleDB | Relational and time-series persistence | Write-capable services | Query results | Storage and schema readiness |
 
@@ -46,7 +46,7 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 
 ### 1. Authentication and session flow
 
-1. The frontend calls Gateway authentication routes under `/v1/auth`.
+1. The frontend calls the authentication routes under `/v1/auth`.
 2. The API checks credentials against the database in the same process.
 3. Password hashes and verification state are resolved through database-backed services.
 4. Verification and reset emails use the configured SMTP service; local mode uses Mailpit.
@@ -56,27 +56,28 @@ contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
 
 1. A member with `manage_sources` saves broker, entity, topic and payload-field definitions through Sources. A broker entry is an MQTT broker or an HTTP API with request paths in place of topics.
 2. Collection is explicitly enabled for chosen readings; saving definitions alone does not select them.
-3. TACTIC subscribes to selected upstream MQTT topics, or polls selected HTTP request paths with `GET`, using operator-provisioned networking and credentials.
-4. TACTIC's in-process direct collector decodes admitted readings, applies collection policy in a bounded buffer, and commits numeric history (the telemetry log) and latest state atomically to TimescaleDB.
-5. RADAR reads each monitor's readings from the telemetry log by `log_seq`; a `telemetry/<entity>/<reading>` name identifies the stored stream. Gateway serves stored history and live monitoring evidence to the UI.
+3. Core's direct collector (the `ingest` role) subscribes to selected upstream MQTT topics, or polls selected HTTP request paths with `GET`, using operator-provisioned networking and credentials. A `push` source instead sends its readings to `POST /v1/ingest` or `POST /v1/ingest/otlp` with a source-scoped token.
+4. The collector decodes admitted readings, applies collection policy in a bounded buffer, and commits numeric history (the telemetry log) and latest state atomically to TimescaleDB. Push ingest answers only after the same commit.
+5. RADAR reads each monitor's readings from the telemetry log by `log_seq`; a `telemetry/<entity>/<reading>` name identifies the stored stream. The API serves stored history and live monitoring evidence to the UI.
 
 See [Collection](../operations/system-collection.md) for revision transitions and limits.
 
 ### 3. Monitoring lifecycle flow
 
 1. An operator selects sensors and a strategy in the frontend.
-2. The frontend calls Gateway monitor routes under `/v1/monitors`.
-3. The API validates the request, persists the desired workload generation and
-   claims its selected sensors before calling Docker. Pending and stopping
-   monitors retain their sensor claims until reconciliation confirms the change.
-4. TACTIC creates or adopts the deterministic `radar-<service-id>` workload.
-   Reconciliation resumes interrupted creation requests and removes delayed
-   creations whose intent was deleted, within the same database deployment scope.
-5. A managed workload checks its persisted desired state and lifecycle version
-   before starting its detector or subscribing. A delayed creation after stop or
-   deletion exits without beginning monitoring. The admitted workload runs either
-   the static-baseline or adaptive-stream lane.
-6. Runtime state and processing stages are surfaced through the Gateway.
+2. The frontend calls the monitor routes under `/v1/monitors`.
+3. The API validates the request, persists the desired state and lifecycle
+   version, and claims the selected sensors in the same transaction. Pending and
+   stopping monitors keep their sensor claims until reconciliation confirms the
+   change.
+4. TACTIC (core's `control` role) writes the monitor's `radar_workloads` row.
+   Reconciliation finishes interrupted starts and removes rows whose monitor was
+   stopped or deleted in the meantime.
+5. A RADAR child checks the persisted desired state and lifecycle version before
+   it starts its detector, so a start that arrives after a stop or delete exits
+   without monitoring. The child runs either the static-baseline or the
+   adaptive-stream lane.
+6. Runtime state and processing stages are surfaced through the API.
 
 Monitors and preflight jobs are rows of `radar_workloads`. TACTIC writes the
 row; replicas of the RADAR pool (`mqtt-radar`) lease rows pinned to their own
@@ -101,7 +102,7 @@ completed monitor stops remain durable.
 1. RADAR reads each monitor's readings from the telemetry log by `log_seq`.
 2. The configured strategy calculates scores, p-values where applicable, and tracker evidence.
 3. Evidence is written to `monitoring_evidence`; threshold crossings produce `anomalies` records.
-4. The frontend retrieves service state, evidence, counts, and events through the Gateway.
+4. The frontend retrieves service state, evidence, counts, and events through the API.
 
 ## Startup order and readiness
 
@@ -136,24 +137,23 @@ which fields may be missing. `make check` and CI fail when the file is stale.
 | Symptom | Likely breakpoint | First checks |
 | --- | --- | --- |
 | Frontend loads but has no data | API database path | API health and logs, database health |
-| Monitoring start fails | Model validation, sensor ownership, or no pool replica for the pinned image | TACTIC readiness and logs, `mqtt-radar` logs, `/v1/detectors`, active monitors |
-| Telemetry is missing | Source, proxy parsing, or database write | Source publish, proxy logs/readiness, database health |
+| Monitoring start fails | Model validation, sensor ownership, or no pool replica for the pinned image | Core `/ready` and logs, `mqtt-radar` logs, `/v1/detectors`, active monitors |
+| Telemetry is missing | Source, payload decoding in the collector, or database write | Source publish, collection status on **Sources**, core logs, database health |
 | Evidence is absent | RADAR workload or telemetry log | Service list, RADAR logs, recent telemetry rows |
 | Authentication email is missing | SMTP configuration | Mail service logs and `EMAIL_*` transport settings |
 
 ## Deployment context
 
 - **Local default:** `docker compose up -d --build` (loads `docker-compose.override.yml` for container names, ports, file sync and reload)
-- **Cluster override:** `docker-compose.cluster.yml`
-- **Swarm:** `infra/stack/docker-compose.swarm.yml`
-- **Swarm ingress overlay:** add the integrated production ingress overlays
+- **Self-hosted appliance:** `compose.appliance.yml`
+- **Swarm:** `infra/stack/docker-compose.swarm.yml` with the production overlays in `infra/stack/`
 
 See [Deployment modes](../operations/deployment-modes.md) for operational commands.
 
 ## Aberrant catalog integration
 
 RADAR pins the `aberrant` release in
-`backend/services/mqtt/radar/pyproject.toml`. Shared configuration, Gateway, and TACTIC
+`backend/services/mqtt/radar/pyproject.toml`. Shared configuration, the API, and TACTIC
 read `off_key_core/models/adaptive_catalog.json`; they do not import NumPy,
 SciPy, or Aberrant. The snapshot is generated from the same installed
 library as RADAR. `models/adaptive.py` owns only the

@@ -10,7 +10,7 @@ Use this page when integrating a client, validating endpoint contracts, or triag
 
 | Service | Local base URL | Interactive schema |
 | --- | --- | --- |
-| API Gateway | `http://localhost:8000/v1` | `http://localhost:8000/docs` |
+| Core API | `http://localhost:8000/v1` | `http://localhost:8000/docs` |
 
 Deployed installations serve the gateway under `/api` on the dashboard host and
 start it with `--root-path /api`. Its schema at `/api/openapi.json` therefore

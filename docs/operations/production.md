@@ -25,8 +25,10 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    the Dojo workers, and the RADAR workers (plus any superseded service absent
    from the new model). A Dojo run in progress goes back to the queue and starts
    again afterwards; one whose worker cannot stop in time is marked failed.
-   Ingress and the frontend keep running during database maintenance, and the
-   public landing/docs sites live independently on Cloudflare Pages. A validated
+   Traefik and the frontend keep running during database maintenance, and the
+   public landing/docs sites live independently on Cloudflare Pages.
+   Collection stops with `core`: pull sources are not read during the window,
+   and push clients get an error until `core` is back. A validated
    custom-format backup stays private on the database node.
    SQL and checksum ledger changes commit together under a PostgreSQL advisory lock.
 7. Active monitor configurations are saved, their actual old tasks must stop, and

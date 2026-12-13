@@ -171,7 +171,7 @@ System status reports unified collector revisions and diagnostics.
 
 Storage diagnostics are under **System status** in the sidebar's account menu (`?settings=status`; `/system/status` still opens it). `TELEMETRY_RETENTION_DAYS` (1–365,
 default 14) controls managed TimescaleDB retention for telemetry, monitoring
-evidence and anomalies. DB sync reconciles those policies on startup without
+evidence and anomalies. Core reconciles those policies on startup without
 changing other jobs. Shortening retention makes old data eligible for scheduled
 cleanup; it does not affect accounts or catalogues. Increasing retention cannot
 recover data already removed.

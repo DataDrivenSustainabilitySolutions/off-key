@@ -258,11 +258,13 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         for value in range(5):
             await publish(25 + value)
             await asyncio.sleep(0.25)
-        await until(lambda: has_rows(rows))
-        reading_id, value = (await recorded())[-1]
-        assert reading_id
-        assert isinstance(value, float)
-        assert await rows() <= 3
+        await until(lambda: temperature_recorded(recorded))
+        stored = await recorded()
+        # The boolean reading is stored too, in its own column.
+        assert {reading for reading, _ in stored} <= {"temperature", "running"}
+        temperatures = [value for reading, value in stored if reading == "temperature"]
+        assert all(isinstance(value, float) for value in temperatures)
+        assert len(temperatures) <= 3
         async with sessions() as session:
             states = list(await session.scalars(select(CollectionState)))
             assert any(state.value is True for state in states)
@@ -340,6 +342,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         # Unselected fields sharing the same topic never become detector inputs.
         assert {reading for reading, _ in await recorded()} <= {
             "temperature",
+            "running",
             "voltage",
         }
     finally:
@@ -456,8 +459,8 @@ async def voltage_recorded(sessions, recorded):
         )
 
 
-async def has_rows(rows):
-    return await rows() > 0
+async def temperature_recorded(recorded):
+    return any(reading == "temperature" for reading, _ in await recorded())
 
 
 async def reached_rows(rows, expected):

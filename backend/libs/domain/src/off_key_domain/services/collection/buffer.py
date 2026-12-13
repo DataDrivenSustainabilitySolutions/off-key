@@ -16,65 +16,30 @@ from off_key_core.schemas.system_collection import (
 )
 from off_key_core.utils.payload_decode import MAX_PAYLOAD_BYTES, PayloadDecoder
 
-from .models import (
-    CollectionStateUpdate,
-    CollectionWriteItem,
-    SourceStampToken,
-    TelemetryRecord,
-)
+from .models import CollectionWriteItem, SourceStampToken
 from .policy import RecordingPolicyEvaluator
+from .samples import ReadingValue, Sample
 
 
 @dataclass(frozen=True, slots=True)
 class Observation:
     stream: SystemCollectionStream
-    value: float | bool | str
+    value: ReadingValue
     received_at: datetime
     snapshot: bool
     stamp_token: SourceStampToken | None = None
     event_time: datetime | None = None
 
     def to_write_item(self) -> CollectionWriteItem:
-        """Build the atomic telemetry + collection_state write item."""
-        event_at = self.event_time or self.received_at
-        telemetry: TelemetryRecord | None = None
-        if not self.snapshot:
-            if self.stream.value_type == "number":
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=float(self.value),
-                    created=datetime.now(UTC),
-                )
-            elif self.stream.value_type == "boolean":
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=None,
-                    value_bool=bool(self.value),
-                    created=datetime.now(UTC),
-                )
-            else:
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=None,
-                    value_text=str(self.value),
-                    created=datetime.now(UTC),
-                )
-        state = CollectionStateUpdate(
-            reading_id=self.stream.reading_id,
-            value=self.value,
-            received_at=self.received_at,
-            event_time=event_at,
-            is_snapshot=self.snapshot,
-        )
+        """The sample to commit, with the HTTP stamp it confirms."""
         return CollectionWriteItem(
-            telemetry=telemetry,
-            state=state,
+            sample=Sample(
+                reading_id=self.stream.reading_id,
+                value=self.value,
+                event_time=self.event_time or self.received_at,
+                received_at=self.received_at,
+                snapshot=self.snapshot,
+            ),
             stamp_token=self.stamp_token,
         )
 

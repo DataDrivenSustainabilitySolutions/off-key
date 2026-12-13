@@ -14,6 +14,7 @@ from off_key_core.auth.ingest_tokens import (
 from off_key_core.schemas.system import SystemConnection, SystemDocument, SystemStream
 from off_key_domain.errors import ValidationError
 from off_key_domain.services.collection.otlp import parse_otlp_metrics_json
+from off_key_domain.services.collection.push_samples import PushSample
 from pydantic import ValidationError as PydanticValidationError
 
 
@@ -109,20 +110,22 @@ def test_parse_otlp_metrics_json_handles_gauge_sum_and_resource_service():
     }
     samples = parse_otlp_metrics_json(payload, max_samples=100)
     assert len(samples) == 2
-    assert samples[0] == {
-        "metric": "power_kw",
-        "otlp_series_key": "edge-inverter/power_kw",
-        "service_name": "edge-inverter",
-        "value": 42.5,
-        "timestamp": datetime.fromtimestamp(1734000000, tz=UTC),
-    }
-    assert samples[1] == {
-        "metric": "fault_count",
-        "otlp_series_key": "edge-inverter/fault_count",
-        "service_name": "edge-inverter",
-        "value": 3.0,
-        "timestamp": datetime.fromtimestamp(1734000060, tz=UTC),
-    }
+    assert samples == [
+        PushSample(
+            None,
+            "edge-inverter/power_kw",
+            42.5,
+            True,
+            datetime.fromtimestamp(1734000000, tz=UTC),
+        ),
+        PushSample(
+            None,
+            "edge-inverter/fault_count",
+            3.0,
+            True,
+            datetime.fromtimestamp(1734000060, tz=UTC),
+        ),
+    ]
 
 
 def test_parse_otlp_metrics_json_enforces_max_samples_and_shape():

@@ -1,4 +1,4 @@
-"""Unit tests for DB credentials, allowlists + SSRF guard, and IngestionSample."""
+"""Unit tests for DB credentials, allowlists + SSRF guard, and Sample."""
 
 from datetime import UTC, datetime
 
@@ -15,7 +15,7 @@ from off_key_domain.services.catalogue.broker_access import (
     resolve_broker,
 )
 from off_key_domain.services.catalogue.source_credentials import SourceCredentialWrite
-from off_key_domain.services.collection.adapter import IngestionSample
+from off_key_domain.services.collection.samples import Sample
 from pydantic import SecretStr, ValidationError
 
 
@@ -150,32 +150,13 @@ def test_source_credential_write_masks_secrets_and_validates_protocol_kinds():
         )
 
 
-def test_ingestion_sample_row_conversion():
+def test_sample_splits_values_into_typed_telemetry_columns():
     ts = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
-    num = IngestionSample(reading_id="r1", timestamp=ts, value=42)
-    assert num.telemetry_row() == {
-        "reading_id": "r1",
-        "timestamp": ts,
-        "received_at": ts,
-        "value": 42.0,
-        "value_bool": None,
-        "value_text": None,
-    }
-    assert num.state_row() == {
-        "reading_id": "r1",
-        "value": 42,
-        "received_at": ts,
-        "event_time": ts,
-        "is_snapshot": False,
-    }
 
-    flag = IngestionSample(reading_id="r2", timestamp=ts, value=True)
-    assert flag.telemetry_row() == {
-        "reading_id": "r2",
-        "timestamp": ts,
-        "received_at": ts,
-        "value": None,
-        "value_bool": True,
-        "value_text": None,
-    }
-    assert flag.state_row()["value"] is True
+    def columns(value):
+        return Sample("r1", value, ts, ts).telemetry_columns()
+
+    assert columns(42.0) == (42.0, None, None)
+    assert columns(True) == (None, True, None)
+    assert columns(False) == (None, False, None)
+    assert columns("open") == (None, None, "open")

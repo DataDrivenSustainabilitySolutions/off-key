@@ -29,6 +29,7 @@ from off_key_domain.services.collection.ingest_tokens import (
 )
 from off_key_domain.services.collection.otlp import parse_otlp_metrics_json
 from off_key_domain.services.collection.push_ingest import PushIngestService
+from off_key_domain.services.collection.push_samples import PushSample
 from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -195,9 +196,9 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
             t1 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
             t2 = t1 + timedelta(seconds=10)
             batch = [
-                {"metric": "edge/temp_c", "value": 25.5, "timestamp": t1.isoformat()},
-                {"metric": "edge/temp_c", "value": 26.0, "timestamp": t2.isoformat()},
-                {"metric": "edge/paused", "value": 1.0, "timestamp": t2.isoformat()},
+                PushSample(None, "edge/temp_c", 25.5, True, t1.isoformat()),
+                PushSample(None, "edge/temp_c", 26.0, True, t2.isoformat()),
+                PushSample(None, "edge/paused", 1.0, True, t2.isoformat()),
             ]
             res1 = await push_svc.ingest_batch(
                 token_row, batch, idempotency_key="idem-001"
@@ -216,7 +217,7 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
 
             # Same Idempotency-Key with different payload -> 409 Conflict
             conflict_batch = [
-                {"metric": "edge/temp_c", "value": 99.0, "timestamp": t2.isoformat()}
+                PushSample(None, "edge/temp_c", 99.0, True, t2.isoformat())
             ]
             with pytest.raises(ConflictError, match="different payload"):
                 await push_svc.ingest_batch(
@@ -229,7 +230,7 @@ async def test_wave_b1_push_ingest_commit_idempotency_dedup_and_otlp(
             # and older timestamp does not regress collection_state
             res_dup = await push_svc.ingest_batch(
                 token_row,
-                [{"reading_id": "r-temp", "value": 10.0, "timestamp": t1.isoformat()}],
+                [PushSample("r-temp", None, 10.0, True, t1.isoformat())],
             )
             assert res_dup.accepted == 0
             assert res_dup.deduplicated == 1

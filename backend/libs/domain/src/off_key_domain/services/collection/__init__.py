@@ -10,16 +10,15 @@ from .collector import (
 )
 from .diagnostics import CollectionDiagnostics
 from .models import (
-    CollectionStateUpdate,
     CollectionWriteItem,
     HealthStatus,
     SourceStampToken,
-    TelemetryRecord,
     WriteBatch,
     WriterHealthStatus,
     WriterPerformanceMetrics,
     WriteStatus,
 )
+from .samples import ReadingValue, Sample
 from .writer import PermanentRecordError, TelemetryWriter
 
 __all__ = [
@@ -29,14 +28,14 @@ __all__ = [
     "RETRY_HINT",
     "CollectionBuffer",
     "CollectionDiagnostics",
-    "CollectionStateUpdate",
     "CollectionWriteItem",
     "HealthStatus",
     "Observation",
     "PermanentRecordError",
+    "ReadingValue",
+    "Sample",
     "SourceStampToken",
     "SystemCollector",
-    "TelemetryRecord",
     "TelemetryWriter",
     "WriteBatch",
     "WriteStatus",

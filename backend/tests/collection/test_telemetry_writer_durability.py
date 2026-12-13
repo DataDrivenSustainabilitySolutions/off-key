@@ -8,11 +8,10 @@ import pytest
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.worker_ownership import WorkerOwnershipLost
 from off_key_domain.services.collection.models import (
-    CollectionStateUpdate,
     CollectionWriteItem,
     SourceStampToken,
-    TelemetryRecord,
 )
+from off_key_domain.services.collection.samples import Sample
 from off_key_domain.services.collection.writer import TelemetryWriter
 from sqlalchemy.exc import DBAPIError, OperationalError
 
@@ -26,19 +25,12 @@ def _item(
     token: SourceStampToken | None = None,
 ) -> CollectionWriteItem:
     return CollectionWriteItem(
-        telemetry=TelemetryRecord(
+        sample=Sample(
             reading_id=reading_id,
-            timestamp=ts,
-            value=value,
-            created=ts,
-        )
-        if numeric
-        else None,
-        state=CollectionStateUpdate(
-            reading_id=reading_id,
-            value=value if numeric else True,
+            value=value if numeric and value is not None else True,
+            event_time=ts,
             received_at=ts,
-            is_snapshot=not numeric,
+            snapshot=not numeric,
         ),
         stamp_token=token,
     )

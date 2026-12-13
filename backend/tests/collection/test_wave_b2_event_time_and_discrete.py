@@ -15,6 +15,7 @@ from off_key_domain.services.collection.collector import SystemCollector
 from off_key_domain.services.collection.push_ingest import (
     PushIngestService,
 )
+from off_key_domain.services.collection.push_samples import parse_push_item
 from off_key_domain.services.collection.sink import TelemetryCommitResult
 
 
@@ -182,41 +183,21 @@ def test_observation_to_write_item_persists_discrete_columns_and_distinct_times(
     event_at = datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC)
     received_at = datetime(2026, 12, 10, 10, 0, 12, tzinfo=UTC)
 
-    num_item = Observation(
-        streams["r-num"], 42.5, received_at, False, event_time=event_at
-    ).to_write_item()
-    assert num_item.telemetry is not None
-    assert num_item.telemetry.timestamp == event_at
-    assert num_item.telemetry.received_at == received_at
-    assert num_item.telemetry.value == 42.5
-    assert num_item.telemetry.value_bool is None
-    assert num_item.telemetry.value_text is None
-    assert num_item.state.event_time == event_at
-    assert num_item.state.received_at == received_at
+    def sample(reading_id, value):
+        return (
+            Observation(
+                streams[reading_id], value, received_at, False, event_time=event_at
+            )
+            .to_write_item()
+            .sample
+        )
 
-    bool_item = Observation(
-        streams["r-bool"], True, received_at, False, event_time=event_at
-    ).to_write_item()
-    assert bool_item.telemetry is not None
-    assert bool_item.telemetry.value is None
-    assert bool_item.telemetry.value_bool is True
-    assert bool_item.telemetry.value_text is None
-    assert bool_item.telemetry.timestamp == event_at
-    assert bool_item.telemetry.received_at == received_at
-
-    text_item = Observation(
-        streams["r-text"], "charging", received_at, False, event_time=event_at
-    ).to_write_item()
-    assert text_item.telemetry is not None
-    assert text_item.telemetry.value is None
-    assert text_item.telemetry.value_bool is None
-    assert text_item.telemetry.value_text == "charging"
-
-    ident_item = Observation(
-        streams["r-ident"], "lot-42", received_at, False, event_time=event_at
-    ).to_write_item()
-    assert ident_item.telemetry is not None
-    assert ident_item.telemetry.value_text == "lot-42"
+    num = sample("r-num", 42.5)
+    assert (num.event_time, num.received_at) == (event_at, received_at)
+    assert num.telemetry_columns() == (42.5, None, None)
+    assert sample("r-bool", True).telemetry_columns() == (None, True, None)
+    assert sample("r-text", "charging").telemetry_columns() == (None, None, "charging")
+    assert sample("r-ident", "lot-42").telemetry_columns() == (None, None, "lot-42")
 
 
 def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
@@ -273,22 +254,19 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
     # MQTT with valid timestamp_pointer: parses event_time without deduplicating
     collector._receive(gen, "mqtt-1", "site/power", payload, False, mqtt_attempt)
     collector._receive(gen, "mqtt-1", "site/power", payload, False, mqtt_attempt)
-    batch = [obs.to_write_item() for obs in collector.buffer.take(limit=10)]
+    batch = [obs.to_write_item().sample for obs in collector.buffer.take(limit=10)]
     assert len(batch) == 2
-    assert batch[0].telemetry is not None
-    assert batch[0].telemetry.timestamp == event_time
-    assert batch[0].telemetry.received_at > event_time
-    assert batch[1].telemetry is not None
-    assert batch[1].telemetry.timestamp == event_time
-    assert batch[1].telemetry.received_at > batch[0].telemetry.received_at
+    assert batch[0].event_time == event_time
+    assert batch[0].received_at > event_time
+    assert batch[1].event_time == event_time
+    assert batch[1].received_at > batch[0].received_at
 
     # MQTT with unparseable timestamp_pointer falls back to received_at + counter
     bad_payload = b'{"kw": 14.0, "ts": "garbage"}'
     collector._receive(gen, "mqtt-1", "site/power", bad_payload, False, mqtt_attempt)
-    bad_batch = [obs.to_write_item() for obs in collector.buffer.take(limit=10)]
+    bad_batch = [obs.to_write_item().sample for obs in collector.buffer.take(limit=10)]
     assert len(bad_batch) == 1
-    assert bad_batch[0].telemetry is not None
-    assert bad_batch[0].telemetry.timestamp == bad_batch[0].telemetry.received_at
+    assert bad_batch[0].event_time == bad_batch[0].received_at
     assert collector.buffer.counters["invalid_event_timestamp"] == 1
 
     # HTTP with timestamp_pointer parses event_time AND deduplicates after commit
@@ -297,9 +275,8 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
         obs.to_write_item() for obs in collector.buffer.take(now=1e12, limit=10)
     ]
     assert len(http_batch) == 1
-    assert http_batch[0].telemetry is not None
-    assert http_batch[0].telemetry.timestamp == event_time
-    assert http_batch[0].telemetry.received_at > event_time
+    assert http_batch[0].sample.event_time == event_time
+    assert http_batch[0].sample.received_at > event_time
     assert http_batch[0].stamp_token is not None
     collector._on_committed(http_batch)
 
@@ -346,16 +323,12 @@ async def test_push_ingest_writes_discrete_values_and_distinct_received_at(monke
     class _FakeRuntime:
         catalog = definition
 
-    committed_telemetry = []
-    committed_state = []
+    committed = []
 
-    async def fake_write(session, telemetry_rows, state_rows):
-        committed_telemetry.extend(telemetry_rows)
-        committed_state.extend(state_rows)
+    async def fake_write(session, samples):
+        committed.extend(samples)
         return TelemetryCommitResult(
-            inserted=len(telemetry_rows),
-            deduplicated=0,
-            state_rows=len(state_rows),
+            inserted=len(samples), deduplicated=0, state_rows=len(samples)
         )
 
     monkeypatch.setattr(
@@ -389,31 +362,24 @@ async def test_push_ingest_writes_discrete_values_and_distinct_received_at(monke
     response = await service.ingest_batch(
         token,
         [
-            {"metric": "power", "value": 18.5, "timestamp": event_time.isoformat()},
-            {"metric": "door_open", "value": True, "timestamp": event_time.isoformat()},
-            {"metric": "mode", "value": "running", "timestamp": event_time.isoformat()},
+            parse_push_item({"metric": metric, "value": value, "timestamp": stamp})
+            for metric, value, stamp in (
+                ("power", 18.5, event_time.isoformat()),
+                ("door_open", True, event_time.isoformat()),
+                ("mode", "running", event_time.isoformat()),
+            )
         ],
     )
     assert response.accepted == 3
     assert response.rejected == 0
 
-    by_id = {row["reading_id"]: row for row in committed_telemetry}
+    by_id = {sample.reading_id: sample for sample in committed}
     rids = {s.definition.id: s.reading_id for s in definition.streams()}
-    power_rid = rids["r-power"]
-    door_rid = rids["r-door"]
-    mode_rid = rids["r-mode"]
-
-    assert by_id[power_rid]["value"] == 18.5
-    assert by_id[power_rid]["timestamp"] == event_time
-    assert by_id[power_rid]["received_at"] > event_time
-
-    assert by_id[door_rid]["value"] is None
-    assert by_id[door_rid]["value_bool"] is True
-    assert by_id[door_rid]["timestamp"] == event_time
-
-    assert by_id[mode_rid]["value"] is None
-    assert by_id[mode_rid]["value_text"] == "running"
-
-    states_by_id = {row["reading_id"]: row for row in committed_state}
-    assert states_by_id[mode_rid]["event_time"] == event_time
-    assert states_by_id[mode_rid]["received_at"] > event_time
+    power = by_id[rids["r-power"]]
+    assert power.telemetry_columns() == (18.5, None, None)
+    assert power.event_time == event_time
+    assert power.received_at > event_time
+    door = by_id[rids["r-door"]]
+    assert door.telemetry_columns() == (None, True, None)
+    assert door.event_time == event_time
+    assert by_id[rids["r-mode"]].telemetry_columns() == (None, None, "running")

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_session_local
 from off_key_core.db.collection import lock_collection_configuration
+from off_key_core.db.maintenance import is_deployment_in_progress
 from off_key_core.db.models import MonitoringService, PipelineRun, PipelineRunEvent
 from off_key_core.db.pipeline_locks import complete_stopped_runs, lock_execution_records
 from off_key_core.db.run_events import RUN_EVENT_LIMIT, run_event
@@ -119,6 +120,9 @@ class RadarStatusReconciliationService:
     async def _reconcile(self) -> None:
         async with get_async_session_local()() as session:
             await lock_collection_configuration(session)
+            if await is_deployment_in_progress(session):
+                await session.commit()
+                return
             failed_ids = select(PipelineRun.service_id).where(
                 PipelineRun.status == "failed"
             )

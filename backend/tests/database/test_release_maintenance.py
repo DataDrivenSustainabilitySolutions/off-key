@@ -545,3 +545,91 @@ async def test_abort_reopens_writes_and_stops_monitors_it_did_not_restart(
             assert (await deployment.abort(session, revision))["aborted"] is False
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
+    disposable_database, monkeypatch
+):
+    from off_key_domain.services.orchestration import (
+        reconciliation as reconciliation_module,
+    )
+    from off_key_domain.services.orchestration.reconciliation import (
+        RadarStatusReconciliationService,
+    )
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(reconciliation_module, "get_async_session_local", lambda: sessions)
+    revision = "d" * 40
+    try:
+        async with sessions() as session:
+            launch = form_launch(
+                container_name="paused-for-release",
+                mqtt_topics=["telemetry/charger-1/sine"],
+                monitoring={
+                    "strategy": "static_baseline",
+                    "model_type": "pyod_iforest",
+                },
+            )
+            session.add(
+                MonitoringService(
+                    id="paused-monitor",
+                    container_id=None,
+                    container_name=launch.container_name,
+                    mqtt_topic=launch.mqtt_topics,
+                    desired_state="running",
+                    stop_requested_at=None,
+                    config_fingerprint="target-release-fingerprint",
+                    launch_config=launch.model_dump(mode="json"),
+                    operational_stage="starting",
+                )
+            )
+            session.add(
+                DeploymentMaintenance(
+                    id=1,
+                    revision=revision,
+                    phase="stopped",
+                    monitors=[
+                        {
+                            "service_id": "paused-monitor",
+                            "workload_id": "old-worker",
+                            "stopped": True,
+                            "restarted": False,
+                            "config": launch.model_dump(mode="json"),
+                        }
+                    ],
+                    updated_at=datetime.now(UTC),
+                )
+            )
+            await session.commit()
+
+        workloads = SimpleNamespace(
+            ensure=AsyncMock(side_effect=AssertionError("must not start during release")),
+            remove=AsyncMock(side_effect=AssertionError("must not remove during release")),
+            remove_intent=AsyncMock(
+                side_effect=AssertionError("must not remove intent during release")
+            ),
+            list_managed=AsyncMock(
+                side_effect=AssertionError("must not inspect during release")
+            ),
+            statuses_and_labels=AsyncMock(
+                side_effect=AssertionError("must not poll during release")
+            ),
+        )
+        reconciler = RadarStatusReconciliationService(workloads=workloads)
+        await reconciler._reconcile()
+
+        async with sessions() as session:
+            paused = await session.get(MonitoringService, "paused-monitor")
+            assert paused is not None
+            assert paused.container_id is None
+            assert paused.desired_state == "running"
+            assert paused.operational_stage == "starting"
+    finally:
+        await engine.dispose()

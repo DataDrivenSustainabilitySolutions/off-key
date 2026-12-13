@@ -367,15 +367,26 @@ export function validateSystemDocument(value: unknown): SystemDocument {
       .filter((entry) => entry.protocol === "http")
       .map((entry) => entry.id),
   );
+  const pushed = new Set(
+    document.brokers
+      .filter((entry) => entry.protocol === "push")
+      .map((entry) => entry.id),
+  );
   for (const entry of document.readings) {
     if (!connectionIds.has(entry.broker_id))
       fail(`reading ${entry.id}`, "broker does not exist");
     if (entry.device_id && !devices.has(entry.device_id))
       fail(`stream ${entry.id}`, "device does not exist");
-    if (!polled.has(entry.broker_id)) {
-      if (entry.timestamp_pointer !== undefined)
-        fail(`reading ${entry.id}`, "only an HTTP reading has a source timestamp");
-    } else if (!entry.topic.startsWith("/") || hasControl(entry.topic, true))
+    if (pushed.has(entry.broker_id) && entry.timestamp_pointer !== undefined) {
+      fail(
+        `reading ${entry.id}`,
+        "a push reading carries sample timestamps directly instead of a timestamp_pointer",
+      );
+    }
+    if (
+      polled.has(entry.broker_id) &&
+      (!entry.topic.startsWith("/") || hasControl(entry.topic, true))
+    )
       fail(
         `reading ${entry.id}`,
         "use a request path that starts with / and has no spaces",

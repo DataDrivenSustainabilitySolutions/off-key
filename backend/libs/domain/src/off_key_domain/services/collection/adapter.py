@@ -14,24 +14,51 @@ class IngestionSample:
     reading_id: str
     timestamp: datetime
     value: Any
+    received_at: datetime | None = None
     is_snapshot: bool = False
 
     def telemetry_row(self) -> dict[str, object] | None:
-        """Numeric telemetry row for hypertable storage, or None for non-numeric."""
-        if isinstance(self.value, bool) or not isinstance(self.value, (int, float)):
+        """Typed telemetry row for hypertable storage (number, boolean, or text)."""
+        if self.is_snapshot:
             return None
-        return {
-            "reading_id": self.reading_id,
-            "timestamp": self.timestamp,
-            "value": float(self.value),
-        }
+        receipt = self.received_at or self.timestamp
+        if isinstance(self.value, bool):
+            return {
+                "reading_id": self.reading_id,
+                "timestamp": self.timestamp,
+                "received_at": receipt,
+                "value": None,
+                "value_bool": self.value,
+                "value_text": None,
+            }
+        if isinstance(self.value, int | float):
+            return {
+                "reading_id": self.reading_id,
+                "timestamp": self.timestamp,
+                "received_at": receipt,
+                "value": float(self.value),
+                "value_bool": None,
+                "value_text": None,
+            }
+        if isinstance(self.value, str):
+            return {
+                "reading_id": self.reading_id,
+                "timestamp": self.timestamp,
+                "received_at": receipt,
+                "value": None,
+                "value_bool": None,
+                "value_text": self.value,
+            }
+        return None
 
     def state_row(self) -> dict[str, object]:
         """Latest-value row for collection_state upsert."""
+        receipt = self.received_at or self.timestamp
         return {
             "reading_id": self.reading_id,
             "value": self.value,
-            "received_at": self.timestamp,
+            "received_at": receipt,
+            "event_time": self.timestamp,
             "is_snapshot": self.is_snapshot,
         }
 

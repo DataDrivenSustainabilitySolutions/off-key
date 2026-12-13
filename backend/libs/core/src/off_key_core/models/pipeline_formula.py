@@ -52,8 +52,11 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
 }
 COMPARISONS = ("<=", ">=", "==", "!=", "<", ">")
 KEYWORDS = frozenset({"and", "or", "not"})
+BOOLEAN_LITERALS = frozenset({"true", "false"})
+_RESERVED = KEYWORDS | BOOLEAN_LITERALS
 _NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*", re.ASCII)
+_MAX_STRING_LITERAL = 512
 _ARITY = {
     "mod": "2 values: the value and what it is divided by",
     "atan2": "2 values: y and x",
@@ -96,7 +99,7 @@ class FormulaError(ValueError):
 def written(name: str) -> str | None:
     """A feature name as a formula writes it: bare when it can be, otherwise
     between backticks. None for a name no formula can write."""
-    if _NAME.fullmatch(name) and name not in KEYWORDS:
+    if _NAME.fullmatch(name) and name not in _RESERVED:
         return name
     return None if "`" in name else f"`{name}`"
 
@@ -114,11 +117,11 @@ class Term:
     """A node of a parsed expression and the characters it covers."""
 
     kind: str
-    """number, name, negate, not, arithmetic, compare, logic or call."""
+    """number, string, boolean, name, negate, not, arithmetic, compare, logic, call."""
     start: int
     end: int
     value: Any = None
-    """The number, feature name, operator or function."""
+    """The number, string, boolean, feature name, operator or function."""
     args: tuple[Term, ...] = ()
 
 
@@ -144,6 +147,37 @@ def _tokens(text: str) -> list[_Token]:
     return tokens
 
 
+def _string_token(text: str, index: int) -> _Token:
+    quote = text[index]
+    chars: list[str] = []
+    pos = index + 1
+    while pos < len(text):
+        ch = text[pos]
+        if ch == "\\":
+            if pos + 1 >= len(text):
+                raise FormulaError(f"Close the string that starts with {quote}", index)
+            nxt = text[pos + 1]
+            if nxt in {quote, "\\"}:
+                chars.append(nxt)
+            else:
+                chars.append("\\")
+                chars.append(nxt)
+            pos += 2
+            continue
+        if ch == quote:
+            value = "".join(chars)
+            if len(value) > _MAX_STRING_LITERAL:
+                raise FormulaError(
+                    f"Keep string literals to {_MAX_STRING_LITERAL} characters", index
+                )
+            return _Token("string", text[index : pos + 1], index, value)
+        if ord(ch) < 32 or ord(ch) == 127:
+            raise FormulaError("String literals cannot contain control characters", pos)
+        chars.append(ch)
+        pos += 1
+    raise FormulaError(f"Close the string that starts with {quote}", index)
+
+
 def _token(text: str, index: int) -> _Token:
     if number := _NUMBER.match(text, index):
         value = float(number.group())
@@ -152,7 +186,13 @@ def _token(text: str, index: int) -> _Token:
         return _Token("number", number.group(), index, value)
     if name := _NAME.match(text, index):
         word = name.group()
-        return _Token("keyword" if word in KEYWORDS else "name", word, index, word)
+        if word in KEYWORDS:
+            return _Token("keyword", word, index, word)
+        if word in BOOLEAN_LITERALS:
+            return _Token("boolean", word, index, word == "true")
+        return _Token("name", word, index, word)
+    if text[index] in {'"', "'"}:
+        return _string_token(text, index)
     if text[index] == "`":
         end = text.find("`", index + 1)
         if end < 0:
@@ -280,6 +320,11 @@ class _Parser:
             return Term(
                 "number", token.start, token.start + len(token.text), token.value
             )
+        if token.kind in {"string", "boolean"}:
+            self.index += 1
+            return Term(
+                token.kind, token.start, token.start + len(token.text), token.value
+            )
         if token.kind == "name":
             self.index += 1
             following = self.token
@@ -328,33 +373,69 @@ class _Parser:
         return Term("call", name.start, end, function, tuple(args))
 
 
-def _check_kind(term: Term) -> str:
-    """number or condition; operands of the wrong kind are errors."""
+def _value_kind(value_type: str) -> str:
+    if value_type == "boolean":
+        return "boolean"
+    if value_type in {"text", "identifier", "string"}:
+        return "string"
+    return "number"
+
+
+def _check_compare(term: Term, types: Mapping[str, str] | None) -> str:
+    if term.value not in {"==", "!="}:
+        for operand in term.args:
+            _expect(operand, "number", types)
+        return "condition"
+    left_kind = _check_kind(term.args[0], types)
+    right_kind = _check_kind(term.args[1], types)
+    for kind, operand in ((left_kind, term.args[0]), (right_kind, term.args[1])):
+        if kind == "condition":
+            raise FormulaError("Use a value here, not a condition", operand.start)
+    if left_kind != right_kind and "unknown_name" not in {left_kind, right_kind}:
+        raise FormulaError(
+            f"Cannot compare a {left_kind} with a {right_kind}", term.start
+        )
+    return "condition"
+
+
+def _check_kind(term: Term, types: Mapping[str, str] | None = None) -> str:
+    """number, string, boolean, unknown_name, or condition."""
+    if term.kind in {"number", "string", "boolean"}:
+        return term.kind
+    if term.kind == "name":
+        if types is not None and term.value in types:
+            return _value_kind(types[term.value])
+        return "unknown_name"
     if term.kind == "call" and term.value == "if":
-        _expect(term.args[0], "condition")
+        _expect(term.args[0], "condition", types)
         for operand in term.args[1:]:
-            _expect(operand, "number")
+            _expect(operand, "number", types)
         return "number"
-    match term.kind:
-        case "compare":
-            for operand in term.args:
-                _expect(operand, "number")
-            return "condition"
-        case "logic" | "not":
-            for operand in term.args:
-                _expect(operand, "condition")
-            return "condition"
-        case _:
-            for operand in term.args:
-                _expect(operand, "number")
-            return "number"
+    if term.kind == "compare":
+        return _check_compare(term, types)
+    if term.kind in {"logic", "not"}:
+        for operand in term.args:
+            _expect(operand, "condition", types)
+        return "condition"
+    for operand in term.args:
+        _expect(operand, "number", types)
+    return "number"
 
 
-def _expect(term: Term, kind: str) -> None:
-    if _check_kind(term) == kind:
-        return
+def _expect(term: Term, kind: str, types: Mapping[str, str] | None = None) -> None:
+    actual = _check_kind(term, types)
     if kind == "number":
-        raise FormulaError("Use a number here, not a condition", term.start)
+        if actual in {"number", "unknown_name"}:
+            return
+        if actual == "condition":
+            raise FormulaError("Use a number here, not a condition", term.start)
+        raise FormulaError(f"Use a numeric value here, not a {actual}", term.start)
+    if actual in {"condition", "boolean"}:
+        return
+    if actual == "string":
+        raise FormulaError(
+            'Compare text values with == or !=, such as mode == "running"', term.start
+        )
     raise FormulaError("Use a condition here, such as x > 0", term.start)
 
 
@@ -402,6 +483,24 @@ class Expression:
                     written(hint) if hint else None,
                 )
 
+    def check_types(self, types: Mapping[str, str]) -> None:
+        """Validate operand types once incoming feature value_types are known."""
+        kind = _check_kind(self.root, types)
+        if self.condition and kind not in {"condition", "boolean"}:
+            if kind == "string":
+                raise FormulaError(
+                    'Compare text values with == or !=, such as mode == "running"'
+                )
+            raise FormulaError("Write a condition, such as dc_current > 1")
+        if not self.condition and kind != "number":
+            if kind in {"condition", "boolean"}:
+                raise FormulaError(
+                    "A formula computes a number. For 1 or 0, write "
+                    "if(condition, 1, 0); to hold observations back by a "
+                    "condition, use a Gate step"
+                )
+            raise FormulaError("A formula computes a number, not text")
+
     def describe(self, term: Term, labels: Mapping[str, str]) -> str:
         """A feature by its label, anything else as written."""
         if term.kind == "name" and self.text[term.start] != "(":
@@ -419,7 +518,9 @@ def _tree_depth(root: Term) -> int:
     return deepest
 
 
-def parse(text: str, *, condition: bool = False) -> Expression:
+def parse(
+    text: str, *, condition: bool = False, types: Mapping[str, str] | None = None
+) -> Expression:
     """Read a formula, or with condition=True a gate condition."""
     if len(text) > MAX_EXPRESSION_LENGTH:
         raise FormulaError(f"Keep expressions to {MAX_EXPRESSION_LENGTH} characters")
@@ -429,14 +530,20 @@ def parse(text: str, *, condition: bool = False) -> Expression:
             f"Keep the expression to {MAX_TREE_DEPTH} nested operations; "
             "an Aggregate step sums or averages many features"
         )
-    kind = _check_kind(root)
-    if kind == "condition" and not condition:
+    kind = _check_kind(root, types)
+    if kind in {"condition", "boolean"} and not condition:
         raise FormulaError(
             "A formula computes a number. For 1 or 0, write if(condition, 1, 0); "
             "to hold observations back by a condition, use a Gate step"
         )
-    if kind == "number" and condition:
+    if kind == "string" and not condition:
+        raise FormulaError("A formula computes a number, not text")
+    if kind in {"number", "unknown_name"} and condition:
         raise FormulaError("Write a condition, such as dc_current > 1")
+    if kind == "string" and condition:
+        raise FormulaError(
+            'Compare text values with == or !=, such as mode == "running"'
+        )
     references: dict[str, Term] = {}
     _names(root, references)
     return Expression(text, root, condition, references)
@@ -445,8 +552,18 @@ def parse(text: str, *, condition: bool = False) -> Expression:
 # Evaluation ---------------------------------------------------------------
 
 
-Row = Mapping[str, float]
+Row = Mapping[str, Any]
 Evaluate = Callable[[Row], Any]
+
+
+def _strict_eq(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    return bool(left == right)
+
+
+def _strict_ne(left: Any, right: Any) -> bool:
+    return not _strict_eq(left, right)
 
 
 def _divide(dividend: float, divisor: float) -> float:
@@ -547,13 +664,13 @@ _ARITHMETIC: dict[str, Callable[[float, float], float]] = {
     "/": _divide,
     "^": _power,
 }
-_COMPARE: dict[str, Callable[[float, float], bool]] = {
+_COMPARE: dict[str, Callable[[Any, Any], bool]] = {
     "<": operator.lt,
     "<=": operator.le,
     ">": operator.gt,
     ">=": operator.ge,
-    "==": operator.eq,
-    "!=": operator.ne,
+    "==": _strict_eq,
+    "!=": _strict_ne,
 }
 _UNARY: dict[str, Callable[[float], float]] = {
     "abs": abs,
@@ -585,7 +702,7 @@ _OVER: dict[str, Callable[[list[float]], float]] = {
 def _compile(term: Term) -> Evaluate:
     args = [_compile(operand) for operand in term.args]
     match term.kind:
-        case "number":
+        case "number" | "string" | "boolean":
             constant = term.value
             return lambda _row: constant
         case "name":
@@ -601,8 +718,8 @@ def _compile(term: Term) -> Evaluate:
             left, right = args
             # Short-circuit, so a guard such as x > 0 and log(x) > 1 holds.
             if term.value == "and":
-                return lambda row: left(row) and right(row)
-            return lambda row: left(row) or right(row)
+                return lambda row: bool(left(row)) and bool(right(row))
+            return lambda row: bool(left(row)) or bool(right(row))
         case "compare" | "arithmetic":
             left, right = args
             apply = (_COMPARE if term.kind == "compare" else _ARITHMETIC)[term.value]
@@ -938,28 +1055,40 @@ class _Ranges:
             value[1] for value, _ in outcomes
         )
 
+    def _logic_condition(self, term: Term) -> bool | None:
+        left = self.condition(term.args[0])
+        required = term.value == "and"
+        if left is not None and left != required:
+            return left
+        branch = self.branch(term.args[0], required)
+        if branch is None:
+            return not required
+        right = branch.condition(term.args[1])
+        self.include(branch, conditional=left is None)
+        if term.value == "and":
+            if left is False or right is False:
+                return False
+            return True if left and right else None
+        if left or right:
+            return True
+        return False if left is False and right is False else None
+
     def condition(self, term: Term) -> bool | None:
-        match term.kind:
-            case "not":
-                inner = self.condition(term.args[0])
-                return None if inner is None else not inner
-            case "logic":
-                left = self.condition(term.args[0])
-                required = term.value == "and"
-                if left is not None and left != required:
-                    return left
-                branch = self.branch(term.args[0], required)
-                if branch is None:
-                    return not required
-                right = branch.condition(term.args[1])
-                self.include(branch, conditional=left is None)
-                if term.value == "and":
-                    if left is False or right is False:
-                        return False
-                    return True if left and right else None
-                if left or right:
-                    return True
-                return False if left is False and right is False else None
+        if term.kind == "boolean":
+            return bool(term.value)
+        if term.kind == "name":
+            return None
+        if term.kind == "not":
+            inner = self.condition(term.args[0])
+            return None if inner is None else not inner
+        if term.kind == "logic":
+            return self._logic_condition(term)
+        left_term, right_term = term.args
+        discrete = {"string", "boolean"}
+        if left_term.kind in discrete or right_term.kind in discrete:
+            if left_term.kind == right_term.kind:
+                return _COMPARE[term.value](left_term.value, right_term.value)
+            return None
         left, right = (self.number(operand) for operand in term.args)
         return _compare(term.value, left, right)
 

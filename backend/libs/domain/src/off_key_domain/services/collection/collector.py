@@ -39,6 +39,7 @@ from off_key_core.schemas.system_collection import (
 )
 from off_key_core.utils.arrival_cadence import ArrivalCadence
 from off_key_core.utils.payload_decode import MAX_PAYLOAD_BYTES, resolve_pointer
+from off_key_core.utils.timestamps import parse_event_timestamp
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -484,6 +485,7 @@ class SystemCollector:
         received_at_seconds: float,
         retained: bool,
         stamps: dict[str, str | int | float | None],
+        event_times: dict[str, datetime],
     ) -> None:
         reading_id = stream.definition.id
         token: SourceStampToken | None = None
@@ -500,6 +502,7 @@ class SystemCollector:
             received_at,
             retained=retained,
             stamp_token=token,
+            event_time=event_times.get(reading_id, received_at),
         )
         if not accepted:
             self.dropped += 1
@@ -547,7 +550,11 @@ class SystemCollector:
             received_at_seconds = received_at_us / 1_000_000
             received_at = datetime.fromtimestamp(received_at_seconds, UTC)
 
-            unchanged, stamps = self._source_stamps(decoded, streams)
+            source = self.sources.get(connection_id)
+            is_http = source is not None and source[0].protocol == "http"
+            unchanged, stamps, event_times = self._source_stamps(
+                decoded, streams, deduplicate=is_http
+            )
             if len(unchanged) == len(streams):
                 return
 
@@ -560,25 +567,31 @@ class SystemCollector:
                         received_at_seconds,
                         retained,
                         stamps,
+                        event_times,
                     )
 
     def _source_stamps(
-        self, decoded: str, streams: list[Any]
-    ) -> tuple[frozenset[str], dict[str, str | int | float | None]]:
-        """Readings whose source stamp matches the last committed or waiting reply."""
+        self, decoded: str, streams: list[Any], *, deduplicate: bool = True
+    ) -> tuple[
+        frozenset[str],
+        dict[str, str | int | float | None],
+        dict[str, datetime],
+    ]:
+        """Resolve timestamp_pointer into event_time and HTTP dedup tokens."""
         stamped = [
             stream
             for stream in streams
             if stream.definition.timestamp_pointer is not None
         ]
         if not stamped:
-            return frozenset(), {}
+            return frozenset(), {}, {}
         try:
             document = json.loads(decoded)
         except (ValueError, RecursionError):
-            return frozenset(), {}
+            return frozenset(), {}, {}
         unchanged: set[str] = set()
         stamps: dict[str, str | int | float | None] = {}
+        event_times: dict[str, datetime] = {}
         for stream in stamped:
             identity = stream.definition.id
             try:
@@ -587,17 +600,23 @@ class SystemCollector:
                 stamp = None
             if isinstance(stamp, bool) or not isinstance(stamp, (str, int, float)):
                 stamp = None
-            waiting = self._waiting_stamps.get(identity)
-            last = (
-                self._committed_stamps.get(identity)
-                if waiting is None
-                else waiting.stamp
-            )
-            if stamp is not None and stamp == last:
-                unchanged.add(identity)
-            else:
+            if deduplicate:
+                waiting = self._waiting_stamps.get(identity)
+                last = (
+                    self._committed_stamps.get(identity)
+                    if waiting is None
+                    else waiting.stamp
+                )
+                if stamp is not None and stamp == last:
+                    unchanged.add(identity)
+                    continue
                 stamps[identity] = stamp
-        return frozenset(unchanged), stamps
+            if stamp is not None:
+                try:
+                    event_times[identity] = parse_event_timestamp(stamp)
+                except (ValueError, OverflowError, OSError):
+                    self.buffer.counters["invalid_event_timestamp"] += 1
+        return frozenset(unchanged), stamps, event_times
 
     def _record_arrival(self, reading_id: str, received_at_seconds: float) -> None:
         cadence = self.cadences.get(reading_id)

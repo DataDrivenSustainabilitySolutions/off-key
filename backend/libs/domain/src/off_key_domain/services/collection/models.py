@@ -46,12 +46,18 @@ class TelemetryRecord:
     timestamp: datetime
     value: float | None
     created: datetime
+    received_at: datetime | None = None
+    value_bool: bool | None = None
+    value_text: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "reading_id": self.reading_id,
             "timestamp": self.timestamp,
             "value": self.value,
+            "value_bool": self.value_bool,
+            "value_text": self.value_text,
+            "received_at": self.received_at or self.timestamp,
             "created": self.created,
         }
 
@@ -62,12 +68,14 @@ class CollectionStateUpdate:
     value: Any
     received_at: datetime
     is_snapshot: bool
+    event_time: datetime | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "reading_id": self.reading_id,
             "value": self.value,
             "received_at": self.received_at,
+            "event_time": self.event_time or self.received_at,
             "is_snapshot": self.is_snapshot,
         }
 

@@ -1,5 +1,5 @@
 {
- "migration": "020_wave_b1_ingest_and_credentials.sql",
+ "migration": "021_wave_b2_event_time_and_discrete_streams.sql",
  "tables": {
   "agents": [
    "PrimaryKeyConstraint(id)",
@@ -34,6 +34,7 @@
   ],
   "collection_state": [
    "PrimaryKeyConstraint(reading_id)",
+   "event_time TIMESTAMP WITH TIME ZONE",
    "is_snapshot BOOLEAN NOT NULL",
    "reading_id TEXT NOT NULL",
    "received_at TIMESTAMP WITH TIME ZONE NOT NULL",
@@ -546,8 +547,11 @@
    "created TIMESTAMP WITH TIME ZONE DEFAULT now()",
    "log_seq BIGINT NOT NULL DEFAULT <next sequence value: telemetry_log_seq>",
    "reading_id TEXT NOT NULL",
+   "received_at TIMESTAMP WITH TIME ZONE",
    "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
-   "value FLOAT"
+   "value FLOAT",
+   "value_bool BOOLEAN",
+   "value_text TEXT"
   ],
   "users": [
    "PrimaryKeyConstraint(id)",

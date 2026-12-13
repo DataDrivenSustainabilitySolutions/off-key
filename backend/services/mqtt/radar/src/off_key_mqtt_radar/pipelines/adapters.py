@@ -99,7 +99,7 @@ def adaptive_graph(
             *(plan.parents(node.id) for node in learned)
         )
         nodes.extend(
-            GraphNode(key, Prepared(key, plan.names(key)))
+            GraphNode(key, Prepared(key, plan.numeric_names(key)))
             for key in stage.frontier
             if key in crossing
         )

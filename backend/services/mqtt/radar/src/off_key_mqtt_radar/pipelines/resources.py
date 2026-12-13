@@ -52,7 +52,7 @@ def _prepare_state(plan: ExecutionPlan) -> int:
             continue
         step = runnable(node.component, node.params)
         scope = step_scope(
-            node.component, node.params, plan.names(plan.parents(identifier)[0])
+            node.component, node.params, plan.numeric_names(plan.parents(identifier)[0])
         )
         total += 2 * len(scope.selected) * _lane_bytes(step)
     return total
@@ -152,23 +152,25 @@ def estimate_resources(plan: ExecutionPlan, memory_limit_mb: int) -> ResourceEst
         for identifier in (plan.reads(detector) if plan.fused else ())
     )
     alive = (
-        {source: len(plan.names(source))}
+        {source: len(plan.numeric_names(source))}
         if plan.stage is None
-        else {key: len(plan.names(key)) for key in plan.stage.frontier}
+        else {key: len(plan.numeric_names(key)) for key in plan.stage.frontier}
     )
     peak = sum(alive.values())
     initialization = 0
     projection_containers = 0
     prepare_state = _prepare_state(plan)
     for node in plan.learned_nodes:
-        alive[node.id] = len(plan.names(node.id))
+        alive[node.id] = len(plan.numeric_names(node.id))
         peak = max(peak, sum(alive.values()))
         step = STEPS.get(node.component)
         estimate = None if step is None else step.state
         if estimate is not None:
             # A scoped step holds state only for the features it uses.
             scope = step_scope(
-                node.component, node.params, plan.names(plan.parents(node.id)[0])
+                node.component,
+                node.params,
+                plan.numeric_names(plan.parents(node.id)[0]),
             )
             outputs = node.params.get("n_components", len(scope.selected))
             numeric, retained = estimate(node, len(scope.selected), outputs)

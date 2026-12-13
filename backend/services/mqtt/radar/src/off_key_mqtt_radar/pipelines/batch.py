@@ -55,7 +55,9 @@ class BatchFeatureGraph:
         }
         self.scopes = {
             node.id: step_scope(
-                node.component, node.params, plan.names(plan.parents(node.id)[0])
+                node.component,
+                node.params,
+                plan.numeric_names(plan.parents(node.id)[0]),
             )
             for node in self.nodes
             if is_scoped(node.component, node.params)
@@ -96,7 +98,7 @@ class BatchFeatureGraph:
             return {self.plan.source_id: matrix}
         available, start = {}, 0
         for key in stage.frontier:
-            width = len(self.plan.names(key))
+            width = len(self.plan.numeric_names(key))
             available[key] = matrix[:, start : start + width]
             start += width
         return available
@@ -126,7 +128,7 @@ class BatchFeatureGraph:
             parents = self.plan.parents(node.id)
             current = available[parents[0]]
             input_names = [
-                name for parent in parents for name in self.plan.names(parent)
+                name for parent in parents for name in self.plan.numeric_names(parent)
             ]
             result = self._execute_node(node, available, parents, input_names, fit)
             available[node.id] = result
@@ -135,7 +137,7 @@ class BatchFeatureGraph:
                 observer.record(
                     node.id,
                     dict(zip(input_names, inputs[0], strict=True)),
-                    dict(zip(self.plan.names(node.id), result[0], strict=True)),
+                    dict(zip(self.plan.numeric_names(node.id), result[0], strict=True)),
                     elapsed_ns=perf_counter_ns() - started,
                 )
             for parent in parents:
@@ -153,7 +155,7 @@ class BatchFeatureGraph:
                 else self._transform_node(node, current, names, fit)
             )
             result = np.asarray(result, dtype=float)
-            if result.shape != (len(current), len(self.plan.names(node.id))):
+            if result.shape != (len(current), len(self.plan.numeric_names(node.id))):
                 raise ValueError(f"Component {node.id} returned an incompatible matrix")
         except Exception as error:
             raise FatalExecutionError(str(error), node_id=node.id) from error

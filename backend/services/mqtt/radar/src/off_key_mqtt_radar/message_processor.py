@@ -70,12 +70,18 @@ class MessageProcessor:
             item.input_key: item.reading_id for item in self.inputs.values()
         }
         self.required_sensors = {item.input_key for item in self.inputs.values()}
+        self.discrete_sensors = {
+            item.input_key
+            for item in self.inputs.values()
+            if item.value_type != "number"
+        }
         # Activity ages inputs on the same clock that judges observations.
         self.activity = ActivityTracker(self.required_sensors, clock=monotonic)
         self.alignment = SensorStateCache(
             self.required_sensors,
             timing,
             held=held,
+            discrete_sensors=self.discrete_sensors,
             clock=clock,
             monotonic=monotonic,
         )
@@ -106,9 +112,11 @@ class MessageProcessor:
         try:
             if binding is None:
                 raise ValidationError(f"Reading {reading.reading_id} is not bound")
-            value = self._validated(binding.input_key, reading.value)
+            value = self._validated(
+                binding.input_key, reading.value, binding.value_type
+            )
             self.received_message_count += 1
-            sample_timestamp = reading.received_at.timestamp()
+            sample_timestamp = reading.effective_event_at.timestamp()
 
             aligned_features, alignment_context = self._align_features(
                 binding.entity_id,
@@ -174,24 +182,29 @@ class MessageProcessor:
         if self.coverage is not None:
             self.coverage.record_drop(reason)
 
-    def _validated(self, key: str, value: float | None) -> dict[str, float]:
-        """The reading as one finite feature, or ValidationError."""
+    def _validated(
+        self,
+        key: str,
+        value: float | bool | str | None,
+        value_type: str = "number",
+    ) -> dict[str, float | bool | str]:
+        """The reading as one typed feature, or ValidationError."""
         try:
-            sanitized = self.feature_validator.validate_and_sanitize({key: value})
+            sanitized = self.feature_validator.validate_typed(key, value, value_type)
         except ValueError as e:
             raise ValidationError(str(e)) from e
         if not sanitized:
-            raise ValidationError("The value is not a finite number")
+            raise ValidationError("The value is not valid for this reading type")
         return sanitized
 
     def _align_features(
         self,
         charger_id: str | None,
         sensor_type: str | None,
-        data: dict[str, float],
+        data: dict[str, float | bool | str],
         sample_timestamp: float | None = None,
         received_monotonic: float | None = None,
-    ) -> tuple[dict[str, float] | None, dict[str, Any]]:
+    ) -> tuple[dict[str, float | bool | str] | None, dict[str, Any]]:
         """Form an observation from the latest value of every reading."""
         receipt = (
             {"received_monotonic": received_monotonic}
@@ -241,7 +254,7 @@ class MessageProcessor:
 
     def _detect_anomaly(
         self,
-        features: dict[str, float],
+        features: dict[str, float | bool | str],
         binding: BoundInput,
         alignment_context: dict[str, Any],
     ) -> AnomalyResult:

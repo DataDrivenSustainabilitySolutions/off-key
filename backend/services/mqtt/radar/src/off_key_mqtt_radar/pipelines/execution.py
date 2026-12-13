@@ -36,7 +36,7 @@ class PipelineExecutionMixin:
             self.diagnostics.external = frozenset(stage.frontier)
 
     def _prepared(
-        self, bound: dict[str, float], timestamp: float | None = None
+        self, bound: dict[str, Any], timestamp: float | None = None
     ) -> dict[str, float] | Withheld:
         """The learned stage's input, or why it gets none from this observation.
 
@@ -47,7 +47,20 @@ class PipelineExecutionMixin:
         """
         self._alarm_muted = False
         if self.prepare is None:
-            return bound
+            discrete = {
+                name
+                for name, value_type in self.plan.feature_types(
+                    self.plan.source_id
+                ).items()
+                if value_type != "number"
+            }
+            if not discrete:
+                return bound
+            return {
+                name: float(value)
+                for name, value in bound.items()
+                if name not in discrete
+            }
         prepared = self.prepare.run(bound, self.diagnostics, timestamp)
         if isinstance(prepared, Withheld) and prepared.reason == "preparing":
             self.diagnostics.phase = "preparing"

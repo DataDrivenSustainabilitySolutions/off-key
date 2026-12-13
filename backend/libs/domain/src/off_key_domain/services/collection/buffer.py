@@ -27,23 +27,44 @@ class Observation:
     received_at: datetime
     snapshot: bool
     stamp_token: SourceStampToken | None = None
+    event_time: datetime | None = None
 
     def to_write_item(self) -> CollectionWriteItem:
         """Build the atomic telemetry + collection_state write item."""
-        telemetry = (
-            TelemetryRecord(
-                reading_id=self.stream.reading_id,
-                timestamp=self.received_at,
-                value=float(self.value),
-                created=datetime.now(UTC),
-            )
-            if self.stream.value_type == "number" and not self.snapshot
-            else None
-        )
+        event_at = self.event_time or self.received_at
+        telemetry: TelemetryRecord | None = None
+        if not self.snapshot:
+            if self.stream.value_type == "number":
+                telemetry = TelemetryRecord(
+                    reading_id=self.stream.reading_id,
+                    timestamp=event_at,
+                    received_at=self.received_at,
+                    value=float(self.value),
+                    created=datetime.now(UTC),
+                )
+            elif self.stream.value_type == "boolean":
+                telemetry = TelemetryRecord(
+                    reading_id=self.stream.reading_id,
+                    timestamp=event_at,
+                    received_at=self.received_at,
+                    value=None,
+                    value_bool=bool(self.value),
+                    created=datetime.now(UTC),
+                )
+            else:
+                telemetry = TelemetryRecord(
+                    reading_id=self.stream.reading_id,
+                    timestamp=event_at,
+                    received_at=self.received_at,
+                    value=None,
+                    value_text=str(self.value),
+                    created=datetime.now(UTC),
+                )
         state = CollectionStateUpdate(
             reading_id=self.stream.reading_id,
             value=self.value,
             received_at=self.received_at,
+            event_time=event_at,
             is_snapshot=self.snapshot,
         )
         return CollectionWriteItem(
@@ -60,12 +81,20 @@ def decode_observation(
     *,
     retained: bool = False,
     stamp_token: SourceStampToken | None = None,
+    event_time: datetime | None = None,
 ) -> Observation:
     raw = payload.encode("utf-8") if isinstance(payload, str) else payload
     if len(raw) > MAX_PAYLOAD_BYTES:
         raise ValueError("Payload exceeds maximum allowed size")
     value = PayloadDecoder(raw).value(stream.definition)
-    return Observation(stream, value, received_at, retained, stamp_token)
+    return Observation(
+        stream,
+        value,
+        received_at,
+        retained,
+        stamp_token,
+        event_time=event_time or received_at,
+    )
 
 
 class CollectionBuffer:
@@ -129,6 +158,7 @@ class CollectionBuffer:
         *,
         retained: bool = False,
         stamp_token: SourceStampToken | None = None,
+        event_time: datetime | None = None,
     ) -> bool:
         """Admit one raw observation from a source worker thread.
 
@@ -149,17 +179,14 @@ class CollectionBuffer:
                     received_at,
                     retained=retained,
                     stamp_token=stamp_token,
+                    event_time=event_time,
                 )
             except (KeyError, TypeError, ValueError, OverflowError, OSError):
                 self.counters["invalid"] += 1
                 return False
             if observation.snapshot:
                 self.counters["snapshots"] += 1
-            if (
-                stream.value_type == "number"
-                and stream.policy.mode == "original"
-                and not observation.snapshot
-            ):
+            if stream.policy.mode == "original" and not observation.snapshot:
                 if len(self._original) >= self._capacity:
                     self.counters["overload_dropped"] += 1
                     self.counters["coverage_gaps"] += 1

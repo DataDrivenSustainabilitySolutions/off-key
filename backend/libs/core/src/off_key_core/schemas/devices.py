@@ -29,8 +29,12 @@ class Device(BaseModel):
 
 class Measurement(BaseModel):
     timestamp: str = Field(description="When the value was measured.")
-    value: float | None
+    value: float | bool | str | None
     created: str = Field(description="When the value arrived; the live cursor.")
+    received_at: str | None = Field(
+        default=None,
+        description="When Aberration received the value.",
+    )
 
 
 class MeasurementCursor(BaseModel):

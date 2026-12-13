@@ -69,3 +69,32 @@ class TelemetryFeatureValidator:
         if math.isfinite(value) and abs(value) < _MAX_ABSOLUTE_FEATURE_VALUE:
             return value
         return None
+
+    def validate_typed(
+        self, key: str, value: Any, value_type: str = "number"
+    ) -> dict[str, float | bool | str]:
+        """Validate one bound reading according to its catalogue value_type."""
+        if (
+            not isinstance(key, str)
+            or len(key) > _MAX_FEATURE_NAME_LENGTH
+            or key.lower() in _METADATA_FEATURE_KEYS
+        ):
+            raise ValueError(f"Invalid feature name: {key!r}")
+        if value_type == "number":
+            if isinstance(value, bool):
+                raise ValueError("Expected a finite number, not a boolean")
+            numeric = self._coerce_numeric(value)
+            if numeric is None:
+                raise ValueError("The value is not a finite number")
+            return {key: numeric}
+        if value_type == "boolean":
+            if not isinstance(value, bool):
+                raise ValueError("Expected a boolean value")
+            return {key: value}
+        if (
+            not isinstance(value, str)
+            or len(value) > min(self.max_string_length, 512)
+            or "\x00" in value
+        ):
+            raise ValueError("Expected bounded text without NUL bytes")
+        return {key: value}

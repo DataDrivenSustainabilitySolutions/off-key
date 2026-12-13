@@ -22,7 +22,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `users` | `id` | Identity, credentials, role, and verification state |
 | `member_roles` | `id` | Named roles and the permissions each one grants |
 | `agents` | `id` | Agents that sign in with a key: the name, a digest of the key and its last characters, what the key may start (`nothing`, `shadow` or `live`), and the member who created it. `name` is unique without regard to case. Deleting the row revokes the key |
-| `telemetry` | `(reading_id, timestamp)` | Numeric values of each catalogue reading over time, with the position `log_seq` that monitors read the log by |
+| `telemetry` | `(reading_id, timestamp)` | Recorded values of each catalogue reading over time (`value` for numbers, `value_bool` for booleans, `value_text` for text and identifiers), with `timestamp` (canonical event time), `received_at` (receipt time), and `log_seq` that monitors read the log by |
 | `services` | `id` | Monitoring workload, topics, saved launch configuration, lifecycle, and operational stage |
 | `deployment_maintenance` | `id` (singleton) | Durable release phase and monitor restart plan |
 | `off_key_schema_migrations` | `version` | The schema baseline and the reviewed SQL migrations after it, with checksums and application times |
@@ -38,10 +38,10 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 | Entity | Primary key | Purpose |
 | --- | --- | --- |
-| `system_configuration` | `id` (singleton) | Current saved catalogue document and its revision. A connection's `protocol` is `mqtt`, `http` or `push`; a reading stores `timestamp_pointer` only when it has one |
+| `system_configuration` | `id` (singleton) | Current saved catalogue document and its revision. A connection's `protocol` is `mqtt`, `http` or `push`; MQTT and HTTP readings store `timestamp_pointer` only when configured |
 | `system_revisions` | `revision` | Every saved catalogue document, for conflict checks and history |
 | `system_collection_configuration` | `id` (singleton) | Collection policy per reading plus ingress and collector status |
-| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied, and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
+| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied (carrying both `event_time` and `received_at`), and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
 | `source_credentials` | `id` | AES-256-GCM envelope-encrypted MQTT and HTTP source credentials (per-record DEK wrapped by operator KEK), plus non-secret display metadata |
 | `ingest_tokens` | `id` | Source-scoped bearer tokens (`offkey_ingest_*`, stored only as SHA-256 digest and 4-char hint) authorizing `POST /v1/ingest*` writes for one `push` source |
 | `ingest_idempotency_keys` | `(token_id, idempotency_key)` | Bounded 24-hour TTL cache recording normalized batch hashes and committed responses so push retries return the exact first outcome without duplicate writes |
@@ -96,9 +96,9 @@ Use this page when mapping API behaviour to persisted entities and relationships
 ### Telemetry
 
 - Keyed by reading and time.
-- `created` provides the ingestion-order cursor; `timestamp` is the event time.
-- `log_seq` is the row's position in the telemetry log, in commit order. Monitors
-  read their streams by it and replay from the position their checkpoint saved.
+- `timestamp` is the canonical event time; `received_at` is when Aberration received the sample; `created` provides the ingestion-order cursor.
+- Numeric readings store `value`; discrete readings store `value_bool` (`boolean`) or `value_text` (`text`, `identifier`). Continuous aggregates (`telemetry_1m`, `telemetry_1h`) filter `WHERE value IS NOT NULL` and summarize numeric readings only.
+- `log_seq` is the row's position in the telemetry log, in commit order. Monitors read their streams by it (with an optional bounded `out_of_order_seconds` event-time reorder buffer) and replay from the position their checkpoint saved.
 - Used by details views, charts, and monitoring input streams.
 
 ### Anomalies

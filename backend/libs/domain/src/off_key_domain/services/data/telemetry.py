@@ -51,8 +51,9 @@ class TelemetryQueryService:
                 "timestamp": timestamp.isoformat(),
                 "value": value,
                 "created": (created or timestamp).isoformat(),
+                "received_at": (received_at or created or timestamp).isoformat(),
             }
-            for timestamp, value, created in records
+            for timestamp, value, created, received_at in records
         ]
 
         if not paginated:
@@ -146,5 +147,13 @@ class TelemetryQueryService:
             start,
             end,
             extremes,
-            [(timestamp, value) for timestamp, value, _ in reversed(newest)],
+            [
+                (
+                    timestamp,
+                    value
+                    if isinstance(value, int | float) and not isinstance(value, bool)
+                    else None,
+                )
+                for timestamp, value, _, _ in reversed(newest)
+            ],
         )

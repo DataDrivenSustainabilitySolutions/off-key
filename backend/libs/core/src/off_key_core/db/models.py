@@ -165,6 +165,9 @@ class CollectionState(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    event_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_snapshot: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
@@ -172,15 +175,22 @@ TELEMETRY_LOG_SEQUENCE = Sequence("telemetry_log_seq", metadata=Base.metadata)
 
 
 class Telemetry(Base):
-    """Numeric values of catalogue readings over time, keyed by reading id."""
+    """Typed catalogue reading values over time, keyed by reading id and event_time."""
 
     __tablename__ = "telemetry"
 
     reading_id: Mapped[str] = mapped_column(Text, primary_key=True, nullable=False)
+    # Canonical event_time (when measured at the source; falls back to receipt time).
     timestamp: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), primary_key=True, nullable=False
     )
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_bool: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Canonical receipt_time (when collector or push ingest received the observation).
+    received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

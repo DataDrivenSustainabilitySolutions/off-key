@@ -67,7 +67,7 @@ class _Step:
     """The per-feature step; None for row steps and routes."""
     row: RowStep | None = None
     """Aggregate, Formula, Gate or Mute alarms, which work on the whole row."""
-    context: Callable[[dict[str, float], Clock | None], tuple[Any, ...]] | None = None
+    context: Callable[[dict[str, Any], Clock | None], tuple[Any, ...]] | None = None
     """What a per-feature step reads besides its feature: whether a condition
     holds, the value it compares with, or the seconds since it last ran."""
     selected: tuple[str, ...] = ()
@@ -98,9 +98,9 @@ class _Record:
     """One step's part in a pass, for diagnostics."""
 
     step: _Step
-    values: dict[str, float] | None
+    values: dict[str, Any] | None
     """What the step received; None when it did not run."""
-    output: dict[str, float] | None
+    output: dict[str, Any] | None
     elapsed_ns: int
     blocked_by: tuple[str, ...]
     held_back: bool
@@ -127,6 +127,10 @@ class PrepareStage:
         self.names = {
             identifier: tuple(plan.names(identifier))
             for identifier in (*stage.steps, plan.source_id)
+        }
+        self.frontier_numeric_names = {
+            identifier: tuple(plan.numeric_names(identifier))
+            for identifier in stage.frontier
         }
         self.steps = [
             self._step(plan, plan.nodes[identifier]) for identifier in stage.steps
@@ -159,7 +163,12 @@ class PrepareStage:
         lead = step_lead(node.component, params)
         timed = reads_time(node.component, params)
         if node.component in ROW_COMPONENTS:
-            row = row_step(node.component, node.params, plan.names(parents[0]))
+            row = row_step(
+                node.component,
+                node.params,
+                plan.names(parents[0]),
+                types=plan.feature_types(parents[0]),
+            )
             return _Step(
                 node.id,
                 node.component,
@@ -174,14 +183,18 @@ class PrepareStage:
         if node.component not in LANE_COMPONENTS:
             return _Step(node.id, node.component, parents, params)
         inputs = plan.names(parents[0])
-        scope = step_scope(node.component, node.params, inputs)
+        input_types = plan.feature_types(parents[0])
+        numeric_inputs = plan.numeric_names(parents[0])
+        scope = step_scope(node.component, node.params, numeric_inputs)
         return _Step(
             node.id,
             node.component,
             parents,
             params,
             kernel=runnable(node.component, node.params),
-            context=lane_context(node.component, node.params, inputs),
+            context=lane_context(
+                node.component, node.params, inputs, types=input_types
+            ),
             selected=scope.selected,
             targets=scope.added if scope.add else scope.selected,
             lead=lead,
@@ -223,7 +236,7 @@ class PrepareStage:
 
     def run(
         self,
-        bound: dict[str, float],
+        bound: dict[str, Any],
         diagnostics=None,
         timestamp: float | None = None,
     ) -> dict[str, float] | Withheld:
@@ -240,7 +253,7 @@ class PrepareStage:
         now = None if timestamp is None else float(timestamp)
         if now is None and any(step.timed for step in self.steps):
             now = time()
-        available: dict[str, dict[str, float]] = {self.source_id: bound}
+        available: dict[str, dict[str, Any]] = {self.source_id: bound}
         staged: dict[str, list[tuple]] = {}
         records: list[_Record] = []
         # Gates that held the observation back, and the steps after them.
@@ -282,9 +295,9 @@ class PrepareStage:
         if withheld is not None:
             return withheld
         return {
-            f"{key}.{name}": available[key][name]
+            f"{key}.{name}": float(available[key][name])
             for key in self.frontier
-            for name in self.names[key]
+            for name in self.frontier_numeric_names[key]
         }
 
     def _execute(self, step: _Step, available, staged, now, diagnostics):

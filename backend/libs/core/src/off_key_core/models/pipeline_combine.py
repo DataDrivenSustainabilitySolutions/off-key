@@ -52,7 +52,7 @@ from .pipeline_prepare import (
 from .pipeline_scope import MAX_FEATURE_NAME_LENGTH, ScopeError, adds, step_scope
 from .pipeline_time import Clock, TimeFeatures, time_columns
 
-Row = Mapping[str, float]
+Row = Mapping[str, Any]
 Columns = list[FeatureDescription]
 _DEFAULT_NAMES = {
     "prepare.formula": "formula",
@@ -72,6 +72,14 @@ _ASSIGNMENT = re.compile(r"\s*(?:`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))\s*=(?!=)")
 _CALCULATE_EXAMPLE = "power = dc_voltage * dc_current"
 
 
+def _types(columns: Columns) -> dict[str, str]:
+    return {item.name: item.value_type for item in columns}
+
+
+def _numeric_names(columns: Columns) -> list[str]:
+    return [item.name for item in columns if item.value_type == "number"]
+
+
 def _setting(component: str, params: Mapping[str, Any], name: str) -> Any:
     if name in params:
         return params[name]
@@ -87,11 +95,15 @@ def combined_name(component: str, params: Mapping[str, Any]) -> str:
     )
 
 
-def expression(component: str, params: Mapping[str, Any]) -> Expression:
+def expression(
+    component: str,
+    params: Mapping[str, Any],
+    types: Mapping[str, str] | None = None,
+) -> Expression:
     """A numeric expression or condition; errors name their setting."""
     parameter = parsed_parameter(component)
     try:
-        return parse(params[parameter], condition=component in _CONDITIONS)
+        return parse(params[parameter], condition=component in _CONDITIONS, types=types)
     except FormulaError as error:
         error.parameter = parameter
         raise
@@ -151,8 +163,18 @@ def _readable(component: str, params: Mapping[str, Any], names: Sequence[str]):
     return list(names)
 
 
-def _checked(component: str, params: Mapping[str, Any], names: Sequence[str]):
-    parsed = expression(component, params)
+def _checked(
+    component: str,
+    params: Mapping[str, Any],
+    names: Sequence[str],
+    types: Mapping[str, str] | None = None,
+):
+    effective_types = (
+        {**types, FORMULA_VARIABLE: "number"}
+        if types is not None and for_each(component, params)
+        else types
+    )
+    parsed = expression(component, params, effective_types)
     variable = parsed.references.get(FORMULA_VARIABLE)
     if (
         component == "prepare.formula"
@@ -170,6 +192,8 @@ def _checked(component: str, params: Mapping[str, Any], names: Sequence[str]):
         raise error
     try:
         parsed.check_names(_readable(component, params, names))
+        if effective_types is not None:
+            parsed.check_types(effective_types)
     except FormulaError as error:
         error.parameter = parsed_parameter(component)
         raise
@@ -181,7 +205,10 @@ def parsed_parameter(component: str) -> str:
 
 
 def lane_condition(
-    component: str, params: Mapping[str, Any], names: Sequence[str]
+    component: str,
+    params: Mapping[str, Any],
+    names: Sequence[str],
+    types: Mapping[str, str] | None = None,
 ) -> Expression | None:
     """The condition a per-feature step reads from the row, checked against the
     features that arrive; None for a step without one."""
@@ -190,8 +217,10 @@ def lane_condition(
     if text is None:
         return None
     try:
-        parsed = parse(text, condition=True)
+        parsed = parse(text, condition=True, types=types)
         parsed.check_names(list(names))
+        if types is not None:
+            parsed.check_types(types)
     except FormulaError as error:
         error.parameter = parameter
         raise
@@ -199,7 +228,10 @@ def lane_condition(
 
 
 def lane_context(
-    component: str, params: Mapping[str, Any], names: Sequence[str]
+    component: str,
+    params: Mapping[str, Any],
+    names: Sequence[str],
+    types: Mapping[str, str] | None = None,
 ) -> Callable[[Row, Clock | None], tuple[Any, ...]] | None:
     """What a per-feature step reads besides its own feature: whether its
     condition holds, the value it compares with, or the seconds since its
@@ -214,7 +246,7 @@ def lane_context(
         return lambda _row, clock: (clock.now if clock else None,)
     if reads_time(component, dict(params)):
         return lambda _row, clock: (clock.elapsed if clock else None,)
-    parsed = lane_condition(component, params, names)
+    parsed = lane_condition(component, params, names, types)
     if parsed is None:
         return None
     holds = evaluator(parsed)
@@ -286,12 +318,62 @@ def _assignments(text: str) -> tuple[Assignment, ...]:
     return tuple(found)
 
 
+def _typed_assignments(
+    formulas: str, available: list[str], current_types: dict[str, str]
+) -> tuple[Assignment, ...]:
+    found: list[Assignment] = []
+    start = 0
+    for number, line in enumerate(formulas.split("\n"), 1):
+        offset = start
+        start += len(line) + 1
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = _ASSIGNMENT.match(line)
+        if match is None:
+            raise _calculate_error(
+                f"Line {number}: Start with a name and =, such as {_CALCULATE_EXAMPLE}"
+            )
+        place = (number, match.end(), offset + match.end())
+        try:
+            parsed = parse(line[match.end() :], types=current_types)
+        except FormulaError as error:
+            raise _line_error(error, place) from None
+        item = Assignment(number, match[1] or match[2], parsed, *place[1:])
+        try:
+            item.expression.check_names(available)
+            item.expression.check_types(current_types)
+        except FormulaError as error:
+            raise _line_error(error, item) from None
+        if item.name not in available:
+            if not re.fullmatch(COMBINED_NAME_PATTERN, item.name):
+                raise _calculate_error(
+                    f"Line {item.line}: {item.name[:40]} is not a feature here. "
+                    "For a new feature, use letters, digits and underscores, "
+                    "and start with a letter or an underscore"
+                )
+            available.append(item.name)
+        current_types[item.name] = "number"
+        found.append(item)
+    if not found:
+        raise _calculate_error(f"Write a line such as {_CALCULATE_EXAMPLE}")
+    if len(found) > MAX_CALCULATION_LINES:
+        raise _calculate_error(
+            f"Keep a Calculate step to {MAX_CALCULATION_LINES} formulas; add "
+            "another step for more"
+        )
+    return tuple(found)
+
+
 def assignments(
-    params: Mapping[str, Any], names: Sequence[str]
+    params: Mapping[str, Any],
+    names: Sequence[str],
+    types: Mapping[str, str] | None = None,
 ) -> tuple[Assignment, ...]:
     """A Calculate step's lines, top to bottom, with every name checked: a
     formula reads the features that arrive and the ones written above it."""
     available = list(names)
+    if types is not None:
+        return _typed_assignments(params["formulas"], available, dict(types))
     lines = _assignments(params["formulas"])
     for item in lines:
         try:
@@ -456,11 +538,19 @@ RowStep = (
 
 
 def row_step(
-    component: str, params: Mapping[str, Any], inputs: Sequence[str]
+    component: str,
+    params: Mapping[str, Any],
+    inputs: Sequence[str],
+    types: Mapping[str, str] | None = None,
 ) -> RowStep:
     """The step a node runs on each observation, given the features reaching it."""
     if component == "prepare.aggregate":
-        scope = step_scope(component, dict(params), inputs)
+        numeric_inputs = (
+            [name for name in inputs if types.get(name, "number") == "number"]
+            if types is not None
+            else inputs
+        )
+        scope = step_scope(component, dict(params), numeric_inputs)
         return Aggregate(
             scope.selected,
             _setting(component, params, "function"),
@@ -474,12 +564,12 @@ def row_step(
         return Calculation(
             tuple(
                 (item.name, evaluator(item.expression))
-                for item in assignments(params, inputs)
+                for item in assignments(params, inputs, types)
             )
         )
     if component == "prepare.time":
         return TimeFeatures(TimeParameters.model_validate(dict(params)))
-    parsed = _checked(component, params, inputs)
+    parsed = _checked(component, params, inputs, types)
     if component == "prepare.gate":
         return Gate(parsed, evaluator(parsed))
     if component == "prepare.mute":
@@ -497,7 +587,11 @@ def row_step(
 
 
 def _bounds(columns: Columns) -> dict[str, Bounds]:
-    return {item.name: (item.minimum, item.maximum) for item in columns}
+    return {
+        item.name: (item.minimum, item.maximum)
+        for item in columns
+        if item.value_type == "number"
+    }
 
 
 def _hull(bounds: list[Bounds], function: str) -> Bounds:
@@ -536,15 +630,43 @@ def _hull(bounds: list[Bounds], function: str) -> Bounds:
     )
 
 
+def _aggregate_bounds(
+    component: str,
+    params: Mapping[str, Any],
+    columns: Columns,
+    types: dict[str, str],
+) -> tuple[list[str], float | None, float | None, bool]:
+    requested = params.get("apply_to")
+    if requested is not None:
+        for item_name in requested:
+            if item_name in types and types[item_name] != "number":
+                raise ScopeError(
+                    f"{item_name} is a {types[item_name]} feature and cannot be "
+                    "aggregated numerically.",
+                    "apply_to",
+                )
+    scope = step_scope(component, dict(params), _numeric_names(columns))
+    if len(scope.selected) < 2:
+        raise ScopeError("Aggregate needs at least 2 features.", "apply_to")
+    used = list(scope.selected)
+    function = _setting(component, params, "function")
+    low, high = _hull(
+        [(item.minimum, item.maximum) for item in columns if item.name in used],
+        function,
+    )
+    return used, low, high, scope.add
+
+
 def combined_columns(
     component: str, params: Mapping[str, Any], columns: Columns
 ) -> Columns:
     """The features after a row step."""
     names = [item.name for item in columns]
+    types = _types(columns)
     if component in NAMED_COMPONENTS:
         return _named_columns(component, params, columns)
     if component == "prepare.calculate":
-        for item in assignments(params, names):
+        for item in assignments(params, names, types):
             analysis = analyze(item.expression, _bounds(columns))
             columns = _written(
                 item.name,
@@ -554,7 +676,7 @@ def combined_columns(
             )
         return columns
     if component in _DECISIONS:
-        _checked(component, params, names)
+        _checked(component, params, names, types)
         return columns
     if component == "prepare.time":
         return time_columns(params, columns)
@@ -562,18 +684,9 @@ def combined_columns(
         return _each_columns(params, columns)
     name = combined_name(component, params)
     if component == "prepare.aggregate":
-        scope = step_scope(component, dict(params), names)
-        if len(scope.selected) < 2:
-            raise ScopeError("Aggregate needs at least 2 features.", "apply_to")
-        used = list(scope.selected)
-        function = _setting(component, params, "function")
-        low, high = _hull(
-            [(item.minimum, item.maximum) for item in columns if item.name in used],
-            function,
-        )
-        add = scope.add
+        used, low, high, add = _aggregate_bounds(component, params, columns, types)
     else:
-        parsed = _checked(component, params, names)
+        parsed = _checked(component, params, names, types)
         used = list(parsed.names)
         analysis = analyze(parsed, _bounds(columns))
         low, high = analysis.low, analysis.high
@@ -597,6 +710,7 @@ def _named_columns(
 ) -> Columns:
     name = combined_name(component, params)
     names = [item.name for item in columns]
+    types = _types(columns)
     replaced = next((item for item in columns if item.name == name), None)
     if replaced is not None and component != "prepare.set":
         raise ScopeError(f"{name} already exists. Choose another name.", "name")
@@ -612,7 +726,7 @@ def _named_columns(
     if component == "prepare.constant":
         low = high = _setting(component, params, "value")
     else:
-        parsed = _checked(component, params, names)
+        parsed = _checked(component, params, names, types)
         used = parsed.names
         analysis = analyze(parsed, _bounds(columns))
         if component == "prepare.condition":
@@ -639,7 +753,13 @@ def _written(
         # earlier steps stay on its trail.
         result = replaced.model_copy(
             deep=True,
-            update={"raw": False, "minimum": low, "maximum": high, "slots": slots},
+            update={
+                "value_type": "number",
+                "raw": False,
+                "minimum": low,
+                "maximum": high,
+                "slots": slots,
+            },
         )
     else:
         result = FeatureDescription(
@@ -661,8 +781,16 @@ def _each_columns(params: Mapping[str, Any], columns: Columns) -> Columns:
     """The features after a Formula for each feature: each chosen feature is
     replaced in place, or followed at the end by the feature computed from it."""
     names = [item.name for item in columns]
-    parsed = _checked("prepare.formula", params, names)
+    types = _types(columns)
+    parsed = _checked("prepare.formula", params, names, types)
     scope = each_scope(params, names)
+    for selected_name in scope.selected:
+        if types.get(selected_name, "number") != "number":
+            raise ScopeError(
+                f"{selected_name} is a {types[selected_name]} feature and cannot be "
+                "used in a formula for each feature.",
+                "apply_to",
+            )
     position = {item.name: item for item in columns}
     # Every computed feature also depends on the other features the formula reads.
     shared = sorted(
@@ -724,9 +852,13 @@ def _domain_issues(
     labels: Mapping[str, str],
 ) -> list[ValueIssue]:
     """Values a Math or Change step cannot take, from its features' ranges."""
-    names = [item.name for item in columns]
+    names = _numeric_names(columns)
     scope = step_scope(component, dict(params), names)
-    ranges = {item.name: interval((item.minimum, item.maximum)) for item in columns}
+    ranges = {
+        item.name: interval((item.minimum, item.maximum))
+        for item in columns
+        if item.value_type == "number"
+    }
     issues: list[ValueIssue] = []
     if component == "prepare.math":
         function = _setting(component, params, "function")
@@ -765,7 +897,11 @@ def _expression_issues(
     labels: Mapping[str, str],
 ) -> list[ValueIssue]:
     parameter = parsed_parameter(component)
-    parsed = expression(component, params)
+    types = _types(columns)
+    effective_types = (
+        {**types, FORMULA_VARIABLE: "number"} if for_each(component, params) else types
+    )
+    parsed = expression(component, params, effective_types)
     if for_each(component, params):
         return _each_issues(params, parsed, columns, labels)
     analysis = analyze(parsed, _bounds(columns), labels)
@@ -844,7 +980,9 @@ def _lane_condition_issues(
     labels: Mapping[str, str],
 ) -> list[ValueIssue]:
     parameter = LANE_CONDITIONS[component]
-    parsed = lane_condition(component, params, [item.name for item in columns])
+    parsed = lane_condition(
+        component, params, [item.name for item in columns], _types(columns)
+    )
     if parsed is None:
         return []
     analysis = analyze(parsed, _bounds(columns), labels)
@@ -863,7 +1001,9 @@ def _calculation_issues(
 ) -> list[ValueIssue]:
     """Values each line will skip, from the ranges the lines above leave."""
     issues: list[ValueIssue] = []
-    for item in assignments(params, [column.name for column in columns]):
+    for item in assignments(
+        params, [column.name for column in columns], _types(columns)
+    ):
         analysis = analyze(item.expression, _bounds(columns), labels)
         for severity, texts in (
             ("error", analysis.errors),

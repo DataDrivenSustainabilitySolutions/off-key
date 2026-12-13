@@ -415,11 +415,21 @@ class PipelineDiagnostics:
         if value is None:
             return None
         if isinstance(value, dict):
-            return {
-                name: float(item)
-                for name, item in list(value.items())[: self.limits.preview_features]
-                if math.isfinite(float(item))
-            }
+            preview: dict[str, Any] = {}
+            for name, item in list(value.items())[: self.limits.preview_features]:
+                if isinstance(item, bool):
+                    preview[name] = item
+                elif isinstance(item, str):
+                    preview[name] = self._bounded_text(item, maximum_bytes=64)
+                elif isinstance(item, int | float):
+                    numeric = float(item)
+                    if math.isfinite(numeric):
+                        preview[name] = numeric
+            return preview
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return self._bounded_text(value, maximum_bytes=64)
         result = float(value)
         return result if math.isfinite(result) else None
 

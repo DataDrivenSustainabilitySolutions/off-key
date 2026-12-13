@@ -18,7 +18,7 @@ class DetectionService(Protocol):
 
     def process_data_point(
         self,
-        data: dict[str, float],
+        data: dict[str, Any],
         topic: str | None = None,
         charger_id: str | None = None,
         timestamp: float | None = None,
@@ -59,7 +59,7 @@ class DetectorHandle:
 
     def process(
         self,
-        data: dict[str, float],
+        data: dict[str, Any],
         topic: str | None = None,
         charger_id: str | None = None,
         timestamp: float | None = None,

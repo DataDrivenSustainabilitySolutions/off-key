@@ -385,6 +385,7 @@ class RadarService:
             coverage=self.coverage,
             poll_seconds=self.config.log_poll_seconds,
             batch_size=self.config.log_batch_size,
+            out_of_order_seconds=self.config.timing().out_of_order_seconds,
         )
         self.telemetry_log.set_handler(self._handle_reading)
         await self.telemetry_log.place(position, watermark_timestamp=watermark)
@@ -420,7 +421,7 @@ class RadarService:
                 # position always matches the readings the state contains.
                 if reading.log_seq is not None:
                     started(self.telemetry_log).record_processed(
-                        reading.log_seq, reading.received_at
+                        reading.log_seq, reading.effective_event_at
                     )
 
             if result:

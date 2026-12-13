@@ -90,6 +90,9 @@ class PipelineModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+StreamValueType = Literal["number", "boolean", "text", "identifier"]
+
+
 class InputSlot(PipelineModel):
     """A reading the design takes in; a service binds a real reading to it."""
 
@@ -103,6 +106,13 @@ class InputSlot(PipelineModel):
         min_length=1, max_length=120, description="Name of the input as it is shown."
     )
     unit: str | None = Field(default=None, max_length=32)
+    value_type: StreamValueType = Field(
+        default="number",
+        exclude_if=lambda value: value == "number",
+        description=(
+            "Value type of the bound reading (number, boolean, text, or identifier)."
+        ),
+    )
 
 
 class PipelineNode(PipelineModel):
@@ -305,6 +315,10 @@ class BoundInput(PipelineModel):
     accepted_topic: str
     input_key: str
     unit: str | None = None
+    value_type: StreamValueType = Field(
+        default="number",
+        exclude_if=lambda value: value == "number",
+    )
 
 
 SHADOW = (
@@ -467,6 +481,10 @@ class PipelineIssue(PipelineModel):
 class FeatureDescription(PipelineModel):
     name: str
     slots: list[str]
+    value_type: StreamValueType = Field(
+        default="number",
+        exclude_if=lambda value: value == "number",
+    )
     minimum: float | None = None
     maximum: float | None = None
     raw: bool = True
@@ -1252,6 +1270,10 @@ class PipelineReadingMetadata(PipelineModel):
     reading_id: str
     label: str
     unit: str | None
+    value_type: StreamValueType = Field(
+        default="number",
+        exclude_if=lambda value: value == "number",
+    )
     entity_id: str
     device_id: str | None
     entity_label: str

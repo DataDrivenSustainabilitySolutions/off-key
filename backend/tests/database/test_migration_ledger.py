@@ -69,6 +69,9 @@ APPLIED_CHECKSUMS = {
     "020_wave_b1_ingest_and_credentials.sql": (
         "3fa5bc2c7ec7fcd520c5e61739f33707dd1c1fa3738bd6e31f2025c416a82909"
     ),
+    "021_wave_b2_event_time_and_discrete_streams.sql": (
+        "940da49daf85d8b8f53d476bf6f3f2fce42a83593261aa70c5af6a0fd5b7b488"
+    ),
 }
 
 

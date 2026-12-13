@@ -210,7 +210,7 @@ class StaticConformalDetectionService(PipelineExecutionMixin):
 
     def process_data_point(
         self,
-        data: dict[str, float],
+        data: dict[str, Any],
         topic: str | None = None,
         charger_id: str | None = None,
         timestamp: float | None = None,
@@ -221,7 +221,10 @@ class StaticConformalDetectionService(PipelineExecutionMixin):
             )
         try:
             bound = self.plan.bind(data)
-            if not all(math.isfinite(value) for value in bound.values()):
+            if not all(
+                isinstance(value, bool | str) or math.isfinite(value)
+                for value in bound.values()
+            ):
                 raise ObservationRejected("Pipeline inputs must be finite")
         except (TypeError, ValueError, OverflowError) as error:
             raise ObservationRejected(str(error)) from error

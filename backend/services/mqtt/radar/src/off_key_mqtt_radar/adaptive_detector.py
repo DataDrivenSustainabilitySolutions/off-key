@@ -391,7 +391,7 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
 
     def process_data_point(
         self,
-        data: dict[str, float],
+        data: dict[str, Any],
         topic: str | None = None,
         charger_id: str | None = None,
         timestamp: float | None = None,
@@ -432,10 +432,14 @@ class AdaptiveStreamDetectionService(PipelineExecutionMixin):
             if not isinstance(data, dict):
                 raise ObservationRejected("Pipeline inputs must be a feature mapping")
             bound = self.plan.bind(data)
-            if not all(math.isfinite(value) for value in bound.values()):
+            if not all(
+                isinstance(value, bool | str) or math.isfinite(value)
+                for value in bound.values()
+            ):
                 raise ObservationRejected("Pipeline inputs must be finite")
             for slot in self._raw_unit_interval_slots:
-                if not 0.0 <= bound[slot] <= 1.0:
+                value = bound[slot]
+                if isinstance(value, bool | str) or not 0.0 <= value <= 1.0:
                     raise ObservationRejected(
                         f"Raw feature {slot!r} must be in [0, 1] for this detector"
                     )

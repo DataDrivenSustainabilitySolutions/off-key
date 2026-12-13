@@ -13,7 +13,7 @@ from .pipeline_combine import (
     lane_condition,
 )
 from .pipeline_prepare import LANE_COMPONENTS, ROW_COMPONENTS, kernel, prepared_bounds
-from .pipeline_scope import EXPECTATIONS, PROJECTIONS, step_scope
+from .pipeline_scope import EXPECTATIONS, PROJECTIONS, ScopeError, step_scope
 
 Columns = list[FeatureDescription]
 __all__ = ["PROJECTIONS", "Columns", "adaptive_input_errors", "node_features"]
@@ -75,20 +75,42 @@ def _prepared(node: PipelineNode, columns: Columns) -> Columns:
     return columns
 
 
+def _reject_discrete_params(node: PipelineNode, columns: Columns) -> None:
+    types = {item.name: item.value_type for item in columns}
+    for param in ("apply_to",):
+        requested = node.params.get(param)
+        if isinstance(requested, list):
+            for name in requested:
+                if name in types and types[name] != "number":
+                    raise ScopeError(
+                        f"{name} is a {types[name]} feature and cannot feed a "
+                        "numeric step.",
+                        param,
+                    )
+    for param in ("against", "target"):
+        name = node.params.get(param)
+        if isinstance(name, str) and name in types and types[name] != "number":
+            raise ScopeError(
+                f"{name} is a {types[name]} feature and cannot feed a numeric step.",
+                param,
+            )
+
+
 def _elementwise(node: PipelineNode, columns: Columns) -> Columns:
-    names = [item.name for item in columns]
-    scope = step_scope(node.component, node.params, names)
-    # A condition the step reads from the row names features that arrive.
-    lane_condition(node.component, node.params, names)
-    position = {item.name: item for item in columns}
+    all_names = [item.name for item in columns]
+    types = {item.name: item.value_type for item in columns}
+    # A condition read from the row may reference numeric and discrete features.
+    lane_condition(node.component, node.params, all_names, types)
+    _reject_discrete_params(node, columns)
+    numeric = [item for item in columns if item.value_type == "number"]
+    if not numeric:
+        raise ValueError("This numeric step requires at least one numeric feature")
+    scope = step_scope(node.component, node.params, [item.name for item in numeric])
+    position = {item.name: item for item in numeric}
     used = [position[name] for name in scope.selected]
     change = (
         _prepared if node.component in LANE_COMPONENTS else ELEMENTWISE[node.component]
     )
-    # Without added features the used columns are the incoming ones, so they
-    # change in place.
-    # A step that gives several values per feature, such as Lags, adds a copy
-    # of the feature for each.
     width = (
         kernel(node.component, node.params).width
         if node.component in LANE_COMPONENTS
@@ -103,27 +125,31 @@ def _elementwise(node: PipelineNode, columns: Columns) -> Columns:
     for item in changed:
         item.steps.append(node.id)
     if node.component == "prepare.relation":
-        # Each result also comes from the feature it is compared with.
         other = position[node.params["against"]].slots
         for item in changed:
             item.slots = sorted({*item.slots, *other})
+    # Prepare steps keep discrete context columns for downstream Gates/Mutes/Conditions;
+    # learned transforms operate strictly on numeric columns.
+    base = columns if node.component in LANE_COMPONENTS else numeric
     if not scope.add:
-        return columns
+        return base
     for item, name in zip(changed, scope.added, strict=True):
         item.name = name
-    return columns + changed
+    return base + changed
 
 
 def _projection(
     definition: PipelineDefinition, node: PipelineNode, columns: Columns
 ) -> Columns:
-    scope = step_scope(node.component, node.params, [item.name for item in columns])
-    used = [columns[index] for index in scope.indices]
+    _reject_discrete_params(node, columns)
+    numeric = [item for item in columns if item.value_type == "number"]
+    scope = step_scope(node.component, node.params, [item.name for item in numeric])
+    used = [numeric[index] for index in scope.indices]
     count = node.params["n_components"]
     if count > len(used):
         raise ValueError(
             "n_components must not exceed incoming feature count"
-            if len(used) == len(columns)
+            if len(used) == len(numeric)
             else f"n_components must not exceed the {len(used)} features it uses"
         )
     if (
@@ -132,7 +158,7 @@ def _projection(
     ):
         raise ValueError("PCA components exceed training observations")
     lineage = sorted({slot for item in used for slot in item.slots})
-    return [columns[index] for index in scope.kept] + [
+    return [numeric[index] for index in scope.kept] + [
         FeatureDescription(
             name=f"{node.id}.component_{index + 1}", slots=lineage, raw=False
         )
@@ -144,8 +170,10 @@ def _expectation(
     definition: PipelineDefinition, node: PipelineNode, columns: Columns
 ) -> Columns:
     """The features an Expected value step keeps, then the target's residual."""
-    scope = step_scope(node.component, node.params, [item.name for item in columns])
-    used = [columns[index] for index in scope.indices]
+    _reject_discrete_params(node, columns)
+    numeric = [item for item in columns if item.value_type == "number"]
+    scope = step_scope(node.component, node.params, [item.name for item in numeric])
+    used = [numeric[index] for index in scope.indices]
     # One coefficient per feature the target is expected from, and a constant.
     if (
         node.component == "static.expected_value"
@@ -156,7 +184,7 @@ def _expectation(
             f"{len(used)} coefficients and needs more training observations than that"
         )
     lineage = sorted({slot for item in used for slot in item.slots})
-    return [columns[index] for index in scope.kept] + [
+    return [numeric[index] for index in scope.kept] + [
         FeatureDescription(name=scope.added[0], slots=lineage, raw=False)
     ]
 
@@ -195,7 +223,9 @@ def _changed(
     """What the node makes of the features that arrive."""
     if node.kind == "source":
         return [
-            FeatureDescription(name=slot.id, slots=[slot.id])
+            FeatureDescription(
+                name=slot.id, slots=[slot.id], value_type=slot.value_type
+            )
             for slot in definition.input_slots
         ]
     if node.component in ROUTES:
@@ -208,6 +238,14 @@ def _changed(
         return _projection(definition, node, columns)
     if node.component in EXPECTATIONS:
         return _expectation(definition, node, columns)
+    if node.kind == "detector":
+        numeric = [item for item in columns if item.value_type == "number"]
+        if not numeric:
+            raise ValueError(
+                "Detector requires at least one numeric feature; discrete context "
+                "inputs can only feed Gate, Mute, or Condition steps"
+            )
+        return numeric
     return columns
 
 

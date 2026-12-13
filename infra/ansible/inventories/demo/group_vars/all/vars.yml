@@ -12,8 +12,9 @@ cors_allowed_origins: '["https://demo.aberration.app"]'
 admin_ingress_enabled: false
 observability_enabled: false
 broker_route_enabled: false
-tactic_radar_max_active_monitors: "6"
-radar_pool_capacity: "6"
+tactic_radar_max_active_monitors: "4"
+radar_pool_capacity: "3"
+radar_pool_preflight_capacity: "1"
 radar_pool_replicas: "1"
 radar_pool_memory_limit: 2G
 radar_pool_memory_reservation: 256M

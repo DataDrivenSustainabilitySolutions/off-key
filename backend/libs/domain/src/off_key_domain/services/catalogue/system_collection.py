@@ -8,7 +8,11 @@ from off_key_core.db.collection import lock_collection_configuration
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.maintenance import require_application_writes
 from off_key_core.db.models import MonitoringService
-from off_key_core.db.pipeline_claims import monitor_claim_condition, pending_activations
+from off_key_core.db.pipeline_claims import (
+    claimed_reading_ids,
+    monitor_claim_condition,
+    pending_activations,
+)
 from off_key_core.db.system import SystemCollectionConfiguration, SystemConfiguration
 from off_key_core.schemas.collection_policy import CollectionPolicy
 from off_key_core.schemas.collection_rules import (
@@ -233,22 +237,49 @@ class SystemCollectionService:
                 )
 
     @staticmethod
-    def _changed_inputs(before, after):
-        def signatures(catalog):
+    def _changed_inputs(before, after) -> tuple[set[str], set[str]]:
+        def topic_signatures(catalog):
             return {
                 item.accepted_topic: item.signature
                 for item in catalog.streams(selected_only=True)
             }
 
-        old, new = signatures(before), signatures(after)
-        return {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+        def reading_signatures(catalog):
+            return {
+                item.definition.id: item.signature
+                for item in catalog.streams(selected_only=True)
+            }
+
+        old_topics, new_topics = topic_signatures(before), topic_signatures(after)
+        changed_topics = {
+            key
+            for key in old_topics.keys() | new_topics.keys()
+            if old_topics.get(key) != new_topics.get(key)
+        }
+        old_readings, new_readings = (
+            reading_signatures(before),
+            reading_signatures(after),
+        )
+        changed_readings = {
+            key
+            for key in old_readings.keys() | new_readings.keys()
+            if old_readings.get(key) != new_readings.get(key)
+        }
+        return changed_topics, changed_readings
 
     async def affected(self, before, after):
-        changed = self._changed_inputs(before, after)
-        if not changed:
+        changed_topics, changed_readings = self._changed_inputs(before, after)
+        if not changed_topics and not changed_readings:
             return []
+
+        def _matches(record, fallback_topics) -> bool:
+            bound = claimed_reading_ids(record)
+            if bound:
+                return bool(changed_readings.intersection(bound))
+            return bool(changed_topics.intersection(fallback_topics or []))
+
         if any(
-            changed.intersection(item.claim_topics)
+            _matches(item, item.claim_topics)
             for item in await pending_activations(self.session)
         ):
             raise ConflictError(
@@ -261,7 +292,7 @@ class SystemCollectionService:
         return [
             {"id": item.id, "name": item.container_name}
             for item in monitors
-            if changed.intersection(item.mqtt_topic or [])
+            if _matches(item, item.mqtt_topic)
         ]
 
     async def sync_structure(self, document, *, actor, pause_monitors=False):

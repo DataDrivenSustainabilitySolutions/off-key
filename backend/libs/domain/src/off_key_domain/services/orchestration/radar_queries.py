@@ -5,6 +5,7 @@ from typing import Any
 
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.models import Anomaly, MonitoringService
+from off_key_core.db.pipeline_claims import claimed_reading_ids
 from off_key_core.schemas.system_collection import SystemCollectionDefinition
 from off_key_core.utils.timestamps import as_utc
 from sqlalchemy import func, not_, select
@@ -15,6 +16,13 @@ from .radar_status import derive_operational_status, name_inputs_by_reading
 
 ALARM_DAY = timedelta(hours=24)
 LAST_ALARM_WINDOW = timedelta(days=30)
+
+
+def _watched_reading_ids(
+    service: MonitoringService, catalogue: SystemCollectionDefinition
+) -> list[str]:
+    bound = claimed_reading_ids(service)
+    return bound if bound else catalogue.watched_by(service.mqtt_topic)
 
 
 async def alarm_activity(
@@ -99,7 +107,7 @@ def service_summary(
             labels.get("radar_model_type") if labels else monitoring.get("model_type")
         ),
         # Catalogue readings the monitor watches; its topics stay inside.
-        "stream_ids": catalogue.watched_by(service.mqtt_topic),
+        "stream_ids": _watched_reading_ids(service, catalogue),
         "status": service.active,
         "operational_status": operational_status,
         "shadow": _shadow(configuration),
@@ -183,7 +191,7 @@ class RadarServiceQueries:
                 "monitoring": monitoring,
                 "performance_config": configuration.get("performance_config") or {},
             },
-            "stream_ids": catalogue.watched_by(service.mqtt_topic),
+            "stream_ids": _watched_reading_ids(service, catalogue),
             "status": service.active,
             "workload_status": workload_status,
             "operational_status": _public_status(

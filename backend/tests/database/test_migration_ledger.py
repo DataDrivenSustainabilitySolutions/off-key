@@ -72,6 +72,9 @@ APPLIED_CHECKSUMS = {
     "021_wave_b2_event_time_and_discrete_streams.sql": (
         "940da49daf85d8b8f53d476bf6f3f2fce42a83593261aa70c5af6a0fd5b7b488"
     ),
+    "022_dojo_delivery_order.sql": (
+        "ede2de153c81fdab8b84634e850a10b0c0880538e63a0ae32f6ed4eb376688bb"
+    ),
 }
 
 

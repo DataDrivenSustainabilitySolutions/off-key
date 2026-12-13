@@ -67,10 +67,20 @@ class MonitorLaunch(BaseModel):
     silence_after_seconds: dict[str, int] = Field(default_factory=dict)
     # The pool runtime this launch is pinned to; None means TACTIC's default.
     runtime_image: str | None = Field(default=None, max_length=512, pattern=r"^\S+$")
+    # Catalogue and collection revisions in effect when the monitor was launched.
+    catalogue_revision: int | None = Field(default=None, ge=0)
+    collection_revision: int | None = Field(default=None, ge=0)
 
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
-        behaviour = self.model_dump_json(exclude={"service_id", "lifecycle_version"})
+        behaviour = self.model_dump_json(
+            exclude={
+                "service_id",
+                "lifecycle_version",
+                "catalogue_revision",
+                "collection_revision",
+            }
+        )
         return hashlib.sha256(behaviour.encode()).hexdigest()
 
 

@@ -168,12 +168,15 @@ persistence_restore_on_switch: true
 # ── TACTIC / RADAR ───────────────────────────────────────────────────────────
 
 # RADAR worker pool: replicas x capacity bounds the running monitors; each
-# child may use tactic_pool_memory_limit before the pool kills it.
+# child may use tactic_pool_memory_limit before the pool kills it, leaving
+# explicit headroom inside radar_pool_memory_limit for the supervisor and
+# reserved preflight slots.
 radar_pool_replicas: "2"
-radar_pool_capacity: "8"
+radar_pool_capacity: "6"
+radar_pool_preflight_capacity: "2"
 radar_pool_memory_limit: 4G
 tactic_pool_memory_limit: 512m
-tactic_radar_max_active_monitors: "20"
+tactic_radar_max_active_monitors: "16"
 tactic_radar_default_mqtt_broker_host:      localhost
 tactic_radar_default_mqtt_broker_port:      "1883"
 tactic_radar_default_mqtt_use_tls:          "false"

@@ -47,9 +47,37 @@ def collection_runtime_from_row(
     )
 
 
-async def monitoring_collection_fingerprint(session, topics: list[str]) -> str:
+def _stream_reading_id(stream) -> str | None:
+    definition = getattr(stream, "definition", None)
+    if definition is not None and getattr(definition, "id", None):
+        return definition.id
+    return getattr(stream, "reading_id", None) or getattr(stream, "id", None)
+
+
+async def monitoring_collection_fingerprint(
+    session,
+    topics: list[str],
+    *,
+    reading_ids: list[str] | None = None,
+) -> str:
     """Validate selected aligned inputs without touching Docker or ML runtimes."""
     collection = await read_collection_runtime(session)
+    if reading_ids is not None:
+        by_id = {
+            rid: stream
+            for stream in collection.catalog.streams(selected_only=True)
+            if (rid := _stream_reading_id(stream)) is not None
+        }
+        if by_id:
+            if any(reading_id not in by_id for reading_id in reading_ids):
+                raise ValueError("Monitoring requires selected catalogue readings")
+            if not is_applied(collection.collection, collection.revision):
+                raise ValueError("Wait until the collection configuration is applied")
+            return hashlib.sha256(
+                json.dumps(
+                    [by_id[reading_id].signature for reading_id in sorted(reading_ids)]
+                ).encode()
+            ).hexdigest()
     streams = {
         stream.accepted_topic: stream
         for stream in collection.catalog.streams(selected_only=True)

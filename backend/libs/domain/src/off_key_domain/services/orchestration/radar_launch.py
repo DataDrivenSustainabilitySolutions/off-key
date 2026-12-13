@@ -53,6 +53,8 @@ def build_monitor_launch(
         shadow=config.shadow,
         silence_after_seconds=config.silence_after_seconds,
         runtime_image=config.runtime_image,
+        catalogue_revision=config.catalogue_revision,
+        collection_revision=config.collection_revision,
     )
 
 

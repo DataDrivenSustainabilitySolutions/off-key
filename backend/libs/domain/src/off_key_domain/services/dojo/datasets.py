@@ -65,6 +65,7 @@ PROFILE_POINTS = 200_000
 # Values a whole dataset's profile reads, shared among its series.
 DATASET_PROFILE_POINTS = 1_000_000
 POINT_COLUMNS = ("series_id", "timestamp", "value")
+HISTORY_POINT_COLUMNS = ("series_id", "timestamp", "value", "log_seq", "received_at")
 # A label needs an end after its start; one marked value gets this much.
 SINGLE_VALUE = timedelta(milliseconds=1)
 
@@ -530,6 +531,8 @@ class DojoDatasets:
                 "reading_ids": request.reading_ids,
                 "start": request.start.isoformat() if request.start else None,
                 "end": request.end.isoformat(),
+                "has_delivery_order": True,
+                "collection_revision": snapshot.revision,
             },
             created_by,
             created_by_agent,
@@ -553,11 +556,13 @@ class DojoDatasets:
         for item, stream in zip(series, chosen, strict=True):
             await self.session.execute(
                 insert(DojoPoint).from_select(
-                    list(POINT_COLUMNS),
+                    list(HISTORY_POINT_COLUMNS),
                     select(
                         literal(item.id, Text),
                         Telemetry.timestamp,
                         Telemetry.value,
+                        Telemetry.log_seq,
+                        Telemetry.received_at,
                     )
                     .where(*recorded(stream))
                     .limit(MAX_DATASET_POINTS - copied + 1),
@@ -653,11 +658,13 @@ class DojoDatasets:
             copy = copies[original.id]
             await self.session.execute(
                 insert(DojoPoint).from_select(
-                    list(POINT_COLUMNS),
+                    list(HISTORY_POINT_COLUMNS),
                     select(
                         literal(copy.id, Text),
                         DojoPoint.timestamp,
                         written_value(planned, original.id),
+                        DojoPoint.log_seq,
+                        DojoPoint.received_at,
                     ).where(
                         DojoPoint.series_id == original.id,
                         kept(planned, original.id, cut),

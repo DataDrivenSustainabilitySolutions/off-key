@@ -79,6 +79,7 @@ class PoolOptions:
     # A release runs a preflight-only replica of the target image before the
     # pool itself is replaced.
     kinds: tuple[str, ...] = ("monitor", "preflight")
+    preflight_capacity: int = 2
     dojo_workers: int = 0
 
 
@@ -406,23 +407,49 @@ class RadarPool:
                 child.killed_for_memory = True
                 child.process.kill()
 
+    def _claim_budgets(self) -> list[tuple[list[str], int]]:
+        budgets: list[tuple[list[str], int]] = []
+        if "preflight" in self.options.kinds:
+            running_preflights = sum(
+                1 for child in self.children.values() if child.kind == "preflight"
+            )
+            preflight_cap = (
+                max(self.options.capacity, self.options.preflight_capacity)
+                if self.options.kinds == ("preflight",)
+                else self.options.preflight_capacity
+            )
+            if (preflight_free := preflight_cap - running_preflights) > 0:
+                budgets.append((["preflight"], preflight_free))
+        if "monitor" in self.options.kinds:
+            running_monitors = sum(
+                1 for child in self.children.values() if child.kind == "monitor"
+            )
+            if (monitor_free := self.options.capacity - running_monitors) > 0:
+                budgets.append((["monitor"], monitor_free))
+        return budgets
+
     async def claim(self) -> None:
-        free = self.options.capacity - len(self.children)
-        if free <= 0 or self.stopping():
+        if self.stopping():
             return
+        claims = self._claim_budgets()
+        if not claims:
+            return
+        rows = []
         async with self.engine.begin() as connection:
-            rows = (
-                await connection.execute(
-                    _CLAIM,
-                    {
-                        "runtime": self.options.runtime,
-                        "kinds": list(self.options.kinds),
-                        "limit": free,
-                        "worker": self.options.worker_id,
-                        "lease": self.options.lease_seconds,
-                    },
-                )
-            ).all()
+            for kinds, limit in claims:
+                claimed = (
+                    await connection.execute(
+                        _CLAIM,
+                        {
+                            "runtime": self.options.runtime,
+                            "kinds": kinds,
+                            "limit": limit,
+                            "worker": self.options.worker_id,
+                            "lease": self.options.lease_seconds,
+                        },
+                    )
+                ).all()
+                rows.extend(claimed)
         for row in rows:
             if row.previous_state == "running":
                 logger.warning(

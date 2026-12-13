@@ -70,12 +70,17 @@ class CollectionStateUpdate:
     is_snapshot: bool
     event_time: datetime | None = None
 
+    @property
+    def event_at(self) -> datetime:
+        """When the value was measured, or received when the source gave no time."""
+        return self.event_time or self.received_at
+
     def to_dict(self) -> dict[str, object]:
         return {
             "reading_id": self.reading_id,
             "value": self.value,
             "received_at": self.received_at,
-            "event_time": self.event_time or self.received_at,
+            "event_time": self.event_at,
             "is_snapshot": self.is_snapshot,
         }
 

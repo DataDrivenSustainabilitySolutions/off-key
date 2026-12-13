@@ -14,28 +14,28 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
     PipelineRuntimeState,
 )
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import (
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import (
     StaticConformalDetectionService,
     StaticConformalState,
 )
-from off_key_mqtt_radar.execution_errors import ObservationRejected, StepRejected
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.pipelines.adapters import adaptive_graph
-from off_key_mqtt_radar.pipelines.batch import BatchFeatureGraph
-from off_key_mqtt_radar.pipelines.components import Prepared
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import (
+from off_key_radar.execution_errors import ObservationRejected, StepRejected
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.pipelines.adapters import adaptive_graph
+from off_key_radar.pipelines.batch import BatchFeatureGraph
+from off_key_radar.pipelines.components import Prepared
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import (
     PrepareRejected,
     PrepareStage,
     Withheld,
 )
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.preflight import preflight
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.preflight import preflight
 from sklearn.preprocessing import StandardScaler
 
 from tests.support.adaptive_pipeline import adaptive_pipeline_config

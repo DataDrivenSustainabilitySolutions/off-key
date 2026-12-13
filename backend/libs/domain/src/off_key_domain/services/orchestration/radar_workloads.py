@@ -31,8 +31,8 @@ from .workload_identity import (
 # The observable states of a workload, as status projection reads them. Besides
 # the row states: "no_workload_id" (nothing recorded), "not_found" (row gone).
 RUNNING = "running"
-MONITOR_MODULE = "off_key_mqtt_radar"
-PREFLIGHT_MODULE = "off_key_mqtt_radar.preflight"
+MONITOR_MODULE = "off_key_radar"
+PREFLIGHT_MODULE = "off_key_radar.preflight"
 
 
 @dataclass(frozen=True)

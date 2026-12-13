@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from off_key_mqtt_radar.forecasting import (
+from off_key_radar.forecasting import (
     ForecastClient,
     ForecastClientSettings,
     ForecastServiceError,

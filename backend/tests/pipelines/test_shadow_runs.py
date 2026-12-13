@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 
 import pytest
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.result_records import ResultProjector
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.result_records import ResultProjector
 
 from tests.support.conformal_run import (
     ControlledExecutor,

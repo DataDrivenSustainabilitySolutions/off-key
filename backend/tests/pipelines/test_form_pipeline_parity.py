@@ -7,8 +7,8 @@ import pytest
 from off_key_core.models.pipelines import form_inputs, lower_form_monitor
 from off_key_core.schemas.pipeline_versions import FIXED_SPLIT
 from off_key_core.schemas.radar import FormMonitorConfig
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 
 from tests.support.form_pipeline import form_pipeline

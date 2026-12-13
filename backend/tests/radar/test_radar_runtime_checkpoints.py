@@ -11,18 +11,18 @@ import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import RadarCheckpointSettings
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import RadarCheckpointSettings
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     CoverageCheckpoint,
     ProcessorCheckpoint,
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
 )
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 from sqlalchemy import insert, text
 from sqlalchemy.exc import IntegrityError
@@ -152,7 +152,7 @@ def test_managed_checkpoint_verifies_before_deserialization(changed, monkeypatch
     else:
         record[changed] = "different"
     monkeypatch.setattr(
-        "off_key_mqtt_radar.runtime_checkpoint.pickle.loads",
+        "off_key_radar.runtime_checkpoint.pickle.loads",
         lambda *_args: pytest.fail("Unauthenticated pickle was deserialized"),
     )
     with pytest.raises(ValueError, match="authentication"):
@@ -242,7 +242,7 @@ async def test_real_detector_restores_in_replacement_process(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
+    from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 
     clear_radar_runtime_settings_cache()
     config = _config(strategy)
@@ -330,7 +330,7 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
                 topics=["telemetry/entity/x"],
             )
         )
-    from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
+    from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 
     clear_radar_runtime_settings_cache()
     engine = create_async_engine(
@@ -372,7 +372,7 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
             )
             await session.commit()
         monkeypatch.setattr(
-            "off_key_mqtt_radar.service.get_radar_config",
+            "off_key_radar.service.get_radar_config",
             lambda: config,
         )
         service = RadarService()

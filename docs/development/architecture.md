@@ -153,7 +153,7 @@ See [Deployment modes](../operations/deployment-modes.md) for operational comman
 ## Aberrant catalog integration
 
 RADAR pins the `aberrant` release in
-`backend/services/mqtt/radar/pyproject.toml`. Shared configuration, the API, and TACTIC
+`backend/services/radar/pyproject.toml`. Shared configuration, the API, and TACTIC
 read `off_key_core/models/adaptive_catalog.json`; they do not import NumPy,
 SciPy, or Aberrant. The snapshot is generated from the same installed
 library as RADAR. `models/adaptive.py` owns only the
@@ -167,8 +167,8 @@ After changing the dependency pin or model policy, regenerate and verify:
 
 ```bash
 uv sync --project backend --all-packages --all-groups --frozen
-uv run --project backend python -m off_key_mqtt_radar.catalog --write
-uv run --project backend python -m off_key_mqtt_radar.catalog --check
+uv run --project backend python -m off_key_radar.catalog --write
+uv run --project backend python -m off_key_radar.catalog --check
 ```
 
 CI compares the snapshot with the installed runtime, and RADAR's Docker build

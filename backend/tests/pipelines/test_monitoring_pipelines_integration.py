@@ -36,11 +36,11 @@ from off_key_domain.services.pipelines.preflight import (
     PipelinePreflight,
     PreflightRejected,
 )
-from off_key_mqtt_radar.admission import (
+from off_key_radar.admission import (
     require_monitor_admission,
 )
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.database import DatabaseWriter
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.database import DatabaseWriter
 from sqlalchemy import delete, select
 
 from tests.support.pipeline_database import published_design

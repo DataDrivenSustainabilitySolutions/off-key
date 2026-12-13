@@ -9,12 +9,12 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
 )
 from off_key_domain.services.pipelines.activation import PipelineActivations
-from off_key_mqtt_radar import database as radar_database
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar import database as radar_database
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     CoverageCheckpoint,
     ProcessorCheckpoint,
     RuntimeCheckpoint,

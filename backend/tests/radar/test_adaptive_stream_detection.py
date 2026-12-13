@@ -18,12 +18,12 @@ from off_key_core.models.adaptive import (
     aberrant_model,
 )
 from off_key_core.schemas.radar import AdaptiveStreamConfig
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.execution_errors import (
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.execution_errors import (
     FatalExecutionError,
     ObservationRejected,
 )

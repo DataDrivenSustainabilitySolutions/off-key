@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 from off_key_core.schemas.radar import RadarActivityStatus
-from off_key_mqtt_radar.activity import ActivityTracker
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.models import Reading
-from off_key_mqtt_radar.silence import SilenceAlarms, silence_limit
+from off_key_radar.activity import ActivityTracker
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.models import Reading
+from off_key_radar.silence import SilenceAlarms, silence_limit
 
 NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
 DAY = 86400.0
@@ -163,9 +163,9 @@ async def test_hourly_bursts_raise_nothing_until_a_longer_silence():
 
 async def _stored_silences(member_database, *, shadow):
     from off_key_core.db.models import MonitoringService, RadarRuntimeCheckpoint
-    from off_key_mqtt_radar.config.config import RadarConfig
-    from off_key_mqtt_radar.database import DatabaseWriter
-    from off_key_mqtt_radar.tables import ANOMALY_TABLE
+    from off_key_radar.config.config import RadarConfig
+    from off_key_radar.database import DatabaseWriter
+    from off_key_radar.tables import ANOMALY_TABLE
     from sqlalchemy import insert, select
 
     from tests.support.form_pipeline import form_radar_config

@@ -8,8 +8,8 @@ from off_key_core.db.migrate import apply_migrations, migration_files
 from off_key_core.db.models import Telemetry
 from off_key_domain.repositories.data import TelemetryRepository
 from off_key_domain.repositories.telemetry_history import read_history
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

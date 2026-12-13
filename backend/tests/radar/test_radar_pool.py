@@ -15,7 +15,7 @@ from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_domain.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
 )
-from off_key_mqtt_radar.pool.settings import RadarPoolSettings
+from off_key_radar.pool.settings import RadarPoolSettings
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -53,7 +53,7 @@ def launch_of(kind, name):
 async def submit(manager, name="radar-one", *, kind="monitor", restart=True, **spec):
     return await manager.submit(
         name=name,
-        module=spec.pop("module", "off_key_mqtt_radar"),
+        module=spec.pop("module", "off_key_radar"),
         runtime=spec.pop("runtime", RUNTIME),
         launch=spec.pop("launch", None) or launch_of(kind, name),
         labels=spec.pop("labels", {"radar_service_id": name}),

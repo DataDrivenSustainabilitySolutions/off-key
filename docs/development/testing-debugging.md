@@ -82,8 +82,8 @@ export TEST_RADAR_SWARM_IMAGE=off-key-radar-integration:local
 export TEST_RADAR_DOCKER=1
 docker pull eclipse-mosquitto:2.0
 docker build -f backend/Dockerfile -t "$TEST_RADAR_SWARM_IMAGE" \
-  --build-arg SERVICE_NAME=off-key-mqtt-radar \
-  --build-arg SERVICE_ROOT=services/mqtt/radar backend
+  --build-arg SERVICE_NAME=off-key-radar \
+  --build-arg SERVICE_ROOT=services/radar backend
 uv run --frozen --project backend python -m pytest -q --tb=short -m radar_integration
 ```
 

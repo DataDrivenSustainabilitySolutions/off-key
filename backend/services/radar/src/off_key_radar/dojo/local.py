@@ -1,6 +1,6 @@
 """Replay a design over a file in process, without the stack.
 
-``python -m off_key_mqtt_radar.dojo.local design.json data.csv`` runs a design
+``python -m off_key_radar.dojo.local design.json data.csv`` runs a design
 the way the Dojo worker does, through the same alignment, learning and
 scoring, but reads a CSV file and writes the trace to a file instead of a
 database. Coding agents and tests can run experiments with it anywhere.
@@ -362,7 +362,7 @@ def _row(result: ReplayResult) -> dict[str, Any]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m off_key_mqtt_radar.dojo.local",
+        prog="python -m off_key_radar.dojo.local",
         description="Replay a design over a CSV file without the stack.",
     )
     parser.add_argument("design", type=Path, help="A design file or definition.")

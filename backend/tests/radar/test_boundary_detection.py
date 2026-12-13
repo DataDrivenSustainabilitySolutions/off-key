@@ -19,18 +19,18 @@ from off_key_core.models.pipelines import compile_pipeline, derive_monitoring_co
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.boundary import ScoreBoundary
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
-from off_key_mqtt_radar.fusion import RankFusion, RollingRanks
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.preflight import preflight
+from off_key_radar.boundary import ScoreBoundary
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.dojo.replay import Replay, detection_config
+from off_key_radar.fusion import RankFusion, RollingRanks
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.preflight import preflight
 
 from tests.support.boundary_pipeline import CALIBRATION, TRAINING, boundary_definition
 from tests.support.fused_pipeline import bound, reading

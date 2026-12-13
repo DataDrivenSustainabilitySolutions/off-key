@@ -11,7 +11,7 @@ from off_key_domain.config.config import (
     TacticSettings,
 )
 from off_key_domain.services.orchestration import radar_launch
-from off_key_mqtt_radar.config.config import radar_config
+from off_key_radar.config.config import radar_config
 
 from tests.support.form_pipeline import form_launch
 from tests.support.gateway import gateway_app, member, returning

@@ -20,7 +20,7 @@ members = [
     "off-key-core",
     "off-key-domain",
     "off-key-forecast",
-    "off-key-mqtt-radar",
+    "off-key-radar",
 ]
 
 [[package]]
@@ -1784,9 +1784,9 @@ requires-dist = [
 provides-extras = ["timestral"]
 
 [[package]]
-name = "off-key-mqtt-radar"
+name = "off-key-radar"
 version = "0.1.0"
-source = { editable = "services/mqtt/radar" }
+source = { editable = "services/radar" }
 dependencies = [
     { name = "aberrant" },
     { name = "nonconform", extra = ["pyod"] },

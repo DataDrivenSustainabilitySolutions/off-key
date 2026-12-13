@@ -44,7 +44,7 @@ from off_key_domain.services.orchestration.reconciliation import (
 from off_key_domain.services.orchestration.workload_identity import (
     radar_workload_name,
 )
-from off_key_mqtt_radar.admission import (
+from off_key_radar.admission import (
     require_monitor_admission,
 )
 from sqlalchemy import delete, func, select, update

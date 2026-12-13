@@ -2,7 +2,7 @@
 
 The methods come from ``aberrant.calibration``. The control plane reads the
 generated ``calibration_catalog.json`` and never imports the numerical runtime.
-``python -m off_key_mqtt_radar.catalog --write`` regenerates it.
+``python -m off_key_radar.catalog --write`` regenerates it.
 """
 
 from aberrant import __version__

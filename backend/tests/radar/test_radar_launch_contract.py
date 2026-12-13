@@ -16,7 +16,7 @@ from off_key_domain.config.config import TacticSettings
 from off_key_domain.services.orchestration.radar_launch import (
     build_monitor_launch,
 )
-from off_key_mqtt_radar.config.config import (
+from off_key_radar.config.config import (
     PIPELINE_HEARTBEAT_INTERVAL_CAP,
     RadarConfig,
     radar_config,

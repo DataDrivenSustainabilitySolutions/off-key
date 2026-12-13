@@ -985,7 +985,7 @@ class DeploymentTests(unittest.TestCase):
             {key for key in radar["environment"] if key.startswith("RADAR_MQTT")}
         )
         self.assertEqual(
-            radar["command"], ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
+            radar["command"], ["/app/bin/python", "-m", "off_key_radar.pool"]
         )
         self.assertEqual(
             {secret["target"] for secret in radar["secrets"]},
@@ -1055,7 +1055,7 @@ class DeploymentTests(unittest.TestCase):
                 backend / "libs/domain/src",
                 ROOT / "scripts/check_application.py",
             ],
-            "dojo-worker": [backend / "services/mqtt/radar/src"],
+            "dojo-worker": [backend / "services/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],
         }
         shared = [backend / "libs/core/src"]

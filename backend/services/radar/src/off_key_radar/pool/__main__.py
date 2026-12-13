@@ -1,4 +1,4 @@
-"""RADAR pool entry point: ``python -m off_key_mqtt_radar.pool``."""
+"""RADAR pool entry point: ``python -m off_key_radar.pool``."""
 
 import asyncio
 import signal

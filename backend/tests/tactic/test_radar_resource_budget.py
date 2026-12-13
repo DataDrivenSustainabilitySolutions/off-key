@@ -16,7 +16,7 @@ from off_key_domain.config.config import (
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_mqtt_radar.config.config import RadarConfig
+from off_key_radar.config.config import RadarConfig
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

@@ -15,15 +15,15 @@ from off_key_core.schemas.pipelines import (
     PipelineSettings,
 )
 from off_key_core.schemas.radar import MonitorTiming
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.detector_handle import DetectorHandle
-from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
-from off_key_mqtt_radar.memory import MemoryManager
-from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import Reading
-from off_key_mqtt_radar.telemetry_log import (
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.detector_handle import DetectorHandle
+from off_key_radar.feature_validation import TelemetryFeatureValidator
+from off_key_radar.memory import MemoryManager
+from off_key_radar.message_processor import MessageProcessor
+from off_key_radar.models import Reading
+from off_key_radar.telemetry_log import (
     EventTimeReorderBuffer,
     LogClock,
     TelemetryLogReader,

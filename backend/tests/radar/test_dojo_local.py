@@ -9,9 +9,9 @@ import pytest
 from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment
-from off_key_mqtt_radar.dojo import local
-from off_key_mqtt_radar.dojo.local import TRACE_COLUMNS, replay_csv
-from off_key_mqtt_radar.dojo.replay import ENGINE, Replay, detection_config
+from off_key_radar.dojo import local
+from off_key_radar.dojo.local import TRACE_COLUMNS, replay_csv
+from off_key_radar.dojo.replay import ENGINE, Replay, detection_config
 
 from tests.support.pipelines import chained
 

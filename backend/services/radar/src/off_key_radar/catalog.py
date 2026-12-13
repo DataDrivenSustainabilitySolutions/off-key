@@ -1,6 +1,6 @@
 """Generate the control-plane catalog from the pinned RADAR runtime.
 
-Run ``python -m off_key_mqtt_radar.catalog --write`` after changing the Aberrant
+Run ``python -m off_key_radar.catalog --write`` after changing the Aberrant
 pin or RADAR policy. CI and container builds use ``--check`` to detect drift.
 """
 
@@ -238,7 +238,7 @@ def main() -> None:
             parser.exit(
                 1,
                 f"RADAR catalog differs from the runtime; regenerate {name} with "
-                "`uv run --project backend python -m off_key_mqtt_radar.catalog "
+                "`uv run --project backend python -m off_key_radar.catalog "
                 "--write`\n",
             )
 

@@ -11,7 +11,7 @@ import textwrap
 from contextlib import asynccontextmanager
 from dataclasses import replace
 
-from off_key_mqtt_radar.pool.worker import PoolOptions, RadarPool
+from off_key_radar.pool.worker import PoolOptions, RadarPool
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 RUNTIME = "registry/radar@sha256:" + "a" * 64

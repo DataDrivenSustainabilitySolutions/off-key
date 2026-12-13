@@ -220,7 +220,7 @@ PRETRAINED_FORECASTERS: dict[str, dict[str, Any]] = {
         "catalog_id": RESIDUAL_DETECTOR,
         "forecaster_id": TIMESTRAL,
         "name": "Timestral forecaster",
-        "import_path": "off_key_mqtt_radar.forecasting.ServiceForecaster",
+        "import_path": "off_key_radar.forecasting.ServiceForecaster",
         "algorithm_family": "forecast",
         "available": True,
         "parameter_schema": {
@@ -283,7 +283,7 @@ RULE_DETECTORS: dict[str, dict[str, Any]] = {
         "catalog_id": RULE_DETECTOR,
         "name": "Rule detector",
         "description": "Takes one feature's value as the score, with no training.",
-        "import_path": "off_key_mqtt_radar.rules.FeatureScore",
+        "import_path": "off_key_radar.rules.FeatureScore",
         "algorithm_family": "rule",
         "available": True,
         "parameter_schema": {

@@ -14,7 +14,7 @@ from off_key_core.models.pipeline_prepare import (
 from off_key_core.models.pipeline_reports import bounded_validation_report
 from off_key_core.models.pipelines import compile_pipeline, validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar.pipelines.sequence import runnable
+from off_key_radar.pipelines.sequence import runnable
 
 DETECTORS = {
     "static_baseline": ("detector:pyod_iforest", "policy.martingale"),

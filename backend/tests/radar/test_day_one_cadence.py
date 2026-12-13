@@ -34,11 +34,11 @@ from off_key_core.schemas.system_collection import (
     build_bindings,
 )
 from off_key_domain.services.collection.buffer import CollectionBuffer
-from off_key_mqtt_radar.activity import ActivityTracker, evaluate_activity
-from off_key_mqtt_radar.coverage import CoverageTracker
-from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
-from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import AnomalyResult, Reading
+from off_key_radar.activity import ActivityTracker, evaluate_activity
+from off_key_radar.coverage import CoverageTracker
+from off_key_radar.feature_validation import TelemetryFeatureValidator
+from off_key_radar.message_processor import MessageProcessor
+from off_key_radar.models import AnomalyResult, Reading
 
 HOUR = 3600.0
 TICK = 0.1  # collector emit period

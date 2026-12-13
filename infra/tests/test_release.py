@@ -689,7 +689,7 @@ class ReleaseTests(unittest.TestCase):
         replica = next(step for step in preflight["block"] if "command" in step)
         argv = replica["command"]["argv"]
         self.assertIn("mqtt_radar_image", argv)
-        self.assertIn("off_key_mqtt_radar.pool", argv)
+        self.assertIn("off_key_radar.pool", argv)
         self.assertIn("RADAR_POOL_KINDS': 'preflight'", str(preflight["block"]))
         removal = preflight["always"][0]["command"]["argv"]
         self.assertEqual(removal[:3], ["docker", "rm", "--force"])

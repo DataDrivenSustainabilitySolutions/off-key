@@ -279,7 +279,7 @@ flowchart TB
     runtime["services/core: aberration_core<br/>CLI & --role composition"] --> gw
     runtime --> domain
     runtime --> core
-    radar["services/mqtt/radar<br/>RADAR + Dojo worker"] --> core
+    radar["services/radar<br/>RADAR + Dojo worker"] --> core
     radar --> aberrant[["aberrant"]]
     fc["services/forecast/service"]
   end

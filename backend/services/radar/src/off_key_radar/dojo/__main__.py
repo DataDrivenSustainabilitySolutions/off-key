@@ -1,4 +1,4 @@
-"""Dojo worker entry point: ``python -m off_key_mqtt_radar.dojo``."""
+"""Dojo worker entry point: ``python -m off_key_radar.dojo``."""
 
 import asyncio
 import signal

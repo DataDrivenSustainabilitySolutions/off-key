@@ -59,7 +59,7 @@ def form_radar_config(
 ):
     """A RADAR configuration running the form-equivalent pipeline."""
     if config_class is None:
-        from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
+        from off_key_radar.config.config import AnomalyDetectionConfig
 
         config_class = AnomalyDetectionConfig
     performance = {

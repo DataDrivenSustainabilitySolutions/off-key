@@ -47,7 +47,7 @@ for pid in filter(str.isdigit, os.listdir("/proc")):
             arguments = source.read().split(b"\\0")
     except OSError:
         continue
-    if arguments[-2:] == [b"off_key_mqtt_radar", b""]:
+    if arguments[-2:] == [b"off_key_radar", b""]:
         os.kill(int(pid), signal.SIGKILL)
         print(pid)
 """
@@ -59,9 +59,9 @@ import os
 import time
 
 from off_key_core.schemas.radar_launch import MonitorLaunch
-from off_key_mqtt_radar.config.config import radar_config
-from off_key_mqtt_radar.config.runtime import get_radar_checkpoint_settings
-from off_key_mqtt_radar.runtime_checkpoint import RuntimeCheckpointCodec
+from off_key_radar.config.config import radar_config
+from off_key_radar.config.runtime import get_radar_checkpoint_settings
+from off_key_radar.runtime_checkpoint import RuntimeCheckpointCodec
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -244,7 +244,7 @@ def pool_runtime():
             image,
             "/app/bin/python",
             "-m",
-            "off_key_mqtt_radar.pool",
+            "off_key_radar.pool",
         )
         yield owner, label, image, engine, database, pool
     finally:
@@ -295,7 +295,7 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
                 kind="monitor",
                 labels={"radar_service_id": service_id},
                 runtime=image,
-                module="off_key_mqtt_radar",
+                module="off_key_radar",
                 launch=launch.model_dump(mode="json"),
                 memory_limit_bytes=512 * 1024 * 1024,
                 restart=True,

@@ -10,7 +10,7 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
 )
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.config.config import AnomalyDetectionConfig
 
 TOPICS = {"a": "telemetry/charger/a", "b": "telemetry/charger/b"}
 KEYS = dict(

@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -277,7 +277,7 @@ def _plan_chunks(node: dict) -> set[str]:
 
 async def test_chunk_exclusion_prunes_older_chunks_on_read_and_head(log_database):
     """Bounded reads and recent-head checks skip historical daily chunks."""
-    from off_key_mqtt_radar.telemetry_log import _HEAD_RECENT, _READ_BOUNDED
+    from off_key_radar.telemetry_log import _HEAD_RECENT, _READ_BOUNDED
     from sqlalchemy import bindparam
 
     now = datetime.now(UTC).replace(microsecond=0)

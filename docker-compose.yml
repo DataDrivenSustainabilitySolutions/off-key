@@ -134,8 +134,8 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-mqtt-radar
-        SERVICE_ROOT: services/mqtt/radar
+        SERVICE_NAME: off-key-radar
+        SERVICE_ROOT: services/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
       <<: [*runtime-env, *logging-env, *database-env]
@@ -143,7 +143,7 @@ services:
       RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-8}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
       RADAR_CHECKPOINT_SECRET: "${RADAR_CHECKPOINT_SECRET:-off-key-development-checkpoints-change-before-production}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.pool" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.pool" ]
     depends_on:
       core:
         condition: service_healthy
@@ -169,14 +169,14 @@ services:
     build:
       context: ./backend/
       args:
-        SERVICE_NAME: off-key-mqtt-radar
-        SERVICE_ROOT: services/mqtt/radar
+        SERVICE_NAME: off-key-radar
+        SERVICE_ROOT: services/radar
     image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
     environment:
       <<: [*runtime-env, *logging-env, *database-env]
       DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
-    command: [ "/app/bin/python", "-m", "off_key_mqtt_radar.dojo" ]
+    command: [ "/app/bin/python", "-m", "off_key_radar.dojo" ]
     depends_on:
       core:
         condition: service_healthy

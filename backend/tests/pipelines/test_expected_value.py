@@ -11,11 +11,11 @@ from off_key_core.models.pipelines import (
     pipeline_catalog,
     validate_pipeline,
 )
-from off_key_mqtt_radar.pipelines.adapters import adaptive_graph
-from off_key_mqtt_radar.pipelines.batch import BatchFeatureGraph
-from off_key_mqtt_radar.pipelines.expected import OnlineExpectedValue
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
+from off_key_radar.pipelines.adapters import adaptive_graph
+from off_key_radar.pipelines.batch import BatchFeatureGraph
+from off_key_radar.pipelines.expected import OnlineExpectedValue
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
 
 from tests.support.pipelines import (
     assert_resumes_identically,

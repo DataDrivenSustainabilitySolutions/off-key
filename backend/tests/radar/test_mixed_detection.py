@@ -11,14 +11,14 @@ import pytest
 from off_key_core.models.pipelines import derive_monitoring_config, validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.preflight import preflight
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.preflight import preflight
 
 from tests.support.fused_pipeline import bound, reading
 
@@ -219,7 +219,7 @@ def test_a_dojo_replay_runs_both_kinds_of_detector_end_to_end():
     from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
     from off_key_core.models.pipelines import compile_pipeline
     from off_key_core.schemas.dojo import RunAlignment
-    from off_key_mqtt_radar.dojo.replay import Replay, detection_config
+    from off_key_radar.dojo.replay import Replay, detection_config
 
     definition = compile_pipeline(mixed_definition()).definition
     execution = bind_dataset(

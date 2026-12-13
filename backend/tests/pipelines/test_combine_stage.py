@@ -12,24 +12,24 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
     PipelineRuntimeState,
 )
-from off_key_mqtt_radar.adaptive_detector import (
+from off_key_radar.adaptive_detector import (
     AdaptiveStreamDetectionService,
     AdaptiveStreamState,
 )
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.models import is_held_back
-from off_key_mqtt_radar.pipelines.diagnostics import (
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.models import is_held_back
+from off_key_radar.pipelines.diagnostics import (
     DiagnosticLimits,
     PipelineDiagnostics,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import (
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import (
     PrepareRejected,
     PrepareStage,
     Withheld,
 )
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
+from off_key_radar.pipelines.resources import estimate_resources
 
 pytestmark = pytest.mark.radar_integration
 

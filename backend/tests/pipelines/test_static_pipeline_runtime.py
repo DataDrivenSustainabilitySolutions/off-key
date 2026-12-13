@@ -10,17 +10,17 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
     PipelineRuntimeState,
 )
-from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.execution_errors import (
+from off_key_radar.config.config import AnomalyDetectionConfig
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.execution_errors import (
     FatalExecutionError,
     ObservationRejected,
     StepRejected,
 )
-from off_key_mqtt_radar.pipelines.batch import BatchFeatureGraph
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.preflight import preflight
+from off_key_radar.pipelines.batch import BatchFeatureGraph
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.preflight import preflight
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 

@@ -6,13 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 from aberrant.forecast import Forecast, ResidualDetector, SeasonalNaive, interval
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.forecast_issuance import ForecastTimeline, issued_forecast
-from off_key_mqtt_radar.forecast_records import (
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.forecast_issuance import ForecastTimeline, issued_forecast
+from off_key_radar.forecast_records import (
     MAX_ISSUED_POINTS,
     normalize_issued_forecast,
 )
-from off_key_mqtt_radar.result_records import ResultProjector
+from off_key_radar.result_records import ResultProjector
 
 from tests.support.forecast_band import LEARNED, cycle, design
 from tests.support.fused_pipeline import KEYS, bound, reading

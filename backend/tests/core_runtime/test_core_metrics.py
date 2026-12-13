@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +22,7 @@ from off_key_core.db.models import MonitoringService
 from off_key_core.metrics import MetricsSettings
 from off_key_domain.config.config import RadarWorkloadLifecycle
 from prometheus_client import CollectorRegistry, generate_latest
-from sqlalchemy import insert
+from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
@@ -142,6 +142,7 @@ def test_a_scrape_shows_collection_pool_database_and_monitors():
             MonitorSample("m-3", "starting", None, None),
         ),
         taken_at=1_767_225_660.0,
+        recently_failed_runs=2,
     )
     app = app_state(
         system_collector=running_collector(),
@@ -166,6 +167,7 @@ def test_a_scrape_shows_collection_pool_database_and_monitors():
         "aberration_database_size_bytes 2048.0",
         "aberration_database_wal_archiving 1.0",
         "aberration_database_wal_archive_failures_total 1.0",
+        "aberration_monitor_runs_failed_recently 2.0",
         'aberration_monitors{stage="operational"} 2.0',
         'aberration_monitors{stage="starting"} 1.0',
         'aberration_monitor_log_lag_seconds{monitor="m-2"} 312.5',
@@ -219,10 +221,39 @@ async def test_probe_counts_failures_in_a_row_and_keeps_the_last_sample():
 
 
 @pytest.mark.asyncio
+async def test_a_database_that_stops_answering_fails_the_probe():
+    stalled = asyncio.Event()
+
+    async def never_answers():
+        await stalled.wait()
+
+    probe = DatabaseProbe(lambda: None, timeout=0.01)
+    probe.probe_once = never_answers
+    await probe.refresh()
+    await probe.refresh()
+    assert probe.failures == 2
+    assert not probe.reachable
+
+
+@pytest.mark.asyncio
 async def test_probe_reads_a_real_database(disposable_database):
     MonitoringService.__table__.create(disposable_database)
     now = datetime.now(UTC)
     with disposable_database.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE monitoring_pipeline_runs "
+                "(id text PRIMARY KEY, status text NOT NULL, ended_at timestamptz)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO monitoring_pipeline_runs VALUES "
+                "('recent', 'failed', :recent), ('old', 'failed', :old), "
+                "('stopped', 'stopped', :recent), ('running', 'running', NULL)"
+            ),
+            {"recent": now - timedelta(minutes=2), "old": now - timedelta(hours=2)},
+        )
         connection.execute(
             insert(MonitoringService),
             [
@@ -266,6 +297,7 @@ async def test_probe_reads_a_real_database(disposable_database):
     assert sample.size_bytes > 0
     assert 0 < sample.connections <= sample.max_connections
     assert sample.failed_count >= 0
+    assert sample.recently_failed_runs == 1
     assert [monitor.id for monitor in sample.monitors] == ["behind", "new"]
     behind, new = sample.monitors
     assert behind.log_lag_seconds == 90.5

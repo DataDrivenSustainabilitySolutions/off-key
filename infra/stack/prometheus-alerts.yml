@@ -129,14 +129,13 @@ groups:
             Its process may be stuck or its pool replica gone. Check the monitor in
             the app and the RADAR pool's logs.
       - alert: MonitorsFailed
-        expr: aberration_monitors{stage="failed"} > 0
-        for: 5m
+        expr: max(aberration_monitor_runs_failed_recently) > 0
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} monitors have failed"
+          summary: "{{ $value }} monitor runs failed in the last 15 minutes"
           description: >-
-            Monitors report the failed stage and detect nothing. Open them in the
-            app to read the error, then restart or fix their pipeline.
+            Failed monitors are stopped and detect nothing. Open them in the app
+            to read the error, then fix their pipeline and start them again.
 
   - name: aberration-radar-pool
     rules:

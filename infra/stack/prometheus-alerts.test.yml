@@ -110,6 +110,27 @@ tests:
         description: A running monitor has not reported for 6m 40s. Its process may be stuck or its pool
           replica gone. Check the monitor in the app and the RADAR pool's logs.
         summary: Monitor m-2 stopped reporting
+- name: a monitor run fails
+  interval: 1m
+  input_series:
+  - series: aberration_monitor_runs_failed_recently{job="aberration", service="core"}
+    values: 0x5 1x15 0x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: MonitorsFailed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: MonitorsFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        description: Failed monitors are stopped and detect nothing. Open them in the app to read the
+          error, then fix their pipeline and start them again.
+        summary: 1 monitor runs failed in the last 15 minutes
+  - eval_time: 25m
+    alertname: MonitorsFailed
+    exp_alerts: []
 - name: WAL archiving fails
   interval: 1m
   input_series:

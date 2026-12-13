@@ -63,21 +63,21 @@ The metrics answer whether data still flows and where it stops:
   or admission), the writer's queue, retries and failed batches, and the time of
   the last write. Push ingest counts accepted, deduplicated and rejected samples
   and every refused batch by reason.
-- **Monitors**: running monitors by stage, each monitor's heartbeat age and how
-  far it reads behind the telemetry log.
+- **Monitors**: running monitors by stage, runs that failed in the last 15
+  minutes, each monitor's heartbeat age and how far it reads behind the telemetry log.
 - **RADAR pool**: children by kind, healthy children, lease age, resident memory,
   and counters for crashes, memory kills, lost leases and workloads given up.
 - **Database**: size, connections against `max_connections`, the connection pool,
   and WAL archiving (archived and failed segments, last archive time).
 
-`core`'s `/ready` reports 503 with the list of `problems` while the database is
-unreachable twice in a row, the collector has stopped, or the telemetry writer
-failed. `/health` stays a liveness check, so Swarm does not restart `core` while
-the database is away.
+`core`'s `/ready` reports 503 with the list of `problems` once the database has
+failed or not answered within 10 seconds twice in a row, the collector has
+stopped, or the telemetry writer failed. `/health` stays a liveness check, so
+Swarm does not restart `core` while the database is away.
 
 The rules in `infra/stack/prometheus-alerts.yml` cover a stopped or unready core,
 an unreachable or exhausted database, collection that stops writing or drops
-readings, refused push batches, monitors that fall behind or go silent, an
+readings, refused push batches, failed monitor runs, monitors that fall behind or go silent, an
 unhealthy or full RADAR pool, crashing or memory-killed children, a filling disk,
 failing WAL archiving and failed or stale backups. Every rule has a summary and a
 description that says what to check next, and `prometheus-alerts.test.yml` tests

@@ -23,6 +23,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 PROBE_INTERVAL_SECONDS = 30.0
+# A probe the database has not answered by then counts as failed.
+PROBE_TIMEOUT_SECONDS = 10.0
+# Failed runs stop their monitor within a minute, so the stage alone loses them.
+RECENT_FAILURE_MINUTES = 15
 # Readiness fails once the database has not answered for this many probes.
 PROBE_FAILURES_BEFORE_UNREADY = 2
 
@@ -36,7 +40,11 @@ _DATABASE = text("""
         a.archived_count,
         a.failed_count,
         extract(epoch FROM a.last_archived_time)::float8 AS last_archived_at,
-        extract(epoch FROM a.last_failed_time)::float8 AS last_failed_at
+        extract(epoch FROM a.last_failed_time)::float8 AS last_failed_at,
+        (SELECT count(*) FROM monitoring_pipeline_runs
+         WHERE status = 'failed'
+           AND ended_at > now() - make_interval(mins => :recent_minutes)
+        ) AS recently_failed_runs
     FROM pg_stat_archiver a
 """)
 
@@ -74,6 +82,7 @@ class DatabaseSample:
     last_failed_at: float | None
     monitors: tuple[MonitorSample, ...]
     taken_at: float
+    recently_failed_runs: int = 0
 
 
 class DatabaseProbe:
@@ -84,10 +93,12 @@ class DatabaseProbe:
         session_factory: Callable[[], AsyncSession],
         *,
         interval: float = PROBE_INTERVAL_SECONDS,
+        timeout: float = PROBE_TIMEOUT_SECONDS,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.session_factory = session_factory
         self.interval = interval
+        self.timeout = timeout
         self.clock = clock
         self.sample: DatabaseSample | None = None
         self.failures = 0
@@ -100,7 +111,11 @@ class DatabaseProbe:
 
     async def probe_once(self) -> DatabaseSample:
         async with self.session_factory() as session:
-            database = (await session.execute(_DATABASE)).one()
+            database = (
+                await session.execute(
+                    _DATABASE, {"recent_minutes": RECENT_FAILURE_MINUTES}
+                )
+            ).one()
             monitors = (await session.execute(_MONITORS)).all()
         return DatabaseSample(
             size_bytes=int(database.size_bytes),
@@ -121,12 +136,13 @@ class DatabaseProbe:
                 for row in monitors
             ),
             taken_at=self.clock(),
+            recently_failed_runs=int(database.recently_failed_runs),
         )
 
     async def refresh(self) -> None:
         self.attempts += 1
         try:
-            self.sample = await self.probe_once()
+            self.sample = await asyncio.wait_for(self.probe_once(), self.timeout)
         except Exception as error:
             self.failures += 1
             logger.warning(
@@ -324,6 +340,11 @@ class CoreCollector(Collector):
                 "Time the last WAL segment was archived.",
                 value=sample.last_archived_at,
             )
+        yield GaugeMetricFamily(
+            "aberration_monitor_runs_failed_recently",
+            f"Monitor runs that failed in the last {RECENT_FAILURE_MINUTES} minutes.",
+            value=sample.recently_failed_runs,
+        )
         stages = GaugeMetricFamily(
             "aberration_monitors",
             "Running monitors by the stage they report.",

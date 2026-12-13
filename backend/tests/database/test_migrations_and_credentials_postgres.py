@@ -102,10 +102,10 @@ async def test_a_verifying_start_refuses_an_unmigrated_database_and_changes_noth
 
 
 @pytest.mark.asyncio
-async def test_credential_upsert_notifies_and_reloads_live_collector(
+async def test_credential_upsert_reconnects_only_its_source(
     disposable_database, monkeypatch
 ):
-    """Updating a DB credential notifies Postgres and refreshes live workers."""
+    """The credential poll sees a changed login and reconnects that source."""
     with disposable_database.begin() as conn:
         apply_migrations(conn)
 
@@ -123,7 +123,15 @@ async def test_credential_upsert_notifies_and_reloads_live_collector(
 
     class _FakeWorker:
         def __init__(
-            self, connection, topics, credential, on_message, on_state, proxy=None
+            self,
+            connection,
+            topics,
+            credential,
+            on_message,
+            on_state,
+            proxy=None,
+            session_id=None,
+            on_gap=None,
         ):
             self.connection = connection
             self.credential = credential

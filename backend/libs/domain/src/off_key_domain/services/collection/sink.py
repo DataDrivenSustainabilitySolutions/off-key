@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .samples import Sample
 
 SampleKey = tuple[str, datetime]
+# A statement carries at most 32,767 bind parameters; a row binds six.
+ROWS_PER_STATEMENT = 5_000
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,27 @@ def _latest_state(samples: Sequence[Sample]) -> list[Sample]:
     return list(winners.values())
 
 
+async def _insert(session: AsyncSession, samples: Sequence[Sample]) -> set[SampleKey]:
+    inserted: set[SampleKey] = set()
+    for start in range(0, len(samples), ROWS_PER_STATEMENT):
+        stmt = (
+            insert(Telemetry)
+            .values(
+                [
+                    _telemetry_row(sample)
+                    for sample in samples[start : start + ROWS_PER_STATEMENT]
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["reading_id", "timestamp"])
+            .returning(Telemetry.reading_id, Telemetry.timestamp)
+        )
+        inserted.update(
+            _key(reading_id, timestamp)
+            for reading_id, timestamp in (await session.execute(stmt)).all()
+        )
+    return inserted
+
+
 class TelemetrySink:
     """Commits samples to history and latest reading state in one transaction.
 
@@ -92,16 +115,7 @@ class TelemetrySink:
                 text("SELECT pg_advisory_xact_lock(:key)"),
                 {"key": TELEMETRY_LOG_LOCK},
             )
-            stmt = (
-                insert(Telemetry)
-                .values([_telemetry_row(sample) for sample in history.values()])
-                .on_conflict_do_nothing(index_elements=["reading_id", "timestamp"])
-                .returning(Telemetry.reading_id, Telemetry.timestamp)
-            )
-            inserted_keys = {
-                _key(reading_id, timestamp)
-                for reading_id, timestamp in (await session.execute(stmt)).all()
-            }
+            inserted_keys = await _insert(session, list(history.values()))
 
         def stored(sample: Sample) -> bool:
             if sample.snapshot:
@@ -120,6 +134,7 @@ class TelemetrySink:
 
 
 def _state_upsert(samples: Sequence[Sample]):
+    """One row per reading; a batch names far fewer readings than rows."""
     stmt = insert(CollectionState).values(
         [
             {

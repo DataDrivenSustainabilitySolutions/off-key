@@ -198,7 +198,9 @@ class SystemLiveSettings(BaseSettings):
     # No request path is polled more often than this, whatever its readings ask.
     SYSTEM_HTTP_MIN_POLL_SECONDS: int = Field(default=1, ge=1, le=3600)
     # Direct-to-TimescaleDB collector batching and DB-outage backpressure tuning.
-    COLLECTION_BATCH_SIZE: int = Field(default=100, ge=1, le=2000)
+    # Rows the collector commits at most per turn of TELEMETRY_LOG_LOCK. Large
+    # enough to clear what queued while push batches held the lock.
+    COLLECTION_BATCH_SIZE: int = Field(default=5_000, ge=1, le=20_000)
     COLLECTION_FLUSH_INTERVAL_SECONDS: float = Field(default=1.0, gt=0, le=30.0)
     COLLECTION_ORIGINAL_CAPACITY: int = Field(default=10_000, ge=64, le=200_000)
     COLLECTION_DB_RETRY_BASE_SECONDS: float = Field(default=0.5, gt=0, le=30.0)

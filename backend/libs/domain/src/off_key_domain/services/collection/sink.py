@@ -16,6 +16,8 @@ from .samples import Sample, TelemetryColumns
 
 SampleKey = tuple[str, datetime]
 MICROSECOND = timedelta(microseconds=1)
+# A statement carries at most 32,767 bind parameters; a row binds six.
+ROWS_PER_STATEMENT = 5_000
 # How far past a shared event time a differing sample may move. A source would
 # need a million distinct values on one timestamp to exhaust it.
 SHARED_TIMESTAMP_SPAN = timedelta(seconds=1)
@@ -116,16 +118,24 @@ class Placement:
 
 
 async def _insert(session: AsyncSession, samples: Sequence[Sample]) -> set[SampleKey]:
-    stmt = (
-        insert(Telemetry)
-        .values([_telemetry_row(sample) for sample in samples])
-        .on_conflict_do_nothing(index_elements=["reading_id", "timestamp"])
-        .returning(Telemetry.reading_id, Telemetry.timestamp)
-    )
-    return {
-        _key(reading_id, timestamp)
-        for reading_id, timestamp in (await session.execute(stmt)).all()
-    }
+    inserted: set[SampleKey] = set()
+    for start in range(0, len(samples), ROWS_PER_STATEMENT):
+        stmt = (
+            insert(Telemetry)
+            .values(
+                [
+                    _telemetry_row(sample)
+                    for sample in samples[start : start + ROWS_PER_STATEMENT]
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["reading_id", "timestamp"])
+            .returning(Telemetry.reading_id, Telemetry.timestamp)
+        )
+        inserted.update(
+            _key(reading_id, timestamp)
+            for reading_id, timestamp in (await session.execute(stmt)).all()
+        )
+    return inserted
 
 
 async def _place(session: AsyncSession, samples: Sequence[Sample]) -> Placement:
@@ -214,6 +224,7 @@ async def _taken_slots(
 
 
 def _state_upsert(samples: Sequence[Sample]):
+    """One row per reading; a batch names far fewer readings than rows."""
     stmt = insert(CollectionState).values(
         [
             {

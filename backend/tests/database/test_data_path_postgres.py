@@ -20,7 +20,7 @@ from off_key_domain.services.collection.push_ingest import PushIngestService
 from off_key_domain.services.collection.push_samples import PushSample
 from off_key_mqtt_radar.coverage import CoverageTracker
 from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.push import pushed
@@ -144,6 +144,45 @@ async def test_repeats_are_counted_and_shared_timestamps_keep_every_value(
         rows, state = await stored()
         assert rows[-1] == (ts1 + timedelta(microseconds=1), 99.0)
         assert state == (88.0, after)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_push_larger_than_one_statement_stores_every_sample(
+    disposable_database,
+):
+    """6,000 rows bind 36,000 parameters, past the 32,767 one statement may carry."""
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+
+    engine = create_async_engine(_async_url(disposable_database.url))
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        token = await _seed_push_source(session_factory)
+        start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
+        samples = [
+            PushSample(
+                "r-temp",
+                None,
+                float(index),
+                True,
+                (start + timedelta(milliseconds=index)).isoformat(),
+            )
+            for index in range(6_000)
+        ]
+        async with session_factory() as session:
+            service = PushIngestService(
+                session, settings=SystemLiveSettings(PUSH_INGEST_MAX_BATCH_SIZE=6_000)
+            )
+            result = await service.ingest_batch(token, samples)
+        assert (result.accepted, result.deduplicated) == (6_000, 0)
+
+        async with session_factory() as session:
+            stored = await session.scalar(
+                select(func.count()).where(Telemetry.reading_id == "r-temp")
+            )
+        assert stored == 6_000
     finally:
         await engine.dispose()
 

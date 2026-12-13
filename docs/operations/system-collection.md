@@ -175,6 +175,31 @@ Because repeats are matched by value, a device that reports the same value
 twice on one timestamp records it once. Give such a source a finer timestamp,
 or leave its source timestamp unset so the receipt time is used.
 
+## Write throughput
+
+Monitors read the `telemetry` log in commit order, so every write, pulled or
+pushed, holds one PostgreSQL advisory lock from its insert to its commit. Writes
+therefore commit one at a time, and that sets the stack's ceiling. On a
+four-core test machine it was about 8,000 rows per second; a full push batch of
+5,000 rows held the lock for about 0.7 seconds.
+
+The collector commits up to `COLLECTION_BATCH_SIZE` rows (default 5,000) per turn
+of the lock, so whatever queued while push batches held it goes out in one
+commit. With small batches the collector fell behind as soon as one client kept
+pushing full batches. If collection status shows a growing queue while pushes
+are busy, the stack is at its ceiling: send fewer, larger push batches, or move
+heavy pushers to their own stack.
+
+Measure the ceiling on your own database server with:
+
+```bash
+uv run --project backend python backend/scripts/benchmark_telemetry_writes.py \
+  --server postgresql://postgres:postgres@127.0.0.1:5432/postgres
+```
+
+It writes into a scratch database for a few seconds per scenario and drops it
+again. Point it only at a server you can load.
+
 ## Applying configuration
 
 Saves use an expected revision and a PostgreSQL advisory lock. Concurrent edits

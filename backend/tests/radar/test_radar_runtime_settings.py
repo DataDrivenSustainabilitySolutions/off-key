@@ -101,6 +101,10 @@ def test_radar_checkpoint_settings_allow_empty_secret_outside_production(monkeyp
 
 def test_radar_checkpoint_settings_read_swarm_secret(tmp_path, monkeypatch):
     monkeypatch.delenv("RADAR_CHECKPOINT_SECRET", raising=False)
-    (tmp_path / "RADAR_CHECKPOINT_SECRET").write_text("checkpoint-secret-123")
+    (tmp_path / "RADAR_CHECKPOINT_SECRET").write_text(
+        "swarm-checkpoint-secret-0123456789abcdef"
+    )
     settings = RadarCheckpointSettings(ENVIRONMENT="production", _secrets_dir=tmp_path)
-    assert settings.checkpoint_secret_bytes == b"checkpoint-secret-123"
+    assert (
+        settings.checkpoint_secret_bytes == b"swarm-checkpoint-secret-0123456789abcdef"
+    )

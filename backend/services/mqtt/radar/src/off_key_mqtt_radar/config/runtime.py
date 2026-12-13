@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from off_key_core.config.database import DatabaseSettings
 from off_key_core.config.radar import DEVELOPMENT_CHECKPOINT_SECRET
-from off_key_core.config.validation import SECRETS_DIR, Environment
+from off_key_core.config.validation import SECRETS_DIR, Environment, check_secret
 from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -64,13 +64,16 @@ class RadarCheckpointSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_checkpoint_secret_for_environment(self) -> "RadarCheckpointSettings":
-        secret = self.RADAR_CHECKPOINT_SECRET.get_secret_value().strip()
-        if self.ENVIRONMENT == "production" and (
-            not secret or secret == DEVELOPMENT_CHECKPOINT_SECRET
-        ):
+        secret = self.RADAR_CHECKPOINT_SECRET.get_secret_value()
+        if self.ENVIRONMENT != "production":
+            if secret:
+                check_secret("RADAR_CHECKPOINT_SECRET", secret)
+            return self
+        if not secret.strip() or secret.strip() == DEVELOPMENT_CHECKPOINT_SECRET:
             raise ValueError(
                 "RADAR_CHECKPOINT_SECRET must be set when ENVIRONMENT=production"
             )
+        check_secret("RADAR_CHECKPOINT_SECRET", secret, min_length=32)
         return self
 
     @property

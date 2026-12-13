@@ -39,6 +39,11 @@ Production values are rendered by Ansible from the encrypted vault. See
 
 Treat the values of these variables as secrets:
 
+Services refuse to start while a secret still holds an example placeholder
+(a value that still contains CHANGE_ME or REPLACE_ME, in any case or spelling).
+`JWT_SECRET`, and `RADAR_CHECKPOINT_SECRET` in production, must also be at least
+32 characters and look random. Generate each with `openssl rand -hex 32`.
+
 | Variable | Requirement |
 | --- | --- |
 | `JWT_SECRET` | Unique signing secret, at least 32 characters; do not reuse between environments |

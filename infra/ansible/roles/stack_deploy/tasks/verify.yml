@@ -90,7 +90,8 @@
       fail:
         msg: >-
           The stack update was submitted and the persistence restore stage completed,
-          but verification failed at '{{ ansible_failed_task.name }}'.
+          but verification failed at '{{ ansible_failed_task.name }}':
+          {{ ansible_failed_result.msg | default('no reason was reported') }}.
           The last verified release.json has not been changed; release-pending.json
           records the attempted release. No automatic rollback was performed.
           Inspect the failed probe and service logs before retrying.

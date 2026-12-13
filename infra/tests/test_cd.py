@@ -17,6 +17,7 @@ release = load_script("pin_release")
 with patch.dict(sys.modules, {"pin_release": release}):
     readiness = load_script("release_ready")
 secrets = load_script("prepare_ci_secrets")
+RELEASE_JOB_PASSWORD = 'fixture=$literal"quoted\nsecond=line'
 
 
 class CDTests(unittest.TestCase):
@@ -178,74 +179,86 @@ class CDTests(unittest.TestCase):
                 secrets.main()
             self.assertFalse((Path(directory) / "private").exists())
 
+    def run_release_job(self, root, result, *, exit_code=0, check=True):
+        """Run the status job through a fake Docker that prints ``result``."""
+        (root / "bin").mkdir()
+        docker = root / "bin/docker"
+        docker.write_text(
+            f"#!{sys.executable}\nimport json, pathlib, sys\n"
+            f"with pathlib.Path({str(root / 'arguments')!r}).open('a') as log: log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "print('CLI initialization')\n"
+            f"print(json.dumps({result!r}))\n"
+            f"sys.exit({exit_code})\n"
+        )
+        docker.chmod(0o755)
+        playbook = root / "job.yml"
+        playbook.write_text(
+            yaml.safe_dump(
+                [
+                    {
+                        "hosts": "localhost",
+                        "gather_facts": False,
+                        "become": False,
+                        "vars": {
+                            "stack_name": "off-key",
+                            "core_image": "fixture/core@sha256:abc",
+                            "release": {"application_revision": "a" * 40},
+                            "stack_compose_model": {
+                                "services": {
+                                    "core": {
+                                        "environment": {
+                                            "POSTGRES_PASSWORD": RELEASE_JOB_PASSWORD,
+                                        }
+                                    }
+                                }
+                            },
+                        },
+                        "tasks": [
+                            {
+                                "include_tasks": str(
+                                    ROOT
+                                    / "ansible/roles/stack_deploy/tasks/monitor_job.yml"
+                                ),
+                                "vars": {"monitor_action": "status"},
+                            },
+                            {
+                                "assert": {
+                                    "that": "release_job_output.phase == 'complete'"
+                                }
+                            },
+                        ],
+                    }
+                ]
+            )
+        )
+        command = [
+            "playbook",
+            "-i",
+            "localhost,",
+            "-c",
+            "local",
+            str(playbook),
+        ]
+        environment = os.environ | {
+            "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+            "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
+        }
+        if check:
+            return ansible(*command, env=environment)
+        return subprocess.run(
+            [sys.executable, "-m", "ansible.cli.playbook", *command[1:]],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
     def test_release_job_preserves_literal_configuration_and_keeps_it_out_of_logs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "bin").mkdir()
-            docker = root / "bin/docker"
-            docker.write_text(
-                f"#!{sys.executable}\nimport json, pathlib, sys\n"
-                f"with pathlib.Path({str(root / 'arguments')!r}).open('a') as log: log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                "print('CLI initialization')\n"
-                "print(json.dumps({'phase': 'complete'}))\n"
-            )
-            docker.chmod(0o755)
-            password = 'fixture=$literal"quoted\nsecond=line'
-            playbook = root / "job.yml"
-            playbook.write_text(
-                yaml.safe_dump(
-                    [
-                        {
-                            "hosts": "localhost",
-                            "gather_facts": False,
-                            "become": False,
-                            "vars": {
-                                "stack_name": "off-key",
-                                "core_image": "fixture/core@sha256:abc",
-                                "release": {"application_revision": "a" * 40},
-                                "stack_compose_model": {
-                                    "services": {
-                                        "core": {
-                                            "environment": {
-                                                "POSTGRES_PASSWORD": password,
-                                            }
-                                        }
-                                    }
-                                },
-                            },
-                            "tasks": [
-                                {
-                                    "include_tasks": str(
-                                        ROOT
-                                        / "ansible/roles/stack_deploy/tasks/monitor_job.yml"
-                                    ),
-                                    "vars": {"monitor_action": "status"},
-                                },
-                                {
-                                    "assert": {
-                                        "that": "release_job_output.phase == 'complete'"
-                                    }
-                                },
-                            ],
-                        }
-                    ]
-                )
-            )
-            result = ansible(
-                "playbook",
-                "-i",
-                "localhost,",
-                "-c",
-                "local",
-                str(playbook),
-                env=os.environ
-                | {
-                    "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
-                    "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
-                },
-            )
+            result = self.run_release_job(root, {"phase": "complete"})
             arguments = json.loads((root / "arguments").read_text())
-            self.assertIn(f"POSTGRES_PASSWORD={password}", arguments)
+            self.assertIn(f"POSTGRES_PASSWORD={RELEASE_JOB_PASSWORD}", arguments)
             # Monitor maintenance writes workload rows; it never reaches Docker.
             self.assertNotIn("docker.sock", " ".join(arguments))
             self.assertNotIn("--user", arguments)
@@ -253,7 +266,20 @@ class CDTests(unittest.TestCase):
                 arguments[-4:],
                 ["-m", "aberration_core.deployment", "status", "a" * 40],
             )
-            self.assertNotIn(password, result.stdout + result.stderr)
+            self.assertNotIn(RELEASE_JOB_PASSWORD, result.stdout + result.stderr)
+
+    def test_a_failed_release_job_reports_its_reason_without_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.run_release_job(
+                Path(directory),
+                {"error": "A restarting monitor no longer requests to run"},
+                exit_code=1,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            output = result.stdout + result.stderr
+            self.assertIn("A restarting monitor no longer requests to run", output)
+            self.assertNotIn(RELEASE_JOB_PASSWORD, output)
 
     def test_releases_reuse_ssh_connections_and_report_their_slowest_tasks(self):
         workflow = yaml.load(

@@ -33,12 +33,19 @@
          + release_job_arguments }}
   register: release_job_result
   changed_when: release_job_arguments[0] != 'status'
-  # A preflight reports its own refusal; the caller explains it without the
-  # configuration this task keeps out of the log.
-  failed_when: release_job_result.rc != 0 and not (release_job_may_fail | default(false))
+  # The job's last line is its JSON result; a failure carries a reason there
+  # that is safe to log, unlike the configuration this task keeps out of it.
+  failed_when: false
   no_log: true
 
 - name: Read the release job result without exposing service configuration
   set_fact:
-    release_job_output: "{{ release_job_result.stdout_lines | last | default('{}') | from_json }}"
+    release_job_output: >-
+      {{ release_job_result.stdout_lines | last | default('')
+         | regex_search('^[{].*[}]$') | default('{}', true) | from_json }}
   no_log: true
+
+- name: Stop with the reason the release job gave
+  fail:
+    msg: "{{ release_job_output.error | default('The release job stopped without a reason; read its core service logs.') }}"
+  when: release_job_result.rc != 0 and not (release_job_may_fail | default(false))

@@ -408,7 +408,7 @@ def main() -> None:
         parser.error("revision must be a full commit SHA")
     try:
         print(json.dumps(asyncio.run(run(args.action, args.revision))))
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:
         print(json.dumps({"error": str(exc)}))
         raise SystemExit(1) from None
     except Exception:

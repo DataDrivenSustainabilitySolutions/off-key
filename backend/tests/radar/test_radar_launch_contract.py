@@ -27,10 +27,10 @@ from tests.support.pipelines import minimal_static_execution
 
 MODULE = "off_key_domain.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
-    "static": "a825280cf3c96b2ed3240c47daa091e5666f5f187c618bc303c83205a8da20a3",
+    "static": "25acae74f9f37045c284f8ad6d6aace1d21fa5e016103edd4981945f4c2698c1",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "1e3dbd76dd7719387db7de51c2b9b5c163dd6646c93c465ffe5c01d5fa420669",
-    "pipeline": "5c2a11744038189edc5f636e1bbeffe26931a9b6be4f7eec386bdfd24eb35739",
+    "adaptive": "c9e736382d8cf3c5e5d30af63c74ffaec0a7ebff5f93fd3da9584930c3e0be06",
+    "pipeline": "e3f3df1f426f40405987797598a67bf69b62d376871d646e2db57718aab7256e",
 }
 
 
@@ -163,6 +163,26 @@ def test_the_fingerprint_covers_behaviour_not_identity(name):
     silenced = _launch(config.model_copy(update={"silence_after_seconds": {key: 60}}))
     fingerprints = {launch.fingerprint(), shadow.fingerprint(), silenced.fingerprint()}
     assert len(fingerprints) == 3
+
+
+def _reversed_keys(value):
+    if isinstance(value, dict):
+        return {key: _reversed_keys(value[key]) for key in reversed(value)}
+    if isinstance(value, list):
+        return [_reversed_keys(item) for item in value]
+    return value
+
+
+@pytest.mark.parametrize("name", CONFIGS)
+def test_the_fingerprint_ignores_how_a_saved_launch_orders_its_keys(name):
+    # PostgreSQL's jsonb reorders object keys, so a launch read back from the
+    # database must keep the fingerprint it was saved with.
+    config = CONFIGS[name]()
+    stored = RadarStartConfig.model_validate(
+        _reversed_keys(config.model_dump(mode="json"))
+    )
+
+    assert _launch(stored).fingerprint() == _launch(config).fingerprint()
 
 
 def test_a_silence_limit_names_a_bound_input():

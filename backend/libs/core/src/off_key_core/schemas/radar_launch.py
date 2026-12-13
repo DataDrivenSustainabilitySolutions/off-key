@@ -7,6 +7,7 @@ what the pool itself was deployed with (database, secrets, service addresses).
 """
 
 import hashlib
+import json
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -70,7 +71,12 @@ class MonitorLaunch(BaseModel):
 
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
-        behaviour = self.model_dump_json(exclude={"service_id", "lifecycle_version"})
+        behaviour = json.dumps(
+            self.model_dump(mode="json", exclude={"service_id", "lifecycle_version"}),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
         return hashlib.sha256(behaviour.encode()).hexdigest()
 
 

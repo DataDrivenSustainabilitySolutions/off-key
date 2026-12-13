@@ -3,8 +3,10 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from aberration_core import deployment
 from aberration_core.deployment import reserve
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.models import (
@@ -31,6 +33,7 @@ from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
 from off_key_domain.services.pipelines.activation import PipelineActivations
+from off_key_domain.services.pipelines.forms import start_form_monitor
 from off_key_domain.services.pipelines.library import PipelineLibrary
 from off_key_domain.services.pipelines.preflight import (
     PipelinePreflight,
@@ -521,3 +524,68 @@ async def test_setup_form_starts_a_pipeline_while_the_workbench_is_off(
         )
         assert design.description == "Created by the monitoring setup form"
         assert (await PipelineLibrary(session).list()).items == []
+
+
+@pytest.mark.asyncio
+async def test_a_release_restarts_a_setup_form_monitor_from_its_saved_launch(
+    pipeline_database, monkeypatch
+):
+    from off_key_core.schemas.radar import MonitorSetup
+
+    report = {"ok": True, "catalog_id": pipeline_catalog().catalog_id}
+    monkeypatch.setattr(
+        PipelinePreflight, "resolve_image", AsyncMock(return_value="sha256:" + "a" * 64)
+    )
+    monkeypatch.setattr(PipelinePreflight, "run", AsyncMock(return_value=report))
+    launches = []
+
+    async def ensure(launch):
+        launches.append(launch)
+        return SimpleNamespace(id=f"workload-{len(launches)}")
+
+    workloads = SimpleNamespace(
+        ensure=ensure,
+        validate_started=AsyncMock(),
+        remove_intent=AsyncMock(return_value=True),
+        async_docker=None,
+    )
+
+    def orchestration(session):
+        service = RadarOrchestrationService(session)
+        service.workloads = workloads
+        return service
+
+    async with pipeline_database() as session:
+        activation = await start_form_monitor(
+            session,
+            MonitorSetup(
+                display_name="Release restart",
+                reading_ids=["current"],
+                monitoring={
+                    "strategy": "static_baseline",
+                    "model_type": "pyod_iforest",
+                },
+            ),
+        )
+    while not launches:
+        async with pipeline_database() as session:
+            controller = PipelineActivations(session, workloads=workloads)
+            controller._orchestration = lambda session=session: orchestration(session)
+            await controller.advance(activation.id)
+    async with pipeline_database() as session:
+        row = await session.get(PipelineActivation, activation.id)
+        row.phase = "succeeded"
+        await session.commit()
+    revision = "b" * 40
+    async with pipeline_database() as session:
+        await reserve(session, revision)
+    async with pipeline_database() as session:
+        await deployment.begin(session, orchestration(session), revision)
+    # Resuming reads the launch back from the database in another process.
+    async with pipeline_database() as session:
+        assert await deployment.resume(session, orchestration(session), revision) == {
+            "phase": "restarted",
+            "restarted": 1,
+        }
+    assert [launch.service_id for launch in launches] == [activation.service_id] * 2
+    assert launches[1].lifecycle_version == 2

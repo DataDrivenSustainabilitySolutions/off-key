@@ -8,6 +8,7 @@ from off_key_core.models.dojo_runs import BoundSeries, bind_dataset
 from off_key_core.models.pipelines import compile_pipeline
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_radar.dojo.replay import Replay, detection_config
+
 from tests.support.pipelines import chained
 
 MEMORY_LIMIT_MB = 16384
@@ -18,23 +19,21 @@ def _single_input_execution():
     slot = definition.input_slots[0]
     return bind_dataset(
         definition,
-        {
-            slot.id: BoundSeries(
-                id="series-1", position=0, name=slot.id, unit=None
-            )
-        },
+        {slot.id: BoundSeries(id="series-1", position=0, name=slot.id, unit=None)},
         run_id="run-1",
     )
 
 
 def test_delivery_replay_preserves_event_time_and_accepts_skewed_live_clock():
-    """Delivery-order replay uses received_at as receipt clock and tolerates live skew."""
+    """Delivery replay uses received_at as receipt clock and accepts live skew."""
     alignment = RunAlignment(replay_order="delivery")
     config = detection_config(_single_input_execution(), alignment, MEMORY_LIMIT_MB)
     assert config.future_tolerance_seconds > 0.0
 
     event_config = detection_config(
-        _single_input_execution(), RunAlignment(replay_order="event_time"), MEMORY_LIMIT_MB
+        _single_input_execution(),
+        RunAlignment(replay_order="event_time"),
+        MEMORY_LIMIT_MB,
     )
     assert event_config.future_tolerance_seconds == 0.0
 

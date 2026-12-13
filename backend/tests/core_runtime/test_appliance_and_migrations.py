@@ -42,7 +42,7 @@ def _render_compose(compose_file: Path, env_file: Path) -> dict:
 
 
 def test_appliance_example_env_passes_core_config_validation(monkeypatch):
-    """compose.appliance.yml + .env.appliance.example must pass core validation."""
+    """compose.appliance.yml + .env.appliance.example passes once secrets are set."""
     model = _render_compose(
         REPO_ROOT / "compose.appliance.yml",
         REPO_ROOT / ".env.appliance.example",
@@ -52,9 +52,18 @@ def test_appliance_example_env_passes_core_config_validation(monkeypatch):
         if value is not None:
             monkeypatch.setenv(key, str(value))
 
+    # Example CHANGE_ME placeholders must be refused at startup.
     specs = core_cli._validation_specs(parse_roles("all"), schema=SchemaStartup.APPLY)
+    spec_map = dict(specs)
+    with pytest.raises(ValueError, match="placeholder"):
+        spec_map["database"]()
+
+    # Once an operator replaces placeholders with generated secrets, every
+    # core config validator passes (even with empty ANOMALY_ALERT_RECIPIENTS).
+    monkeypatch.setenv("POSTGRES_PASSWORD", "f9a1c3e5b7d902468ace13579bdf2468")
+    monkeypatch.setenv("JWT_SECRET", "a1b2c3d4e5f60718293a4b5c6d7e8f90")
     for _name, loader in specs:
-        loader()  # Must not raise ValidationError (e.g. on empty alert recipients).
+        loader()
 
 
 def test_appliance_and_local_compose_deliver_credential_encryption_keys():

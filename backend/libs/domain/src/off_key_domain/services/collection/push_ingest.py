@@ -237,7 +237,7 @@ class PushIngestService:
     async def _commit_or_refuse(
         self,
         token: IngestToken,
-        items: list[PushSample],
+        items: list[PushItem],
         idempotency_key: str | None,
     ) -> PushIngestResponse:
         try:

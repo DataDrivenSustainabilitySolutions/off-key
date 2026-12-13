@@ -32,6 +32,7 @@ from off_key_radar.dojo.worker import (
 from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from tests.support.pipelines import chained
 
 pytestmark = pytest.mark.postgres
@@ -96,7 +97,7 @@ async def _seed_two_streams(session_factory):
 async def test_history_import_preserves_delivery_order_and_rejects_csv_delivery_runs(
     disposable_database,
 ):
-    """Migration 022 + import_history preserves log_seq/received_at; CSV rejects delivery mode."""
+    """import_history preserves log_seq/received_at; CSV rejects delivery mode."""
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(_async_url(disposable_database.url))
@@ -105,7 +106,7 @@ async def test_history_import_preserves_delivery_order_and_rejects_csv_delivery_
         reading_map = await _seed_two_streams(sessions)
         now = datetime.now(UTC).replace(microsecond=0)
 
-        # Insert out-of-order and equal-timestamp telemetry with explicit log_seq & received_at.
+        # Insert out-of-order and equal-timestamp telemetry with log_seq & received_at.
         async with sessions() as session:
             session.add_all(
                 [
@@ -125,7 +126,8 @@ async def test_history_import_preserves_delivery_order_and_rejects_csv_delivery_
                     ),
                     Telemetry(
                         reading_id=reading_map["r-a"],
-                        timestamp=now - timedelta(seconds=15),  # out-of-order event_time!
+                        timestamp=now
+                        - timedelta(seconds=15),  # out-of-order event_time!
                         received_at=now - timedelta(seconds=5),
                         value=11.0,
                         log_seq=3,
@@ -173,7 +175,7 @@ async def test_history_import_preserves_delivery_order_and_rejects_csv_delivery_
         assert [item[4] for item in delivered] == [1, 2, 3]
         assert [item[2] for item in delivered] == [10.0, 20.0, 11.0]
 
-        # CSV dataset has NULL log_seq -> DojoRuns.create MUST reject replay_order="delivery".
+        # CSV datasets have NULL log_seq, so replay_order="delivery" must fail.
         async with sessions() as session:
             csv_ds = await DojoDatasets(session).import_csv(
                 b"timestamp,x\n2026-12-13T12:00:00Z,1.0\n2026-12-13T12:00:10Z,2.0\n",
@@ -202,7 +204,7 @@ async def test_history_import_preserves_delivery_order_and_rejects_csv_delivery_
 async def test_live_reader_and_dojo_delivery_replay_match_on_out_of_order_incident(
     disposable_database,
 ):
-    """Live TelemetryLogReader+MessageProcessor and Dojo delivery replay produce identical results."""
+    """Live RADAR and Dojo delivery replay produce identical scores and alarms."""
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(_async_url(disposable_database.url))
@@ -240,7 +242,7 @@ async def test_live_reader_and_dojo_delivery_replay_match_on_out_of_order_incide
             )
             seq += 1
 
-        # Late out-of-order reading: event_time is 5s earlier than i=59, committed after it.
+        # Late out-of-order reading: 5s earlier than i=59, committed after it.
         # Both live RADAR and Dojo delivery replay must drop it identically.
         late_event = base + timedelta(seconds=54, milliseconds=500)
         late_received = base + timedelta(seconds=61)
@@ -293,7 +295,7 @@ async def test_live_reader_and_dojo_delivery_replay_match_on_out_of_order_incide
             session.add_all(rows)
             await session.commit()
 
-        # 1. Copy recorded history into a Dojo dataset and run DojoWorker in "delivery" mode.
+        # 1. Copy recorded history into a Dojo dataset and run in "delivery" mode.
         async with sessions() as session:
             dataset = await DojoDatasets(session).import_history(
                 DatasetFromHistory(

@@ -26,4 +26,6 @@ def test_removed_pre_1_0_shims_stay_gone():
         REPO_ROOT / "infra/stack/docker-compose.swarm.yml",
     ):
         assert "api-gateway" not in compose_file.read_text(), compose_file
-        assert "TACTIC_RADAR_DEFAULT_MQTT_" not in compose_file.read_text(), compose_file
+        assert "TACTIC_RADAR_DEFAULT_MQTT_" not in compose_file.read_text(), (
+            compose_file
+        )

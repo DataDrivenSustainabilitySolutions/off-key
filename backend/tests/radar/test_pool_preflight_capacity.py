@@ -27,9 +27,7 @@ def _fake_row(workload_id: str, kind: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=workload_id,
         kind=kind,
-        module="off_key_radar.preflight"
-        if kind == "preflight"
-        else "off_key_radar",
+        module="off_key_radar.preflight" if kind == "preflight" else "off_key_radar",
         launch="{}",
         memory_limit_bytes=None,
         restart=kind == "monitor",
@@ -41,7 +39,7 @@ def _fake_row(workload_id: str, kind: str) -> SimpleNamespace:
 
 @pytest.mark.asyncio
 async def test_pool_claims_preflight_even_when_monitor_capacity_is_full():
-    """Full monitor slots must not starve preflight jobs; reserved preflight slots claim them."""
+    """Full monitor slots must not starve preflight jobs when preflight slots remain."""
     executed: list[dict] = []
 
     class _Conn:

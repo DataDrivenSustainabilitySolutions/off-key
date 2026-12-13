@@ -565,7 +565,9 @@ async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr(reconciliation_module, "get_async_session_local", lambda: sessions)
+    monkeypatch.setattr(
+        reconciliation_module, "get_async_session_local", lambda: sessions
+    )
     revision = "d" * 40
     try:
         async with sessions() as session:
@@ -610,8 +612,12 @@ async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
             await session.commit()
 
         workloads = SimpleNamespace(
-            ensure=AsyncMock(side_effect=AssertionError("must not start during release")),
-            remove=AsyncMock(side_effect=AssertionError("must not remove during release")),
+            ensure=AsyncMock(
+                side_effect=AssertionError("must not start during release")
+            ),
+            remove=AsyncMock(
+                side_effect=AssertionError("must not remove during release")
+            ),
             remove_intent=AsyncMock(
                 side_effect=AssertionError("must not remove intent during release")
             ),

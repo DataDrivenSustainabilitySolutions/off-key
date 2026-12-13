@@ -115,7 +115,7 @@ def test_ready_degrades_once_the_database_stops_answering(monkeypatch):
             )
         ),
     )
-    app = build_role_app(parse_roles("control"), bootstrap_schema_on_start=False)
+    app = build_role_app(parse_roles("control"), schema=None)
     with TestClient(app) as client:
         assert client.get("/ready").status_code == 200
         probe.failures = 2

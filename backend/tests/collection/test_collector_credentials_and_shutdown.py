@@ -46,9 +46,11 @@ class _FakeWorker:
         proxy=None,
         session_id=None,
         on_gap=None,
+        guarded=False,
     ):
         self.session_id = session_id
         self.on_gap = on_gap
+        self.guarded = guarded
         self.connection = connection
         self.topics = topics
         self.credential = credential

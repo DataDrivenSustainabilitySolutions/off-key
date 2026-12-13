@@ -51,7 +51,10 @@ def test_reading_id_ownership_ignores_overlapping_transport_topics():
 
     assert claimed_reading_ids(svc_a) == ["reading-a"]
     assert claimed_reading_ids(svc_b) == ["reading-b"]
-    assert first_reading_overlap(claimed_reading_ids(svc_b), claimed_reading_ids(svc_a)) is None
+    assert (
+        first_reading_overlap(claimed_reading_ids(svc_b), claimed_reading_ids(svc_a))
+        is None
+    )
 
     # Same reading_id collides even after a transport topic rename!
     svc_renamed = SimpleNamespace(
@@ -68,7 +71,7 @@ def test_reading_id_ownership_ignores_overlapping_transport_topics():
 
 
 def test_service_summary_reports_bound_reading_ids_even_after_topic_remap():
-    """stream_ids reflects the monitor's own bound reading_ids, not re-matched topics."""
+    """stream_ids reports bound reading_ids rather than re-matched topics."""
     # Current catalogue remapped reading-a to a brand-new topic.
     doc = SystemDocument(
         connections=[
@@ -106,7 +109,7 @@ def test_service_summary_reports_bound_reading_ids_even_after_topic_remap():
 
 
 async def test_orchestration_assert_topics_available_uses_reading_ids():
-    """Distinct readings with overlapping topics succeed; same reading after rename fails."""
+    """Distinct readings succeed with overlapping topics; duplicate reading fails."""
     from unittest.mock import AsyncMock, patch
 
     import pytest

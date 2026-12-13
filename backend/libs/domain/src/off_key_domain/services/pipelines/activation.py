@@ -536,7 +536,10 @@ class PipelineActivations:
         )
 
         def _overlaps(item) -> bool:
-            return first_reading_overlap(requested_ids, claimed_reading_ids(item)) is not None
+            return (
+                first_reading_overlap(requested_ids, claimed_reading_ids(item))
+                is not None
+            )
 
         starting = next((item for item in pending if _overlaps(item)), None)
         if starting is not None:

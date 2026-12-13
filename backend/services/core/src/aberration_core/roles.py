@@ -221,12 +221,16 @@ async def _control_lifespan(
 
         # The public demo and installations with email disabled drop queued
         # notifications without attempting SMTP delivery.
-        from off_key_core.config.email import get_email_settings
+        from pydantic_settings import BaseSettings, SettingsConfigDict
+
+        class _EmailToggle(BaseSettings):
+            model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
+            EMAIL_NOTIFICATIONS_ENABLED: bool = True
 
         notifier = AlarmNotifier(
             enabled=(
                 not DemoSettings().DEMO_MODE
-                and get_email_settings().EMAIL_NOTIFICATIONS_ENABLED
+                and _EmailToggle().EMAIL_NOTIFICATIONS_ENABLED
             )
         )
         app.state.alarm_notifier = notifier

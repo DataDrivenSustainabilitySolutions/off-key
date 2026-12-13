@@ -78,7 +78,7 @@ def _prepare_schema_ownership(connection: Connection, database: str) -> None:
 def provision_roles(
     connection: Connection, *, core_password: str, radar_password: str
 ) -> dict:
-    """Create or update both logins and prepare schema ownership for ``aberration_core``.
+    """Create or update both logins and grant schema ownership to ``aberration_core``.
 
     Idempotent; the caller is a superuser and owns the transaction.
     """

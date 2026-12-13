@@ -188,7 +188,7 @@ async def test_the_control_role_emails_alarms_except_on_the_demo(
     monkeypatch.setenv("DEMO_VIEWER_EMAIL", "viewer@example.com")
     monkeypatch.setenv("DEMO_VIEWER_PASSWORD", "x" * 40)
     lifespan = core_roles._compose_lifespan(
-        frozenset({core_roles.Role.CONTROL}), bootstrap_schema_on_start=False
+        frozenset({core_roles.Role.CONTROL}), schema=None
     )
 
     async with lifespan(FastAPI()):

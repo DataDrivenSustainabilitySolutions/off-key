@@ -32,6 +32,11 @@ def wait_until_service_accepts_data(
     *,
     activation_id: str | None = None,
 ) -> None:
+    """Wait until the monitor's worker reports that it runs.
+
+    A new worker waits for data; one that resumed what it learned reports the
+    stage it was in, and degraded while its readings are quiet.
+    """
     deadline = time.monotonic() + timeout
     if activation_id is not None:
         # Form starts return before the worker exists; until then it reads as stopped.
@@ -46,12 +51,12 @@ def wait_until_service_accepts_data(
         last_status = service.get("operational_status") if service else None
         if isinstance(last_status, dict):
             stage = last_status.get("stage")
-            if stage == "waiting_for_data":
-                return
             if stage in {"failed", "stopped"}:
                 pytest.fail(
                     f"Adaptive service entered terminal stage {stage!r}: {last_status}"
                 )
+            if stage not in {None, "starting"}:
+                return
         time.sleep(1)
     pytest.fail(
         f"Adaptive service did not become ready within {timeout:g} seconds; "

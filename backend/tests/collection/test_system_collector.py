@@ -103,7 +103,11 @@ class _FakeWorker:
         on_state,
         proxy=None,
         guarded=False,
+        session_id=None,
+        on_gap=None,
     ):
+        self.session_id = session_id
+        self.on_gap = on_gap
         self.connection = connection
         self.topics = topics
         self.on_message = on_message
@@ -133,6 +137,10 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
     fail_first = {"fail": True}
 
     class _Session:
+        async def scalar(self, stmt):
+
+            return "test-installation"
+
         async def __aenter__(self):
             return self
 
@@ -365,6 +373,10 @@ async def test_cosmetic_revision_change_adopts_without_restarting_workers(monkey
     settings = SystemLiveSettings(SYSTEM_LIVE_ALLOWED_HOSTS=["broker.example"])
 
     class _Session:
+        async def scalar(self, stmt):
+
+            return "test-installation"
+
         async def __aenter__(self):
             return self
 

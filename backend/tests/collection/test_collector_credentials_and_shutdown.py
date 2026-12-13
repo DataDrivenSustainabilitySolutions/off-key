@@ -37,8 +37,18 @@ class _FakeWorker:
     instances: ClassVar[list[_FakeWorker]] = []
 
     def __init__(
-        self, connection, topics, credential, on_message, on_state, proxy=None
+        self,
+        connection,
+        topics,
+        credential,
+        on_message,
+        on_state,
+        proxy=None,
+        session_id=None,
+        on_gap=None,
     ):
+        self.session_id = session_id
+        self.on_gap = on_gap
         self.connection = connection
         self.topics = topics
         self.credential = credential
@@ -132,6 +142,10 @@ async def test_collector_refreshes_changed_credential_without_restarting_unaffec
     monkeypatch.setattr(collector_module, "load_db_credentials", fake_load_creds)
 
     class _Session:
+        async def scalar(self, stmt):
+
+            return "test-installation"
+
         async def __aenter__(self):
             return self
 
@@ -224,6 +238,10 @@ async def test_reconnect_logs_a_credential_reload_failure_and_keeps_the_old_logi
     )
 
     class _Session:
+        async def scalar(self, stmt):
+
+            return "test-installation"
+
         async def __aenter__(self):
             return self
 

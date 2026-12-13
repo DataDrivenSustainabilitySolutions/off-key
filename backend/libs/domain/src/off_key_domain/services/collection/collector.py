@@ -7,6 +7,7 @@ catalogue sampling/admission policies in ``CollectionBuffer``, and commits
 """
 
 import asyncio
+import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -118,6 +119,35 @@ async def _load_credential_versions(
     return {(row[0], row[1]): row[2] for row in rows if (row[0], row[1]) in refs}
 
 
+async def _installation_key(session: AsyncSession) -> str:
+    """A stable name for this database: its cluster's identifier and its name."""
+    return await session.scalar(
+        text(
+            "SELECT system_identifier::text || '/' || current_database() "
+            "FROM pg_control_system()"
+        )
+    )
+
+
+def mqtt_session_id(installation: str, connection_id: str) -> str:
+    """The MQTT client id under which a broker keeps this source's session.
+
+    It is stable across restarts and releases, differs between installations
+    that share a broker, and fits MQTT 3.1.1's 23 alphanumeric characters.
+    """
+    digest = hashlib.sha256(f"{installation}/{connection_id}".encode()).hexdigest()
+    return f"abr{digest[:20]}"
+
+
+def _keeps_session(topics: dict[str, list[Any]]) -> bool:
+    """Replay queued messages only when every reading states its own time."""
+    return all(
+        stream.definition.timestamp_pointer is not None
+        for streams in topics.values()
+        for stream in streams
+    )
+
+
 class SystemCollector:
     """Single-owner direct collector from external sources to TimescaleDB."""
 
@@ -192,6 +222,8 @@ class SystemCollector:
         self._db_credentials: DbCredentials = {}
         self._credential_versions: dict[tuple[str, str], datetime] = {}
         self._active_definition: SystemCollectionDefinition | None = None
+        # Names this database in MQTT session ids; unknown until first applied.
+        self._installation: str | None = None
 
     async def start(self) -> None:
         self._shutdown.clear()
@@ -323,6 +355,8 @@ class SystemCollector:
             self._db_credentials = await load_db_credentials(
                 session, refs=refs, settings=self.settings
             )
+            if self._installation is None:
+                self._installation = await _installation_key(session)
             await session.commit()
 
         self._active_definition = definition
@@ -432,6 +466,10 @@ class SystemCollector:
                     report,
                     proxy=resolved.proxy,
                     guarded=resolved.guarded,
+                    session_id=mqtt_session_id(self._installation, connection.id)
+                    if self._installation is not None and _keeps_session(topics)
+                    else None,
+                    on_gap=lambda: self._gap(generation, connection.id, attempt),
                 )
             self.workers.append(worker)
             self.source_workers[connection.id] = worker
@@ -447,6 +485,15 @@ class SystemCollector:
                 state="error",
                 message=f"{source} connection could not be initialized.",
             )
+
+    def _gap(self, generation, connection_id, attempt) -> None:
+        """Count messages a broker sent while its client was away as lost."""
+        with self.guard:
+            if (
+                generation == self.generation
+                and self.attempts.get(connection_id) is attempt
+            ):
+                self.buffer.record_gap(datetime.now(UTC), "session_gaps")
 
     def _poll_intervals(self, topics: dict[str, list[Any]]) -> dict[str, int]:
         fallback = CollectionPolicy().interval_seconds
@@ -569,17 +616,39 @@ class SystemCollector:
                         self._credential_versions[cred_ref] = versions[cred_ref]
                     else:
                         self._credential_versions.pop(cred_ref, None)
+        return bool(await self._replace_sources({connection_id}))
+
+    async def _replace_sources(self, connection_ids: set[str]) -> list[str]:
+        """Start fresh clients for recorded sources, resetting their backoff.
+
+        A persistent MQTT session allows one client at a time, so the old
+        clients leave before the new ones connect.
+        """
         with self.guard:
-            source = self.sources.get(connection_id)
-            if source is None or self.generation is None:
-                return False
-            worker = self._detach(connection_id)
-            self.retries.pop(connection_id, None)
-            self.failures.pop(connection_id, None)
-            self._connect(*source, self.generation)
-        if worker is not None:
-            await asyncio.to_thread(worker.stop)
-        return True
+            if self.generation is None:
+                return []
+            workers = [
+                worker
+                for connection_id in connection_ids
+                if (worker := self._detach(connection_id)) is not None
+            ]
+        await asyncio.gather(
+            *(asyncio.to_thread(worker.stop) for worker in workers),
+            return_exceptions=True,
+        )
+        replaced = []
+        with self.guard:
+            if self.generation is None:
+                return []
+            for connection_id in sorted(connection_ids):
+                source = self.sources.get(connection_id)
+                if source is None:
+                    continue
+                self.retries.pop(connection_id, None)
+                self.failures.pop(connection_id, None)
+                self._connect(*source, self.generation)
+                replaced.append(connection_id)
+        return replaced
 
     async def refresh_credentials(self) -> list[str]:
         """Reload referenced DB credentials and reconnect only affected sources."""
@@ -611,28 +680,13 @@ class SystemCollector:
         if not changed_refs:
             return []
 
-        reconnected: list[str] = []
-        detached: list[Any] = []
         with self.guard:
-            if self.generation is None:
-                return []
-            for connection_id, (connection, topics) in list(self.sources.items()):
-                ref = (connection.protocol, connection.credential_ref)
-                if ref not in changed_refs:
-                    continue
-                worker = self._detach(connection_id)
-                if worker is not None:
-                    detached.append(worker)
-                self.retries.pop(connection_id, None)
-                self.failures.pop(connection_id, None)
-                self._connect(connection, topics, self.generation)
-                reconnected.append(connection_id)
-        if detached:
-            await asyncio.gather(
-                *(asyncio.to_thread(item.stop) for item in detached),
-                return_exceptions=True,
-            )
-        return sorted(reconnected)
+            affected = {
+                connection_id
+                for connection_id, (connection, _) in self.sources.items()
+                if (connection.protocol, connection.credential_ref) in changed_refs
+            }
+        return await self._replace_sources(affected)
 
     def _admit_stream(
         self,

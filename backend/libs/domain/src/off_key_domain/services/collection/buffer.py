@@ -184,9 +184,7 @@ class CollectionBuffer:
                 self.counters["snapshots"] += 1
             if decision.action == "record":
                 if len(self._original) >= self._capacity:
-                    self.counters["overload_dropped"] += 1
-                    self.counters["coverage_gaps"] += 1
-                    self.last_gap_at = received_at
+                    self._record_gap_locked(received_at, "overload_dropped")
                     self._gap_readings[reading_id] += 1
                     return False
                 self._original.append(observation)
@@ -201,6 +199,16 @@ class CollectionBuffer:
                 self.counters["coalesced"] += 1
             self._latest[reading_id] = observation
             return True
+
+    def record_gap(self, at: datetime, cause: str) -> None:
+        """Count a stretch of observations that never reached the buffer."""
+        with self._lock:
+            self._record_gap_locked(at, cause)
+
+    def _record_gap_locked(self, at: datetime, cause: str) -> None:
+        self.counters[cause] += 1
+        self.counters["coverage_gaps"] += 1
+        self.last_gap_at = at
 
     def take(self, *, now: float | None = None, limit: int = 500) -> list[Observation]:
         now = time.monotonic() if now is None else now

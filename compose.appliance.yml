@@ -6,7 +6,8 @@
 #
 # Quick start:
 #   cp .env.appliance.example .env
-#   # Edit JWT_SECRET, POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD,
+#   # Set ABERRATION_TAG to a release version (e.g. 1.0.0), then edit
+#   # JWT_SECRET, POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD,
 #   # RADAR_DATABASE_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 #   docker compose -f compose.appliance.yml up -d
 #   docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
@@ -19,6 +20,10 @@ x-bounded-logs: &bounded-logs
   options:
     max-size: "10m"
     max-file: "3"
+
+# The one RADAR pool claims monitor workloads by this name. It names no image, so
+# workloads stay claimable when an upgrade changes ABERRATION_TAG.
+x-radar-runtime: &radar-runtime appliance
 
 x-database-env: &database-env
   POSTGRES_USER: "${POSTGRES_USER:-postgres}"
@@ -39,7 +44,7 @@ x-radar-login: &radar-login
 
 services:
   timescaledb:
-    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15}"
+    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15@sha256:6343bdc87ca132c6b53acb26113a6bad1821d188fa39975a745f32ddd9757634}"
     command:
       - postgres
       - -c
@@ -75,7 +80,7 @@ services:
   # Creates the services' database logins and hands them the schema; runs as
   # the superuser before core migrates.
   database-roles:
-    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_core.db.roles", "apply"]
     environment:
       <<: *database-env
@@ -97,7 +102,7 @@ services:
           memory: 64M
 
   core:
-    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command:
       - /app/bin/python
       - -m
@@ -146,7 +151,7 @@ services:
       TACTIC_POOL_MEMORY_LIMIT: "${TACTIC_POOL_MEMORY_LIMIT:-384m}"
       TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: "${TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB:-320}"
       TACTIC_RADAR_MAX_ACTIVE_MONITORS: "${TACTIC_RADAR_MAX_ACTIVE_MONITORS:-6}"
-      TACTIC_RADAR_IMAGE: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+      TACTIC_RADAR_IMAGE: *radar-runtime
       TACTIC_FORECAST_API_URL: "${FORECAST_API_URL:-}"
       EMAIL_NOTIFICATIONS_ENABLED: "${EMAIL_NOTIFICATIONS_ENABLED:-false}"
       EMAIL_USERNAME: "${EMAIL_USERNAME:-}"
@@ -190,14 +195,14 @@ services:
           memory: "${CORE_MEMORY_RESERVATION:-256M}"
 
   radar:
-    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
     environment:
       <<: [*radar-login, *database-env]
       ENVIRONMENT: production
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOG_FORMAT: "${LOG_FORMAT:-json}"
-      RADAR_POOL_RUNTIME: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+      RADAR_POOL_RUNTIME: *radar-runtime
       RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-6}"
       RADAR_POOL_PREFLIGHT_CAPACITY: "${RADAR_POOL_PREFLIGHT_CAPACITY:-2}"
       RADAR_POOL_DOJO_WORKERS: "${RADAR_POOL_DOJO_WORKERS:-1}"
@@ -232,7 +237,7 @@ services:
           memory: "${RADAR_MEMORY_RESERVATION:-512M}"
 
   frontend:
-    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:-latest}}"
+    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     environment:
       API_UPSTREAM: core:8000
     ports:
@@ -258,7 +263,7 @@ services:
           memory: "${FRONTEND_MEMORY_RESERVATION:-32M}"
 
   forecast:
-    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:-latest}}"
+    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_forecast"]
     environment:
       ENVIRONMENT: production

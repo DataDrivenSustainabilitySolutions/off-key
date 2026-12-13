@@ -44,7 +44,7 @@ Run the published GHCR images on a single host without building from source
 add `--profile forecast` for foundation-model forecasting):
 
 ```bash
-cp .env.appliance.example .env                # set secrets & SUPERUSER_MAIL
+cp .env.appliance.example .env                # set ABERRATION_TAG, secrets & SUPERUSER_MAIL
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```

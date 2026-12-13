@@ -1,0 +1,56 @@
+name: Version Release
+
+# Publishes a tested main commit as a semantic version: its tested application
+# images get the version as a tag retention keeps, and a GitHub release marks it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version, for example 1.4.0
+        required: true
+        type: string
+      revision:
+        description: Full main commit SHA whose CI push run succeeded
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: version-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'DataDrivenSustainabilitySolutions/off-key'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the revision, which must belong to main
+        run: |
+          if ! [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$REVISION" origin/main; then
+            echo "The revision must be a full commit SHA on main." >&2
+            exit 1
+          fi
+          git checkout --detach "$REVISION"
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag the tested images and publish the release
+        run: python3 infra/scripts/version_release.py "$VERSION" "$REVISION"

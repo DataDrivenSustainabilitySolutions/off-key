@@ -109,7 +109,7 @@ for deployment, administrator setup and source attribution.
 | `MAIL_SSL_TLS` | `false` | Enable implicit TLS when required by the provider |
 | `USE_CREDENTIALS` | `false` | Enables SMTP username/password authentication |
 | `VALIDATE_CERTS` | `false` | Enable certificate validation outside local Mailpit use |
-| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated recipient addresses (optional when `EMAIL_NOTIFICATIONS_ENABLED=false`) |
+| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated addresses that get an email about new alarms, at most one a minute (optional when `EMAIL_NOTIFICATIONS_ENABLED=false`) |
 
 ## PostgreSQL and TimescaleDB
 

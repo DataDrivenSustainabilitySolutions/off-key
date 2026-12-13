@@ -51,6 +51,8 @@ def _install_lifecycle_fakes(monkeypatch):
     monkeypatch.setattr(core_roles, "SystemCollector", lambda **_kwargs: collector)
     monkeypatch.setattr(core_roles, "BrokerRouteAccess", lambda _settings: object())
     monkeypatch.setattr(core_roles, "get_system_live_settings", lambda: None)
+    notifier = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
+    monkeypatch.setattr(core_roles, "AlarmNotifier", lambda **_kwargs: notifier)
     return reconciliation, teardown
 
 
@@ -113,6 +115,10 @@ def _record_lifecycle(monkeypatch):
     collector = SimpleNamespace(
         start=recorder("collector.start"), stop=recorder("collector.stop")
     )
+    notifier = SimpleNamespace(
+        start=recorder("notifier.start"), stop=recorder("notifier.stop")
+    )
+    monkeypatch.setattr(core_roles, "AlarmNotifier", lambda **kwargs: notifier)
     monkeypatch.setattr(
         core_roles, "PipelineActivationSupervisor", lambda workloads: supervisor
     )
@@ -137,20 +143,51 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     assert calls == [
         "teardown.startup",
         "supervisor.start",
+        "notifier.start",
         "collector.start",
         "serving",
         "collector.stop",
+        "notifier.stop",
         "supervisor.stop",
         "reconciliation.stop",
         "teardown.shutdown",
     ]
     assert app.state.ready is False
     for attribute in (
+        "alarm_notifier",
         "reconciliation_service",
         "pipeline_activation_supervisor",
         "system_collector",
     ):
         assert getattr(app.state, attribute) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("demo", "enabled"), [("false", True), ("true", False)])
+async def test_the_control_role_emails_alarms_except_on_the_demo(
+    monkeypatch, demo, enabled
+):
+    _install_lifecycle_fakes(monkeypatch)
+    notifiers = []
+    monkeypatch.setattr(
+        core_roles,
+        "AlarmNotifier",
+        lambda **kwargs: (
+            notifiers.append(kwargs)
+            or SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
+        ),
+    )
+    monkeypatch.setenv("DEMO_MODE", demo)
+    monkeypatch.setenv("DEMO_VIEWER_EMAIL", "viewer@example.com")
+    monkeypatch.setenv("DEMO_VIEWER_PASSWORD", "x" * 40)
+    lifespan = core_roles._compose_lifespan(
+        frozenset({core_roles.Role.CONTROL}), bootstrap_schema_on_start=False
+    )
+
+    async with lifespan(FastAPI()):
+        pass
+
+    assert notifiers == [{"enabled": enabled}]
 
 
 def test_main_keeps_the_service_logging_config(monkeypatch):

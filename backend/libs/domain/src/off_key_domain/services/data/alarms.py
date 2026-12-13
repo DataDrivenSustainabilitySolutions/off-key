@@ -15,7 +15,6 @@ from off_key_core.schemas.alarms import (
     resolve_alarm_value_type,
 )
 from off_key_core.schemas.system import SystemSnapshot
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import (
@@ -125,17 +124,17 @@ class AlarmService:
             ),
         )
 
+        alarm = names.alarm(anomaly)
         try:
-            # Named before the commit expires the row's attributes.
-            await self._repository.add(anomaly)
-            alarm = names.alarm(anomaly)
-            await self._session.commit()
-        except IntegrityError as exc:
-            await self._session.rollback()
-            raise ConflictError("Alarm already exists") from exc
+            stored = await self._repository.add(anomaly)
+            if stored:
+                await self._session.commit()
         except Exception as exc:
             await self._session.rollback()
             raise InfrastructureError(f"Failed to create alarm: {exc}") from exc
+        if not stored:
+            await self._session.rollback()
+            raise ConflictError("Alarm already exists")
 
         logger.warning(
             "event=tactic.alarm_created alarm_id=%s device_id=%s alarm_type=%s",

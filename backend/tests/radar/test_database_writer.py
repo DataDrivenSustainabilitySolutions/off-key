@@ -109,7 +109,7 @@ async def test_write_result_applies_backpressure_at_queue_limit(
 ):
     db_config.max_queue_size = 2
     writer = DatabaseWriter(db_config, session_factory=mock_session_factory)
-    writer._execute_upsert = AsyncMock(side_effect=RuntimeError("database unavailable"))
+    writer._record_alarms = AsyncMock(side_effect=RuntimeError("database unavailable"))
     writer._retry_failed_batch = AsyncMock(return_value=False)
 
     await writer.write_result(sample_anomaly_result)
@@ -126,7 +126,7 @@ async def test_write_result_applies_backpressure_at_queue_limit(
             assert len(writer.write_queue) == 2
             assert all(not task.done() for task in producers)
 
-        writer._execute_upsert = AsyncMock()
+        writer._record_alarms = AsyncMock()
         await writer._flush_batch()
         await asyncio.sleep(0)
         assert sum(task.done() for task in producers) == 2
@@ -156,7 +156,7 @@ async def test_in_flight_batch_counts_towards_capacity_and_stop_wakes_producers(
         committing.set()
         await release_commit.wait()
 
-    writer._execute_upsert = slow_upsert
+    writer._record_alarms = slow_upsert
     await writer.write_result(sample_anomaly_result)
     flush = asyncio.create_task(writer._flush_batch())
     await committing.wait()
@@ -497,13 +497,13 @@ async def test_flush_persists_ready_evidence_without_anomaly(
     writer = DatabaseWriter(
         db_config, session_factory=mock_session_factory, service_id="svc-static"
     )
-    writer._execute_upsert = AsyncMock()
+    writer._record_alarms = AsyncMock()
     writer._execute_evidence_upsert = AsyncMock()
     writer.write_queue.append(result)
 
     await writer._flush_batch()
 
-    writer._execute_upsert.assert_awaited_once_with(
+    writer._record_alarms.assert_awaited_once_with(
         mock_session_factory.return_value.__aenter__.return_value, []
     )
     evidence_rows = writer._execute_evidence_upsert.await_args.args[1]
@@ -519,7 +519,7 @@ async def test_a_result_that_names_no_readings_is_rejected(
     writer = DatabaseWriter(
         db_config, session_factory=mock_session_factory, service_id="svc-static"
     )
-    writer._execute_upsert = AsyncMock()
+    writer._record_alarms = AsyncMock()
     writer._execute_evidence_upsert = AsyncMock()
     writer.write_queue.append(replace(sample_anomaly_result, readings={}))
 
@@ -741,10 +741,11 @@ async def test_retry_batch_persists_value_type(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_retry_reuses_the_rows_projected_for_the_failed_flush(monkeypatch):
+async def test_retry_reuses_the_rows_projected_for_the_failed_flush(
+    monkeypatch, mock_async_session
+):
     monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
-    session = AsyncMock()
-    writer = _retrying_writer(session)
+    writer = _retrying_writer(mock_async_session)
     results = [
         _scored_result(aligned_vector=False, conformal_pvalue=0.001, anomaly_score=0.02)
     ]
@@ -798,7 +799,7 @@ async def test_retry_only_requeues_uncommitted_chunks(
     monkeypatch.setattr("off_key_mqtt_radar.database.asyncio.sleep", AsyncMock())
     session = AsyncMock()
     writer = _retrying_writer(session)
-    writer._execute_upsert = AsyncMock(
+    writer._record_alarms = AsyncMock(
         side_effect=[RuntimeError("initial write failed"), *chunk_outcomes]
     )
     writer._execute_evidence_upsert = AsyncMock()
@@ -847,7 +848,7 @@ async def test_flush_batch_requeues_snapshot_when_writing_or_retrying_fails(
         aligned_vector=False, conformal_pvalue=0.002, anomaly_score=0.02
     )
     writer.write_queue = [anomaly]
-    writer._execute_upsert = AsyncMock(side_effect=write_error)
+    writer._record_alarms = AsyncMock(side_effect=write_error)
     writer._retry_failed_batch = AsyncMock(side_effect=retry_error)
 
     if raises:

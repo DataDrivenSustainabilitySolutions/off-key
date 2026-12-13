@@ -13,6 +13,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from off_key_core.db.alarm_notifications import record_alarms
 from off_key_core.db.run_events import INSERT_RUN_EVENT, run_event_parameters
 from off_key_core.schemas.radar import RadarOperationalStatus
 from sqlalchemy import (
@@ -36,7 +37,6 @@ from .database_status import (
 from .models import AnomalyResult
 from .result_records import PreparedResult, ResultProjector
 from .tables import (
-    ANOMALY_TABLE,
     MONITORING_EVIDENCE_TABLE,
     RUNTIME_CHECKPOINT_TABLE,
 )
@@ -467,7 +467,7 @@ class DatabaseWriter:
                 if silences and self.config.shadow:
                     silences = []
                 if silences and stored and published:
-                    await self._execute_upsert(session, silences)
+                    await self._record_alarms(session, silences)
                 stored = stored and (not silences or published)
                 await session.commit()
                 if silences and stored:
@@ -627,21 +627,14 @@ class DatabaseWriter:
 
         logger.info("event=radar.db_writer_loop_stopped")
 
-    async def _execute_upsert(
+    async def _record_alarms(
         self,
         session: AsyncSession,
         anomaly_records: list[dict[str, Any]],
     ) -> None:
-        if not anomaly_records:
-            return
-
-        # Use INSERT ... ON CONFLICT DO NOTHING for idempotency
-        # Scope idempotency to one monitor, including simultaneous vector alarms.
-        stmt = pg_insert(ANOMALY_TABLE).values(anomaly_records)
-        stmt = stmt.on_conflict_do_nothing(
-            index_elements=["service_id", "timestamp", "readings_key"]
-        )
-        await session.execute(stmt)
+        # Idempotent per monitor, time and readings, so a retried batch neither
+        # stores nor notifies an alarm twice.
+        await record_alarms(session, anomaly_records)
 
     async def _execute_evidence_upsert(
         self,
@@ -873,7 +866,7 @@ class DatabaseWriter:
         return self._factory()()
 
     async def _write_rows(self, session, anomalies, evidence) -> None:
-        await self._execute_upsert(session, anomalies)
+        await self._record_alarms(session, anomalies)
         await self._execute_evidence_upsert(session, evidence)
 
     def _record_commit(self, results, anomalies, evidence) -> None:

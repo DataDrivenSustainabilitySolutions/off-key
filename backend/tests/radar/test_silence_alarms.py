@@ -162,7 +162,11 @@ async def test_hourly_bursts_raise_nothing_until_a_longer_silence():
 
 
 async def _stored_silences(member_database, *, shadow):
-    from off_key_core.db.models import MonitoringService, RadarRuntimeCheckpoint
+    from off_key_core.db.models import (
+        AlarmNotification,
+        MonitoringService,
+        RadarRuntimeCheckpoint,
+    )
     from off_key_mqtt_radar.config.config import RadarConfig
     from off_key_mqtt_radar.database import DatabaseWriter
     from off_key_mqtt_radar.tables import ANOMALY_TABLE
@@ -177,6 +181,7 @@ async def _stored_silences(member_database, *, shadow):
             MonitoringService.__table__,
             RadarRuntimeCheckpoint.__table__,
             ANOMALY_TABLE,
+            AlarmNotification.__table__,
         ):
             await connection.run_sync(table.create)
         await connection.execute(
@@ -198,6 +203,9 @@ async def _stored_silences(member_database, *, shadow):
     assert await writer.write_heartbeat(heartbeat)
     async with sessions() as session:
         rows = (await session.execute(select(ANOMALY_TABLE))).mappings().all()
+        queued = (await session.scalars(select(AlarmNotification.alarm_id))).all()
+    # Each stored alarm waits to be emailed, once.
+    assert sorted(queued) == sorted(row["alarm_id"] for row in rows)
     return [dict(row) for row in rows]
 
 

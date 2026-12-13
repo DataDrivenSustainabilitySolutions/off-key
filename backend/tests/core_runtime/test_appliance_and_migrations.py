@@ -102,7 +102,7 @@ async def test_email_notifications_disabled_allows_empty_recipients_and_skips_al
         reading_labels={"r-1": "Temperature"},
         multivariate=False,
     )
-    await mail.send_alarm_email(alarm)
+    await mail.send_alarms_email([alarm], 1)
     send.assert_not_awaited()
 
     # Interactive mail config fails closed with a clear disabled error.

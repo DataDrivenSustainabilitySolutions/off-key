@@ -1,0 +1,196 @@
+# Unit tests for prometheus-alerts.yml: promtool test rules prometheus-alerts.test.yml
+# A test that expects no alert at an eval_time lists no exp_alerts.
+rule_files:
+- prometheus-alerts.yml
+evaluation_interval: 30s
+tests:
+- name: core readiness and the database
+  interval: 30s
+  input_series:
+  - series: aberration_core_ready{job="aberration", service="core", instance="10.0.0.5:9464"}
+    values: 1x5 0x20
+  - series: up{job="aberration", service="core", instance="10.0.0.5:9464"}
+    values: 1x30
+  - series: aberration_database_probe_failures{job="aberration", service="core", instance="10.0.0.5:9464"}
+    values: 0x5 2x20
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CoreNotReady
+  - eval_time: 9m
+    alertname: CoreNotReady
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        job: aberration
+        service: core
+        instance: 10.0.0.5:9464
+      exp_annotations:
+        description: 'Core answers, but its readiness probe fails: the database stopped answering, or
+          the collector or its telemetry writer stopped. GET /ready on core names the problem.'
+        summary: Core reports it is not ready
+  - eval_time: 9m
+    alertname: CoreDown
+  - eval_time: 9m
+    alertname: DatabaseUnreachable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        job: aberration
+        service: core
+        instance: 10.0.0.5:9464
+      exp_annotations:
+        description: Core's database probe has failed 2 times in a row. Readings are not stored and monitors
+          cannot read. Check the postgres service and its node's disk.
+        summary: Core cannot reach the database
+- name: core that vanished entirely
+  interval: 30s
+  input_series:
+  - series: up{job="aberration", service="mqtt-radar", instance="10.0.0.6:9464"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: CoreDown
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        job: aberration
+        service: core
+      exp_annotations:
+        description: Prometheus cannot reach core's metrics port, so the API, collection and monitor control
+          may be down. Check `docker service ps <stack>_core` and its logs in Grafana.
+        summary: Core does not answer metrics scrapes
+- name: collection receives but stores nothing
+  interval: 1m
+  input_series:
+  - series: aberration_collection_received_total{job="aberration", service="core"}
+    values: 0+100x40
+  - series: aberration_collection_written_total{job="aberration", service="core"}
+    values: 0+100x10 1000x30
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: CollectionNotWriting
+  - eval_time: 32m
+    alertname: CollectionNotWriting
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        job: aberration
+        service: core
+      exp_annotations:
+        description: Sources deliver messages, but nothing has been committed for ten minutes. Check the
+          database and the collector's logs in the "02 · Collection & persistence" dashboard.
+        summary: Collection receives readings but stores none
+- name: a monitor falls behind, another goes silent
+  interval: 1m
+  input_series:
+  - series: aberration_monitor_log_lag_seconds{monitor="m-1"}
+    values: 0x5 900x20
+  - series: aberration_monitor_log_lag_seconds{monitor="m-2"}
+    values: '0x25'
+  - series: aberration_monitor_heartbeat_age_seconds{monitor="m-2"}
+    values: 10x5 400x20
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: MonitorFallingBehind
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        monitor: m-1
+      exp_annotations:
+        description: The monitor scores readings that arrived 15m 0s ago, so its alarms come late. Its
+          pool replica may be short of CPU or memory; check the "03 · RADAR & Dojo" dashboard.
+        summary: Monitor m-1 is behind its readings
+  - eval_time: 20m
+    alertname: MonitorSilent
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        monitor: m-2
+      exp_annotations:
+        description: A running monitor has not reported for 6m 40s. Its process may be stuck or its pool
+          replica gone. Check the monitor in the app and the RADAR pool's logs.
+        summary: Monitor m-2 stopped reporting
+- name: WAL archiving fails
+  interval: 1m
+  input_series:
+  - series: aberration_database_wal_archive_failures_total{job="aberration", service="core"}
+    values: 0x5 1+1x10
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: WalArchiveFailing
+  - eval_time: 10m
+    alertname: WalArchiveFailing
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        job: aberration
+        service: core
+      exp_annotations:
+        description: Unarchived WAL stays in the data directory and fills the disk, and point-in-time
+          restore stops at the last archived segment. Read the archive_command error in the postgres service's
+          log.
+        summary: PostgreSQL cannot archive its write-ahead log
+- name: off-host copy goes stale; the freshest node wins
+  interval: 1m
+  input_series:
+  - series: aberration_backup_last_success_timestamp_seconds{stack="off-key", kind="offsite", instance="old"}
+    values: '0x240'
+  - series: aberration_backup_last_success_timestamp_seconds{stack="off-key", kind="offsite", instance="db"}
+    values: 0x14 900x14 1800x14 2700x14 3600x180
+  - series: aberration_database_wal_archiving{job="aberration", service="core"}
+    values: 1x240
+  alert_rule_test:
+  - eval_time: 1h
+    alertname: OffsiteCopyStale
+  - eval_time: 3h10m
+    alertname: OffsiteCopyStale
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        stack: off-key
+      exp_annotations:
+        description: Losing the database node now loses everything since the last copy. Check the off-host
+          copy timer and the repository's credentials.
+        summary: The off-host backup copy of off-key is over two hours old
+  - eval_time: 3h10m
+    alertname: BackupsMissing
+- name: archiving without any off-host copy
+  interval: 5m
+  input_series:
+  - series: aberration_database_wal_archiving{job="aberration", service="core"}
+    values: 1x320
+  alert_rule_test:
+  - eval_time: 23h
+    alertname: BackupsMissing
+  - eval_time: 25h
+    alertname: BackupsMissing
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        description: The archive lives only on the database node. Run the deploy playbook so it installs
+          the backup timers, and check the off-host repository.
+        summary: WAL is archived, but no off-host copy has ever succeeded
+- name: a disk fills up
+  interval: 1m
+  input_series:
+  - series: node_filesystem_avail_bytes{instance="10.0.1.2:9100", mountpoint="/", fstype="ext4"}
+    values: 50x5 10x20
+  - series: node_filesystem_size_bytes{instance="10.0.1.2:9100", mountpoint="/", fstype="ext4"}
+    values: 100x25
+  - series: node_uname_info{instance="10.0.1.2:9100", nodename="DDSS-1"}
+    values: 1x25
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: DiskFillingUp
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        instance: 10.0.1.2:9100
+        mountpoint: /
+        fstype: ext4
+        nodename: DDSS-1
+      exp_annotations:
+        description: Only 10% of the filesystem is free. On the database node, a full disk stops PostgreSQL.
+          Lower TELEMETRY_RETENTION_DAYS or free space.
+        summary: 'DDSS-1: / is almost full'

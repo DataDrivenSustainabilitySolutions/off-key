@@ -17,9 +17,11 @@ from off_key_core.config.logging import get_logging_settings
 from off_key_core.config.logs import logger
 from off_key_core.config.telemetry import get_telemetry_settings
 from off_key_core.db.base import get_async_engine
+from off_key_core.metrics import serve_metrics
 from off_key_domain.config.config import get_tactic_settings
 from off_key_domain.config.system_live import get_system_live_settings
 
+from .metrics import CoreCollector
 from .roles import Role, build_role_app, parse_roles, wait_and_bootstrap_schema
 
 LOGGING_CONFIG = Path(__file__).parent / "logging.yaml"
@@ -119,6 +121,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.port,
     )
     app = build_role_app(roles, bootstrap_schema_on_start=bootstrap_on_start)
+    serve_metrics(
+        "aberration-core", CoreCollector(app, pool=lambda: get_async_engine().pool)
+    )
     uvicorn.run(
         app,
         host=args.host,

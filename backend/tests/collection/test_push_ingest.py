@@ -21,7 +21,12 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestService,
 )
 from off_key_domain.services.collection.sink import TelemetryCommitResult
+from prometheus_client import REGISTRY
 from sqlalchemy.exc import OperationalError
+
+
+def counted(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
 
 
 @pytest.mark.asyncio
@@ -158,6 +163,8 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
         await service.ingest_batch(token, [{"metric": "x", "value": 1}] * 11)
 
     ts = "2026-12-12T10:00:00Z"
+    accepted = counted("aberration_push_samples_total", outcome="accepted")
+    rejected = counted("aberration_push_samples_total", outcome="rejected")
     result = await service.ingest_batch(
         token,
         [
@@ -176,6 +183,8 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
         "unknown_reading",
         "invalid_value",
     ]
+    assert counted("aberration_push_samples_total", outcome="accepted") == accepted + 1
+    assert counted("aberration_push_samples_total", outcome="rejected") == rejected + 3
     assert len(committed_telemetry) == 1
     assert committed_telemetry[0]["reading_id"] == "r-active"
     assert committed_telemetry[0]["value"] == 23.4
@@ -199,7 +208,13 @@ async def test_push_ingest_translates_db_outage_to_503_backpressure(monkeypatch)
         created_at=datetime.now(UTC),
     )
     service = PushIngestService(session)
+    refused = counted("aberration_push_batches_refused_total", reason="database")
     with pytest.raises(BackpressureError) as exc_info:
         await service.ingest_batch(token, [{"metric": "x", "value": 1}])
     assert exc_info.value.retry_after == 5
+    assert exc_info.value.reason == "database"
+    assert (
+        counted("aberration_push_batches_refused_total", reason="database")
+        == refused + 1
+    )
     session.rollback.assert_awaited_once()

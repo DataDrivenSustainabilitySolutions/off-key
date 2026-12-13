@@ -103,6 +103,7 @@ service_environment:
     TELEMETRY_RETENTION_DAYS: "{{ telemetry_retention_days }}"
     TELEMETRY_STORAGE_CAP_GB: "{{ telemetry_storage_cap_gb }}"
     TELEMETRY_COMPRESS_AFTER_HOURS: "{{ telemetry_compress_after_hours }}"
+    METRICS_PORT: "{{ metrics_port }}"
   demo-relay:
     DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
   # The RADAR pool; its monitor children inherit this environment.
@@ -112,6 +113,8 @@ service_environment:
     RADAR_POOL_RUNTIME: "{{ mqtt_radar_image }}"
     RADAR_POOL_CAPACITY: "{{ radar_pool_capacity | default(8) }}"
     FORECAST_API_URL: "{{ forecast_api_url }}"
+    # Only the pool process serves metrics; its children inherit but never bind.
+    METRICS_PORT: "{{ metrics_port }}"
   dojo-worker:
     <<: [*common, *database]
     ENVIRONMENT: "{{ app_environment }}"

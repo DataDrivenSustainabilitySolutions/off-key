@@ -178,6 +178,9 @@ class RadarOperationalStatus(BaseModel):
     first_heartbeat_at: datetime | None = None
     is_stale: bool = False
     coverage: RadarCoverageStatus = Field(default_factory=RadarCoverageStatus)
+    # Seconds the monitor's reading of the telemetry log trails its newest
+    # row; 0 once caught up, None before its first read.
+    log_lag_seconds: float | None = Field(default=None, ge=0)
     recovery: RadarRecoveryStatus | None = None
     activity: RadarActivityStatus | None = None
     pipeline_state: dict[str, Any] | None = None

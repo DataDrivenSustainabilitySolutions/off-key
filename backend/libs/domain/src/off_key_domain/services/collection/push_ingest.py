@@ -19,6 +19,7 @@ from off_key_core.db.system import SystemConfiguration
 from off_key_core.schemas.system import SystemDocument
 from off_key_core.utils.payload_decode import _scalar
 from off_key_core.utils.timestamps import parse_event_timestamp
+from prometheus_client import Counter
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
@@ -39,6 +40,21 @@ from .sink import TelemetrySink
 _IDEMPOTENCY_TTL = timedelta(hours=24)
 _MAX_REJECTION_DETAILS = 50
 _TRANSIENT_SQLSTATES = {"55P03", "57014", "53300", "53200", "53100"}
+
+PUSH_SAMPLES = Counter(
+    "aberration_push_samples",
+    "Pushed samples by what ingestion did with them.",
+    ["outcome"],
+)
+PUSH_REFUSED = Counter(
+    "aberration_push_batches_refused",
+    "Push batches answered 503 before commit, by reason.",
+    ["reason"],
+)
+for _outcome in ("accepted", "deduplicated", "rejected"):
+    PUSH_SAMPLES.labels(_outcome)
+for _reason in ("busy", "maintenance", "database"):
+    PUSH_REFUSED.labels(_reason)
 
 
 class PushRejection(BaseModel):
@@ -72,6 +88,7 @@ class PushIngestGate:
         except TimeoutError as exc:
             raise BackpressureError(
                 "Push ingestion is busy. Retry after a short delay.",
+                reason="busy",
                 retry_after=5,
             ) from exc
         try:
@@ -213,25 +230,43 @@ class PushIngestService:
                     "Idempotency-Key must be between 1 and 128 characters."
                 )
 
-        async with self.gate.slot():
-            try:
-                return await self._commit_batch(
-                    token, samples, idempotency_key=idempotency_key
-                )
-            except DeploymentInProgressError as exc:
+        try:
+            async with self.gate.slot():
+                response = await self._commit_or_refuse(token, samples, idempotency_key)
+        except BackpressureError as exc:
+            PUSH_REFUSED.labels(exc.reason).inc()
+            raise
+        if not response.idempotency_replayed:
+            PUSH_SAMPLES.labels("accepted").inc(response.accepted)
+            PUSH_SAMPLES.labels("deduplicated").inc(response.deduplicated)
+            PUSH_SAMPLES.labels("rejected").inc(response.rejected)
+        return response
+
+    async def _commit_or_refuse(
+        self,
+        token: IngestToken,
+        samples: list[dict[str, Any]],
+        idempotency_key: str | None,
+    ) -> PushIngestResponse:
+        try:
+            return await self._commit_batch(
+                token, samples, idempotency_key=idempotency_key
+            )
+        except DeploymentInProgressError as exc:
+            raise BackpressureError(
+                "Application writes are paused for maintenance. Retry shortly.",
+                reason="maintenance",
+                retry_after=5,
+            ) from exc
+        except Exception as exc:
+            if _is_transient_db_error(exc):
+                await self.session.rollback()
                 raise BackpressureError(
-                    "Application writes are paused for maintenance. Retry shortly.",
+                    "Database is temporarily unavailable or overloaded. Retry shortly.",
+                    reason="database",
                     retry_after=5,
                 ) from exc
-            except Exception as exc:
-                if _is_transient_db_error(exc):
-                    await self.session.rollback()
-                    raise BackpressureError(
-                        "Database is temporarily unavailable or overloaded. "
-                        "Retry shortly.",
-                        retry_after=5,
-                    ) from exc
-                raise
+            raise
 
     async def _check_idempotency(
         self,

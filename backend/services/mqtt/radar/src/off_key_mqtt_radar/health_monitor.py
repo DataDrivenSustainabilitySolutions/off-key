@@ -510,6 +510,7 @@ class HealthMonitor:
             updated_at=datetime.now(UTC),
             is_stale=False,
             coverage=coverage,
+            log_lag_seconds=(components.get("telemetry_log") or {}).get("lag_seconds"),
             recovery=recovery,
             activity=activity,
             pipeline_state=detector_stats.get("pipeline_state"),

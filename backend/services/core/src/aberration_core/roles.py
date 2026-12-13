@@ -30,6 +30,8 @@ from off_key_domain.services.orchestration.reconciliation import (
 from off_key_domain.services.pipelines.supervisor import PipelineActivationSupervisor
 from sqlalchemy import text
 
+from .metrics import DatabaseProbe, readiness_problems
+
 
 class Role(StrEnum):
     ALL = "all"
@@ -185,6 +187,19 @@ async def _ingest_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.system_collector = None
 
 
+@asynccontextmanager
+async def _probe_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Ask the database for its health in the background, for metrics and readiness."""
+    probe = DatabaseProbe(get_async_session_local())
+    app.state.database_probe = probe
+    probe.start()
+    try:
+        yield
+    finally:
+        await probe.stop()
+        app.state.database_probe = None
+
+
 def _compose_lifespan(roles: frozenset[Role], *, bootstrap_schema_on_start: bool):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -196,6 +211,7 @@ def _compose_lifespan(roles: frozenset[Role], *, bootstrap_schema_on_start: bool
                 if bootstrap_schema_on_start:
                     await wait_and_bootstrap_schema()
                 app.state.schema_ready = True
+                await stack.enter_async_context(_probe_lifespan(app))
                 if Role.CONTROL in roles:
                     config = get_tactic_settings().config
                     await stack.enter_async_context(_control_lifespan(app, config))
@@ -216,14 +232,16 @@ def _attach_readiness_probes(app: FastAPI, roles: frozenset[Role]) -> None:
 
     @app.get("/ready", include_in_schema=False)
     async def readiness_check(request: Request, response: Response) -> dict:
-        ready = bool(getattr(request.app.state, "ready", False))
-        if not ready:
+        problems = readiness_problems(request.app)
+        if problems:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return {
-            "status": "ready" if ready else "not_ready",
-            "service": "aberration-core",
-            "roles": role_names,
-        }
+            return {
+                "status": "not_ready",
+                "service": "aberration-core",
+                "roles": role_names,
+                "problems": problems,
+            }
+        return {"status": "ready", "service": "aberration-core", "roles": role_names}
 
     @app.get("/ready/schema", include_in_schema=False)
     async def schema_ready_check(request: Request) -> dict:

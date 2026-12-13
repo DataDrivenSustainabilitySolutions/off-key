@@ -1,0 +1,34 @@
+# Alertmanager for the observability component, rendered by the observability role.
+# It mails firing alerts to the operator recipients through the stack's own SMTP
+# settings; the password comes from a Docker secret, never from this file.
+global:
+  smtp_smarthost: "{{ smtp_server }}:{{ smtp_port }}"
+  smtp_from: "Aberration alerts <{{ email_from }}>"
+  smtp_auth_username: "{{ email_username }}"
+  smtp_auth_password_file: /run/secrets/smtp_password
+  smtp_require_tls: {{ (mail_starttls | bool) | lower }}
+
+route:
+  receiver: operators
+  group_by: [alertname]
+  group_wait: 1m
+  group_interval: 10m
+  repeat_interval: 12h
+
+# A worse alert about the same cause silences the milder one.
+inhibit_rules:
+  - source_matchers: [alertname="DiskNearlyFull"]
+    target_matchers: [alertname="DiskFillingUp"]
+    equal: [instance, mountpoint]
+  - source_matchers: [alertname="DatabaseUnreachable"]
+    target_matchers: [alertname=~"CoreNotReady|RadarPoolUnhealthy|CollectionNotWriting"]
+
+receivers:
+  - name: operators
+    email_configs:
+{% for address in observability_alert_recipients %}
+      - to: "{{ address }}"
+        send_resolved: true
+        headers:
+          Subject: '[{{ stack_name }}] {{ "{{" }} .Status | toUpper {{ "}}" }}: {{ "{{" }} .CommonAnnotations.summary {{ "}}" }}'
+{% endfor %}

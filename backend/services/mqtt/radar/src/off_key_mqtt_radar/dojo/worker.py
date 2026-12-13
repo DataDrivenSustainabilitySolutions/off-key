@@ -93,6 +93,13 @@ SERIES_PAGE = text(
     "OR timestamp > CAST(:after AS timestamptz)) "
     "ORDER BY timestamp LIMIT :limit"
 )
+SERIES_PAGE_DELIVERY = text(
+    "SELECT timestamp, value, log_seq, COALESCE(received_at, timestamp) AS received_at "
+    "FROM dojo_dataset_points "
+    "WHERE series_id = :series AND log_seq IS NOT NULL "
+    "AND (CAST(:after_seq AS bigint) IS NULL OR log_seq > CAST(:after_seq AS bigint)) "
+    "ORDER BY log_seq LIMIT :limit"
+)
 
 
 @dataclass
@@ -193,6 +200,44 @@ async def merged_points(
         heapq.heappush(cursors, (rows[index][0].timestamp(), order, index))
 
 
+async def merged_points_delivery(
+    engine: AsyncEngine, series: list[dict], batch: int
+) -> AsyncIterator[tuple[str, float, float, float | None, int | None]]:
+    """Every point of the bound series, strictly in committed log_seq order."""
+
+    async def page(series_id: str, after_seq: int | None):
+        async with engine.connect() as connection:
+            rows = await connection.execute(
+                SERIES_PAGE_DELIVERY,
+                {"series": series_id, "after_seq": after_seq, "limit": batch},
+            )
+            return rows.all()
+
+    cursors: list[tuple[int, int, int]] = []
+    pages: dict[int, list] = {}
+    for order, item in enumerate(series):
+        pages[order] = await page(item["id"], None)
+        if pages[order]:
+            cursors.append((int(pages[order][0][2]), order, 0))
+    heapq.heapify(cursors)
+    while cursors:
+        seq, order, index = heapq.heappop(cursors)
+        rows = pages[order]
+        event_ts = rows[index][0].timestamp()
+        value = float(rows[index][1])
+        received_ts = rows[index][3].timestamp()
+        yield series[order]["id"], event_ts, value, received_ts, seq
+        index += 1
+        if index == len(rows):
+            if len(rows) < batch:
+                continue
+            rows = pages[order] = await page(series[order]["id"], int(rows[-1][2]))
+            index = 0
+            if not rows:
+                continue
+        heapq.heappush(cursors, (int(rows[index][2]), order, index))
+
+
 class DojoWorker:
     def __init__(
         self,
@@ -276,7 +321,13 @@ class DojoWorker:
 
         await _compute(initialize)
         beat = time.monotonic()
-        points = merged_points(self.engine, config["series"], self.options.read_batch)
+        points = (
+            merged_points_delivery(
+                self.engine, config["series"], self.options.read_batch
+            )
+            if alignment.replay_order == "delivery"
+            else merged_points(self.engine, config["series"], self.options.read_batch)
+        )
         async for batch in _batches(points):
             # Fitting and scoring must not block the independent heartbeat.
             await _compute(self._advance, run, batch)
@@ -295,15 +346,33 @@ class DojoWorker:
                 beat = time.monotonic()
         await self._finish(run, "succeeded", None)
 
-    def _advance(self, run: _Run, batch: list[tuple[str, float, float]]) -> None:
+    def _advance(
+        self,
+        run: _Run,
+        batch: list[
+            tuple[str, float, float]
+            | tuple[str, float, float, float | None, int | None]
+        ],
+    ) -> None:
         assert run.replay is not None
-        for reading_id, stamp, value in batch:
+        for item in batch:
             if self.should_stop():
                 raise _Interrupted
             if run.cancel_requested or run.heartbeat_error is not None:
                 return
             run.points_read += 1
-            result = run.replay.step(reading_id, stamp, value)
+            if len(item) == 5:
+                reading_id, stamp, value, received_at, log_seq = item
+                result = run.replay.step(
+                    reading_id,
+                    stamp,
+                    value,
+                    received_at=received_at,
+                    log_seq=log_seq,
+                )
+            else:
+                reading_id, stamp, value = item
+                result = run.replay.step(reading_id, stamp, value)
             if result is not None:
                 run.pending.append(result)
 

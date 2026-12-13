@@ -24,6 +24,9 @@ class RadarPoolSettings(BaseSettings):
     RADAR_POOL_WORKER_ID: str = Field(default_factory=_worker_id, min_length=1)
     # Workloads one replica runs at once; scale replicas for more.
     RADAR_POOL_CAPACITY: int = Field(default=8, ge=1, le=256)
+    # Dedicated one-off preflight slots kept separate from monitor slots so a
+    # full monitor pool never starves activation preflights.
+    RADAR_POOL_PREFLIGHT_CAPACITY: int = Field(default=2, ge=0, le=16)
     RADAR_POOL_POLL_SECONDS: float = Field(default=2.0, gt=0, le=30)
     RADAR_POOL_LEASE_SECONDS: float = Field(default=30.0, ge=5, le=600)
     RADAR_POOL_STOP_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0, le=300)
@@ -58,6 +61,7 @@ class RadarPoolSettings(BaseSettings):
             worker_id=self.RADAR_POOL_WORKER_ID,
             runtime=self.RADAR_POOL_RUNTIME,
             capacity=self.RADAR_POOL_CAPACITY,
+            preflight_capacity=self.RADAR_POOL_PREFLIGHT_CAPACITY,
             poll_seconds=self.RADAR_POOL_POLL_SECONDS,
             lease_seconds=self.RADAR_POOL_LEASE_SECONDS,
             stop_timeout_seconds=self.RADAR_POOL_STOP_TIMEOUT_SECONDS,

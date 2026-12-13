@@ -15,6 +15,7 @@ from off_key_core.db.maintenance import require_application_writes
 from off_key_core.db.models import (
     Agent,
     DojoDataset,
+    DojoPoint,
     DojoRun,
     DojoRunResult,
     DojoSeries,
@@ -96,6 +97,29 @@ class DojoRuns:
             raise ValidationError(
                 f"The dataset has no series {', '.join(map(repr, unknown))}"
             )
+        if request.alignment.replay_order == "delivery":
+            bound_ids = sorted(set(request.bindings.values()))
+            missing_seq = await self.session.scalar(
+                select(DojoPoint.series_id)
+                .where(
+                    DojoPoint.series_id.in_(bound_ids),
+                    DojoPoint.log_seq.is_(None),
+                )
+                .limit(1)
+            )
+            has_any_seq = await self.session.scalar(
+                select(DojoPoint.series_id)
+                .where(
+                    DojoPoint.series_id.in_(bound_ids),
+                    DojoPoint.log_seq.is_not(None),
+                )
+                .limit(1)
+            )
+            if missing_seq is not None or has_any_seq is None:
+                raise ValidationError(
+                    "Delivery-order replay requires a dataset copied from recorded "
+                    "history with committed log sequence numbers"
+                )
         await self.require_queue_room()
         run_id = self.queue(
             dataset,

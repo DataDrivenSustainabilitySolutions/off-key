@@ -55,6 +55,8 @@ def build_monitor_launch(
         silence_after_seconds=config.silence_after_seconds,
         log_max_lateness_seconds=get_system_live_settings().INGEST_MAX_PAST_SECONDS,
         runtime_image=config.runtime_image,
+        catalogue_revision=config.catalogue_revision,
+        collection_revision=config.collection_revision,
     )
 
 

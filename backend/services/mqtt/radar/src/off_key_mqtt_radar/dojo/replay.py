@@ -73,21 +73,23 @@ class _ReplayClock:
 def detection_config(
     execution: PipelineExecutionConfig, alignment: RunAlignment, memory_limit_mb: int
 ) -> AnomalyDetectionConfig:
-    return AnomalyDetectionConfig.model_validate(
-        {
-            "pipeline": execution.model_dump(mode="json"),
-            "sensor_key_strategy": SENSOR_KEY_STRATEGY,
-            "hold_intervals": alignment.hold_intervals,
-            "minimum_hold_seconds": alignment.minimum_hold_seconds,
-            # Every point arrives exactly at its own time.
-            "future_tolerance_seconds": 0.0,
-            "memory_limit_mb": memory_limit_mb,
-        }
-    )
+    payload: dict[str, Any] = {
+        "pipeline": execution.model_dump(mode="json"),
+        "sensor_key_strategy": SENSOR_KEY_STRATEGY,
+        "hold_intervals": alignment.hold_intervals,
+        "minimum_hold_seconds": alignment.minimum_hold_seconds,
+        "memory_limit_mb": memory_limit_mb,
+    }
+    if alignment.replay_order != "delivery":
+        # In event-time replay every point arrives exactly at its own timestamp.
+        # Delivery-order replay keeps the live future_tolerance_seconds default
+        # so positive client clock skew accepted live replays identically.
+        payload["future_tolerance_seconds"] = 0.0
+    return AnomalyDetectionConfig.model_validate(payload)
 
 
 class Replay:
-    """Feed points in time order; collect one compact row per detector result."""
+    """Feed points in time or delivery order; collect one compact row per result."""
 
     def __init__(
         self, config: AnomalyDetectionConfig, comparison: dict[str, Any] | None = None
@@ -128,20 +130,31 @@ class Replay:
         self._sample_at = 1
 
     def step(
-        self, reading_id: str, timestamp: float, value: float
+        self,
+        reading_id: str,
+        timestamp: float,
+        value: float,
+        *,
+        received_at: float | None = None,
+        log_seq: int | None = None,
     ) -> ReplayResult | None:
         """Replay one point. A detector failure raises FatalExecutionError."""
-        self._clock.now = timestamp
+        receipt_ts = timestamp if received_at is None else received_at
+        self._clock.now = receipt_ts
         diagnostics = (
             self._diagnostics if self.sequence + 1 >= self._sample_at else None
         )
         if diagnostics is not None:
             diagnostics.sample_next()
+        event_dt = datetime.fromtimestamp(timestamp, UTC)
+        received_dt = datetime.fromtimestamp(receipt_ts, UTC)
         reading = Reading(
             reading_id=reading_id,
             value=value,
-            received_at=datetime.fromtimestamp(timestamp, UTC),
-            received_monotonic=timestamp,
+            event_at=event_dt,
+            received_at=received_dt,
+            received_monotonic=receipt_ts,
+            log_seq=log_seq,
         )
         result = self.processor.process(reading)
         self.detector.primary_service.wait_for_background()

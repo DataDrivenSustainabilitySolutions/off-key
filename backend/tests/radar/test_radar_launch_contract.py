@@ -131,8 +131,13 @@ def test_limits_are_declared_once():
 def test_a_launch_names_only_what_the_child_reads():
     """Anything the child does not read would be a setting nobody applies."""
     read = set(RadarConfig.model_fields) | {"kind", "performance", "limits"}
-    # TACTIC's own: which pool runs it, and what the bound readings were.
-    read |= {"runtime_image", "collection_fingerprint"}
+    # TACTIC's own: which pool runs it, and what the bound readings and revisions were.
+    read |= {
+        "runtime_image",
+        "collection_fingerprint",
+        "catalogue_revision",
+        "collection_revision",
+    }
 
     assert not set(MonitorLaunch.model_fields) - read
     assert not set(RadarLimits.model_fields) - set(RadarConfig.model_fields)

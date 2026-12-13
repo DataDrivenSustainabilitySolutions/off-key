@@ -190,7 +190,8 @@ class PublicDemoTests(unittest.TestCase):
             self.assertNotIn("DEMO_VIEWER_PASSWORD", core)
             pool = services["mqtt-radar"]["environment"]
             self.assertEqual(pool["RADAR_POOL_RUNTIME"], core["TACTIC_RADAR_IMAGE"])
-            self.assertEqual(pool["RADAR_POOL_CAPACITY"], "6")
+            self.assertEqual(pool["RADAR_POOL_CAPACITY"], "3")
+            self.assertEqual(pool["RADAR_POOL_PREFLIGHT_CAPACITY"], "1")
             self.assertNotIn("PONTOS_TOKEN", core)
             self.assertEqual(
                 json.loads(core["DEMO_FEEDS_JSON"]), demo["demo_feed_selection"]

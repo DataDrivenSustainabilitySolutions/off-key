@@ -21,7 +21,19 @@ SWARM_COMPOSE_FILES = (
     "docker-compose.observability.yml",
 )
 
+MIB = 1024**2
 GIB = 1024**3
+MIN_RADAR_SUPERVISOR_HEADROOM_BYTES = 512 * MIB
+
+
+def _parse_memory_bytes(raw: str | int) -> int:
+    if isinstance(raw, int):
+        return raw
+    text = str(raw).strip().lower()
+    for suffix, scale in (("g", GIB), ("m", MIB), ("k", 1024)):
+        if text.endswith(suffix):
+            return int(float(text[:-1]) * scale)
+    return int(text)
 
 
 def _service_memory_bytes(service: dict, bucket: str) -> int:
@@ -38,6 +50,35 @@ def _service_replicas(service: dict) -> int:
 
 
 class ResourceBudgetTests(unittest.TestCase):
+    def _assert_radar_pool_headroom(
+        self,
+        *,
+        label: str,
+        container_limit_bytes: int,
+        monitor_capacity: int,
+        preflight_capacity: int,
+        child_limit_bytes: int,
+        dojo_workers: int = 0,
+        dojo_limit_bytes: int = 0,
+    ) -> None:
+        self.assertGreaterEqual(
+            preflight_capacity,
+            1,
+            f"{label}: RADAR pool must reserve at least 1 preflight slot",
+        )
+        allocated = (
+            monitor_capacity * child_limit_bytes + dojo_workers * dojo_limit_bytes
+        )
+        headroom = container_limit_bytes - allocated
+        self.assertGreaterEqual(
+            headroom,
+            MIN_RADAR_SUPERVISOR_HEADROOM_BYTES,
+            f"{label}: RADAR container limit ({container_limit_bytes // MIB} MiB) "
+            f"leaves only {headroom // MIB} MiB headroom after "
+            f"{monitor_capacity}x{child_limit_bytes // MIB} MiB monitors and "
+            f"{dojo_workers}x{dojo_limit_bytes // MIB} MiB dojo workers",
+        )
+
     def test_every_swarm_service_defines_a_memory_limit(self):
         checked = 0
         for filename in SWARM_COMPOSE_FILES:
@@ -81,9 +122,19 @@ class ResourceBudgetTests(unittest.TestCase):
                 self.assertGreater(_service_memory_bytes(service, "limits"), 0)
                 self.assertGreater(_service_memory_bytes(service, "reservations"), 0)
 
-        self.assertEqual(
-            default_services["radar"]["environment"]["RADAR_POOL_DOJO_WORKERS"],
-            "1",
+        radar_env = default_services["radar"]["environment"]
+        core_env = default_services["core"]["environment"]
+        self.assertEqual(radar_env["RADAR_POOL_DOJO_WORKERS"], "1")
+        self._assert_radar_pool_headroom(
+            label="appliance",
+            container_limit_bytes=_service_memory_bytes(
+                default_services["radar"], "limits"
+            ),
+            monitor_capacity=int(radar_env["RADAR_POOL_CAPACITY"]),
+            preflight_capacity=int(radar_env["RADAR_POOL_PREFLIGHT_CAPACITY"]),
+            child_limit_bytes=_parse_memory_bytes(core_env["TACTIC_POOL_MEMORY_LIMIT"]),
+            dojo_workers=int(radar_env["RADAR_POOL_DOJO_WORKERS"]),
+            dojo_limit_bytes=int(radar_env["DOJO_MEMORY_LIMIT_MB"]) * MIB,
         )
 
         forecast_model = json.loads(
@@ -96,6 +147,18 @@ class ResourceBudgetTests(unittest.TestCase):
         )
         self.assertGreater(
             _service_memory_bytes(forecast_services["forecast"], "limits"), 0
+        )
+
+    def test_prod_inventory_radar_pool_leaves_supervisor_headroom(self):
+        prod = yaml.safe_load(
+            (ROOT / "ansible/inventories/prod/group_vars/all/vars.yml").read_text()
+        )
+        self._assert_radar_pool_headroom(
+            label="prod",
+            container_limit_bytes=_parse_memory_bytes(prod["radar_pool_memory_limit"]),
+            monitor_capacity=int(prod["radar_pool_capacity"]),
+            preflight_capacity=int(prod["radar_pool_preflight_capacity"]),
+            child_limit_bytes=_parse_memory_bytes(prod["tactic_pool_memory_limit"]),
         )
 
     def test_demo_inventory_fits_single_node_memory_budget(self):
@@ -129,6 +192,17 @@ class ResourceBudgetTests(unittest.TestCase):
         services = model["services"]
         self.assertEqual(_service_replicas(services["mqtt-radar"]), 1)
         self.assertEqual(_service_replicas(services["dojo-worker"]), 1)
+        radar_env = services["mqtt-radar"]["environment"]
+        core_env = services["core"]["environment"]
+        self._assert_radar_pool_headroom(
+            label="demo",
+            container_limit_bytes=_service_memory_bytes(
+                services["mqtt-radar"], "limits"
+            ),
+            monitor_capacity=int(radar_env["RADAR_POOL_CAPACITY"]),
+            preflight_capacity=int(radar_env["RADAR_POOL_PREFLIGHT_CAPACITY"]),
+            child_limit_bytes=_parse_memory_bytes(core_env["TACTIC_POOL_MEMORY_LIMIT"]),
+        )
 
         total_limits = 0
         total_reservations = 0

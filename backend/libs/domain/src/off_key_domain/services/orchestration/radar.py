@@ -17,7 +17,9 @@ from off_key_core.db.models import (
 )
 from off_key_core.db.pipeline_claims import (
     claim_owners,
+    claimed_reading_ids,
     first_overlap,
+    first_reading_overlap,
     monitor_claim_condition,
     pending_activations,
 )
@@ -92,6 +94,7 @@ class RadarOrchestrationService:
                 "Monitors start only from a pipeline activation or a release"
             )
         mqtt_topics = config.mqtt_topics
+        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
         container_name = config.container_name
         await lock_collection_configuration(self.session)
         await require_application_writes(
@@ -100,7 +103,9 @@ class RadarOrchestrationService:
         activation = await self._activation_for_launch(
             config, activation_id, execution_service_id
         )
-        collection_fingerprint = await self._collection_fingerprint(mqtt_topics)
+        collection_fingerprint = await self._collection_fingerprint(
+            mqtt_topics, reading_ids=reading_ids or None
+        )
         if (
             activation_id is not None
             and activation.collection_fingerprint != collection_fingerprint
@@ -110,6 +115,7 @@ class RadarOrchestrationService:
             mqtt_topics=mqtt_topics,
             container_name=container_name,
             activation_id=activation_id,
+            reading_ids=reading_ids or None,
         )
         db_service_id = execution_service_id or str(uuid.uuid4())
         config_fingerprint = build_monitor_launch(
@@ -150,7 +156,9 @@ class RadarOrchestrationService:
                 self.session, deployment_revision=deployment_revision
             )
             if (
-                await self._collection_fingerprint(mqtt_topics)
+                await self._collection_fingerprint(
+                    mqtt_topics, reading_ids=reading_ids or None
+                )
                 != collection_fingerprint
             ):
                 raise ValueError(
@@ -160,6 +168,7 @@ class RadarOrchestrationService:
                 mqtt_topics=mqtt_topics,
                 container_name=container_name,
                 activation_id=activation_id,
+                reading_ids=reading_ids or None,
             )
 
         # Commit desired state and its sensor claim before any external mutation.
@@ -212,8 +221,12 @@ class RadarOrchestrationService:
             raise ValueError("Pipeline launch differs from its persisted activation")
         return activation
 
-    async def _collection_fingerprint(self, topics):
-        return await monitoring_collection_fingerprint(self.session, topics)
+    async def _collection_fingerprint(
+        self, topics, *, reading_ids: list[str] | None = None
+    ):
+        return await monitoring_collection_fingerprint(
+            self.session, topics, reading_ids=reading_ids
+        )
 
     async def _assert_topics_available(
         self,
@@ -221,6 +234,7 @@ class RadarOrchestrationService:
         mqtt_topics: list[str],
         container_name: str,
         activation_id: str | None = None,
+        reading_ids: list[str] | None = None,
     ) -> None:
         """Serialize claims and reject overlap with another active service."""
         bind = getattr(self.session, "bind", None)
@@ -234,7 +248,9 @@ class RadarOrchestrationService:
             )
 
         active_services = await self._reconcile_active_topic_claims()
-        activations = await self._pipeline_claims(mqtt_topics, activation_id)
+        activations = await self._pipeline_claims(
+            mqtt_topics, activation_id, reading_ids=reading_ids
+        )
         limit = get_tactic_settings().config.radar_max_active_monitors
         if (
             len(claim_owners(active_services, activations)) >= limit
@@ -250,6 +266,16 @@ class RadarOrchestrationService:
         for active_service in active_services:
             if active_service.container_name == container_name:
                 continue
+            active_reading_ids = claimed_reading_ids(active_service)
+            if reading_ids and active_reading_ids:
+                shared_reading = first_reading_overlap(reading_ids, active_reading_ids)
+                if shared_reading is not None:
+                    raise ValueError(
+                        f"Reading '{shared_reading}' is already watched by active "
+                        f"service '{active_service.container_name}'. A reading can "
+                        "belong to only one monitoring service."
+                    )
+                continue
             overlap = first_overlap(mqtt_topics, active_service.mqtt_topic or [])
             if overlap is not None:
                 requested_topic, active_topic = overlap
@@ -260,14 +286,24 @@ class RadarOrchestrationService:
                     "one monitoring service."
                 )
 
-    async def _pipeline_claims(self, topics, activation_id):
+    async def _pipeline_claims(
+        self, topics, activation_id, *, reading_ids: list[str] | None = None
+    ):
         activations = await pending_activations(self.session)
-        if any(
-            activation.id != activation_id
-            and first_overlap(topics, activation.claim_topics) is not None
-            for activation in activations
-        ):
-            raise ValueError("A pending pipeline activation reserves requested inputs")
+        for activation in activations:
+            if activation.id == activation_id:
+                continue
+            claimed_ids = claimed_reading_ids(activation)
+            if reading_ids and claimed_ids:
+                if first_reading_overlap(reading_ids, claimed_ids) is not None:
+                    raise ValueError(
+                        "A pending pipeline activation reserves requested inputs"
+                    )
+                continue
+            if first_overlap(topics, activation.claim_topics) is not None:
+                raise ValueError(
+                    "A pending pipeline activation reserves requested inputs"
+                )
         return activations
 
     async def _reconcile_active_topic_claims(self) -> list[MonitoringService]:

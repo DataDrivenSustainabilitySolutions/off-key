@@ -794,6 +794,9 @@ class RadarStartConfig(_MonitorLaunch):
     # Quiet seconds after which a bound reading raises a silence alarm, by input
     # key: copied at activation from readings whose catalogue entry sets one.
     silence_after_seconds: dict[str, int] = Field(default_factory=dict)
+    # Catalogue and collection revisions snapshotted at activation.
+    catalogue_revision: int | None = Field(default=None, ge=0)
+    collection_revision: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_pipeline(self) -> "RadarStartConfig":

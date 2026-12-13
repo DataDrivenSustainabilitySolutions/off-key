@@ -16,7 +16,8 @@ until = fixture.until
 BROKER = SystemConnection(id="broker", label="Broker", host="127.0.0.1", port=28884)
 
 
-async def start(session_id, topic, received, states):
+async def start(session_id, topic, received):
+    states: list[str] = []
     worker = LiveMqttWorker(
         BROKER,
         [topic],
@@ -27,10 +28,10 @@ async def start(session_id, topic, received, states):
     )
     worker.start()
 
-    async def connected():
-        return states and states[-1] == "connected"
+    async def subscribed():
+        return states[-1:] == ["connected"]
 
-    await until(connected)
+    await until(subscribed)
     return worker
 
 
@@ -49,9 +50,8 @@ async def test_restart_receives_messages_queued_while_away(persistent, kept):
     topic = f"session/{uuid4().hex}"
     session_id = f"abr{uuid4().hex[:20]}" if persistent else None
     received: list[str] = []
-    states: list[str] = []
 
-    worker = await start(session_id, topic, received, states)
+    worker = await start(session_id, topic, received)
     await publish(topic, [1])
 
     async def first_arrived():
@@ -61,7 +61,7 @@ async def test_restart_receives_messages_queued_while_away(persistent, kept):
     await asyncio.to_thread(worker.stop)
 
     await publish(topic, [2, 3])
-    worker = await start(session_id, topic, received, states)
+    worker = await start(session_id, topic, received)
     await publish(topic, [4])
 
     async def caught_up():

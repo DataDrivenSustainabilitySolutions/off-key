@@ -58,13 +58,15 @@ def versioned(reference: str, version: str) -> str:
 
 
 def tag(reference: str, version: str) -> None:
-    """Point the version tag at the tested digest, without pulling or rebuilding."""
+    """Point the version tag at the tested digest itself, without pulling or
+    rebuilding, so retention keeps that digest for as long as the tag exists."""
     subprocess.run(
         [
             "docker",
             "buildx",
             "imagetools",
             "create",
+            "--prefer-index=false",
             "--tag",
             versioned(reference, version),
             reference,

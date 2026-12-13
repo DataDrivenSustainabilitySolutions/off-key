@@ -61,7 +61,10 @@ class VersionReleaseTests(unittest.TestCase):
             url = versions.release("1.4.0", REVISION)
 
         self.assertEqual(url, "https://example/releases/v1.4.0")
-        tagged = [command[-2:] for command in calls if command[0] == "docker"]
+        docker = [command for command in calls if command[0] == "docker"]
+        # A new index would leave the tested manifest to retention.
+        self.assertTrue(all("--prefer-index=false" in command for command in docker))
+        tagged = [command[-2:] for command in docker]
         self.assertEqual(
             sorted(tagged),
             sorted(

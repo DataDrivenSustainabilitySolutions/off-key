@@ -86,7 +86,11 @@ class SystemCollector:
         )
         self.guard = RLock()
 
-        self.buffer = CollectionBuffer(self.settings.COLLECTION_ORIGINAL_CAPACITY)
+        self.buffer = CollectionBuffer(
+            self.settings.COLLECTION_ORIGINAL_CAPACITY,
+            max_past_seconds=self.settings.INGEST_MAX_PAST_SECONDS,
+            max_future_seconds=self.settings.INGEST_MAX_FUTURE_SECONDS,
+        )
         self.writer = TelemetryWriter(
             self._session_factory,
             batch_size=self.settings.COLLECTION_BATCH_SIZE,

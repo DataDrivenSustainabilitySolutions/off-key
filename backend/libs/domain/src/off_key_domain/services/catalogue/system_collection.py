@@ -199,6 +199,9 @@ class SystemCollectionService:
         selected = {item.source_id for item in definition.streams(selected_only=True)}
         if not selected:
             return
+        settings = get_system_live_settings()
+        if not settings.SYSTEM_COLLECTION_ENABLED:
+            raise ValidationError("Collection is disabled by the operator.")
         pull_connections = [
             connection
             for connection in definition.document.connections
@@ -206,9 +209,6 @@ class SystemCollectionService:
         ]
         if not pull_connections:
             return
-        settings = get_system_live_settings()
-        if not settings.SYSTEM_COLLECTION_ENABLED:
-            raise ValidationError("Collection is disabled by the operator.")
         access = BrokerRouteAccess(settings)
         for connection in pull_connections:
             resolved = resolve_broker(

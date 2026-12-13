@@ -1,5 +1,6 @@
 """Validate scope edits and retain admission boundaries across parent changes."""
 
+from off_key_core.schemas.collection_policy import SUPPORTED_COLLECTION_MODES
 from off_key_core.schemas.collection_rules import CollectionRule, CollectionRuleScope
 from off_key_core.utils.collection_rules import CollectionRuleResolver
 
@@ -46,6 +47,24 @@ def include_readings(definition, rules, selected):
         rules[reading_scope.key] = CollectionRule(scope=reading_scope)
 
 
+def _validate_protocol_policy(protocol: str, mode: str) -> None:
+    allowed = SUPPORTED_COLLECTION_MODES.get(protocol, ())
+    if mode in allowed:
+        return
+    if protocol == "http":
+        raise ValidationError(
+            "An HTTP source is polled. Choose the interval to record it at."
+        )
+    if protocol == "push":
+        raise ValidationError(
+            "A push source records every pushed observation. "
+            "Choose Off or Every message."
+        )
+    raise ValidationError(
+        f"Recording mode '{mode}' is not supported for {protocol} sources."
+    )
+
+
 def apply_rule_edits(definition, edits):
     brokers = {item.id: item for item in definition.document.connections}
     readings = {
@@ -60,14 +79,9 @@ def apply_rule_edits(definition, edits):
             and (scope.connection_id, scope.reading_id) not in readings
         ):
             raise ValidationError("Select an existing broker or reading.")
-        if (
-            edit.operation == "set"
-            and edit.policy.mode == "original"
-            and brokers[scope.connection_id].protocol == "http"
-        ):
-            # A polled source sends nothing by itself, so it has no rate to keep.
-            raise ValidationError(
-                "An HTTP source is polled. Choose the interval to record it at."
+        if edit.operation == "set":
+            _validate_protocol_policy(
+                brokers[scope.connection_id].protocol, edit.policy.mode
             )
         if edit.operation == "restore":
             restore_rule(definition, rules, edit)

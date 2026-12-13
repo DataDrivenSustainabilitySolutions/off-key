@@ -22,6 +22,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from off_key_core.config.logs import logger
+from off_key_core.schemas.collection_policy import (
+    CLOCK_SKEW_MARGIN_SECONDS,
+    DEFAULT_INGEST_MAX_PAST_SECONDS,
+)
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .coverage import CoverageTracker
 from .models import Reading
 
-DEFAULT_MAX_LATENESS_SECONDS = 3600.0
+DEFAULT_MAX_LATENESS_SECONDS = DEFAULT_INGEST_MAX_PAST_SECONDS
 HEAD_RECENT_WINDOW_SECONDS = 86_400.0
 MAX_REORDER_BUFFER = 4096
 
@@ -66,19 +70,19 @@ _READ_BOUNDED = text("""
 """).bindparams(bindparam("readings", expanding=True))
 
 _HEAD = text("""
-    SELECT max(log_seq) AS log_seq, max(timestamp) AS watermark
+    SELECT max(log_seq) AS log_seq, max(COALESCE(received_at, timestamp)) AS watermark
     FROM telemetry
     WHERE reading_id IN :readings
 """).bindparams(bindparam("readings", expanding=True))
 
 _HEAD_RECENT = text("""
-    SELECT max(log_seq) AS log_seq, max(timestamp) AS watermark
+    SELECT max(log_seq) AS log_seq, max(COALESCE(received_at, timestamp)) AS watermark
     FROM telemetry
     WHERE reading_id IN :readings AND timestamp >= :since
 """).bindparams(bindparam("readings", expanding=True))
 
 _POSITION_TIMESTAMP = text("""
-    SELECT timestamp
+    SELECT COALESCE(received_at, timestamp)
     FROM telemetry
     WHERE reading_id IN :readings AND log_seq = :position
     LIMIT 1
@@ -386,7 +390,10 @@ class TelemetryLogReader:
         }
         if self.watermark_timestamp is not None:
             statement = _READ_BOUNDED
-            lateness = max(self.max_lateness_seconds, self.out_of_order_seconds)
+            lateness = (
+                max(self.max_lateness_seconds, self.out_of_order_seconds)
+                + CLOCK_SKEW_MARGIN_SECONDS
+            )
             params["since"] = self.watermark_timestamp - timedelta(seconds=lateness)
         else:
             statement = _READ
@@ -418,14 +425,17 @@ class TelemetryLogReader:
         if self._reorder is None:
             await self._deliver(reading)
             self.cursor = row.log_seq
-            if self.watermark_timestamp is None or event_at > self.watermark_timestamp:
-                self.watermark_timestamp = event_at
+            if (
+                self.watermark_timestamp is None
+                or received_at > self.watermark_timestamp
+            ):
+                self.watermark_timestamp = received_at
             return
 
         accepted = self._reorder.push(reading, self.clock())
         self.cursor = row.log_seq
-        if self.watermark_timestamp is None or event_at > self.watermark_timestamp:
-            self.watermark_timestamp = event_at
+        if self.watermark_timestamp is None or received_at > self.watermark_timestamp:
+            self.watermark_timestamp = received_at
         if not accepted:
             self.coverage.record_drop("late_event")
             self.position = (

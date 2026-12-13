@@ -17,8 +17,14 @@ export function SourceRecordingInspector({ scope, ids, document, runtime, canEdi
   const stored: Choice = scope.kind === "broker" && own === "inherit" ? "off" : own;
   // The picked option stays selected while it saves or waits for the monitor confirmation.
   const [picked, setPicked] = useState<Choice>();
-  // An HTTP source sends nothing by itself: it is asked at an interval, never recorded per message.
-  const polled = document.brokers.find(item => item.id === scope.broker_id)?.protocol === "http";
+  const protocol = document.brokers.find(item => item.id === scope.broker_id)?.protocol ?? "mqtt";
+  const polled = protocol === "http";
+  const defaultModes: string[] = polled
+    ? ["off", "sample"]
+    : protocol === "push"
+      ? ["off", "original"]
+      : ["off", "original", "sample"];
+  const allowedModes = new Set<string>(runtime?.supported_policies?.[protocol] ?? defaultModes);
   const saved = rule?.policy?.interval_seconds ?? (polled ? POLL_SECONDS : 10);
   const [interval, setIntervalText] = useState(String(saved));
   const selected = ids.flatMap(id => runtime?.bindings?.[id] ?? []);
@@ -58,7 +64,9 @@ export function SourceRecordingInspector({ scope, ids, document, runtime, canEdi
   const collectionFailed = collection?.status === "error" || collection?.status === "disabled";
   const options: [Choice, string][] = [
     ...scope.kind === "broker" ? [] : [["inherit", "Same as above"] as [Choice, string]],
-    ["off", "Off"], ...polled ? [] : [["original", "Every message"] as [Choice, string]], ["sample", "At intervals"],
+    ...allowedModes.has("off") ? [["off", "Off"] as [Choice, string]] : [],
+    ...allowedModes.has("original") ? [["original", "Every message"] as [Choice, string]] : [],
+    ...allowedModes.has("sample") ? [["sample", "At intervals"] as [Choice, string]] : [],
   ];
   // Readings opt in by following this scope when it records, or with their own rule when it does not.
   const parentRecords = choice === "original" || choice === "sample";

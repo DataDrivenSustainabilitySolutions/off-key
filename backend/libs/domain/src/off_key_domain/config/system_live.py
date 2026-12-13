@@ -213,6 +213,9 @@ class SystemLiveSettings(BaseSettings):
     PUSH_INGEST_MAX_BATCH_SIZE: int = Field(default=5_000, ge=1, le=50_000)
     PUSH_INGEST_MAX_INFLIGHT: int = Field(default=8, ge=1, le=128)
     PUSH_INGEST_QUEUE_TIMEOUT_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
+    # Shared event-time acceptance bounds for live pull and push ingestion.
+    INGEST_MAX_PAST_SECONDS: float = Field(default=3600.0, ge=60.0, le=2_592_000.0)
+    INGEST_MAX_FUTURE_SECONDS: float = Field(default=300.0, ge=0.0, le=3600.0)
 
     @field_validator(
         "SYSTEM_LIVE_CREDENTIALS",

@@ -64,12 +64,20 @@ def test_parse_event_timestamp_rejects_invalid_values(raw):
 def _project(doc: SystemDocument):
     from off_key_core.schemas.system_collection import SystemCollectionDefinition
 
+    by_id = {stream.id: stream.policy for stream in doc.streams}
+    protocols = {conn.id: conn.protocol for conn in doc.connections}
     definition = SystemCollectionService.project(
         doc,
         SystemCollectionDefinition(document=SystemDocument(), bindings={}),
     )
     for stream in definition.document.streams:
-        stream.policy = CollectionPolicy(mode="original")
+        explicit = by_id.get(stream.id)
+        if explicit is not None and explicit.mode != "off":
+            stream.policy = explicit
+        elif protocols.get(stream.connection_id) == "http":
+            stream.policy = CollectionPolicy(mode="sample", interval_seconds=1)
+        else:
+            stream.policy = CollectionPolicy(mode="original")
     return definition
 
 
@@ -241,7 +249,7 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
                 topic="/metrics",
                 payload_pointer="/kw",
                 timestamp_pointer="/ts",
-                policy=CollectionPolicy(mode="original"),
+                policy=CollectionPolicy(mode="sample", interval_seconds=1),
             ),
         ],
     )
@@ -257,8 +265,10 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
     collector.attempts["mqtt-1"] = mqtt_attempt
     collector.attempts["http-1"] = http_attempt
 
-    event_time = datetime(2026, 12, 10, 9, 0, 0, tzinfo=UTC)
-    payload = b'{"kw": 12.5, "ts": "2026-12-10T09:00:00Z"}'
+    event_time = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2)
+    payload = (
+        f'{{"kw": 12.5, "ts": "{event_time.isoformat().replace("+00:00", "Z")}"}}'
+    ).encode()
 
     # MQTT with valid timestamp_pointer: parses event_time without deduplicating
     collector._receive(gen, "mqtt-1", "site/power", payload, False, mqtt_attempt)
@@ -283,7 +293,9 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
 
     # HTTP with timestamp_pointer parses event_time AND deduplicates after commit
     collector._receive(gen, "http-1", "/metrics", payload, False, http_attempt)
-    http_batch = [obs.to_write_item() for obs in collector.buffer.take(limit=10)]
+    http_batch = [
+        obs.to_write_item() for obs in collector.buffer.take(now=1e12, limit=10)
+    ]
     assert len(http_batch) == 1
     assert http_batch[0].telemetry is not None
     assert http_batch[0].telemetry.timestamp == event_time
@@ -293,7 +305,7 @@ def test_collector_mqtt_and_http_timestamp_pointer_and_dedup():
 
     # Polling the exact same unchanged HTTP timestamp is deduplicated
     collector._receive(gen, "http-1", "/metrics", payload, False, http_attempt)
-    assert collector.buffer.take(limit=10) == []
+    assert collector.buffer.take(now=1e12, limit=10) == []
 
 
 @pytest.mark.asyncio

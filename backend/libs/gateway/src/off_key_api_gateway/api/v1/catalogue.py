@@ -80,6 +80,7 @@ class CatalogueRuntime(_Open):
 
     bindings: dict[str, RecordedReading] = Field(default_factory=dict)
     collection_rules: list[CollectionRule] = Field(default_factory=list)
+    supported_policies: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class Catalogue(_Open):

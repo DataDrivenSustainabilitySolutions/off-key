@@ -68,7 +68,16 @@ class _FakeSession:
         self._staged_sql.append(sql)
         if params:
             self._staged_params.append(dict(params))
-        return type("Result", (), {"rowcount": 1})()
+        rows: list[tuple] = []
+        if "INSERT INTO telemetry" in sql:
+            multi = getattr(stmt, "_multi_values", None) or ()
+            for batch in multi:
+                for row in batch:
+                    by_name = {getattr(k, "key", k): v for k, v in row.items()}
+                    rows.append((by_name["reading_id"], by_name["timestamp"]))
+        return type(
+            "Result", (), {"rowcount": len(rows) or 1, "all": lambda _s: rows}
+        )()
 
     async def commit(self):
         if self._state["remaining_failures"] > 0:

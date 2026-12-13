@@ -157,7 +157,7 @@ async def test_push_ingest_enforces_batch_cap_recording_policy_and_source_scope(
     with pytest.raises(PayloadTooLargeError):
         await service.ingest_batch(token, [{"metric": "x", "value": 1}] * 11)
 
-    ts = "2026-12-12T10:00:00Z"
+    ts = datetime.now(UTC).replace(microsecond=0).isoformat()
     result = await service.ingest_batch(
         token,
         [

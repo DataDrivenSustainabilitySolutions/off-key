@@ -2,10 +2,12 @@
 Configuration for the RADAR monitor runtime
 """
 
+import os
 from typing import TextIO
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 from off_key_core.models.pipelines import derive_monitoring_config
+from off_key_core.schemas.collection_policy import DEFAULT_INGEST_MAX_PAST_SECONDS
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
 from off_key_core.schemas.radar import (
     MonitoringConfig,
@@ -18,6 +20,16 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 # Pipeline workers report at least this often; TACTIC's activation heartbeat
 # window must stay above it.
 PIPELINE_HEARTBEAT_INTERVAL_CAP = 5.0
+
+
+def _default_log_max_lateness_seconds() -> float:
+    raw = os.getenv("INGEST_MAX_PAST_SECONDS")
+    if raw is None:
+        return DEFAULT_INGEST_MAX_PAST_SECONDS
+    try:
+        return float(raw)
+    except ValueError:
+        return DEFAULT_INGEST_MAX_PAST_SECONDS
 
 
 class AnomalyDetectionConfig(PerformanceConfig):
@@ -99,6 +111,9 @@ class RadarConfig(AnomalyDetectionConfig):
     # Telemetry log reads
     log_poll_seconds: float = Field(default=0.5, gt=0, le=30)
     log_batch_size: int = Field(default=500, gt=0, le=10000)
+    log_max_lateness_seconds: float = Field(
+        default_factory=_default_log_max_lateness_seconds, ge=60.0, le=2_592_000.0
+    )
 
     # Monitoring
     health_check_interval: float = 30.0

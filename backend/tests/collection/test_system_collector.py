@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import AsyncMock
@@ -20,7 +21,18 @@ from off_key_domain.services.collection.collector import (
 )
 
 
-def _http_catalog(*, mode: str = "original", interval: int = 10):
+def _fake_execute_result(stmt):
+    rows: list[tuple] = []
+    if "INSERT INTO telemetry" in str(stmt):
+        multi = getattr(stmt, "_multi_values", None) or ()
+        for batch in multi:
+            for row in batch:
+                by_name = {getattr(k, "key", k): v for k, v in row.items()}
+                rows.append((by_name["reading_id"], by_name["timestamp"]))
+    return SimpleNamespace(rowcount=len(rows) or 1, all=lambda: rows)
+
+
+def _http_catalog(*, mode: str = "sample", interval: int = 1):
     document = SystemDocument.model_validate(
         {
             "connections": [
@@ -121,7 +133,7 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
             return False
 
         async def execute(self, stmt, params=None):
-            return SimpleNamespace(rowcount=1)
+            return _fake_execute_result(stmt)
 
         async def commit(self):
             if fail_first["fail"]:
@@ -137,14 +149,22 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
     collector._configure_sources(_http_catalog())
     worker = _FakeWorker.instances[0]
 
-    payload_1 = json.dumps(
-        {"measured_at": "2026-01-01T12:00:00Z", "value": 21.0}
-    ).encode()
+    ts_1 = (
+        (datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=2))
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    ts_2 = (
+        (datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=1))
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    payload_1 = json.dumps({"measured_at": ts_1, "value": 21.0}).encode()
     worker.on_message("/v1/status", payload_1, False)
 
     # While uncommitted in buffer, committed_stamps has NOT advanced yet.
     assert "temp" not in collector._committed_stamps
-    assert collector._waiting_stamps["temp"].stamp == "2026-01-01T12:00:00Z"
+    assert collector._waiting_stamps["temp"].stamp == ts_1
 
     # If the buffer is paused before commit, waiting_stamps clears and the same
     # poll is accepted again.
@@ -153,9 +173,9 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
     assert "temp" not in collector._waiting_stamps
     assert "temp" not in collector._committed_stamps
 
-    collector.buffer.configure(_http_catalog())
+    collector.buffer.configure(_http_catalog(), now=0.0)
     worker.on_message("/v1/status", payload_1, False)
-    assert collector.buffer.metrics()["original_queue"] == 1
+    assert collector.buffer.metrics()["sample_slots"] == 1
 
     # Start writer and emit: first attempt fails, retry succeeds -> stamp commits!
     await collector.writer.start()
@@ -166,19 +186,17 @@ async def test_http_timestamp_pointer_advances_strictly_after_db_commit(monkeypa
         await collector.writer.stop(drain=True)
 
     assert len(committed_batches) == 1
-    assert collector._committed_stamps["temp"] == "2026-01-01T12:00:00Z"
+    assert collector._committed_stamps["temp"] == ts_1
     assert "temp" not in collector._waiting_stamps
 
     # Re-polling the same timestamp is now deduplicated cleanly.
     worker.on_message("/v1/status", payload_1, False)
-    assert collector.buffer.metrics()["original_queue"] == 0
+    assert collector.buffer.metrics()["sample_slots"] == 0
 
     # A new timestamp IS accepted.
-    payload_2 = json.dumps(
-        {"measured_at": "2026-01-01T12:01:00Z", "value": 22.0}
-    ).encode()
+    payload_2 = json.dumps({"measured_at": ts_2, "value": 22.0}).encode()
     worker.on_message("/v1/status", payload_2, False)
-    assert collector.buffer.metrics()["original_queue"] == 1
+    assert collector.buffer.metrics()["sample_slots"] == 1
 
 
 def test_monotonic_microsecond_timestamps_preserved_under_burst(monkeypatch):
@@ -223,7 +241,7 @@ class _OutageSession:
         return False
 
     async def execute(self, stmt, params=None):
-        return SimpleNamespace(rowcount=1)
+        return _fake_execute_result(stmt)
 
     async def commit(self):
         if not self._allow["ok"]:

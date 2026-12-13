@@ -84,10 +84,17 @@ async def test_discrete_rows_rollups_read_apis_and_log_reader(disposable_databas
     """Mixed numeric + boolean + text rows flow through rollups, APIs, and RADAR."""
     with disposable_database.begin() as connection:
         apply_migrations(connection)
+        connection.execute(
+            text(
+                "SELECT alter_job(job_id, scheduled => false) "
+                "FROM timescaledb_information.jobs "
+                "WHERE proc_name = 'policy_refresh_continuous_aggregate'"
+            )
+        )
 
-    # Historical window well outside the background continuous-aggregate policy
-    # window so manual refresh never races with TimescaleDB's background worker.
-    base = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(days=2)
+    # Historical window well outside the continuous-aggregate policy window and
+    # with scheduled refresh jobs disabled so manual refresh never races.
+    base = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(days=10)
     with disposable_database.begin() as connection:
         connection.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": TELEMETRY_LOG_LOCK}

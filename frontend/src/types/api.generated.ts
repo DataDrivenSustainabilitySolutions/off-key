@@ -200,6 +200,7 @@ export type CatalogueRevision = {
 export type CatalogueRuntime = {
   bindings: Record<string, RecordedReading>;
   collection_rules: Array<CollectionRule>;
+  supported_policies: Record<string, Array<string>>;
 };
 
 export type ChartEvidence = {

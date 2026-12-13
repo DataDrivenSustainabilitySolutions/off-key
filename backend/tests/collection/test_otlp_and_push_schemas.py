@@ -91,12 +91,14 @@ def test_parse_otlp_metrics_json_handles_gauge_sum_and_resource_service():
                             {
                                 "name": "fault_count",
                                 "sum": {
+                                    "aggregationTemporality": 1,
+                                    "isMonotonic": True,
                                     "dataPoints": [
                                         {
                                             "timeUnixNano": 1734000060000000000,
                                             "asInt": "3",
                                         }
-                                    ]
+                                    ],
                                 },
                             },
                         ]
@@ -109,12 +111,14 @@ def test_parse_otlp_metrics_json_handles_gauge_sum_and_resource_service():
     assert len(samples) == 2
     assert samples[0] == {
         "metric": "power_kw",
+        "otlp_series_key": "edge-inverter/power_kw",
         "service_name": "edge-inverter",
         "value": 42.5,
         "timestamp": datetime.fromtimestamp(1734000000, tz=UTC),
     }
     assert samples[1] == {
         "metric": "fault_count",
+        "otlp_series_key": "edge-inverter/fault_count",
         "service_name": "edge-inverter",
         "value": 3.0,
         "timestamp": datetime.fromtimestamp(1734000060, tz=UTC),

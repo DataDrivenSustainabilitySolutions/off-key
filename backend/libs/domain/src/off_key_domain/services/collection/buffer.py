@@ -6,6 +6,10 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from off_key_core.schemas.collection_policy import (
+    DEFAULT_INGEST_MAX_FUTURE_SECONDS,
+    DEFAULT_INGEST_MAX_PAST_SECONDS,
+)
 from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     SystemCollectionStream,
@@ -18,6 +22,7 @@ from .models import (
     SourceStampToken,
     TelemetryRecord,
 )
+from .policy import RecordingPolicyEvaluator
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,9 +105,20 @@ def decode_observation(
 class CollectionBuffer:
     """Thread-safe ingestion buffer with bounded original queue and latest sampling."""
 
-    def __init__(self, original_capacity: int = 10_000):
+    def __init__(
+        self,
+        original_capacity: int = 10_000,
+        *,
+        max_past_seconds: float = DEFAULT_INGEST_MAX_PAST_SECONDS,
+        max_future_seconds: float = DEFAULT_INGEST_MAX_FUTURE_SECONDS,
+    ):
         self._lock = threading.Lock()
         self._streams: dict[str, SystemCollectionStream] = {}
+        self._protocols: dict[str, str] = {}
+        self._evaluator = RecordingPolicyEvaluator(
+            max_past_seconds=max_past_seconds,
+            max_future_seconds=max_future_seconds,
+        )
         self._latest: dict[str, Observation] = {}
         self._deadlines: dict[str, float] = {}
         self._original: deque[Observation] = deque()
@@ -140,6 +156,9 @@ class CollectionBuffer:
             self._streams = {
                 stream.reading_id: stream
                 for stream in catalog.streams(selected_only=True)
+            }
+            self._protocols = {
+                conn.id: conn.protocol for conn in catalog.document.connections
             }
             self._latest.clear()
             self._original.clear()
@@ -184,9 +203,21 @@ class CollectionBuffer:
             except (KeyError, TypeError, ValueError, OverflowError, OSError):
                 self.counters["invalid"] += 1
                 return False
-            if observation.snapshot:
+            protocol = self._protocols.get(stream.source_id, "mqtt")
+            decision = self._evaluator.evaluate(
+                protocol=protocol,
+                policy=stream.policy,
+                event_time=observation.event_time or observation.received_at,
+                received_at=observation.received_at,
+                collection_enabled=True,
+                is_snapshot=observation.snapshot,
+            )
+            if decision.action == "reject":
+                self.counters[decision.reason or "rejected"] += 1
+                return False
+            if decision.action == "state_only":
                 self.counters["snapshots"] += 1
-            if stream.policy.mode == "original" and not observation.snapshot:
+            if decision.action == "record":
                 if len(self._original) >= self._capacity:
                     self.counters["overload_dropped"] += 1
                     self.counters["coverage_gaps"] += 1

@@ -32,7 +32,8 @@ For single-host self-hosting without a source build, use the standalone
 
 ```bash
 cp .env.appliance.example .env
-# Edit POSTGRES_PASSWORD, JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+# Set ABERRATION_TAG to the newest release version, then edit POSTGRES_PASSWORD,
+# JWT_SECRET, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```
@@ -42,6 +43,47 @@ Characteristics:
 - Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
 - `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
 - Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
+- Runs one release version, `ABERRATION_TAG`, and a TimescaleDB image pinned by digest. Nothing changes until you change them.
+
+### Releases, upgrades and rollbacks
+
+Each [GitHub release](https://github.com/DataDrivenSustainabilitySolutions/off-key/releases)
+`v1.4.0` publishes the images CI tested for one `main` commit as `1.4.0`. Image
+retention never deletes a version tag, so every release stays available. A
+maintainer cuts one by running the `Version Release` workflow with the version and
+the commit SHA.
+
+To upgrade, from the directory that holds `compose.appliance.yml` and `.env`:
+
+1. Stop the stack and copy the database files, so you can go back:
+
+   ```bash
+   docker compose -f compose.appliance.yml stop
+   docker compose -f compose.appliance.yml run --rm --no-deps -v "$PWD:/backup" \
+     --entrypoint tar timescaledb czf /backup/database-before-upgrade.tgz -C /var/lib/postgresql/data .
+   ```
+
+2. Take `compose.appliance.yml` from the new release's source and set
+   `ABERRATION_TAG` to its version in `.env`. Then run
+   `docker compose -f compose.appliance.yml pull` and
+   `docker compose -f compose.appliance.yml up -d`.
+3. `core` applies pending database migrations as it starts. Monitors keep their ids
+   and what they learned. A monitor whose model runtime changed in the release
+   calibrates again, and its run timeline says so.
+
+To roll back, put the earlier `compose.appliance.yml` and `ABERRATION_TAG` back. A
+release may have migrated the database, so restore the copy from step 1 before
+starting the earlier version:
+
+```bash
+docker compose -f compose.appliance.yml stop
+docker compose -f compose.appliance.yml run --rm --no-deps -v "$PWD:/backup" \
+  --entrypoint sh timescaledb -c \
+  'find /var/lib/postgresql/data -mindepth 1 -delete && tar xzf /backup/database-before-upgrade.tgz -C /var/lib/postgresql/data'
+docker compose -f compose.appliance.yml up -d
+```
+
+Telemetry and alarms recorded after the copy are lost when you roll back.
 
 ## 3. Production Swarm
 

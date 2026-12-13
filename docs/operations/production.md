@@ -173,8 +173,8 @@ images onto the nodes. Neither place keeps them all.
   Swarm's task history still holds stay until that history rotates. A cleanup error is
   reported in the log and never fails a verified release.
 - **GHCR:** the weekly `GHCR Retention` workflow keeps the newest 20 releases of each
-  image, `latest`, every digest pinned in `release.yml` and the attestations of the
-  images it keeps. It only lists what it would delete until the repository variable
+  image, `latest`, every version tag such as `1.4.0`, every digest pinned in
+  `release.yml` and the attestations of the images it keeps. It only lists what it would delete until the repository variable
   `GHCR_RETENTION_ENABLED` is `true`; a manual run with `delete` deletes once. Retries
   and rollbacks to an older SHA need its images, so keep enough releases to cover the
   oldest SHA you might roll back to.

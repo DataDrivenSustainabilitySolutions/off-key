@@ -142,7 +142,7 @@ TACTIC writes each monitor and preflight job as a row of `radar_workloads`; repl
 | --- | --- | --- |
 | `RADAR_POOL_REPLICAS` | `1` | Pool replicas (Compose `deploy.replicas`); add replicas for more monitors |
 | `RADAR_POOL_CAPACITY` | `8` | Children one replica runs at once, 1–256 |
-| `RADAR_POOL_RUNTIME` | the `mqtt-radar` image | Set by Compose to the replica's own image; a replica claims only rows pinned to it, so it must equal `TACTIC_RADAR_IMAGE` |
+| `RADAR_POOL_RUNTIME` | the `mqtt-radar` image | Set by Compose to the replica's own image; a replica claims only rows pinned to it, so it must equal `TACTIC_RADAR_IMAGE`. The appliance uses the fixed name `appliance`, so an upgrade keeps its monitors claimable |
 | `TACTIC_RADAR_IMAGE` | `${MQTT_RADAR_IMAGE}` | The runtime TACTIC pins new monitors and preflight jobs to |
 | `TACTIC_POOL_MEMORY_LIMIT` | `512m` | Memory one child may use before the pool kills it (reported as exit 137) |
 | `TACTIC_POOL_RESTART_MONITORS` | `true` | Restart a crashed monitor child, within the crash budget |

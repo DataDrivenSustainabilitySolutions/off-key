@@ -85,6 +85,19 @@ class ResourceBudgetTests(unittest.TestCase):
             default_services["radar"]["environment"]["RADAR_POOL_DOJO_WORKERS"],
             "1",
         )
+        # An upgrade changes the images' version, never the name that monitor
+        # workloads are pinned to, or no pool would claim them again.
+        runtime = default_services["radar"]["environment"]["RADAR_POOL_RUNTIME"]
+        self.assertEqual(
+            default_services["core"]["environment"]["TACTIC_RADAR_IMAGE"], runtime
+        )
+        self.assertNotIn(":", runtime)
+        for name in ("core", "radar", "frontend"):
+            with self.subTest(versioned=name):
+                self.assertTrue(default_services[name]["image"].endswith(":0.1.0"))
+        self.assertRegex(
+            default_services["timescaledb"]["image"], r"@sha256:[0-9a-f]{64}$"
+        )
 
         forecast_model = json.loads(
             run(*base, "--profile", "forecast", "config", "--format", "json").stdout

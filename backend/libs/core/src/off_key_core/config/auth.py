@@ -3,7 +3,7 @@ from functools import lru_cache
 from pydantic import EmailStr, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from off_key_core.config.validation import SECRETS_DIR
+from off_key_core.config.validation import SECRETS_DIR, check_secret
 
 _ALLOWED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
 _MIN_SECRET_LENGTH = 32
@@ -31,15 +31,9 @@ class AuthSettings(BaseSettings):
     @field_validator("JWT_SECRET")
     @classmethod
     def validate_jwt_secret_strength(cls, value: SecretStr) -> SecretStr:
-        secret = value.get_secret_value()
-        if secret != secret.strip():
-            raise ValueError(
-                "JWT secrets must not contain leading or trailing whitespace"
-            )
-        if len(secret) < _MIN_SECRET_LENGTH:
-            raise ValueError(
-                f"JWT secrets must be at least {_MIN_SECRET_LENGTH} characters long"
-            )
+        check_secret(
+            "JWT_SECRET", value.get_secret_value(), min_length=_MIN_SECRET_LENGTH
+        )
         return value
 
     @field_validator("ALGORITHM")

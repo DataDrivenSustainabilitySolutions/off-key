@@ -1,9 +1,9 @@
 """Explicit public-demo opt-in and server-only viewer credentials."""
 
-from pydantic import EmailStr, Field, SecretStr, model_validator
+from pydantic import EmailStr, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from off_key_core.config.validation import SECRETS_DIR
+from off_key_core.config.validation import SECRETS_DIR, check_secret
 
 
 class DemoSettings(BaseSettings):
@@ -16,6 +16,13 @@ class DemoSettings(BaseSettings):
     DEMO_VIEWER_EMAIL: EmailStr | None = None
     DEMO_VIEWER_PASSWORD: SecretStr | None = None
     DEMO_GUEST_REQUESTS_PER_MINUTE: int = Field(default=600, ge=10, le=6000)
+
+    @field_validator("DEMO_VIEWER_PASSWORD")
+    @classmethod
+    def password_not_a_placeholder(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            check_secret("DEMO_VIEWER_PASSWORD", value.get_secret_value())
+        return value
 
     @model_validator(mode="after")
     def configured_viewer(self):

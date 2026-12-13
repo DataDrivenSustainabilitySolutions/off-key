@@ -3,8 +3,8 @@
 from functools import lru_cache
 from pathlib import Path
 
-from off_key_core.config.validation import SECRETS_DIR
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from off_key_core.config.validation import SECRETS_DIR, check_secret
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +47,13 @@ class ForecastSettings(BaseSettings):
     FORECAST_TIMESTRAL_REVISION: str = "main"
     HF_TOKEN: SecretStr | None = None
     FORECAST_TORCH_THREADS: int = Field(default=2, ge=1, le=64)
+
+    @field_validator("FORECAST_API_TOKEN")
+    @classmethod
+    def token_not_a_placeholder(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            check_secret("FORECAST_API_TOKEN", value.get_secret_value())
+        return value
 
     @property
     def config(self) -> ForecastConfig:

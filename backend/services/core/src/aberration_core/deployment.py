@@ -247,11 +247,27 @@ def _unhealthy_reason(run, service) -> str | None:
     age = heartbeat_age_seconds(service.operational_updated_at)
     if age > RUNTIME_STATUS_STALE_AFTER_SECONDS:
         return f"its worker last reported {age:.0f} seconds ago"
+    status = service.operational_status or {}
+    if service.operational_stage == "degraded" and _only_waits_for_inputs(status):
+        return None
     if service.operational_stage in {"failed", "stopped", "degraded"}:
-        status = getattr(service, "operational_status", None) or {}
         detail = status.get("error") or status.get("detail") or "no detail"
         return f"its worker is {service.operational_stage} ({detail})"
     return None
+
+
+def _only_waits_for_inputs(status: dict) -> bool:
+    """A worker degraded only because its readings went quiet is healthy.
+
+    A release is verified without requiring traffic from the sources.
+    """
+    activity = status.get("activity") or {}
+    coverage = status.get("coverage") or {}
+    return (
+        bool(activity.get("inputs_stalled"))
+        and not activity.get("persistence_stalled")
+        and not coverage.get("has_gaps")
+    )
 
 
 async def verify_active(session) -> dict:

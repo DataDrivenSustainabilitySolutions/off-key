@@ -19,6 +19,8 @@ from aberration_core import deployment
         ("silent", "has not reported since it started"),
         ("stale", "last reported 3600 seconds ago"),
         ("degraded", "is degraded (Monitored inputs are stale)"),
+        ("quiet", None),
+        ("quiet-with-gaps", "is degraded (Monitored inputs are missing)"),
         ("missing", "it has no run"),
     ],
 )
@@ -46,6 +48,14 @@ async def test_static_verification_requires_live_healthy_existing_monitors(
     elif fault == "degraded":
         service.operational_stage = "degraded"
         service.operational_status = {"detail": "Monitored inputs are stale"}
+    elif fault and fault.startswith("quiet"):
+        # The sources sent nothing since the worker started; it waits for them.
+        service.operational_stage = "degraded"
+        service.operational_status = {
+            "detail": "Monitored inputs are missing",
+            "activity": {"inputs_stalled": True, "inference_stalled": True},
+            "coverage": {"has_gaps": fault == "quiet-with-gaps"},
+        }
     result = MagicMock()
     result.all.return_value = ["existing-monitor"]
     session = SimpleNamespace(
@@ -55,7 +65,7 @@ async def test_static_verification_requires_live_healthy_existing_monitors(
         commit=AsyncMock(),
         delete=AsyncMock(),
     )
-    if fault:
+    if reason:
         with pytest.raises(ValueError, match="healthy runtime") as error:
             await deployment.verify_active(session)
         assert reason in str(error.value)
@@ -98,6 +108,7 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
         active=True,
         operational_updated_at=datetime.now(UTC),
         operational_stage="waiting_for_data",
+        operational_status={},
     )
     if fault == "wrong-release":
         operation.revision = "b" * 40

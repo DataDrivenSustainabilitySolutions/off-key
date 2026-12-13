@@ -228,18 +228,30 @@ async def verify_monitor(session, service_id, *, lock: bool = False):
         with_for_update=lock,
         populate_existing=True,
     )
-    if (
-        run is None
-        or run.ended_at is not None
-        or run.status == "failed"
-        or service is None
-        or not service.active
-        or service.operational_updated_at is None
-        or heartbeat_age_seconds(service.operational_updated_at)
-        > RUNTIME_STATUS_STALE_AFTER_SECONDS
-        or service.operational_stage in {"failed", "stopped", "degraded"}
-    ):
-        raise ValueError("A restarted monitor is not reporting healthy runtime status")
+    reason = _unhealthy_reason(run, service)
+    if reason is not None:
+        raise ValueError(
+            f"Monitor {service_id} is not reporting healthy runtime status: {reason}"
+        )
+
+
+def _unhealthy_reason(run, service) -> str | None:
+    if run is None or service is None:
+        return "it has no run"
+    if run.ended_at is not None or run.status == "failed":
+        return f"its run ended ({run.error or run.status})"
+    if not service.active:
+        return "it is stopped"
+    if service.operational_updated_at is None:
+        return "its worker has not reported since it started"
+    age = heartbeat_age_seconds(service.operational_updated_at)
+    if age > RUNTIME_STATUS_STALE_AFTER_SECONDS:
+        return f"its worker last reported {age:.0f} seconds ago"
+    if service.operational_stage in {"failed", "stopped", "degraded"}:
+        status = getattr(service, "operational_status", None) or {}
+        detail = status.get("error") or status.get("detail") or "no detail"
+        return f"its worker is {service.operational_stage} ({detail})"
+    return None
 
 
 async def verify_active(session) -> dict:

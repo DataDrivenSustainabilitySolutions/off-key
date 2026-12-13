@@ -10,25 +10,42 @@ from aberration_core import deployment
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "fault", [None, "ended", "failed", "inactive", "stale", "degraded", "missing"]
+    ("fault", "reason"),
+    [
+        (None, None),
+        ("ended", "its run ended"),
+        ("failed", "its run ended (Detector crashed)"),
+        ("inactive", "it is stopped"),
+        ("silent", "has not reported since it started"),
+        ("stale", "last reported 3600 seconds ago"),
+        ("degraded", "is degraded (Monitored inputs are stale)"),
+        ("missing", "it has no run"),
+    ],
 )
-async def test_static_verification_requires_live_healthy_existing_monitors(fault):
-    run = SimpleNamespace(ended_at=None, status="running")
+async def test_static_verification_requires_live_healthy_existing_monitors(
+    fault, reason
+):
+    run = SimpleNamespace(ended_at=None, status="running", error=None)
     service = SimpleNamespace(
         active=True,
         operational_updated_at=datetime.now(UTC),
         operational_stage="running",
+        operational_status={},
     )
     if fault == "ended":
         run.ended_at = datetime.now(UTC)
     elif fault == "failed":
         run.status = "failed"
+        run.error = "Detector crashed"
     elif fault == "inactive":
         service.active = False
+    elif fault == "silent":
+        service.operational_updated_at = None
     elif fault == "stale":
         service.operational_updated_at -= timedelta(hours=1)
     elif fault == "degraded":
         service.operational_stage = "degraded"
+        service.operational_status = {"detail": "Monitored inputs are stale"}
     result = MagicMock()
     result.all.return_value = ["existing-monitor"]
     session = SimpleNamespace(
@@ -39,8 +56,9 @@ async def test_static_verification_requires_live_healthy_existing_monitors(fault
         delete=AsyncMock(),
     )
     if fault:
-        with pytest.raises(ValueError, match="healthy runtime"):
+        with pytest.raises(ValueError, match="healthy runtime") as error:
             await deployment.verify_active(session)
+        assert reason in str(error.value)
     else:
         assert await deployment.verify_active(session) == {"verified": 1}
     session.commit.assert_not_called()

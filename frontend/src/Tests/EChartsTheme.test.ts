@@ -16,7 +16,7 @@ describe("canvas chart theme colors", () => {
   it("preserves alpha channels and uses the approved palette when tokens are absent", () => {
     document.documentElement.style.setProperty("--muted", "213 14% 16% / 0.5");
     const light = resolveChartThemeColors("light"), dark = resolveChartThemeColors("dark");
-    expect(light.primary).toBe("#3A7E72");
+    expect(light.primary).toBe("#226E61");
     expect(dark.primary).toBe("#89BDAF");
     expect(color.parse(dark.muted)?.[3]).toBe(0.5);
     for (const colors of [light, dark]) {

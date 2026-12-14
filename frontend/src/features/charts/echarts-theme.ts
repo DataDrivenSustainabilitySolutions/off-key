@@ -4,12 +4,12 @@ import type { ChartThemeColors } from "./telemetry-chart";
 const FALLBACK_COLORS: Record<ResolvedTheme, ChartThemeColors> = {
   light: {
     foreground: "#26303B",
-    mutedForeground: "hsl(210, 10%, 45%)",
-    border: "hsl(210, 15%, 88%)",
+    mutedForeground: "hsl(60, 3%, 39%)",
+    border: "hsl(60, 4%, 85%)",
     popover: "#FFFFFF",
     popoverForeground: "#26303B",
-    muted: "hsl(210, 15%, 97%)",
-    primary: "#3A7E72",
+    muted: "hsl(60, 5%, 91.5%)",
+    primary: "#226E61",
   },
   dark: {
     foreground: "#E0E6EB",

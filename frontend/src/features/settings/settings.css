@@ -131,8 +131,8 @@ dl.app-settings-list .app-settings-row { min-height: 40px; padding-block: 8px; }
 .app-settings-theme input:focus-visible + .app-settings-theme-card { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }
 .app-settings-theme-preview {
   --preview-bg: hsl(var(--background-light));
-  --preview-side: #edf0f3;
-  --preview-line: #ced5dc;
+  --preview-side: #e6e6e3;
+  --preview-line: #d3d3cf;
   --preview-card: #fff;
   display: grid;
   grid-template-columns: 28% minmax(0, 1fr);
@@ -145,11 +145,11 @@ dl.app-settings-list .app-settings-row { min-height: 40px; padding-block: 8px; }
 .app-settings-theme-preview[data-theme="dark"] { --preview-bg: #191e25; --preview-side: #14191f; --preview-line: #414a55; --preview-card: #242b34; }
 .app-settings-theme-preview[data-theme="system"] {
   --preview-bg: linear-gradient(90deg, hsl(var(--background-light)) 32%, #191e25 32%);
-  --preview-line: linear-gradient(90deg, #ced5dc 32%, #414a55 32%);
+  --preview-line: linear-gradient(90deg, #d3d3cf 32%, #414a55 32%);
   --preview-card: linear-gradient(90deg, #fff 32%, #242b34 32%);
 }
 .app-settings-preview-sidebar { display: flex; flex-direction: column; gap: 6px; padding: 15px 6px; background: var(--preview-side); }
-.app-settings-preview-sidebar i { height: 3px; border-radius: var(--radius-control); background: #b4bec8; }
+.app-settings-preview-sidebar i { height: 3px; border-radius: var(--radius-control); background: #b9b9b3; }
 .app-settings-preview-content { display: flex; flex-direction: column; gap: 8px; padding: 15px 9px 10px; }
 .app-settings-preview-content i:first-child { width: 68%; height: 4px; border-radius: var(--radius-control); background: var(--preview-line); }
 .app-settings-preview-content i:not(:first-child) { flex: 1; border: 1px solid rgb(127 127 127 / .18); border-radius: var(--radius-control); background: var(--preview-card); }

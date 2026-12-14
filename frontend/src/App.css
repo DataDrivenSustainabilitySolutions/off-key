@@ -40,29 +40,29 @@
 @layer base {
   :root {
     color-scheme: light;
-    /* #F8F9F9 canvas; also used by the light/system appearance previews. */
-    --background-light: 180 8% 97.5%;
+    /* #EFEFED warm grey, the landing page's paper; also used by the light/system appearance previews. */
+    --background-light: 60 6% 93.3%;
     --background: var(--background-light);
     --foreground: 210 22% 19%;
     --card: 0 0% 100%;
     --card-foreground: 210 22% 19%;
     --popover: 0 0% 100%;
     --popover-foreground: 210 22% 19%;
-    --primary: 170 37% 36%;
+    --primary: 170 53% 28%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 23% 97%;
+    --secondary: 60 5% 91.5%;
     --secondary-foreground: 210 22% 19%;
-    --muted: 220 23% 97%;
-    --muted-foreground: 210 10% 44%;
-    --accent: 210 21% 95%;
+    --muted: 60 5% 91.5%;
+    --muted-foreground: 60 3% 39%;
+    --accent: 60 5% 89.5%;
     --accent-foreground: 210 22% 19%;
     --destructive: 4 45% 44%;
-    --warning: 38 60% 40%;
+    --warning: 38 65% 33%;
     --destructive-foreground: 0 0% 100%;
-    --border: 210 15% 92%;
+    --border: 60 4% 85%;
     /* Editable boundaries stay distinct from quiet layout dividers. */
-    --input: 210 10% 53%;
-    --ring: 170 37% 36%;
+    --input: 60 3% 47%;
+    --ring: 170 53% 28%;
     /* Shared with auth: crisp controls, quiet surfaces and light headings. */
     --radius: 4px;
     --radius-control: 2px;

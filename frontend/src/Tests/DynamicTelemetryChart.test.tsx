@@ -374,7 +374,7 @@ describe("DynamicTelemetryChart", () => {
       const option = inspectOption();
       expect(option?.series).toBeDefined();
       const telemetrySeries = option.series.find(({ id }) => id === "telemetry");
-      expect(telemetrySeries?.lineStyle?.color).toBe("#3A7E72");
+      expect(telemetrySeries?.lineStyle?.color).toBe("#226E61");
     });
   });
 

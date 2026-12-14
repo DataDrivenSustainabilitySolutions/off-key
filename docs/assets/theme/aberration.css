@@ -1,4 +1,4 @@
-/* Aberration documentation theme: black on white, Geist, hairlines. */
+/* Aberration documentation theme: ink on paper, Geist, hairlines. */
 
 @font-face {
   font-family: Geist;
@@ -23,13 +23,17 @@
 
 [data-md-color-scheme="default"] {
   color-scheme: light;
-  --ab-bg: #fff;
-  --ab-ink: #0a0a0a;
-  --ab-copy: #262626;
-  --ab-muted: #6b6b6b;
-  --ab-faint: #9a9a9a;
-  --ab-rule: #e8e8e8;
-  --ab-surface: #fafafa;
+  --ab-bg: #efefed;
+  --ab-ink: #121313;
+  --ab-copy: #393d3b;
+  --ab-muted: #585b5a;
+  --ab-faint: #6d706e;
+  --ab-rule: #dbdbd8;
+  --ab-surface: #f7f7f5;
+  --color-foreground: 18 19 19;
+  --color-background: 247 247 245;
+  --color-background-subtle: 232 232 229;
+  --color-backdrop: 239 239 237;
 }
 
 [data-md-color-scheme="slate"] {
@@ -41,6 +45,10 @@
   --ab-faint: #6b6b6b;
   --ab-rule: #242424;
   --ab-surface: #111;
+  --color-foreground: 250 250 250;
+  --color-background: 17 17 17;
+  --color-background-subtle: 30 30 30;
+  --color-backdrop: 10 10 10;
 }
 
 [data-md-color-scheme] {

@@ -723,7 +723,8 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
-          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true offkey-smoke_core > /dev/null
+          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true \
+            --env-add PIPELINE_READS_PER_MINUTE=1200 offkey-smoke_core > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"

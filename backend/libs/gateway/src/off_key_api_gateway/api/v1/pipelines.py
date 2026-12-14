@@ -79,6 +79,7 @@ from ...providers import (
     get_pipeline_library,
     get_pipeline_proposals,
 )
+from ...settings import get_app_settings
 from ..access import caller_key, current_caller, current_member
 from ..errors import DomainErrorRoute
 from ..rate_limiter import client_ip, limiter
@@ -109,7 +110,9 @@ activations_router = member_router()
 proposals_router = member_router()
 monitor_pipeline_router = member_router()
 read_limit = limiter.shared_limit(
-    "120/minute", scope="pipeline-reads", key_func=member_key
+    lambda: f"{get_app_settings().PIPELINE_READS_PER_MINUTE}/minute",
+    scope="pipeline-reads",
+    key_func=member_key,
 )
 write_limit = limiter.shared_limit(
     "30/minute", scope="pipeline-writes", key_func=member_key

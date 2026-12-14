@@ -1,6 +1,8 @@
-# TimescaleDB license and compression
+# TimescaleDB license
 
-aberration uses PostgreSQL with the TimescaleDB community image
+Which TimescaleDB features Aberration uses, under which licence, and the ways out.
+
+Aberration uses PostgreSQL with the TimescaleDB community image
 (`timescale/timescaledb:latest-pg15`) to store telemetry, monitoring evidence,
 and alarms as daily-chunked hypertables.
 

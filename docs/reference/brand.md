@@ -1,8 +1,8 @@
 # Brand assets
 
-Aberration's mark uses two opposing angular forms. Its geometry is kept in the
-repository's assets/brand/logo.svg master; the folder also contains plain black
-and white SVGs and a white-on-black favicon for reuse.
+Aberration's mark uses two opposing angular forms.
+
+Its geometry is kept in the repository's assets/brand/logo.svg master; the folder also contains plain black and white SVGs and a white-on-black favicon for reuse.
 
 <img class="brand-reference" src="../assets/brand/logo-black.svg" width="96" height="96" alt="Aberration mark">
 

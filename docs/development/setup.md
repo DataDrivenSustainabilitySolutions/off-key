@@ -1,15 +1,6 @@
 # Developer setup
 
-This page documents the supported contributor setup and advanced debug workflows.
-
-## When to use this page
-
-Use this page when setting up a contributor environment, choosing a run mode, or running the local quality gates.
-
-## Audience
-
-- Contributors working on `backend/` or `frontend/`.
-- Maintainers validating local developer environments before CI.
+The supported contributor toolchain, run modes and debug workflows.
 
 ## Prerequisites
 

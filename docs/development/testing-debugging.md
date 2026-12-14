@@ -1,15 +1,6 @@
 # Testing and debugging
 
-This page is the operational test and triage playbook for the current stack.
-
-## When to use this page
-
-Use this page when validating local changes, checking runtime health, or diagnosing user-facing failures across API, telemetry, and monitoring.
-
-## Audience
-
-- Developers debugging service behaviour.
-- Operators triaging local or cluster-like environments.
+Test commands, health checks and triage by symptom.
 
 ## Test commands
 

@@ -1,11 +1,6 @@
-# Architecture overview
+# Architecture
 
-This page describes the current production-oriented architecture in the repository.
-For the big picture first, read [How aberration works](../how-it-works.md).
-
-## When to use this page
-
-Use this page to understand how services depend on one another, how data flows end to end, and where to triage failures.
+Services, their contracts, startup order and failure modes. For the big picture first, read [How it works](../how-it-works.md).
 
 ## System shape
 

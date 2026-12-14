@@ -1,10 +1,6 @@
-# Backend API guide
+# Backend API
 
-This is the contract-oriented reference for the currently wired backend surfaces.
-
-## When to use this page
-
-Use this page when integrating a client, validating endpoint contracts, or triaging API errors.
+The HTTP API under `/v1`, its MCP server, authentication and error model.
 
 ## Base URLs
 
@@ -792,4 +788,4 @@ Errors carry a `detail` field. Validation errors list each failing field there.
 - [Architecture](../development/architecture.md)
 - [Data model](data-model.md)
 - [Testing and debugging](../development/testing-debugging.md)
-- [Web app](../user-guide/web-app.md)
+- [Agents](../user-guide/agents.md)

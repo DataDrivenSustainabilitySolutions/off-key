@@ -1,4 +1,6 @@
-# RADAR deployment capacity
+# RADAR capacity
+
+How many monitors the RADAR pool runs, and how leases move them between replicas.
 
 Monitors run in the RADAR worker pool: the `mqtt-radar` service. TACTIC writes
 each monitor and preflight job as a row of `radar_workloads`, pinned to the

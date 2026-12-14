@@ -1,13 +1,6 @@
-# Monitor three phases together
+# Three-phase monitoring
 
-This page builds one monitor for the three phase currents of a charger, L1, L2
-and L3, in the pipeline composer. It explains why the phases belong in one
-monitor, then sets it up step by step. The same design fits phase voltages or
-any group of readings that should move together.
-
-## Audience
-
-- Operators who create monitors in the pipeline composer.
+A worked example: one monitor for the three phase currents of a charger, L1, L2 and L3. The same design fits phase voltages or any group of readings that should move together.
 
 ## Why one monitor for three phases
 
@@ -57,12 +50,13 @@ Inputs → Rename → Gate → Aggregate → Formula for each → Select → Pri
 
 Open **Monitoring**, then **Create**.
 
-### 1. Choose the readings and the strategy
+### 1. Choose the readings and the template
 
-Under **Choose monitoring inputs**, pick the charger and check its three phase
-currents. Name the monitor, for example *Charger 07 phase balance*. Set
-**Strategy** to **Static baseline**. The composer starts with the inputs, a
-detector, an alarm policy and the evidence output, already connected.
+At the **Input** step, pick the charger under **Readings from** and check its
+three phase currents. Name the monitor, for example *Charger 07 phase balance*.
+Under **Load template**, choose **Static baseline**. The design starts with the
+inputs, a detector, calibration, a detection rule and the evidence output,
+already connected.
 
 ### 2. Rename the readings
 
@@ -191,11 +185,11 @@ scored again.
 
 - **Phase voltages.** Use the same steps with the three voltages and a Gate such
   as `min(V1, V2, V3) > 100` to skip outages.
-- **Adaptive stream.** With an adaptive strategy, **Moving Mahalanobis
+- **Adaptive stream.** With the **Adaptive stream** template, **Moving Mahalanobis
   distance** on the same two deviations works the same way. An adaptive detector keeps learning, so it follows a slow drift
   instead of reporting it; use a Static baseline when slow faults matter.
 - **One number for the imbalance.** A Formula such as
   `max(abs(L1_dev), abs(L2_dev), abs(L3_dev))` gives the largest deviation as
   one feature, for a univariate detector or a chart.
 
-[Monitoring](monitoring.md) describes every step and setting in the composer.
+[Steps](steps.md) describes every step, and [Composer](composer.md) how to build with them.

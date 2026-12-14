@@ -1,4 +1,6 @@
-# Visual monitoring pipelines
+# Monitoring pipelines
+
+How a visual design becomes a running monitor: catalogue contracts, the workbench, numerical ownership, activation and inspection.
 
 The [visual-language review](monitoring-visual-language.md) defines the shared
 node, port, connection and state grammar, its current V1 execution profile, and

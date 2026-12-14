@@ -4,6 +4,8 @@ description: "Run an isolated, public, read-only Aberration installation with pu
 
 # Public demo
 
+An isolated, public, read-only installation fed by public MQTT data.
+
 The public demo uses the same frontend, API, database, recording and monitoring
 services as a normal installation. Visitors open **Demo**, immediately left of
 **Dashboard** in the landing-page header, without an account. The small **Demo**

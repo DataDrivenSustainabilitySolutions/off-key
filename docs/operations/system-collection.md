@@ -1,5 +1,7 @@
 # Catalogue and collection
 
+How sources are described, admitted and recorded, and how the collector behaves under restarts, duplicates and load.
+
 **Sources** opens a dedicated broker/topic/reading workspace. Select a broker or topic folder to inspect its recording scope; catalogue editing is available in its settings. Verified members whose role manages sources can save
 brokers, entities, concrete MQTT topics, payload fields and collections;
 members can inspect them. A broker entry is either an MQTT broker or an

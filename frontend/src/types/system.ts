@@ -17,6 +17,7 @@ export type SystemRuntime = {
   };
   bindings?: Record<string, SystemReadingBinding>;
   collection_rules?: CollectionRule[];
+  supported_policies?: Record<string, string[]>;
   latest_readings?: Record<string, { value: number | boolean | string; received_at: string; is_snapshot: boolean }>;
 };
 export type SystemReadingBinding = {

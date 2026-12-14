@@ -15,5 +15,9 @@ DOJO_METRICS_LOCK: Final = 73128008
 # Held while a writer appends telemetry, so log positions commit in order and a
 # reader that has seen a position has seen every smaller one.
 TELEMETRY_LOG_LOCK: Final = 73128009
+# Namespace key for two-arg pg_advisory_xact_lock(INGEST_IDEMPOTENCY_LOCK,
+# hashtext(...)) serializing retries with the same (token_id, idempotency_key).
+# Always acquired strictly before TELEMETRY_LOG_LOCK.
+INGEST_IDEMPOTENCY_LOCK: Final = 73128010
 # Membership changes deliberately serialize with schema migrations.
 MEMBERSHIP_LOCK: Final = MIGRATION_LOCK

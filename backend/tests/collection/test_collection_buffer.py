@@ -52,9 +52,8 @@ def test_sampled_mode_coalesces_latest_and_emits_on_cadence():
     assert taken[0].value == 22.5
     assert taken[0].received_at == t0 + timedelta(seconds=1)
     item = taken[0].to_write_item()
-    assert item.telemetry is not None
-    assert item.telemetry.value == 22.5
-    assert item.state.value == 22.5
+    assert item.sample.snapshot is False
+    assert item.sample.telemetry_columns() == (22.5, None, None)
     assert buf.metrics()["coalesced"] == 1
 
 
@@ -78,14 +77,13 @@ def test_retained_snapshot_updates_state_only_and_never_overwrites_fresher_live(
     assert not taken[0].snapshot
     assert buf.metrics()["stale"] == 1
 
-    # Pure snapshot produces state-only CollectionWriteItem (telemetry=None).
+    # A pure snapshot updates latest state only and never enters history.
     assert buf.receive("temperature", b"15.0", t0 + timedelta(seconds=6), retained=True)
     snap_taken = buf.take(now=10.0)
     assert len(snap_taken) == 1
     snap_item = snap_taken[0].to_write_item()
-    assert snap_item.telemetry is None
-    assert snap_item.state.is_snapshot is True
-    assert snap_item.state.value == 15.0
+    assert snap_item.sample.snapshot is True
+    assert snap_item.sample.value == 15.0
 
 
 def test_original_mode_bounds_queue_and_records_explicit_coverage_gaps():

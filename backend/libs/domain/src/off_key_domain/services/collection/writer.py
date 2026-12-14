@@ -16,7 +16,6 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import (
-    CollectionStateUpdate,
     CollectionWriteItem,
     HealthStatus,
     WriteBatch,
@@ -24,6 +23,7 @@ from .models import (
     WriterPerformanceMetrics,
     WriteStatus,
 )
+from .samples import Sample
 from .sink import TelemetrySink
 
 
@@ -103,7 +103,10 @@ class TelemetryWriter:
         self._batch_ready_event = asyncio.Event()
         self._fatal_error: BaseException | None = None
 
-        self._log_context = {"component": "telemetry_writer", "service": "tactic"}
+        self._log_context = {
+            "component": "telemetry_writer",
+            "service": "aberration-core",
+        }
 
     def get_jittered_backoff_delay(self, attempt: int) -> float:
         base = min(self.retry_base_delay * (2**attempt), self.retry_max_delay)
@@ -389,18 +392,12 @@ class TelemetryWriter:
             del batch.items[0]
         return True
 
-    async def _execute_atomic_commit(
-        self,
-        telemetry_rows: list[dict[str, object]],
-        state_rows: list[dict[str, object]],
-    ) -> int:
+    async def _execute_atomic_commit(self, samples: list[Sample]) -> int:
         async with self._session_factory() as session:
             try:
                 if self.ownership is not None:
                     await self.ownership.fence(session)
-                result = await TelemetrySink.write_in_transaction(
-                    session, telemetry_rows, state_rows
-                )
+                result = await TelemetrySink.write_in_transaction(session, samples)
                 await session.commit()
                 return result.inserted
             except Exception:
@@ -456,23 +453,9 @@ class TelemetryWriter:
             return True
 
         start_time = time.time()
-        telemetry_rows = [
-            item.telemetry.to_dict()
-            for item in batch.items
-            if item.telemetry is not None
-        ]
-        # Collapse state updates per reading_id to the latest timestamp so one
-        # INSERT ... ON CONFLICT DO UPDATE never hits the same PK twice.
-        states_by_reading: dict[str, CollectionStateUpdate] = {}
-        for item in batch.items:
-            previous = states_by_reading.get(item.state.reading_id)
-            if previous is None or item.state.received_at >= previous.received_at:
-                states_by_reading[item.state.reading_id] = item.state
-        state_rows = [state.to_dict() for state in states_by_reading.values()]
-
         try:
             records_written = await self._execute_atomic_commit(
-                telemetry_rows, state_rows
+                [item.sample for item in batch.items]
             )
             self._record_batch_metrics(batch, records_written, start_time)
             return True

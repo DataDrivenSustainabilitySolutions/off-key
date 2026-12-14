@@ -9,9 +9,10 @@ A managed snapshot contains the detector, cumulative processing counters and
 versioned coverage history. Its signature binds the service ID, monitoring and
 alignment configuration, scientific runtime versions, processed count and save
 time to the serialized model bytes. Verification and compatibility checks happen
-before deserialization. Missing snapshots start a new detector; incompatible or
-corrupted snapshots fail startup. Operators must explicitly retire the monitor
-and create a new one when fresh calibration is intended.
+before deserialization. A missing snapshot starts a new detector. A snapshot of
+another configuration or model runtime is set aside: the monitor keeps its id and
+calibrates again, and its run timeline says why. A forged, corrupted or foreign
+snapshot fails startup.
 
 Production reads `RADAR_CHECKPOINT_SECRET` from its mounted Swarm secret.
 Development uses the stable, public key in `.env.example` unless explicitly

@@ -25,14 +25,17 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    the Dojo workers, and the RADAR workers (plus any superseded service absent
    from the new model). A Dojo run in progress goes back to the queue and starts
    again afterwards; one whose worker cannot stop in time is marked failed.
-   Ingress and the frontend keep running during database maintenance, and the
-   public landing/docs sites live independently on Cloudflare Pages. A validated
+   Traefik and the frontend keep running during database maintenance, and the
+   public landing/docs sites live independently on Cloudflare Pages.
+   Collection stops with `core`: pull sources are not read during the window,
+   and push clients get an error until `core` is back. A validated
    custom-format backup stays private on the database node.
    SQL and checksum ledger changes commit together under a PostgreSQL advisory lock.
-7. Active monitor configurations are saved, their actual old tasks must stop, and
-   new UUIDs restart the same monitors with fresh calibration. Pending user stop
-   intent is honored. Historical telemetry/evidence remains; old checkpoints are
-   never loaded by a new UUID.
+7. Active monitor configurations are saved and compiled by the release, their old
+   workers must stop (saving a last checkpoint), and the same monitors restart on
+   the target image with their ids, runs and checkpoints. A monitor resumes what it
+   learned unless its configuration or model runtime changed; then it calibrates
+   again. Pending user stop intent is honored.
 8. The stack, image/replica plan, schema/API readiness, collector/catalog routing,
    restarted worker heartbeats and public HTTP routes must pass verification.
    Waiting for charger data is valid. A selected broker that is unreachable or refuses
@@ -173,8 +176,8 @@ images onto the nodes. Neither place keeps them all.
   Swarm's task history still holds stay until that history rotates. A cleanup error is
   reported in the log and never fails a verified release.
 - **GHCR:** the weekly `GHCR Retention` workflow keeps the newest 20 releases of each
-  image, `latest`, every digest pinned in `release.yml` and the attestations of the
-  images it keeps. It only lists what it would delete until the repository variable
+  image, `latest`, every version tag such as `1.4.0`, every digest pinned in
+  `release.yml` and the attestations of the images it keeps. It only lists what it would delete until the repository variable
   `GHCR_RETENTION_ENABLED` is `true`; a manual run with `delete` deletes once. Retries
   and rollbacks to an older SHA need its images, so keep enough releases to cover the
   oldest SHA you might roll back to.

@@ -52,8 +52,8 @@ def submitted(monkeypatch):
 def form(**changes):
     return FormMonitorConfig.model_validate(
         {
-            "container_name": "radar-c1-1",
-            "mqtt_topics": ["telemetry/c1/L2", "telemetry/c1/L1"],
+            "service_name": "radar-c1-1",
+            "topics": ["telemetry/c1/L2", "telemetry/c1/L1"],
             "performance_config": {"hold_intervals": 4},
             **changes,
         }

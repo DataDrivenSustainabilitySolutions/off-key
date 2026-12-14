@@ -7,17 +7,17 @@ import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.schemas.radar import StaticBaselineConfig
-from off_key_mqtt_radar import service as service_module
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar import service as service_module
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
 )
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -51,8 +51,8 @@ async def test_replacement_replays_the_log_after_its_checkpoint_exactly_once(
         await session.execute(
             insert(MonitoringService).values(
                 id="replay-monitor",
-                container_name="replay-monitor",
-                mqtt_topic=topics,
+                service_name="replay-monitor",
+                topics=topics,
                 desired_state="running",
                 lifecycle_version=1,
             )
@@ -194,8 +194,8 @@ async def test_managed_restore_requires_history_after_first_observation(
         connection.execute(
             insert(MonitoringService).values(
                 id="history-monitor",
-                container_name="history-monitor",
-                mqtt_topic=config.subscription_topics,
+                service_name="history-monitor",
+                topics=config.subscription_topics,
             )
         )
     monkeypatch.setenv("ENVIRONMENT", "development")
@@ -233,6 +233,70 @@ async def test_managed_restore_requires_history_after_first_observation(
             assert restored.restored is True
             assert restored.service.processed_count == 0
             assert worker.recovery_status["restored"] is True
+    finally:
+        detector.shutdown()
+        if restored is not None:
+            restored.service.shutdown()
+        await engine.dispose()
+        clear_radar_runtime_settings_cache()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changed,reason",
+    [
+        ("runtime_fingerprint", "the model runtime changed"),
+        ("configuration_fingerprint", "the monitor's configuration changed"),
+    ],
+)
+async def test_a_checkpoint_from_another_model_runtime_makes_the_monitor_learn_again(
+    disposable_database, monkeypatch, changed, reason
+):
+    """A release may change what a checkpoint holds; the monitor keeps its id."""
+    config = form_radar_config(
+        tiny_adaptive_monitoring(),
+        ["telemetry/entity/x"],
+        RadarConfig,
+        service_id="released-monitor",
+    )
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+        connection.execute(
+            insert(MonitoringService).values(
+                id="released-monitor",
+                service_name="released-monitor",
+                topics=config.subscription_topics,
+            )
+        )
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    clear_radar_runtime_settings_cache()
+    monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+    writer = DatabaseWriter(
+        config, async_sessionmaker(engine), managed_checkpoints=True
+    )
+    secret = b"release-integration-secret"
+    previous = RuntimeCheckpointCodec("released-monitor", config, secret)
+    setattr(previous, changed, "before-the-release")
+    detector = AdaptiveStreamDetectionService(config)
+    worker = RadarService()
+    worker._checkpoint_codec = RuntimeCheckpointCodec(
+        "released-monitor", config, secret
+    )
+    worker.database_writer = writer
+    restored = None
+    try:
+        await writer.commit_checkpoint(
+            previous.encode(
+                RuntimeCheckpoint(detector=detector.export_checkpoint(), log_position=0)
+            )
+        )
+        restored = await worker._setup_anomaly_detection()
+        assert restored.restored is False
+        assert worker.recovery_status["restored"] is False
+        assert worker.recovery_status["relearning_reason"] == reason
     finally:
         detector.shutdown()
         if restored is not None:

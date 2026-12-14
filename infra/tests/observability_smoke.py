@@ -56,9 +56,23 @@ def run_rehearsal(evidence_path):
         lab.start()
         manager, data, worker = (lab.engines[k] for k in ("manager", "data", "worker"))
         lab.load_images(
-            [images[k] for k in ("loki", "grafana", "alloy", "socket_proxy")], "data"
+            [
+                images[k]
+                for k in (
+                    "loki",
+                    "grafana",
+                    "alloy",
+                    "socket_proxy",
+                    "prometheus",
+                    "alertmanager",
+                    "node_exporter",
+                )
+            ],
+            "data",
         )
-        lab.load_images([images[k] for k in ("alloy", "socket_proxy")], "worker")
+        lab.load_images(
+            [images[k] for k in ("alloy", "socket_proxy", "node_exporter")], "worker"
+        )
         fixture_image = lab.content_ids[images["socket_proxy"]]
         node_names = [f"{lab.network}-{suffix}" for suffix in ("data", "worker")]
         lab.outer(
@@ -68,8 +82,17 @@ def run_rehearsal(evidence_path):
             "-p",
             "/srv/offkey-observability/loki",
             "/srv/offkey-observability/grafana",
+            "/srv/offkey-observability/prometheus",
+            "/srv/offkey-observability/alertmanager",
         )
-        for directory, owner in (("loki", "10001:10001"), ("grafana", "472:0")):
+        for node in node_names:
+            lab.outer("exec", node, "mkdir", "-p", "/var/lib/offkey-node-metrics")
+        for directory, owner in (
+            ("loki", "10001:10001"),
+            ("grafana", "472:0"),
+            ("prometheus", "65534:65534"),
+            ("alertmanager", "65534:65534"),
+        ):
             lab.outer(
                 "exec",
                 node_names[0],
@@ -190,7 +213,36 @@ def run_rehearsal(evidence_path):
                     )
 
                 dashboards = verify_provisioned(directory / "stack", grafana_request)
-                return topology | health | dashboards
+
+                def prometheus_request(path):
+                    container = local_container(data, f"{stack}_grafana")
+                    return json.loads(
+                        data(
+                            "exec",
+                            container,
+                            "wget",
+                            "-q",
+                            "-T",
+                            "5",
+                            "-O",
+                            "-",
+                            "http://prometheus:9090" + path,
+                        )
+                    )["data"]
+
+                groups = prometheus_request("/api/v1/rules")["groups"]
+                assert len(groups) == 5, "Prometheus did not load every rule group"
+                nodes_up = [
+                    target
+                    for target in prometheus_request("/api/v1/targets")["activeTargets"]
+                    if target["labels"]["job"] == "node" and target["health"] == "up"
+                ]
+                assert len(nodes_up) == len(node_names), "A node exporter is not up"
+                metrics = {
+                    "rule_groups": len(groups),
+                    "node_exporters_up": len(nodes_up),
+                }
+                return topology | health | dashboards | metrics
 
             report.update(
                 wait(verify, "worker topology and canary round trip", seconds=300)

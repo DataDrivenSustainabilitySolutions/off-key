@@ -14,6 +14,7 @@ from off_key_core.auth.ingest_tokens import (
 from off_key_core.schemas.system import SystemConnection, SystemDocument, SystemStream
 from off_key_domain.errors import ValidationError
 from off_key_domain.services.collection.otlp import parse_otlp_metrics_json
+from off_key_domain.services.collection.push_samples import PushSample
 from pydantic import ValidationError as PydanticValidationError
 
 
@@ -91,12 +92,14 @@ def test_parse_otlp_metrics_json_handles_gauge_sum_and_resource_service():
                             {
                                 "name": "fault_count",
                                 "sum": {
+                                    "aggregationTemporality": 1,
+                                    "isMonotonic": True,
                                     "dataPoints": [
                                         {
                                             "timeUnixNano": 1734000060000000000,
                                             "asInt": "3",
                                         }
-                                    ]
+                                    ],
                                 },
                             },
                         ]
@@ -107,18 +110,22 @@ def test_parse_otlp_metrics_json_handles_gauge_sum_and_resource_service():
     }
     samples = parse_otlp_metrics_json(payload, max_samples=100)
     assert len(samples) == 2
-    assert samples[0] == {
-        "metric": "power_kw",
-        "service_name": "edge-inverter",
-        "value": 42.5,
-        "timestamp": datetime.fromtimestamp(1734000000, tz=UTC),
-    }
-    assert samples[1] == {
-        "metric": "fault_count",
-        "service_name": "edge-inverter",
-        "value": 3.0,
-        "timestamp": datetime.fromtimestamp(1734000060, tz=UTC),
-    }
+    assert samples == [
+        PushSample(
+            None,
+            "edge-inverter/power_kw",
+            42.5,
+            True,
+            datetime.fromtimestamp(1734000000, tz=UTC),
+        ),
+        PushSample(
+            None,
+            "edge-inverter/fault_count",
+            3.0,
+            True,
+            datetime.fromtimestamp(1734000060, tz=UTC),
+        ),
+    ]
 
 
 def test_parse_otlp_metrics_json_enforces_max_samples_and_shape():
@@ -149,3 +156,38 @@ def test_parse_otlp_metrics_json_enforces_max_samples_and_shape():
     }
     with pytest.raises(ValidationError, match="maximum of 2"):
         parse_otlp_metrics_json(payload, max_samples=2)
+
+
+def _otlp_cpu(resource: dict[str, str], attributes: dict[str, str]) -> dict:
+    def attrs(values):
+        return [{"key": k, "value": {"stringValue": v}} for k, v in values.items()]
+
+    point = {"asDouble": 1.0, "attributes": attrs(attributes)}
+    return {
+        "resource": {"attributes": attrs(resource)},
+        "scopeMetrics": [
+            {"metrics": [{"name": "cpu", "gauge": {"dataPoints": [point]}}]}
+        ],
+    }
+
+
+def test_otlp_series_keys_escape_delimiters_so_identities_stay_apart():
+    payload = {
+        "resourceMetrics": [
+            _otlp_cpu({"service.name": "api"}, {"a": "x,b=y"}),
+            _otlp_cpu({"service.name": "api"}, {"a": "x", "b": "y"}),
+            _otlp_cpu({"service.name": "api/edge"}, {}),
+            _otlp_cpu({"service.name": "api", "host.name": "edge"}, {}),
+        ]
+    }
+    topics = [
+        sample.topic
+        for sample in parse_otlp_metrics_json(payload, max_samples=10)
+        if isinstance(sample, PushSample)
+    ]
+    assert topics == [
+        "api/cpu{a=x\\,b\\=y}",
+        "api/cpu{a=x,b=y}",
+        "api\\/edge/cpu",
+        "api/edge/cpu",
+    ]

@@ -6,13 +6,14 @@ workload travels as environment strings: the child's environment holds only
 what the pool itself was deployed with (database, secrets, service addresses).
 """
 
-import hashlib
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
+from ..models.pipeline_digest import digest
+from .collection_policy import IngestMaxPastSeconds
 from .pipelines import PipelineExecutionConfig
 from .radar import PerformanceConfig
 
@@ -65,13 +66,28 @@ class MonitorLaunch(BaseModel):
     # Quiet seconds after which a bound reading raises a silence alarm, by input
     # key, from its catalogue entry; other readings learn theirs.
     silence_after_seconds: dict[str, int] = Field(default_factory=dict)
+    # How far behind receipt core accepts event times; the log reader looks back
+    # this far so it never skips a row core committed.
+    log_max_lateness_seconds: IngestMaxPastSeconds
     # The pool runtime this launch is pinned to; None means TACTIC's default.
     runtime_image: str | None = Field(default=None, max_length=512, pattern=r"^\S+$")
+    # Catalogue and collection revisions in effect when the monitor was launched.
+    catalogue_revision: int | None = Field(default=None, ge=0)
+    collection_revision: int | None = Field(default=None, ge=0)
 
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
-        behaviour = self.model_dump_json(exclude={"service_id", "lifecycle_version"})
-        return hashlib.sha256(behaviour.encode()).hexdigest()
+        return digest(
+            self.model_dump(
+                mode="json",
+                exclude={
+                    "service_id",
+                    "lifecycle_version",
+                    "catalogue_revision",
+                    "collection_revision",
+                },
+            )
+        )
 
 
 class PreflightLaunch(BaseModel):

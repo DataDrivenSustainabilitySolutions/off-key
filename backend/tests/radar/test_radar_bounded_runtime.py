@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 from off_key_core.schemas.radar import StaticBaselineConfig
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.detector_handle import DetectorHandle
-from off_key_mqtt_radar.detector_runtime import DetectorRuntime
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.detector_handle import DetectorHandle
+from off_key_radar.detector_runtime import DetectorRuntime
 
 from tests.support.form_pipeline import form_radar_config
 
@@ -155,8 +155,8 @@ async def test_diagnostic_failure_preserves_inference_and_original_exception(
 async def test_runtime_throttles_health_snapshots_and_forces_refresh_on_fatal_error(
     monkeypatch,
 ):
-    from off_key_mqtt_radar import detector_runtime as runtime_module
-    from off_key_mqtt_radar.execution_errors import FatalExecutionError
+    from off_key_radar import detector_runtime as runtime_module
+    from off_key_radar.execution_errors import FatalExecutionError
 
     now = [100.0]
     monkeypatch.setattr(runtime_module.time, "monotonic", lambda: now[0])

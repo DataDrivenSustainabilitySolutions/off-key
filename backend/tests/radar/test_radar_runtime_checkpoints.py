@@ -11,18 +11,20 @@ import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import RadarCheckpointSettings
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import RadarCheckpointSettings
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     CoverageCheckpoint,
+    IncompatibleCheckpoint,
     ProcessorCheckpoint,
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
+    model_runtime,
 )
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.service import RadarService
 from pydantic import ValidationError
 from sqlalchemy import insert, text
 from sqlalchemy.exc import IntegrityError
@@ -152,7 +154,7 @@ def test_managed_checkpoint_verifies_before_deserialization(changed, monkeypatch
     else:
         record[changed] = "different"
     monkeypatch.setattr(
-        "off_key_mqtt_radar.runtime_checkpoint.pickle.loads",
+        "off_key_radar.runtime_checkpoint.pickle.loads",
         lambda *_args: pytest.fail("Unauthenticated pickle was deserialized"),
     )
     with pytest.raises(ValueError, match="authentication"):
@@ -164,21 +166,42 @@ def test_authentic_checkpoint_is_bound_to_service_configuration_and_runtime():
     detector = _detector(config)
     codec = RuntimeCheckpointCodec("monitor", config, SECRET)
     record = codec.encode(_snapshot(detector))
-    for other in (
-        RuntimeCheckpointCodec("another-monitor", config, SECRET),
-        RuntimeCheckpointCodec(
-            "monitor",
-            config.model_copy(update={"hold_intervals": 5.0}),
-            SECRET,
-        ),
-    ):
-        with pytest.raises(ValueError, match="incompatible"):
-            other.decode(record)
+    with pytest.raises(ValueError, match="another monitor"):
+        RuntimeCheckpointCodec("another-monitor", config, SECRET).decode(record)
+    changed = RuntimeCheckpointCodec(
+        "monitor", config.model_copy(update={"hold_intervals": 5.0}), SECRET
+    )
+    with pytest.raises(IncompatibleCheckpoint, match="configuration changed"):
+        changed.decode(record)
     codec.runtime_fingerprint = "another-scientific-runtime"
-    with pytest.raises(ValueError, match="incompatible"):
+    with pytest.raises(IncompatibleCheckpoint, match="model runtime changed"):
         codec.decode(record)
     with pytest.raises(ValueError, match="secret"):
         RuntimeCheckpointCodec("monitor", config, b"")
+
+
+def test_patch_releases_of_scientific_dependencies_keep_checkpoints(monkeypatch):
+    """A Dependabot patch bump restores; a new minor or an Aberrant change does not."""
+    installed = {"numpy": "2.3.1", "scipy": "1.16.0", "scikit-learn": "1.7.0"}
+    installed["pyod"] = "2.0.5"
+    monkeypatch.setattr(
+        "off_key_radar.runtime_checkpoint.metadata.version",
+        lambda package: installed[package],
+    )
+    monkeypatch.setattr(
+        "off_key_radar.runtime_checkpoint.platform.python_version",
+        lambda: "3.13.5",
+    )
+    before = model_runtime()
+    installed["numpy"] = "2.3.4"
+    monkeypatch.setattr(
+        "off_key_radar.runtime_checkpoint.platform.python_version",
+        lambda: "3.13.9",
+    )
+    assert model_runtime() == before
+    installed["scikit-learn"] = "1.8.0"
+    assert model_runtime() != before
+    assert set(before) >= {"aberrant", "nonconform"}
 
 
 def test_empty_adaptive_snapshot_can_resume_first_observation():
@@ -234,15 +257,15 @@ async def test_real_detector_restores_in_replacement_process(
         connection.execute(
             insert(MonitoringService).values(
                 id="monitor",
-                container_name="radar-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="radar-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
+    from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 
     clear_radar_runtime_settings_cache()
     config = _config(strategy)
@@ -326,11 +349,11 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
         connection.execute(
             insert(MonitoringService).values(
                 id="monitor",
-                container_name="radar-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="radar-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
-    from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
+    from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 
     clear_radar_runtime_settings_cache()
     engine = create_async_engine(
@@ -372,7 +395,7 @@ async def test_checkpoint_and_pending_evidence_roll_back_together(
             )
             await session.commit()
         monkeypatch.setattr(
-            "off_key_mqtt_radar.service.get_radar_config",
+            "off_key_radar.service.get_radar_config",
             lambda: config,
         )
         service = RadarService()

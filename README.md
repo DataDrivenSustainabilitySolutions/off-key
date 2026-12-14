@@ -40,11 +40,12 @@ Never deploy with the example credentials; see
 ### Self-hosted appliance (4 containers)
 
 Run the published GHCR images on a single host without building from source
-(`timescaledb`, `core`, `radar` with a supervised Dojo worker, and `frontend`;
+(`timescaledb`, `core`, `radar` with a supervised Dojo worker, and `frontend`,
+plus a small `backup` container that backs the database up daily into `./backups`;
 add `--profile forecast` for foundation-model forecasting):
 
 ```bash
-cp .env.appliance.example .env                # set secrets & SUPERUSER_MAIL
+cp .env.appliance.example .env                # set ABERRATION_TAG, secrets & SUPERUSER_MAIL
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```

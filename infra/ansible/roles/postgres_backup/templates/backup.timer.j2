@@ -1,0 +1,11 @@
+# Managed by the off-key postgres_backup role.
+[Unit]
+Description=off-key PostgreSQL {{ item.description }} schedule ({{ stack_name }})
+
+[Timer]
+OnCalendar={{ item.schedule }}
+Persistent=true
+RandomizedDelaySec={{ item.delay }}
+
+[Install]
+WantedBy=timers.target

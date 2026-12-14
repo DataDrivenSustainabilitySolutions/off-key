@@ -200,7 +200,18 @@ async def test_collection_and_structure_changes_protect_active_monitor_inputs(
     )
     topic = snapshot.runtime.bindings["temperature-1"]["accepted_topic"]
     session.add(
-        MonitoringService(id="monitor", container_name="monitor", mqtt_topic=[topic])
+        MonitoringService(
+            id="monitor",
+            service_name="monitor",
+            topics=[topic],
+            launch_config={
+                "pipeline": {
+                    "bindings": [
+                        {"input_key": "temperature", "reading_id": "temperature-1"}
+                    ]
+                }
+            },
+        )
     )
     await session.flush()
     preview = await SystemService(session).preview_collection(change(snapshot, "off"))

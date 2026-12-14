@@ -45,7 +45,7 @@ def fresh_settings():
 @pytest.fixture
 def sample_anomaly_result():
     """Create a sample anomaly result."""
-    from off_key_mqtt_radar.models import AnomalyResult
+    from off_key_radar.models import AnomalyResult
 
     timestamp = datetime.now(UTC)
     return AnomalyResult(
@@ -131,8 +131,13 @@ async def member_database():
 
 @pytest.fixture
 def mock_async_session():
-    """Create a mock async database session; every method is already awaitable."""
-    return AsyncMock()
+    """Create a mock async database session; every method is already awaitable.
+
+    A statement's result stores no rows.
+    """
+    session = AsyncMock()
+    session.execute.return_value.all = MagicMock(return_value=[])
+    return session
 
 
 @pytest.fixture

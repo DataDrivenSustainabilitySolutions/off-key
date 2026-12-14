@@ -10,7 +10,7 @@ from off_key_core.config import (
 )
 from off_key_core.config.database import DatabaseSettings
 from off_key_core.db import base as db_base
-from off_key_mqtt_radar.config.runtime import (
+from off_key_radar.config.runtime import (
     get_radar_database_settings,
 )
 

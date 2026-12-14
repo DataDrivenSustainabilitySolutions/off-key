@@ -27,12 +27,12 @@ from off_key_core.models.pipeline_time import (
 from off_key_core.models.pipelines import compile_pipeline, validate_pipeline
 from off_key_core.schemas.dojo import RunAlignment
 from off_key_core.schemas.pipelines import TIME_SETTINGS, TimeParameters
-from off_key_mqtt_radar.dojo.replay import Replay, detection_config
-from off_key_mqtt_radar.pipelines import prepare as prepare_module
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import PrepareRejected, PrepareStage, Withheld
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.pipelines.sequence import runnable
+from off_key_radar.dojo.replay import Replay, detection_config
+from off_key_radar.pipelines import prepare as prepare_module
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import PrepareRejected, PrepareStage, Withheld
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.pipelines.sequence import runnable
 
 from tests.support.pipelines import (
     assert_resumes_identically,

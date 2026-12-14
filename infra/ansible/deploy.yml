@@ -56,6 +56,16 @@
             argv: [docker, logout, ghcr.io]
           changed_when: false
 
+# Persistent PostgreSQL archives WAL, which is only restorable from a base backup
+# and only survives losing the node once copied off it. Every backend node gets
+# both timers; the first base backup is taken right away.
+- name: Schedule PostgreSQL base backups and the off-host copy
+  hosts: swarm_backend
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - postgres_backup
+
 # Runs only after the release above was verified and recorded. Cleanup never fails a
 # verified release: an unreachable node or a Docker error is reported, not fatal.
 - name: Remove superseded application images from every node

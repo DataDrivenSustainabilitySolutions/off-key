@@ -6,15 +6,15 @@ from contextlib import suppress
 import pytest
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
-from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.database import CheckpointOwnershipLost, DatabaseWriter
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.database import CheckpointOwnershipLost, DatabaseWriter
+from off_key_radar.runtime_checkpoint import (
     RuntimeCheckpoint,
     RuntimeCheckpointCodec,
 )
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar.service import RadarService
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -46,8 +46,8 @@ async def store(disposable_database, monkeypatch):
         connection.execute(
             insert(MonitoringService).values(
                 id="overlap-monitor",
-                container_name="overlap-monitor",
-                mqtt_topic=["telemetry/entity/x"],
+                service_name="overlap-monitor",
+                topics=["telemetry/entity/x"],
             )
         )
     clear_radar_runtime_settings_cache()
@@ -304,7 +304,7 @@ async def test_detected_ownership_loss_stops_worker_before_model_advancement(
         await writer.commit_checkpoint(snapshot(codec, detector))
     settings = config().model_copy(update={"health_check_interval": 0.1})
     monkeypatch.setattr(
-        "off_key_mqtt_radar.service.get_radar_config",
+        "off_key_radar.service.get_radar_config",
         lambda: settings,
     )
     worker = RadarService()

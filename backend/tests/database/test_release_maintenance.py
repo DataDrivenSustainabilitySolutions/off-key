@@ -17,6 +17,7 @@ from off_key_core.db.migrate import (
     BASELINE,
     LEDGER,
     MIGRATION_LOCK,
+    MigrationLockBusyError,
     RetiredSchemaError,
     apply_migrations,
     migration_files,
@@ -29,6 +30,7 @@ from off_key_core.db.models import (
     MonitoringService,
     PipelineRun,
 )
+from off_key_core.schemas.radar import RadarStartConfig
 from off_key_domain.services.accounts.members import MemberService
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
@@ -40,15 +42,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from tests.support.env import DATABASE_ENVIRONMENT, set_environment
 from tests.support.form_pipeline import form_launch, stored_revision, stored_run
 
+TARGET_IMAGE = f"registry/radar@sha256:{'c' * 64}"
+
 
 class _Preflight:
-    """A release's replacement monitors pass preflight on the pinned image."""
+    """A release's restarting monitors pass preflight on the pinned image."""
 
     def __init__(self, workloads):
         pass
 
     async def resolve_image(self):
-        return f"registry/radar@sha256:{'c' * 64}"
+        return TARGET_IMAGE
 
     async def run(self, *args):
         return {"succeeded": True}
@@ -151,7 +155,7 @@ def test_failed_migration_rolls_back_ddl_and_ledger_and_lock_blocks_competitors(
         owner.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK}
         )
-        with pytest.raises(ValueError, match="Another database upgrade"):
+        with pytest.raises(MigrationLockBusyError):
             apply_migrations(competitor)
 
 
@@ -186,7 +190,7 @@ async def test_ingress_ownership_does_not_block_account_management_or_migrations
 
 
 @pytest.mark.asyncio
-async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
+async def test_a_release_restarts_the_same_monitors_and_resumes_once(
     disposable_database, monkeypatch
 ):
     set_environment(monkeypatch, DATABASE_ENVIRONMENT)
@@ -198,17 +202,12 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
     )
     revision = "a" * 40
     config = form_launch(
-        container_name="first",
-        mqtt_topics=["telemetry/charger-1/sine"],
+        service_name="first",
+        topics=["telemetry/charger-1/sine"],
         monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
     )
-    config2 = config.model_copy(update={"container_name": "stopping"})
-    stopped = []
-
-    async def request_stop(identifier):
-        stopped.append(identifier)
-
-    workloads = SimpleNamespace(request_stop=request_stop, wait_stopped=AsyncMock())
+    config2 = config.model_copy(update={"service_name": "stopping"})
+    workloads = SimpleNamespace()
     removed = []
     created = []
 
@@ -220,7 +219,12 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
         created.append(launch.service_id)
         return SimpleNamespace(id="new-" + launch.service_id)
 
+    async def remove_intent(service_id, identifier):
+        removed.append(identifier)
+        return True
+
     workloads.remove = remove
+    workloads.remove_intent = remove_intent
     workloads.create = create
     workloads.ensure = create
     workloads.validate_started = AsyncMock()
@@ -231,7 +235,7 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
         catalog=SimpleNamespace(
             streams=lambda **kw: [
                 SimpleNamespace(
-                    accepted_topic=config.mqtt_topics[0],
+                    accepted_topic=config.topics[0],
                     value_type="number",
                     signature=("fixture",),
                 )
@@ -253,17 +257,17 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                 [
                     MonitoringService(
                         id="old-id",
-                        container_id="old",
-                        container_name="first",
-                        mqtt_topic=config.mqtt_topics,
+                        workload_id="old",
+                        service_name="first",
+                        topics=config.topics,
                         launch_config=config.model_dump(mode="json"),
                     ),
                     stored_run(config, "old-id"),
                     MonitoringService(
                         id="stopping-id",
-                        container_id="stopping",
-                        container_name="stopping",
-                        mqtt_topic=config.mqtt_topics,
+                        workload_id="stopping",
+                        service_name="stopping",
+                        topics=config.topics,
                         launch_config=config2.model_dump(mode="json"),
                         stop_requested_at=datetime.now(UTC),
                     ),
@@ -286,8 +290,6 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
             orchestration.workloads = workloads
             await deployment.begin(session, orchestration, revision)
             assert sorted(removed) == ["old", "stopping"]
-            # The pool ended both children before their rows were removed.
-            assert sorted(stopped) == ["old", "stopping"]
             operation = await session.get(DeploymentMaintenance, 1)
             assert operation.phase == "stopped"
             async with AsyncSession(engine) as competitor:
@@ -298,13 +300,23 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
             with pytest.raises(ValueError, match="different release"):
                 await deployment.prepare_operation(session, workloads, "b" * 40)
             await session.rollback()
+            # The restarting monitor keeps its id, run and evidence; its launch
+            # now names the release's image.
+            kept = await session.get(
+                MonitoringService, "old-id", populate_existing=True
+            )
+            assert kept.workload_id is None
+            assert kept.lifecycle_version == 2
+            assert kept.desired_state == "running"
+            assert kept.launch_config["runtime_image"] == TARGET_IMAGE
+            assert await session.get(MonitoringService, "stopping-id") is None
+            await session.commit()
             await deployment.resume(session, orchestration, revision)
             await deployment.resume(session, orchestration, revision)
-            assert len(created) == 1
+            assert created == ["old-id"]
             operation = await session.get(DeploymentMaintenance, 1)
-            replacement = operation.monitors[0]["replacement_id"]
-            assert replacement != "old-id"
-            assert await session.get(MonitoringService, "old-id") is None
+            assert operation.monitors[0]["restarted"] is True
+            assert operation.monitors[1]["restarted"] is False
             assert (
                 await session.scalar(
                     text(
@@ -314,11 +326,15 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                 )
                 == 1
             )
-            assert operation.monitors[1]["replacement_id"] is None
+            run = await session.scalar(
+                select(PipelineRun).where(PipelineRun.service_id == "old-id")
+            )
+            assert run.ended_at is None
+            assert run.launch_config["runtime_image"] == TARGET_IMAGE
             with pytest.raises(ValueError, match="healthy runtime"):
                 await deployment.finish(session, revision)
             await session.rollback()
-            worker = await session.get(MonitoringService, replacement)
+            worker = await session.get(MonitoringService, "old-id")
             worker.operational_updated_at = datetime.now(UTC)
             worker.operational_stage = "waiting_for_data"
             await session.commit()
@@ -339,8 +355,8 @@ async def test_monitor_cutover_blocks_writes_preserves_intent_and_resumes_once(
                 await deployment.reserve(session, "c" * 40)
             await session.rollback()
             await deployment.finish_static(session, static_revision)
-            assert len(created) == 1
-            assert await session.get(MonitoringService, replacement) is not None
+            assert created == ["old-id"]
+            assert await session.get(MonitoringService, "old-id") is not None
             await lock_collection_configuration(session)
             await require_application_writes(session)
             await session.rollback()
@@ -370,7 +386,7 @@ async def test_fresh_release_reservation_precedes_schema_bootstrap(disposable_da
 
 
 @pytest.mark.asyncio
-async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
+async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_removed(
     disposable_database, monkeypatch
 ):
     monkeypatch.setattr(release, "PipelinePreflight", _Preflight)
@@ -380,8 +396,8 @@ async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     config = form_launch(
-        container_name="pending",
-        mqtt_topics=["telemetry/charger-1/sine"],
+        service_name="pending",
+        topics=["telemetry/charger-1/sine"],
     )
     workloads = SimpleNamespace(
         remove_intent=AsyncMock(
@@ -395,44 +411,57 @@ async def test_release_retains_pending_monitor_claim_until_confirmed_removal(
             session.add(
                 MonitoringService(
                     id="pending-id",
-                    container_id=None,
-                    container_name=config.container_name,
+                    workload_id=None,
+                    service_name=config.service_name,
                     desired_state="running",
                     config_fingerprint="known-configuration",
                     lifecycle_version=1,
-                    mqtt_topic=config.mqtt_topics,
+                    topics=config.topics,
                     launch_config=config.model_dump(mode="json"),
                 )
             )
             session.add(stored_run(config, "pending-id"))
             await session.commit()
             orchestration = RadarOrchestrationService(session, workloads=workloads)
-            with pytest.raises(ValueError, match="could not stop"):
+            with pytest.raises(RuntimeError, match="has not stopped"):
                 await deployment.begin(session, orchestration, "a" * 40)
             await session.rollback()
             retained = await session.get(MonitoringService, "pending-id")
-            assert retained.desired_state == "deleted"
-            assert retained.active
-            assert retained.lifecycle_version == 2
+            assert retained.desired_state == "running"
+            assert retained.lifecycle_version == 1
+            assert retained.config_fingerprint == "known-configuration"
             operation = await session.get(DeploymentMaintenance, 1)
             assert operation.phase == "preparing"
             assert operation.monitors[0]["stopped"] is False
+            # A relaunch belongs to the commit that marks the monitor stopped;
+            # interrupted before it, the release still sees the old launch.
+            await release.relaunch_release_monitor(
+                session,
+                "pending-id",
+                RadarStartConfig.model_validate(operation.monitors[0]["config"]),
+            )
+            await session.rollback()
+            retained = await session.get(
+                MonitoringService, "pending-id", populate_existing=True
+            )
+            assert retained.lifecycle_version == 1
+            operation = await session.get(DeploymentMaintenance, 1)
             assert (await deployment.begin(session, orchestration, "a" * 40))[
                 "phase"
             ] == "stopped"
-            assert await session.get(MonitoringService, "pending-id") is None
-            history = await session.scalar(
-                select(PipelineRun).where(PipelineRun.service_id == "pending-id")
+            retained = await session.get(
+                MonitoringService, "pending-id", populate_existing=True
             )
-            assert history.status == "stopped"
-            assert history.ended_at is not None
+            assert retained.desired_state == "running"
+            assert retained.lifecycle_version == 2
+            assert retained.config_fingerprint != "known-configuration"
             assert workloads.remove_intent.await_count == 2
     finally:
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_abort_reopens_writes_and_reports_monitors_left_stopped(
+async def test_abort_reopens_writes_and_stops_monitors_it_did_not_restart(
     disposable_database,
 ):
     with disposable_database.begin() as connection:
@@ -444,28 +473,44 @@ async def test_abort_reopens_writes_and_reports_monitors_left_stopped(
     try:
         async with AsyncSession(engine) as session:
             launch = form_launch(
-                container_name="replacement",
-                mqtt_topics=["telemetry/charger-1/sine"],
+                service_name="kept",
+                topics=["telemetry/charger-1/sine"],
                 monitoring={
                     "strategy": "static_baseline",
                     "model_type": "pyod_iforest",
                 },
             )
+            waiting = launch.model_copy(update={"service_name": "waiting"})
             session.add_all(stored_revision(launch))
             await session.flush()
-            run = stored_run(launch, "replacement")
-            run.id, run.status = "replacement-run", "starting"
-            session.add(run)
+            for service_id, config, workload in (
+                ("kept", launch, "kept-worker"),
+                ("waiting", waiting, None),
+            ):
+                session.add(
+                    MonitoringService(
+                        id=service_id,
+                        workload_id=workload,
+                        service_name=config.service_name,
+                        topics=config.topics,
+                        launch_config=config.model_dump(mode="json"),
+                    )
+                )
+                run = stored_run(config, service_id)
+                run.id = f"{service_id}-run"
+                session.add(run)
+            restart = {"stopped": True, "config": launch.model_dump(mode="json")}
             session.add(
                 DeploymentMaintenance(
                     id=1,
                     revision=revision,
-                    phase="restarted",
+                    phase="stopped",
                     monitors=[
-                        {"previous_id": "kept", "replacement_id": "replacement"},
+                        restart | {"service_id": "kept", "restarted": True},
+                        restart | {"service_id": "waiting", "restarted": False},
                         {
-                            "previous_id": "retired",
-                            "replacement_id": None,
+                            "service_id": "retired",
+                            "restarted": False,
                             "config": None,
                             "stopped": True,
                         },
@@ -486,13 +531,111 @@ async def test_abort_reopens_writes_and_reports_monitors_left_stopped(
             assert result == {
                 "phase": "complete",
                 "aborted": True,
-                "aborted_phase": "restarted",
-                "restarted": ["replacement"],
-                "not_restarted": ["retired"],
+                "aborted_phase": "stopped",
+                "restarted": ["kept"],
+                "not_restarted": ["waiting"],
             }
             await require_application_writes(session)
-            run = await session.get(PipelineRun, "replacement-run")
-            assert run.status == "running"
+            stopped = await session.get(MonitoringService, "waiting")
+            assert stopped.desired_state == "stopped"
+            assert not stopped.active
+            run = await session.get(PipelineRun, "waiting-run")
+            assert run.status == "stopped"
+            assert (await session.get(PipelineRun, "kept-run")).ended_at is None
             assert (await deployment.abort(session, revision))["aborted"] is False
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_skips_release_paused_monitors_during_maintenance(
+    disposable_database, monkeypatch
+):
+    from off_key_domain.services.orchestration import (
+        reconciliation as reconciliation_module,
+    )
+    from off_key_domain.services.orchestration.reconciliation import (
+        RadarStatusReconciliationService,
+    )
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    with disposable_database.begin() as connection:
+        apply_migrations(connection)
+    engine = create_async_engine(
+        disposable_database.url.set(drivername="postgresql+asyncpg")
+    )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(
+        reconciliation_module, "get_async_session_local", lambda: sessions
+    )
+    revision = "d" * 40
+    try:
+        async with sessions() as session:
+            launch = form_launch(
+                service_name="paused-for-release",
+                topics=["telemetry/charger-1/sine"],
+                monitoring={
+                    "strategy": "static_baseline",
+                    "model_type": "pyod_iforest",
+                },
+            )
+            session.add(
+                MonitoringService(
+                    id="paused-monitor",
+                    workload_id=None,
+                    service_name=launch.service_name,
+                    topics=launch.topics,
+                    desired_state="running",
+                    stop_requested_at=None,
+                    config_fingerprint="target-release-fingerprint",
+                    launch_config=launch.model_dump(mode="json"),
+                    operational_stage="starting",
+                )
+            )
+            session.add(
+                DeploymentMaintenance(
+                    id=1,
+                    revision=revision,
+                    phase="stopped",
+                    monitors=[
+                        {
+                            "service_id": "paused-monitor",
+                            "workload_id": "old-worker",
+                            "stopped": True,
+                            "restarted": False,
+                            "config": launch.model_dump(mode="json"),
+                        }
+                    ],
+                    updated_at=datetime.now(UTC),
+                )
+            )
+            await session.commit()
+
+        workloads = SimpleNamespace(
+            ensure=AsyncMock(
+                side_effect=AssertionError("must not start during release")
+            ),
+            remove=AsyncMock(
+                side_effect=AssertionError("must not remove during release")
+            ),
+            remove_intent=AsyncMock(
+                side_effect=AssertionError("must not remove intent during release")
+            ),
+            list_managed=AsyncMock(
+                side_effect=AssertionError("must not inspect during release")
+            ),
+            statuses_and_labels=AsyncMock(
+                side_effect=AssertionError("must not poll during release")
+            ),
+        )
+        reconciler = RadarStatusReconciliationService(workloads=workloads)
+        await reconciler._reconcile()
+
+        async with sessions() as session:
+            paused = await session.get(MonitoringService, "paused-monitor")
+            assert paused is not None
+            assert paused.workload_id is None
+            assert paused.desired_state == "running"
+            assert paused.operational_stage == "starting"
     finally:
         await engine.dispose()

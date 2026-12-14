@@ -7,8 +7,8 @@ import sys
 from unittest.mock import AsyncMock
 
 import pytest
-from off_key_mqtt_radar.pool.settings import RadarPoolSettings
-from off_key_mqtt_radar.pool.worker import PoolOptions, RadarPool
+from off_key_radar.pool.settings import RadarPoolSettings
+from off_key_radar.pool.worker import PoolOptions, RadarPool
 from pydantic import ValidationError
 
 
@@ -85,7 +85,7 @@ async def test_pool_supervises_restarts_and_drains_dojo_children():
     )
     try:
         await pool.ensure_dojo_workers()
-        assert launches == ["off_key_mqtt_radar.dojo"]
+        assert launches == ["off_key_radar.dojo"]
         assert len(pool.dojo_children) == 1
         first = pool.dojo_children[0]
         await asyncio.wait_for(first.wait(), timeout=5.0)

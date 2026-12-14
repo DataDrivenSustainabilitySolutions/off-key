@@ -12,8 +12,8 @@ import pytest
 from off_key_core.models.pipeline_catalog import pipeline_catalog
 from off_key_core.models.pipelines import validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
-from off_key_mqtt_radar.detector_services import detector_service_class
-from off_key_mqtt_radar.result_records import ResultProjector
+from off_key_radar.detector_services import detector_service_class
+from off_key_radar.result_records import ResultProjector
 
 from tests.support.forecast_band import (
     FORECASTER,

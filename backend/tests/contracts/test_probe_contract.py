@@ -112,7 +112,7 @@ def applications(monkeypatch, tmp_path):
     reset_runtime_caches_for_tests()
     core = build_role_app(
         frozenset({Role.API, Role.CONTROL, Role.INGEST}),
-        bootstrap_schema_on_start=False,
+        schema=None,
     )
 
     def _set_core_ready(ready: bool) -> None:

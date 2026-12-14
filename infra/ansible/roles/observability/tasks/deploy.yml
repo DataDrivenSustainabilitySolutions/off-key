@@ -49,6 +49,17 @@
     that: observability_storage_result.rc | default(1) == 0
     fail_msg: Could not verify the bounded observability filesystem.
 
+# Node exporters bind-mount this directory, and Swarm refuses a missing bind
+# source. Backup timers on the database node write their freshness files here.
+- name: Create the node metrics directory on every worker
+  file:
+    path: "{{ observability_node_metrics_dir }}"
+    state: directory
+    mode: "0755"
+  become: true
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['swarm_worker'] | default([]) }}"
+
 - name: Submit only the independent observability model
   command:
     argv: [docker, stack, deploy, -c, "{{ stack_dir }}/observability-model.json", "{{ stack_name }}"]

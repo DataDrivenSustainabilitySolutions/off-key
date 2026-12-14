@@ -5,9 +5,17 @@ jwt_secret: "CHANGE_ME"
 # Keep a separate value while pre-membership application images are deployed.
 postgres_password: "CHANGE_ME"
 radar_checkpoint_secret: "TEST_ONLY_REPLACE_WITH_RANDOM_32_BYTE_SECRET"
+# Optional. Passwords of the core and RADAR database logins; left out, a release
+# derives each from postgres_password. To set your own: openssl rand -hex 32
+# core_database_password: "CHANGE_ME_generate_with_openssl_rand_hex_32"
+# radar_database_password: "CHANGE_ME_generate_with_openssl_rand_hex_32"
 # Optional. Token shared by the forecast service and the workers that call it. Left
 # out, a release derives it from jwt_secret. To set your own: openssl rand -hex 32
 # forecast_api_token: "CHANGE_ME_generate_with_openssl_rand_hex_32"
+# Optional. Encrypts the source logins members store; without it core stores none.
+# Generate with: openssl rand -hex 32. To rotate, move the old value to
+# credential_encryption_key_previous until every login is re-wrapped.
+# credential_encryption_key: "CHANGE_ME_generate_with_openssl_rand_hex_32"
 
 # Reusable auth key for the prod management tailnet. The prod inventory maps this to
 # tailscale_os_authkey so new managers/workers can join during provision-prod.
@@ -50,3 +58,11 @@ anomaly_alert_recipients: "admin@example.com"
 
 access_token_expire_minutes: "30"
 algorithm: HS256
+
+# Off-host copy of the PostgreSQL archive, used when vars.yml names
+# postgres_offsite_repository. Keep the password outside this server too:
+# without it the copy cannot be read.
+# postgres_offsite_password: "CHANGE_ME_openssl_rand_hex_32"
+# postgres_offsite_environment:
+#   AWS_ACCESS_KEY_ID: "CHANGE_ME"
+#   AWS_SECRET_ACCESS_KEY: "CHANGE_ME"

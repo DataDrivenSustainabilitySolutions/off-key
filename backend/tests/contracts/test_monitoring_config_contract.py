@@ -11,7 +11,7 @@ from off_key_domain.config.config import (
     TacticSettings,
 )
 from off_key_domain.services.orchestration import radar_launch
-from off_key_mqtt_radar.config.config import radar_config
+from off_key_radar.config.config import radar_config
 
 from tests.support.form_pipeline import form_launch
 from tests.support.gateway import gateway_app, member, returning
@@ -44,7 +44,7 @@ def api(launch):
         {"strategy": "static_baseline"},
         {"model_type": "pyod_iforest"},
         {"static_baseline_config": {}},
-        {"mqtt_topics": ["telemetry/c1/L1"]},
+        {"topics": ["telemetry/c1/L1"]},
         {"performance_config": {"sensor_key_strategy": "leaf"}},
         {"reading_ids": []},
         {"reading_ids": ["L1", "L1"]},
@@ -124,7 +124,7 @@ async def test_api_to_runtime_preserves_one_monitoring_config(monitoring, monkey
     assert runtime.monitoring.model_params == (
         launch.monitoring.model_params | config.monitoring.model_params
     )
-    assert runtime.subscription_topics == config.mqtt_topics
+    assert runtime.subscription_topics == config.topics
     assert runtime.sensor_key_strategy == "full_hierarchy"
     assert runtime.timing() == config.performance_config.timing()
     assert (runtime.hold_intervals, runtime.minimum_hold_seconds) == (4.0, 12.0)

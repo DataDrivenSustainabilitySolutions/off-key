@@ -48,6 +48,19 @@
     - release_database.rc == 0
     - release_reset_database | default('') | length > 0
 
+- name: Create the services' database logins and hand them the schema
+  include_tasks: job.yml
+  vars:
+    release_job_service: core
+    release_job_image: "{{ core_image }}"
+    release_job_module: off_key_core.db.roles
+    release_job_arguments: [apply]
+    release_job_overrides:
+      POSTGRES_USER: "{{ postgres_user }}"
+      POSTGRES_PASSWORD: "{{ postgres_password }}"
+      CORE_DATABASE_PASSWORD: "{{ core_postgres_password }}"
+      RADAR_DATABASE_PASSWORD: "{{ radar_postgres_password }}"
+
 - name: Inspect the target schema migration requirements
   include_tasks: job.yml
   vars:
@@ -205,7 +218,7 @@
           {{ ['docker', 'run', '--detach', '--rm', '--name', stack_name ~ '-release-preflight',
               '--network', stack_name ~ '_app-network']
              + release_preflight_environment_args
-             + [mqtt_radar_image, '/app/bin/python', '-m', 'off_key_mqtt_radar.pool'] }}
+             + [mqtt_radar_image, '/app/bin/python', '-m', 'off_key_radar.pool'] }}
       no_log: true
 
     - name: Stop active monitors with a durable restart plan

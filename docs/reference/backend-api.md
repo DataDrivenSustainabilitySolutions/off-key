@@ -10,7 +10,7 @@ Use this page when integrating a client, validating endpoint contracts, or triag
 
 | Service | Local base URL | Interactive schema |
 | --- | --- | --- |
-| API Gateway | `http://localhost:8000/v1` | `http://localhost:8000/docs` |
+| Core API | `http://localhost:8000/v1` | `http://localhost:8000/docs` |
 
 Deployed installations serve the gateway under `/api` on the dashboard host and
 start it with `--root-path /api`. Its schema at `/api/openapi.json` therefore
@@ -253,7 +253,11 @@ devices and readings name their broker as `broker_id`. A broker's `protocol` is
 path; both MQTT and HTTP readings may carry a `timestamp_pointer` (RFC 6901
 JSON pointer to an ISO-8601 or Unix epoch event timestamp) and the field is
 absent from readings that have none. On a `push` source a reading's `topic` is
-its metric name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
+its metric name for `POST /v1/ingest`, `service_name/metric` when a sample
+names its service. An OTLP point matches the topic
+`service/instance/metric{key=value,...}`, leaving out absent parts and the
+braces when the point has no attributes; a backslash escapes `\`, `/` and `{`
+in the parts and `\`, `,`, `=`, `{` and `}` in attribute keys and values. Changes need
 `manage_sources`, which TACTIC checks.
 
 | Method | Path | Purpose | Access |
@@ -271,7 +275,7 @@ its metric name for `POST /v1/ingest` and `POST /v1/ingest/otlp`. Changes need
 | `GET` | `/sources/{connection_id}/tokens` | List scoped push ingest tokens for a `push` source (metadata and hint only) | `manage_sources` |
 | `POST` | `/sources/{connection_id}/tokens` | Create a scoped push ingest token (`offkey_ingest_*`); secret is returned once | `manage_sources` |
 | `DELETE` | `/sources/{connection_id}/tokens/{token_id}` | Revoke a push source ingest token immediately; 204 | `manage_sources` |
-| `POST` | `/ingest` | Ingest a batched JSON or NDJSON reading payload for the token's `push` source; acks only after durable TimescaleDB commit; supports `Idempotency-Key` and fails fast with `503` + `Retry-After` under backpressure | Scoped ingest token |
+| `POST` | `/ingest` | Ingest a batched JSON or NDJSON reading payload for the token's `push` source; acks only after durable TimescaleDB commit; supports `Idempotency-Key` and fails fast with `503` + `Retry-After` under backpressure and answers `409` while collection is turned off | Scoped ingest token |
 | `POST` | `/ingest/otlp` | Ingest an OTLP/HTTP JSON `ExportMetricsServiceRequest` (`gauge`/`sum`) for the token's `push` source using the same durable commit and backpressure path | Scoped ingest token |
 | `PUT` | `/recording` | Apply confirmed recording policies for `reading_ids`, or `rule_changes` for a broker, topic or reading scope | `manage_sources` |
 | `POST` | `/recording/preview` | Review a recording change and the monitors it affects | `manage_sources` |

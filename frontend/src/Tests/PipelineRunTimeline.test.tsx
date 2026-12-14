@@ -45,6 +45,16 @@ describe("run timeline entries", () => {
     expect(timelineEntry(event("future_kind", null), 0).title).toBe("future kind");
   });
 
+  it("says why a restarted worker learns again instead of resuming", () => {
+    expect(timelineEntry(event("runtime_started", "starting", {
+      restored_from_checkpoint: true, restored_processed_count: 4200,
+    }), 0)).toMatchObject({ title: "Worker started from its saved state", lines: ["Resumed after 4200 processed observations"] });
+    expect(timelineEntry(event("runtime_started", "starting", {
+      restored_from_checkpoint: false, relearning_reason: "the model runtime changed",
+    }), 0)).toMatchObject({ title: "Worker started and learns again", tone: "warning",
+      lines: ["Its saved state no longer fits because the model runtime changed."] });
+  });
+
   it("formats durations at a readable precision", () => {
     expect([42, 600, 5400, 90000].map(formatDuration)).toEqual(["42 s", "10 min", "1 h 30 min", "1 d 1 h"]);
   });

@@ -42,7 +42,7 @@
   assert:
     that:
       - release.application_revision is match('^[0-9a-f]{40}$')
-      - release.images.keys() | sort == ['alloy', 'cloudflared', 'core', 'demo_broker', 'forecast', 'frontend', 'gost', 'grafana', 'loki', 'mqtt_radar', 'oauth2', 'postgres', 'socket_proxy', 'tailscale', 'traefik'] | sort
+      - release.images.keys() | sort == ['alertmanager', 'alloy', 'cloudflared', 'core', 'demo_broker', 'forecast', 'frontend', 'gost', 'grafana', 'loki', 'mqtt_radar', 'node_exporter', 'oauth2', 'postgres', 'prometheus', 'restic', 'socket_proxy', 'tailscale', 'traefik'] | sort
       - release.images.values() | reject('match', '^.+@sha256:[0-9a-f]{64}$') | list | length == 0
       - '[core_image, frontend_image, mqtt_radar_image, forecast_image] | difference(release.images.values()) | length == 0'
     fail_msg: The resolved production release must contain the complete set of immutable image references.
@@ -133,6 +133,18 @@
                      if broker_route_login.password | default('') | length > 0 else {})
          ] | to_json}) }}
   when: broker_route_enabled | bool
+  no_log: true
+
+# Core decrypts the source logins members store; without a key it refuses to
+# store any. A rotation keeps the previous key until every login is re-wrapped.
+- name: Define the source credential encryption keys (vault credential_encryption_key, optional)
+  set_fact:
+    deployment_secret_material: >-
+      {{ deployment_secret_material | combine({item.key: item.value}) }}
+  loop: >-
+    {{ {'credential_encryption_key': credential_encryption_key | default(''),
+        'credential_encryption_key_previous': credential_encryption_key_previous | default('')}
+       | dict2items | selectattr('value') | list }}
   no_log: true
 
 - name: Name content-addressed deployment secrets
@@ -229,8 +241,8 @@
 
 - name: Render MQTT security and collection controller overlay
   template:
-    src: "{{ stack_source_dir }}/docker-compose.mqtt-security.yml.j2"
-    dest: "{{ stack_dir }}/docker-compose.mqtt-security.yml"
+    src: "{{ stack_source_dir }}/docker-compose.secrets.yml.j2"
+    dest: "{{ stack_dir }}/docker-compose.secrets.yml"
     mode: "0640"
     owner: "{{ stack_file_owner }}"
     group: "{{ stack_file_group }}"

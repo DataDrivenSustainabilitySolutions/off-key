@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from .collection_policy import CollectionPolicy
+from .collection_policy import SUPPORTED_COLLECTION_MODES, CollectionPolicy
 from .public_names import public
 
 EntityId = Annotated[
@@ -364,6 +364,12 @@ class SystemRuntime(SystemModel):
     bindings: dict[str, dict] = Field(default_factory=dict)
     latest_readings: dict[str, dict] = Field(default_factory=dict)
     collection_rules: list[dict] = Field(default_factory=list)
+    supported_policies: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            protocol: [str(mode) for mode in modes]
+            for protocol, modes in SUPPORTED_COLLECTION_MODES.items()
+        }
+    )
 
 
 class SystemSnapshot(SystemModel):

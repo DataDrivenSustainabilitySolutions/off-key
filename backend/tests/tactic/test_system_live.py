@@ -274,7 +274,7 @@ def test_settings_default_closed_and_empty_private_credentials(monkeypatch):
     monkeypatch.setenv("SYSTEM_LIVE_CREDENTIALS", "")
     settings = SystemLiveSettings(_env_file=None)
     assert not settings.SYSTEM_LIVE_ENABLED
-    assert not settings.allows_host("broker")
+    assert not settings.lists_host("broker")
     assert settings.SYSTEM_LIVE_CREDENTIALS == {}
 
 

@@ -791,6 +791,7 @@ export type ReportAlarms = {
 export type RunAlignment = {
   hold_intervals?: number;
   minimum_hold_seconds?: number;
+  replay_order?: "event_time" | "delivery";
 };
 
 export type RunBinding = {

@@ -16,7 +16,7 @@ BACKEND = ROOT / "backend"
 # Core composes the gateway, domain, and runtime CLI.
 SERVICES = {
     "core": ("services/core", "libs/gateway", "libs/domain"),
-    "mqtt-radar": ("services/mqtt/radar",),
+    "mqtt-radar": ("services/radar",),
     "forecast": ("services/forecast/service",),
 }
 COMPOSE_FILES = ("docker-compose.yml", "dev/local/compose.yml")

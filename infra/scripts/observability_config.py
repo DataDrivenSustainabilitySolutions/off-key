@@ -53,6 +53,15 @@ class ObservabilitySettings(BaseModel):
     log_canary: ServiceBudget = ServiceBudget(
         memory_mib=16, reserved_memory_mib=4, cpus=0.05, reserved_cpus=0.01
     )
+    prometheus: ServiceBudget = ServiceBudget(
+        memory_mib=512, reserved_memory_mib=256, cpus=0.5, reserved_cpus=0.1
+    )
+    alertmanager: ServiceBudget = ServiceBudget(
+        memory_mib=128, reserved_memory_mib=32, cpus=0.25, reserved_cpus=0.05
+    )
+    node_exporter: ServiceBudget = ServiceBudget(
+        memory_mib=64, reserved_memory_mib=16, cpus=0.1, reserved_cpus=0.02
+    )
 
     @field_validator("data_root", "storage_root")
     @classmethod
@@ -75,7 +84,16 @@ class ObservabilitySettings(BaseModel):
             "OBSERVABILITY_DATA_ROOT": self.data_root,
             "OBSERVABILITY_STACK": self.stack_name,
         }
-        for name in ("loki", "grafana", "alloy", "alloy_docker", "log_canary"):
+        for name in (
+            "loki",
+            "grafana",
+            "alloy",
+            "alloy_docker",
+            "log_canary",
+            "prometheus",
+            "alertmanager",
+            "node_exporter",
+        ):
             budget = getattr(self, name)
             prefix = name.upper()
             values.update(

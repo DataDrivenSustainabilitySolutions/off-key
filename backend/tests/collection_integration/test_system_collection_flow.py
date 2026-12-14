@@ -187,9 +187,12 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
     collector = SystemCollector(settings=settings, session_factory=sessions)
     viewer = SystemLiveService(settings)
 
-    async def rows():
+    async def rows(reading_id=None):
+        query = select(func.count()).select_from(Telemetry)
+        if reading_id is not None:
+            query = query.where(Telemetry.reading_id == reading_id)
         async with sessions() as session:
-            return await session.scalar(select(func.count()).select_from(Telemetry))
+            return await session.scalar(query)
 
     recorded = partial(recorded_log, sessions)
 
@@ -258,11 +261,13 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         for value in range(5):
             await publish(25 + value)
             await asyncio.sleep(0.25)
-        await until(lambda: has_rows(rows))
-        reading_id, value = (await recorded())[-1]
-        assert reading_id
-        assert isinstance(value, float)
-        assert await rows() <= 3
+        await until(lambda: temperature_recorded(recorded))
+        stored = await recorded()
+        # The boolean reading is stored too, in its own column.
+        assert {reading for reading, _ in stored} <= {"temperature", "running"}
+        temperatures = [value for reading, value in stored if reading == "temperature"]
+        assert all(isinstance(value, float) for value in temperatures)
+        assert len(temperatures) <= 3
         async with sessions() as session:
             states = list(await session.scalars(select(CollectionState)))
             assert any(state.value is True for state in states)
@@ -323,12 +328,15 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         assert await rows() > before
         await policy(["temperature"], "original")
         await until(lambda: collection_applied(sessions, collector))
-        before = await rows()
+        # The edit left the sampled readings running, so their pending samples
+        # still land; count the reading recorded in full.
+        temperature_rows = partial(rows, "temperature")
+        before = await temperature_rows()
         # One persistent connection sends fresh observations as fast as QoS 1
         # acknowledgements allow, without artificial spacing that hides bursts.
         await publish_sequence(range(45, 53))
-        await until(lambda: reached_rows(rows, before + 8))
-        assert await rows() == before + 8
+        await until(lambda: reached_rows(temperature_rows, before + 8))
+        assert await temperature_rows() == before + 8
         saved = await policy(["temperature", "running"], "off")
 
         await until(lambda: collection_applied(sessions, collector, idle=True))
@@ -340,6 +348,7 @@ async def test_generic_collection_is_independent_of_view_leases_and_stops_on_off
         # Unselected fields sharing the same topic never become detector inputs.
         assert {reading for reading, _ in await recorded()} <= {
             "temperature",
+            "running",
             "voltage",
         }
     finally:
@@ -354,23 +363,13 @@ async def test_live_timescaledb_ownership_fencing_and_idempotent_dedup(
     """Real PostgreSQL fencing blocks stale writers; duplicates dedup cleanly."""
     from datetime import UTC, datetime
 
-    from off_key_domain.services.collection.models import (
-        CollectionStateUpdate,
-        CollectionWriteItem,
-        TelemetryRecord,
-    )
+    from off_key_domain.services.collection.models import CollectionWriteItem
+    from off_key_domain.services.collection.samples import Sample
     from off_key_domain.services.collection.writer import TelemetryWriter
 
     engine, sessions = database_session
     ts = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-    item = CollectionWriteItem(
-        telemetry=TelemetryRecord(
-            reading_id="fence-reading", timestamp=ts, value=42.5, created=ts
-        ),
-        state=CollectionStateUpdate(
-            reading_id="fence-reading", value=42.5, received_at=ts, is_snapshot=False
-        ),
-    )
+    item = CollectionWriteItem(Sample("fence-reading", 42.5, ts, ts))
 
     async with engine.connect() as conn_a, engine.connect() as conn_b:
         lease_a = await WorkerOwnership.acquire(conn_a, SYSTEM_INGRESS_LOCK)
@@ -405,17 +404,7 @@ async def test_live_timescaledb_ownership_fencing_and_idempotent_dedup(
         stale_writer = TelemetryWriter(sessions, batch_size=1, batch_timeout=0.05)
         stale_writer.ownership = lease_a
         ts2 = datetime(2026, 6, 1, 12, 0, 5, tzinfo=UTC)
-        stale_item = CollectionWriteItem(
-            telemetry=TelemetryRecord(
-                reading_id="fence-reading", timestamp=ts2, value=99.0, created=ts2
-            ),
-            state=CollectionStateUpdate(
-                reading_id="fence-reading",
-                value=99.0,
-                received_at=ts2,
-                is_snapshot=False,
-            ),
-        )
+        stale_item = CollectionWriteItem(Sample("fence-reading", 99.0, ts2, ts2))
         await stale_writer.start()
         try:
             await stale_writer.write_item(stale_item)
@@ -456,8 +445,8 @@ async def voltage_recorded(sessions, recorded):
         )
 
 
-async def has_rows(rows):
-    return await rows() > 0
+async def temperature_recorded(recorded):
+    return any(reading == "temperature" for reading, _ in await recorded())
 
 
 async def reached_rows(rows, expected):

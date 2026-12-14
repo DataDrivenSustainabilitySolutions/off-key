@@ -49,6 +49,7 @@ class PreflightOrphans:
             return False
         run_id = identifier.removeprefix("release-")
         return any(
-            monitor.get("replacement_run_id") == run_id and not monitor.get("preflight")
+            (monitor.get("config") or {}).get("pipeline", {}).get("run_id") == run_id
+            and not monitor.get("preflight")
             for monitor in operation.monitors
         )

@@ -44,7 +44,7 @@ from off_key_domain.services.orchestration.reconciliation import (
 from off_key_domain.services.orchestration.workload_identity import (
     radar_workload_name,
 )
-from off_key_mqtt_radar.admission import (
+from off_key_radar.admission import (
     require_monitor_admission,
 )
 from sqlalchemy import delete, func, select, update
@@ -109,7 +109,7 @@ async def pool_workloads(lifecycle_engine, lifecycle_database, monkeypatch):
 async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
     service_id = str(uuid4())
     config = form_launch(
-        container_name="review-" + service_id, mqtt_topics=["telemetry/entity/value"]
+        service_name="review-" + service_id, topics=["telemetry/entity/value"]
     )
     launch = build_monitor_launch(
         service_id=service_id,
@@ -122,8 +122,8 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
         session.add(
             MonitoringService(
                 id=service_id,
-                container_name=config.container_name,
-                mqtt_topic=config.mqtt_topics,
+                service_name=config.service_name,
+                topics=config.topics,
                 desired_state="running",
                 lifecycle_version=1,
                 launch_config=config.model_dump(mode="json"),
@@ -143,6 +143,13 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
         restart=True,
     )
     return service_id, workload
+
+
+def launch_for_reading(service_name, topic, reading_id):
+    """A stored launch whose only pipeline binding claims this catalogue reading."""
+    launch = form_launch(service_name=service_name, topics=[topic])
+    launch.pipeline.bindings[0].reading_id = reading_id
+    return launch.model_dump(mode="json")
 
 
 async def wait_for_workload_state(workloads, workload, expected):
@@ -262,11 +269,13 @@ async def test_cancelled_creation_is_adopted_once_and_keeps_sensor_claim(
     workloads.validate_started = original_validation
     async with sessions() as session:
         pending = await session.get(MonitoringService, service_id)
-        assert pending.container_id is None and pending.active
+        assert pending.workload_id is None and pending.active
         orchestration = radar_module.RadarOrchestrationService(session)
-        with pytest.raises(ValueError, match="overlaps active service"):
+        with pytest.raises(ValueError, match="already watched by active service"):
             await orchestration._assert_topics_available(
-                mqtt_topics=["telemetry/entity/value"], container_name="another"
+                topics=["telemetry/entity/value"],
+                service_name="another",
+                reading_ids=["telemetry/entity/value"],
             )
         await session.rollback()
 
@@ -277,7 +286,7 @@ async def test_cancelled_creation_is_adopted_once_and_keeps_sensor_claim(
             )
 
     first, second = await asyncio.gather(recover(), recover())
-    assert first.container_id == second.container_id == workload.id
+    assert first.workload_id == second.workload_id == workload.id
     async with sessions() as session:
         assert (
             await session.scalar(
@@ -300,7 +309,7 @@ async def test_deleted_intent_fences_late_worker_and_orphan_cleanup(
     async with sessions.begin() as session:
         for monitor_id, row in ((service_id, workload), (other_id, other_workload)):
             monitor = await session.get(MonitoringService, monitor_id)
-            monitor.container_id = row.id
+            monitor.workload_id = row.id
     async with sessions() as session:
         overview = await RadarServiceQueries(session, workloads).list(
             include_workload_status=True
@@ -338,8 +347,8 @@ async def test_admission_rejects_stale_generation_and_collection_stop(
         session.add(
             MonitoringService(
                 id="generation",
-                container_name="generation",
-                mqtt_topic=[],
+                service_name="generation",
+                topics=[],
                 lifecycle_version=2,
                 desired_state="running",
             )
@@ -374,15 +383,13 @@ async def test_pending_configuration_failure_is_visible_without_releasing_claim(
     lifecycle_database,
 ):
     sessions = lifecycle_database
-    config = form_launch(
-        container_name="failed", mqtt_topics=["telemetry/entity/value"]
-    )
+    config = form_launch(service_name="failed", topics=["telemetry/entity/value"])
     async with sessions.begin() as session:
         session.add(
             MonitoringService(
                 id="failed",
-                container_name="failed",
-                mqtt_topic=config.mqtt_topics,
+                service_name="failed",
+                topics=config.topics,
                 desired_state="running",
                 lifecycle_version=1,
                 launch_config=config.model_dump(mode="json"),
@@ -394,7 +401,7 @@ async def test_pending_configuration_failure_is_visible_without_releasing_claim(
             await RadarLifecycleController(session, None).complete_creation("failed")
         monitor = await session.get(MonitoringService, "failed", populate_existing=True)
         assert monitor.active and monitor.desired_state == "running"
-        assert monitor.container_id is None
+        assert monitor.workload_id is None
         assert monitor.operational_stage == "failed"
         assert monitor.operational_status["error"] == "RuntimeError"
 
@@ -547,13 +554,12 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
     service_id, _ = await pending_monitor(sessions, workloads)
     async with sessions() as session:
         await RadarLifecycleController(session, workloads).complete_creation(service_id)
+    temperature_topic = saved.runtime.bindings["temperature-1"]["accepted_topic"]
     async with sessions.begin() as session:
-        await session.execute(
-            update(MonitoringService)
-            .where(MonitoringService.id == service_id)
-            .values(
-                mqtt_topic=[saved.runtime.bindings["temperature-1"]["accepted_topic"]]
-            )
+        monitor = await session.get(MonitoringService, service_id)
+        monitor.topics = [temperature_topic]
+        monitor.launch_config = launch_for_reading(
+            monitor.service_name, temperature_topic, "temperature-1"
         )
     entered, release = asyncio.Event(), asyncio.Event()
     original_stop = RadarWorkloadManager.request_stop
@@ -603,13 +609,16 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
                 await radar_module.RadarOrchestrationService(
                     session
                 )._assert_topics_available(
-                    mqtt_topics=[topic], container_name="new-pending"
+                    topics=[topic], service_name="new-pending", reading_ids=["humidity"]
                 )
                 session.add(
                     MonitoringService(
                         id="new-pending",
-                        container_name="new-pending",
-                        mqtt_topic=[topic],
+                        service_name="new-pending",
+                        topics=[topic],
+                        launch_config=launch_for_reading(
+                            "new-pending", topic, "humidity"
+                        ),
                         desired_state="running",
                     )
                 )

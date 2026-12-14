@@ -274,7 +274,7 @@ class PipelineActivation(Base):
     phase: Mapped[str] = mapped_column(
         Text, nullable=False, default="requested", index=True
     )
-    claim_topics: Mapped[Any] = mapped_column(document(), nullable=False)
+    claim_reading_ids: Mapped[Any] = mapped_column(document(), nullable=False)
     collection_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
     launch_config: Mapped[Any] = mapped_column(document(), nullable=False)
     preflight: Mapped[Any | None] = mapped_column(document(), nullable=True)

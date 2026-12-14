@@ -6,6 +6,7 @@ from off_key_core.models.pipelines import (
     form_inputs,
     lower_form_monitor,
 )
+from off_key_core.schemas.collection_policy import DEFAULT_INGEST_MAX_PAST_SECONDS
 from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
 from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch
@@ -20,7 +21,7 @@ def form_pipeline(
     run_id="run",
 ) -> PipelineExecutionConfig:
     """The bound execution TACTIC would start for this form configuration."""
-    form = {"container_name": "form-monitor", "mqtt_topics": list(topics)}
+    form = {"service_name": "form-monitor", "topics": list(topics)}
     if monitoring is not None:
         form["monitoring"] = (
             monitoring.model_dump(mode="json")
@@ -59,7 +60,7 @@ def form_radar_config(
 ):
     """A RADAR configuration running the form-equivalent pipeline."""
     if config_class is None:
-        from off_key_mqtt_radar.config.config import AnomalyDetectionConfig
+        from off_key_radar.config.config import AnomalyDetectionConfig
 
         config_class = AnomalyDetectionConfig
     performance = {
@@ -77,11 +78,11 @@ def form_launch(*, runtime_image=None, **fields) -> RadarStartConfig:
     """The pipeline launch that replaces a setup-form launch with these fields."""
     form = FormMonitorConfig.model_validate(fields)
     return RadarStartConfig(
-        **form.model_dump(exclude={"launch_version", "monitoring"}),
+        **form.model_dump(exclude={"monitoring"}),
         runtime_image=runtime_image,
         pipeline=form_pipeline(
             form.monitoring,
-            form.mqtt_topics,
+            form.topics,
             performance_config=form.performance_config,
         ),
     )
@@ -130,5 +131,5 @@ def form_monitor_launch(
         service_id=service_id,
         lifecycle_version=1,
         pipeline=form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"]),
-        **fields,
+        **({"log_max_lateness_seconds": DEFAULT_INGEST_MAX_PAST_SECONDS} | fields),
     )

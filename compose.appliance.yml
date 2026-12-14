@@ -2,11 +2,15 @@
 #
 # Runs the complete platform (web app, API/MCP, direct MQTT/HTTP ingestion,
 # live RADAR monitors, and Dojo replays) in four memory-budgeted containers
-# using published GHCR images — no source checkout required.
+# using published GHCR images — no source checkout required. A small fifth
+# container backs the database up into ./backups every day; copy that folder
+# off the host (docs/operations/deployment-modes.md explains restoring).
 #
 # Quick start:
 #   cp .env.appliance.example .env
-#   # Edit JWT_SECRET, POSTGRES_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
+#   # Set ABERRATION_TAG to a release version (e.g. 1.0.0), then edit
+#   # JWT_SECRET, POSTGRES_PASSWORD, CORE_DATABASE_PASSWORD,
+#   # RADAR_DATABASE_PASSWORD, RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 #   docker compose -f compose.appliance.yml up -d
 #   docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 #
@@ -19,6 +23,10 @@ x-bounded-logs: &bounded-logs
     max-size: "10m"
     max-file: "3"
 
+# The one RADAR pool claims monitor workloads by this name. It names no image, so
+# workloads stay claimable when an upgrade changes ABERRATION_TAG.
+x-radar-runtime: &radar-runtime appliance
+
 x-database-env: &database-env
   POSTGRES_USER: "${POSTGRES_USER:-postgres}"
   POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
@@ -26,9 +34,19 @@ x-database-env: &database-env
   POSTGRES_HOST: timescaledb
   POSTGRES_PORT: "5432"
 
+# Services log in as their own least-privilege roles; the superuser above is
+# for the database container and the database-roles job alone.
+x-core-login: &core-login
+  POSTGRES_USER: aberration_core
+  POSTGRES_PASSWORD: "${CORE_DATABASE_PASSWORD:?Set CORE_DATABASE_PASSWORD in .env}"
+
+x-radar-login: &radar-login
+  POSTGRES_USER: aberration_radar
+  POSTGRES_PASSWORD: "${RADAR_DATABASE_PASSWORD:?Set RADAR_DATABASE_PASSWORD in .env}"
+
 services:
   timescaledb:
-    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15}"
+    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15@sha256:6343bdc87ca132c6b53acb26113a6bad1821d188fa39975a745f32ddd9757634}"
     command:
       - postgres
       - -c
@@ -45,6 +63,7 @@ services:
       POSTGRES_DB: "${POSTGRES_DB:-aberration}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
     networks:
       - app-network
     restart: unless-stopped
@@ -61,8 +80,84 @@ services:
         reservations:
           memory: "${POSTGRES_MEMORY_RESERVATION:-512M}"
 
+  # Creates the services' database logins and hands them the schema; runs as
+  # the superuser before core migrates.
+  database-roles:
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    command: ["/app/bin/python", "-m", "off_key_core.db.roles", "apply"]
+    environment:
+      <<: *database-env
+      ENVIRONMENT: production
+      CORE_DATABASE_PASSWORD: "${CORE_DATABASE_PASSWORD:?Set CORE_DATABASE_PASSWORD in .env}"
+      RADAR_DATABASE_PASSWORD: "${RADAR_DATABASE_PASSWORD:?Set RADAR_DATABASE_PASSWORD in .env}"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: "no"
+    logging: *bounded-logs
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 64M
+
+  # Physical backups through the database's local socket, where the image lets
+  # replication in without a password, so nothing is exposed on the network.
+  # Each backup is a complete data directory: restore it by unpacking it into an
+  # empty postgres_data volume.
+  backup:
+    image: "${POSTGRES_IMAGE:-timescale/timescaledb:latest-pg15@sha256:6343bdc87ca132c6b53acb26113a6bad1821d188fa39975a745f32ddd9757634}"
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        keep=$${BACKUP_KEEP:-7}
+        interval=$$(( $${BACKUP_INTERVAL_HOURS:-24} * 3600 ))
+        while :; do
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          if pg_basebackup -h /var/run/postgresql -U "$$POSTGRES_USER" -D "/backups/$$stamp.partial" \
+              -Ft -X stream --checkpoint=fast --compress=gzip; then
+            mv "/backups/$$stamp.partial" "/backups/$$stamp"
+            ls -1d /backups/2*Z | sort -r | tail -n +$$((keep + 1)) | xargs -r rm -rf --
+            echo "Backup $$stamp complete"
+          else
+            rm -rf "/backups/$$stamp.partial"
+            echo "Backup $$stamp failed" >&2
+          fi
+          sleep "$$interval"
+        done
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      BACKUP_KEEP: "${BACKUP_KEEP:-7}"
+      BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS:-24}"
+    volumes:
+      - postgres_socket:/var/run/postgresql
+      - "${BACKUP_DIR:-./backups}:/backups"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    network_mode: none
+    restart: unless-stopped
+    logging: *bounded-logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -n "$$(find /backups -maxdepth 1 -name '2*Z' -mmin -$$(( $${BACKUP_INTERVAL_HOURS:-24} * 120 )))"
+      interval: 5m
+      timeout: 10s
+      start_period: 1h
+    deploy:
+      resources:
+        limits:
+          memory: "${BACKUP_MEMORY_LIMIT:-256M}"
+        reservations:
+          memory: "${BACKUP_MEMORY_RESERVATION:-32M}"
+
   core:
-    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:-latest}}"
+    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command:
       - /app/bin/python
       - -m
@@ -76,7 +171,7 @@ services:
       - --root-path
       - /api
     environment:
-      <<: *database-env
+      <<: [*core-login, *database-env]
       ENVIRONMENT: production
       DEBUG: "False"
       APP_NAME: aberration
@@ -101,15 +196,23 @@ services:
       SYSTEM_LIVE_CREDENTIALS: "${SYSTEM_LIVE_CREDENTIALS:-}"
       SYSTEM_HTTP_ALLOWED_ORIGINS: "${SYSTEM_HTTP_ALLOWED_ORIGINS:-[]}"
       SYSTEM_HTTP_CREDENTIALS: "${SYSTEM_HTTP_CREDENTIALS:-}"
+      SYSTEM_ALLOW_UNRESTRICTED_SOURCES: "${SYSTEM_ALLOW_UNRESTRICTED_SOURCES:-false}"
+      CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:-}"
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: "${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}"
+      INGEST_MAX_PAST_SECONDS: "${INGEST_MAX_PAST_SECONDS:-3600}"
+      INGEST_MAX_FUTURE_SECONDS: "${INGEST_MAX_FUTURE_SECONDS:-300}"
       TACTIC_PIPELINE_AUTHORING_ENABLED: "${TACTIC_PIPELINE_AUTHORING_ENABLED:-true}"
       TACTIC_RADAR_WORKLOAD_LIFECYCLE: persistent
-      TACTIC_RADAR_MAX_ACTIVE_MONITORS: "${TACTIC_RADAR_MAX_ACTIVE_MONITORS:-8}"
-      TACTIC_RADAR_IMAGE: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
+      TACTIC_POOL_MEMORY_LIMIT: "${TACTIC_POOL_MEMORY_LIMIT:-384m}"
+      TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: "${TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB:-320}"
+      TACTIC_RADAR_MAX_ACTIVE_MONITORS: "${TACTIC_RADAR_MAX_ACTIVE_MONITORS:-6}"
+      TACTIC_RADAR_IMAGE: *radar-runtime
       TACTIC_FORECAST_API_URL: "${FORECAST_API_URL:-}"
+      EMAIL_NOTIFICATIONS_ENABLED: "${EMAIL_NOTIFICATIONS_ENABLED:-false}"
       EMAIL_USERNAME: "${EMAIL_USERNAME:-}"
       EMAIL_PASSWORD: "${EMAIL_PASSWORD:-}"
-      EMAIL_FROM: "${EMAIL_FROM:-no-reply@example.com}"
-      SMTP_SERVER: "${SMTP_SERVER:-localhost}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      SMTP_SERVER: "${SMTP_SERVER:-}"
       SMTP_PORT: "${SMTP_PORT:-587}"
       MAIL_STARTTLS: "${MAIL_STARTTLS:-True}"
       MAIL_SSL_TLS: "${MAIL_SSL_TLS:-False}"
@@ -119,11 +222,12 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
+      database-roles:
+        condition: service_completed_successfully
     networks:
       app-network:
         aliases:
           - core
-          - api-gateway
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *bounded-logs
@@ -145,15 +249,16 @@ services:
           memory: "${CORE_MEMORY_RESERVATION:-256M}"
 
   radar:
-    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
-    command: ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
+    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    command: ["/app/bin/python", "-m", "off_key_radar.pool"]
     environment:
-      <<: *database-env
+      <<: [*radar-login, *database-env]
       ENVIRONMENT: production
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOG_FORMAT: "${LOG_FORMAT:-json}"
-      RADAR_POOL_RUNTIME: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:-latest}}"
-      RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-8}"
+      RADAR_POOL_RUNTIME: *radar-runtime
+      RADAR_POOL_CAPACITY: "${RADAR_POOL_CAPACITY:-6}"
+      RADAR_POOL_PREFLIGHT_CAPACITY: "${RADAR_POOL_PREFLIGHT_CAPACITY:-2}"
       RADAR_POOL_DOJO_WORKERS: "${RADAR_POOL_DOJO_WORKERS:-1}"
       DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
       FORECAST_API_URL: "${FORECAST_API_URL:-}"
@@ -186,7 +291,7 @@ services:
           memory: "${RADAR_MEMORY_RESERVATION:-512M}"
 
   frontend:
-    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:-latest}}"
+    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     environment:
       API_UPSTREAM: core:8000
     ports:
@@ -212,7 +317,7 @@ services:
           memory: "${FRONTEND_MEMORY_RESERVATION:-32M}"
 
   forecast:
-    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:-latest}}"
+    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_forecast"]
     environment:
       ENVIRONMENT: production
@@ -250,4 +355,5 @@ networks:
 
 volumes:
   postgres_data:
+  postgres_socket:
   forecast_models:

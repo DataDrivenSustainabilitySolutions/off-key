@@ -1,10 +1,8 @@
 """Explicit saved-configuration normalization and linked release runs."""
 
 from copy import deepcopy
-from datetime import UTC, datetime
-from uuid import uuid4
 
-from off_key_core.db.models import PipelineRun
+from off_key_core.db.models import MonitoringService, PipelineRun
 from off_key_core.models import ABERRANT_VERSION
 from off_key_core.models.pipelines import (
     compile_pipeline,
@@ -12,11 +10,12 @@ from off_key_core.models.pipelines import (
     execution_fingerprint,
 )
 from off_key_core.schemas.pipelines import PipelineExecutionConfig
-from off_key_core.schemas.radar import RadarStartConfig
+from off_key_core.schemas.radar import RadarOperationalStatus, RadarStartConfig
 from sqlalchemy import select
 
+from ..orchestration.monitor_intent import next_lifecycle_version
+from ..orchestration.radar_launch import build_monitor_launch
 from .preflight import PipelinePreflight
-from .runs import service_run
 
 # Aberrant versions whose saved launches this release restarts. A release that
 # changes the pin adds the version it replaces once its settings are reviewed.
@@ -38,7 +37,7 @@ def _reviewed_saved_launch(value: dict) -> dict:
 
 
 def normalize_saved_launch(value: dict) -> RadarStartConfig:
-    """A release restarts learning; historical records remain unmodified."""
+    """A saved launch compiled by this release, for the image it resolves."""
     if not value.get("pipeline"):
         raise ValueError("An active monitor's saved launch has no pipeline")
     value = _reviewed_saved_launch(value)
@@ -58,75 +57,63 @@ def normalize_saved_launch(value: dict) -> RadarStartConfig:
 
 
 async def prepare_release_monitors(session, operation, workloads):
+    """Pin each restarting monitor to the target image and preflight it there."""
     snapshots = list(operation.monitors)
+    preflight = PipelinePreflight(workloads)
     for index, monitor in enumerate(snapshots):
-        if monitor["config"] is None:
+        if monitor["config"] is None or monitor.get("preflight"):
             continue
-        config = normalize_saved_launch(monitor["config"])
-        if not monitor.get("previous_run_id"):
-            previous = await service_run(session, monitor["previous_id"])
-            monitor = monitor | {"previous_run_id": previous.id}
-        monitor = await _prepare_graph_run(session, monitor, config, workloads)
-        snapshots[index] = monitor
-        operation.monitors = list(snapshots)
-        await session.commit()
-        if not monitor.get("preflight"):
-            config = RadarStartConfig.model_validate(monitor["config"])
-            pipeline, image = config.pipeline, config.runtime_image
-            if image is None:
-                # _prepare_graph_run always writes it into the stored config.
-                raise RuntimeError("Prepared pipeline release lost its image")
-            report = await PipelinePreflight(workloads).run(
-                f"release-{pipeline.run_id}", pipeline, image
-            )
-            snapshots[index] = monitor | {"preflight": report}
+        config = RadarStartConfig.model_validate(monitor["config"])
+        image = config.runtime_image
+        if image is None:
+            image = await preflight.resolve_image()
+            config = config.model_copy(update={"runtime_image": image})
+            monitor = monitor | {"config": config.model_dump(mode="json")}
+            snapshots[index] = monitor
             operation.monitors = list(snapshots)
             await session.commit()
-
-
-async def _prepare_graph_run(session, monitor, config, workloads):
-    if monitor.get("replacement_run_id"):
-        return monitor
-    service_id, run_id = str(uuid4()), str(uuid4())
-    execution = config.pipeline.model_copy(update={"run_id": run_id})
-    image = await PipelinePreflight(workloads).resolve_image()
-    config = config.model_copy(
-        update={
-            "container_name": f"pipeline-{service_id}",
-            "pipeline": execution,
-            "runtime_image": image,
-        }
-    )
-    previous = await session.get(PipelineRun, monitor["previous_run_id"])
-    session.add(
-        PipelineRun(
-            id=run_id,
-            service_id=service_id,
-            revision_id=execution.revision_id,
-            predecessor_run_id=previous.id,
-            execution=execution.model_dump(mode="json"),
-            launch_config=config.model_dump(mode="json"),
-            layout=previous.layout,
-            binding_metadata=previous.binding_metadata,
-            status="reserved",
-            created_at=datetime.now(UTC),
+        report = await preflight.run(
+            f"release-{config.pipeline.run_id}", config.pipeline, image
         )
+        snapshots[index] = monitor | {"preflight": report}
+        operation.monitors = list(snapshots)
+        await session.commit()
+
+
+async def relaunch_release_monitor(session, service_id: str, config) -> None:
+    """Point a monitor whose worker stopped at its release launch.
+
+    The monitor keeps its id, run and checkpoint, so its worker resumes what it
+    learned unless its configuration or model runtime changed. The caller commits
+    this together with the release's record that the monitor stopped.
+    """
+    service = await session.get(
+        MonitoringService, service_id, with_for_update=True, populate_existing=True
     )
-    return monitor | {
-        "replacement_service_id": service_id,
-        "replacement_run_id": run_id,
-        "config": config.model_dump(mode="json"),
-    }
-
-
-async def record_release_run(session, service):
+    if service is None or service.desired_state != "running":
+        raise ValueError("A restarting monitor no longer requests to run")
+    version = next_lifecycle_version(service)
+    launch = build_monitor_launch(
+        service_id=service.id,
+        lifecycle_version=version,
+        collection_fingerprint=service.collection_fingerprint or "",
+        config=config,
+        validate_params=True,
+    )
+    status = RadarOperationalStatus(
+        stage="starting", detail="Restarting after a release."
+    )
+    service.workload_id = None
+    service.lifecycle_version = version
+    service.launch_config = config.model_dump(mode="json")
+    service.config_fingerprint = launch.fingerprint()
+    service.operational_stage = status.stage
+    service.operational_status = status.model_dump(mode="json", exclude_none=True)
+    # Only a heartbeat of the restarted worker shows it is healthy.
+    service.operational_updated_at = None
     run = await session.scalar(
-        select(PipelineRun)
-        .where(PipelineRun.service_id == service.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
+        select(PipelineRun).where(PipelineRun.service_id == service.id)
     )
-    if run is None:
-        raise RuntimeError("The prepared release run is missing")
-    if run.ended_at is None:
-        run.status = "starting"
+    if run is not None:
+        run.execution = config.pipeline.model_dump(mode="json")
+        run.launch_config = config.model_dump(mode="json")

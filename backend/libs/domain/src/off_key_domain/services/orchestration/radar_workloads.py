@@ -29,10 +29,10 @@ from .workload_identity import (
 )
 
 # The observable states of a workload, as status projection reads them. Besides
-# the row states: "no_container_id" (nothing recorded), "not_found" (row gone).
+# the row states: "no_workload_id" (nothing recorded), "not_found" (row gone).
 RUNNING = "running"
-MONITOR_MODULE = "off_key_mqtt_radar"
-PREFLIGHT_MODULE = "off_key_mqtt_radar.preflight"
+MONITOR_MODULE = "off_key_radar"
+PREFLIGHT_MODULE = "off_key_radar.preflight"
 
 
 @dataclass(frozen=True)
@@ -264,7 +264,7 @@ class RadarWorkloadManager:
     ) -> tuple[str, dict[str, str]]:
         """The workload's observed state and labels.
 
-        States: a row state, "no_container_id" or "not_found".
+        States: a row state, "no_workload_id" or "not_found".
         """
         return (await self.statuses_and_labels([workload_id]))[0]
 
@@ -283,7 +283,7 @@ class RadarWorkloadManager:
         result: list[tuple[str, dict[str, str]]] = []
         for workload_id in workload_ids:
             if not workload_id:
-                result.append(("no_container_id", {}))
+                result.append(("no_workload_id", {}))
             elif (workload := found.get(workload_id)) is None:
                 result.append(("not_found", {}))
             else:

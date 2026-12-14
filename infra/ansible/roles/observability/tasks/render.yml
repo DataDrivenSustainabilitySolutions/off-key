@@ -32,6 +32,23 @@
     group: "{{ stack_file_group | default('docker') }}"
   loop: "{{ ['docker-compose.observability.yml'] + observability_files }}"
 
+- name: Render Alertmanager's mail routing
+  template:
+    src: "{{ observability_source_dir }}/alertmanager.yml.j2"
+    dest: "{{ stack_dir }}/alertmanager.yml"
+    mode: "0640"
+    owner: "{{ stack_file_owner | default('root') }}"
+    group: "{{ stack_file_group | default('docker') }}"
+
+- name: Write the SMTP password Alertmanager reads as a Docker secret
+  copy:
+    dest: "{{ stack_dir }}/alertmanager-smtp-password"
+    content: "{{ email_password }}"
+    mode: "0600"
+    owner: "{{ stack_file_owner | default('root') }}"
+    group: "{{ stack_file_group | default('docker') }}"
+  no_log: true
+
 - name: Render non-secret component interpolation values
   template:
     src: environment.j2

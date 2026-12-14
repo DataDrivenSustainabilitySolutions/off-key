@@ -1,8 +1,9 @@
 # Worker observability
 
-Loki and Grafana run on one explicitly selected worker (`observability_data_node`,
-production: `DDSS-2`). Alloy, a GET-only Docker log proxy, and a tiny log canary run
-once per active worker. No observability task is eligible for a manager.
+Loki, Grafana, Prometheus and Alertmanager run on one explicitly selected worker
+(`observability_data_node`, production: `DDSS-2`). Alloy, a GET-only Docker log
+proxy, a tiny log canary and the node exporter run once per active worker. No
+observability task is eligible for a manager.
 
 The manager must retain headroom for Swarm coordination, SSH and existing ingress.
 Do not drain or restart it to move these services: that can affect other workloads.
@@ -11,12 +12,13 @@ Do not drain or restart it to move these services: that can affect other workloa
 
 The validated policy gives Loki 1 GiB / 1 CPU, Grafana 512 MiB / 0.5 CPU, each
 Alloy 256 MiB / 0.5 CPU, each proxy 64 MiB / 0.25 CPU, and each canary 16 MiB /
-0.05 CPU. Every service has a memory and CPU reservation. A data worker must be
+0.05 CPU. Prometheus gets 512 MiB / 0.5 CPU, Alertmanager 128 MiB / 0.25 CPU
+and each node exporter 64 MiB / 0.1 CPU. Every service has a memory and CPU reservation. A data worker must be
 ready, active and have at least 3 GiB actually available RAM before deployment.
 
 The storage role creates only `/var/lib/offkey-observability/storage.ext4` and
 mounts it at `/srv/offkey-observability`. The filesystem has a fixed 20 GiB budget,
-shared by Loki and Grafana. The image is sparse, so 20 GiB is its maximum growth,
+shared by Loki, Grafana, Prometheus (15 days, at most 3 GB) and Alertmanager. The image is sparse, so 20 GiB is its maximum growth,
 not an immediate 20 GiB allocation. Creation requires an additional 10 GiB host
 disk reserve. Existing images are never reformatted or silently resized.
 
@@ -46,6 +48,45 @@ The proxy denies writes, exec, filesystem archives, secret and administration
 APIs. Permitted container metadata is still sensitive; it is not a separate tenant
 security boundary. There are no proxy TCP listeners or published monitoring ports.
 Grafana retains the existing oauth2-proxy/Traefik gate and internal network.
+
+## Metrics and alerts
+
+`core` and every RADAR pool replica serve Prometheus metrics on port 9464
+(`METRICS_PORT`) inside the application network; nothing is published. Prometheus
+finds every replica through Swarm DNS and scrapes it every 30 seconds, together
+with the node exporters (disk space and the backup outcome files under
+`/var/lib/offkey-node-metrics`). Grafana has Prometheus as a second data source.
+
+The metrics answer whether data still flows and where it stops:
+
+- **Collection**: readings received, accepted, invalid and dropped (by overload
+  or admission), the writer's queue, retries and failed batches, and the time of
+  the last write. Push ingest counts accepted, deduplicated and rejected samples
+  and every refused batch by reason.
+- **Monitors**: running monitors by stage, runs that failed in the last 15
+  minutes, each monitor's heartbeat age and how far it reads behind the telemetry log.
+- **RADAR pool**: children by kind, healthy children, lease age, resident memory,
+  and counters for crashes, memory kills, lost leases and workloads given up.
+- **Database**: size, connections against `max_connections`, the connection pool,
+  and WAL archiving (archived and failed segments, last archive time).
+
+`core`'s `/ready` reports 503 with the list of `problems` once the database has
+failed or not answered within 10 seconds twice in a row, the collector has
+stopped, or the telemetry writer failed. `/health` stays a liveness check, so
+Swarm does not restart `core` while the database is away.
+
+The rules in `infra/stack/prometheus-alerts.yml` cover a stopped or unready core,
+an unreachable or exhausted database, collection that stops writing or drops
+readings, refused push batches, failed monitor runs, monitors that fall behind or go silent, an
+unhealthy or full RADAR pool, crashing or memory-killed children, a filling disk,
+failing WAL archiving and failed or stale backups. Every rule has a summary and a
+description that says what to check next, and `prometheus-alerts.test.yml` tests
+each one with `promtool`. Alertmanager mails firing and resolved alerts, grouped
+by alert name, to `operator_alert_recipients` (default: `superuser_mail`) through
+the same SMTP login the application uses.
+
+These alerts run on the cluster they watch. Keep an independent availability
+check for the case where the data worker or the whole stack is down.
 
 ## Dashboard navigation and signal meaning
 
@@ -154,7 +195,8 @@ After deployment, open the overview, confirm the expected active workers, and
 follow each dashboard link. Quiet error panels are expected. Start a monitor or
 Dojo replay only through normal application workflows if runtime samples are
 needed; do not manufacture production failures to populate a chart. Dashboard
-provisioning does not configure alert receivers or change authentication.
+provisioning does not change authentication; alert receivers are Alertmanager's
+(see Metrics and alerts above).
 
 For a failed deployment, inspect only the component's task errors and bounded
 logs. Never dump environment maps, credentials or private application logs into

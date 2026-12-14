@@ -134,7 +134,7 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 ## What it can do today
 
 - **Runs** replay one design over one dataset through the same alignment,
-  learning and scoring as a live monitor (`off_key_mqtt_radar/dojo/replay.py`),
+  learning and scoring as a live monitor (`off_key_radar/dojo/replay.py`),
   optionally trying every calibration method on the same scores.
 - **Data**: copies of recorded readings (`POST /v1/dojo/datasets/history`),
   CSV uploads and UCR benchmark series, all frozen; labels by hand, from
@@ -166,10 +166,10 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
   before, inside and after labels, for a design with a learning policy, what it
   did not learn, and what a run cost: its replay time and values per second.
-- **Replay without the stack**: `python -m off_key_mqtt_radar.dojo.local
+- **Replay without the stack**: `python -m off_key_radar.dojo.local
   design.json data.csv --trace trace.csv` replays a design over a CSV file in
   process, through the worker's own replay, and needs no database
-  (`off_key_mqtt_radar/dojo/local.py`; `replay_csv` for tests). It streams the
+  (`off_key_radar/dojo/local.py`; `replay_csv` for tests). It streams the
   file and the trace, so its memory stays flat on recordings of millions of
   values; it runs at the worker's pace, a few thousand values a second for a
   small design. `--probe` reads any step's state after each result, read-only,

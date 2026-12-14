@@ -98,6 +98,9 @@ export function timelineEntry(event: PipelineRunEventView, index: number): Timel
     case "runtime_started": {
       const restored = detail.restored_from_checkpoint === true;
       const processed = count(detail.restored_processed_count);
+      const relearning = text(detail.relearning_reason);
+      if (relearning) return { ...base, title: "Worker started and learns again",
+        lines: [`Its saved state no longer fits because ${relearning}.`], tone: "warning" };
       return { ...base, title: restored ? "Worker started from its saved state" : "Worker started",
         lines: restored && processed !== undefined ? [`Resumed after ${processed} processed observations`] : [], tone: "neutral" };
     }

@@ -69,8 +69,8 @@ async def test_slow_preflight_and_cleanup_do_not_delay_heartbeat_or_queued_cance
         session.add(
             MonitoringService(
                 id=healthy.service_id,
-                container_name=healthy.launch_config["container_name"],
-                mqtt_topic=healthy.launch_config["mqtt_topics"],
+                service_name=healthy.launch_config["service_name"],
+                topics=healthy.launch_config["topics"],
                 launch_config=healthy.launch_config,
                 desired_state="running",
                 lifecycle_version=1,

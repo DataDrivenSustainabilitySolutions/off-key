@@ -9,12 +9,12 @@ from off_key_core.schemas.pipelines import (
     PipelineExecutionConfig,
 )
 from off_key_domain.services.pipelines.activation import PipelineActivations
-from off_key_mqtt_radar import database as radar_database
-from off_key_mqtt_radar.config.config import RadarConfig
-from off_key_mqtt_radar.config.runtime import clear_radar_runtime_settings_cache
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.detector import StaticConformalDetectionService
-from off_key_mqtt_radar.runtime_checkpoint import (
+from off_key_radar import database as radar_database
+from off_key_radar.config.config import RadarConfig
+from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.detector import StaticConformalDetectionService
+from off_key_radar.runtime_checkpoint import (
     CoverageCheckpoint,
     ProcessorCheckpoint,
     RuntimeCheckpoint,
@@ -45,8 +45,8 @@ async def signed_graph_writer(pipeline_database, monkeypatch):
         session.add(
             MonitoringService(
                 id=activation.service_id,
-                container_name=run.launch_config["container_name"],
-                mqtt_topic=run.launch_config["mqtt_topics"],
+                service_name=run.launch_config["service_name"],
+                topics=run.launch_config["topics"],
                 desired_state="running",
                 lifecycle_version=1,
                 operational_stage="operational",

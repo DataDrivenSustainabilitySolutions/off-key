@@ -552,16 +552,25 @@ class DatasetProfile(DojoModel):
     notes: list[str] = Field(default_factory=list)
 
 
+ReplayOrder = Literal["event_time", "delivery"]
+
+
 class RunAlignment(DojoModel):
     """How series sampled at different moments combine into one input.
 
     The rules a live monitor applies, measured in the data's own time: each
     series' last value counts for ``hold_intervals`` of that series' usual
     interval, and never for less than ``minimum_hold_seconds``.
+
+    ``replay_order="delivery"`` replays recorded history in the exact committed
+    ``log_seq`` order using server receipt timestamps as the monitor clock,
+    reproducing live incidents faithfully. ``"event_time"`` (the default) orders
+    points by event timestamp for offline evaluation and CSV/benchmark datasets.
     """
 
     hold_intervals: float = Field(default=3.0, ge=1, le=1000)
     minimum_hold_seconds: float = Field(default=30.0, gt=0, le=7 * 86400)
+    replay_order: ReplayOrder = "event_time"
 
 
 class RunCreate(DojoModel):

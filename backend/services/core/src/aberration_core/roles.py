@@ -12,8 +12,12 @@ from off_key_api_gateway.app import build_app as build_gateway_app
 from off_key_api_gateway.app import lifespan as gateway_lifespan
 from off_key_api_gateway.settings import AppSettings, DemoSettings, get_app_settings
 from off_key_core.config.logs import logger
-from off_key_core.db.base import get_async_engine, get_async_session_local
-from off_key_core.db.schema import bootstrap_schema
+from off_key_core.db.base import get_async_session_local, get_engine
+from off_key_core.db.migrate import (
+    MigrationLockBusyError,
+    apply_migrations,
+    verify_migrations,
+)
 from off_key_domain.config.config import (
     RadarWorkloadLifecycle,
     TacticConfig,
@@ -22,6 +26,7 @@ from off_key_domain.config.config import (
 from off_key_domain.config.system_live import get_system_live_settings
 from off_key_domain.services.catalogue.broker_access import BrokerRouteAccess
 from off_key_domain.services.collection.collector import SystemCollector
+from off_key_domain.services.data.alarm_notifier import AlarmNotifier
 from off_key_domain.services.orchestration.radar import RadarOrchestrationService
 from off_key_domain.services.orchestration.radar_workloads import RadarWorkloadManager
 from off_key_domain.services.orchestration.reconciliation import (
@@ -29,6 +34,8 @@ from off_key_domain.services.orchestration.reconciliation import (
 )
 from off_key_domain.services.pipelines.supervisor import PipelineActivationSupervisor
 from sqlalchemy import text
+
+from .metrics import DatabaseProbe, readiness_problems
 
 
 class Role(StrEnum):
@@ -64,19 +71,38 @@ def parse_roles(raw: str) -> frozenset[Role]:
     return frozenset(parsed)
 
 
-async def wait_and_bootstrap_schema(
-    *,
-    max_retries: int = 30,
-    delay: float = 2.0,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+class SchemaStartup(StrEnum):
+    """What a server does to the database schema before it serves."""
+
+    # Migrate in place: the appliance and local stacks, which have no release job.
+    APPLY = "apply"
+    # Refuse to start on a pending migration: production, where the release job
+    # migrates behind its maintenance fence and backup.
+    VERIFY = "verify"
+
+
+def _ping_database() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("SELECT 1"))
+
+
+def _apply_migrations_sync() -> dict:
+    with get_engine().begin() as conn:
+        return apply_migrations(conn)
+
+
+def _verify_migrations_sync() -> dict:
+    with get_engine().begin() as conn:
+        return verify_migrations(conn)
+
+
+async def _wait_for_database(
+    *, max_retries: int, delay: float, sleep: Callable[[float], Awaitable[None]]
 ) -> None:
-    """Wait for PostgreSQL availability and apply idempotent schema bootstrap."""
-    engine = get_async_engine()
     for attempt in range(1, max_retries + 1):
         try:
-            async with engine.begin() as conn:
-                await conn.execute(text("SELECT 1"))
-            break
+            await asyncio.to_thread(_ping_database)
+            return
         except Exception as exc:
             logger.warning(
                 "Database connection attempt %d/%d failed: %s",
@@ -90,10 +116,56 @@ async def wait_and_bootstrap_schema(
                 ) from exc
             await sleep(delay)
 
-    logger.info("Bootstrapping database schema")
-    async with engine.begin() as conn:
-        await conn.run_sync(bootstrap_schema)
-    logger.info("Database schema bootstrap complete")
+
+async def wait_and_apply_migrations(
+    *,
+    max_retries: int = 30,
+    delay: float = 2.0,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict:
+    """Wait for PostgreSQL availability and apply ledger-tracked SQL migrations."""
+    await _wait_for_database(max_retries=max_retries, delay=delay, sleep=sleep)
+    logger.info("Applying database migrations")
+    for attempt in range(1, max_retries + 1):
+        try:
+            result = await asyncio.to_thread(_apply_migrations_sync)
+        except MigrationLockBusyError:
+            logger.warning(
+                "Database migration lock busy (attempt %d/%d); retrying",
+                attempt,
+                max_retries,
+            )
+            if attempt >= max_retries:
+                raise
+            await sleep(delay)
+            continue
+        logger.info(
+            "Database migrations complete (fresh=%s applied=%d)",
+            result.get("fresh", False),
+            len(result.get("applied", ())),
+        )
+        return result
+    raise RuntimeError("Database migration retries exhausted")
+
+
+async def wait_and_verify_migrations(
+    *,
+    max_retries: int = 30,
+    delay: float = 2.0,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict:
+    """Wait for PostgreSQL and require every migration applied, changing nothing."""
+    await _wait_for_database(max_retries=max_retries, delay=delay, sleep=sleep)
+    result = await asyncio.to_thread(_verify_migrations_sync)
+    logger.info("Database schema verified (applied=%d)", len(result["applied"]))
+    return result
+
+
+async def prepare_schema(mode: SchemaStartup) -> dict:
+    """Bring the schema to this release's, or confirm it already is."""
+    if mode is SchemaStartup.VERIFY:
+        return await wait_and_verify_migrations()
+    return await wait_and_apply_migrations()
 
 
 async def _teardown_ephemeral_radar_workloads(phase: str) -> None:
@@ -116,9 +188,10 @@ async def _teardown_ephemeral_radar_workloads(phase: str) -> None:
 async def _control_lifespan(
     app: FastAPI, config: TacticConfig
 ) -> AsyncGenerator[None, None]:
-    """Run RADAR reconciliation and pipeline activation supervisor."""
+    """Run RADAR reconciliation, the activation supervisor and alarm email."""
     app.state.reconciliation_service = None
     app.state.pipeline_activation_supervisor = None
+    app.state.alarm_notifier = None
     started_control = False
     try:
         if config.radar_workload_lifecycle == RadarWorkloadLifecycle.EPHEMERAL:
@@ -145,10 +218,31 @@ async def _control_lifespan(
         supervisor = PipelineActivationSupervisor(RadarWorkloadManager())
         app.state.pipeline_activation_supervisor = supervisor
         await supervisor.start()
+
+        # The public demo and installations with email disabled drop queued
+        # notifications without attempting SMTP delivery.
+        from pydantic_settings import BaseSettings, SettingsConfigDict
+
+        class _EmailToggle(BaseSettings):
+            model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
+            EMAIL_NOTIFICATIONS_ENABLED: bool = True
+
+        notifier = AlarmNotifier(
+            enabled=(
+                not DemoSettings().DEMO_MODE
+                and _EmailToggle().EMAIL_NOTIFICATIONS_ENABLED
+            )
+        )
+        app.state.alarm_notifier = notifier
+        await notifier.start()
         started_control = True
         yield
     finally:
-        for attribute in ("pipeline_activation_supervisor", "reconciliation_service"):
+        for attribute in (
+            "alarm_notifier",
+            "pipeline_activation_supervisor",
+            "reconciliation_service",
+        ):
             service = getattr(app.state, attribute, None)
             if service is not None:
                 try:
@@ -185,7 +279,20 @@ async def _ingest_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.system_collector = None
 
 
-def _compose_lifespan(roles: frozenset[Role], *, bootstrap_schema_on_start: bool):
+@asynccontextmanager
+async def _probe_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Ask the database for its health in the background, for metrics and readiness."""
+    probe = DatabaseProbe(get_async_session_local())
+    app.state.database_probe = probe
+    probe.start()
+    try:
+        yield
+    finally:
+        await probe.stop()
+        app.state.database_probe = None
+
+
+def _compose_lifespan(roles: frozenset[Role], *, schema: SchemaStartup | None):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.ready = False
@@ -193,9 +300,10 @@ def _compose_lifespan(roles: frozenset[Role], *, bootstrap_schema_on_start: bool
         app.state.active_roles = sorted(role.value for role in roles)
         async with AsyncExitStack() as stack:
             try:
-                if bootstrap_schema_on_start:
-                    await wait_and_bootstrap_schema()
+                if schema is not None:
+                    await prepare_schema(schema)
                 app.state.schema_ready = True
+                await stack.enter_async_context(_probe_lifespan(app))
                 if Role.CONTROL in roles:
                     config = get_tactic_settings().config
                     await stack.enter_async_context(_control_lifespan(app, config))
@@ -216,14 +324,16 @@ def _attach_readiness_probes(app: FastAPI, roles: frozenset[Role]) -> None:
 
     @app.get("/ready", include_in_schema=False)
     async def readiness_check(request: Request, response: Response) -> dict:
-        ready = bool(getattr(request.app.state, "ready", False))
-        if not ready:
+        problems = readiness_problems(request.app)
+        if problems:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return {
-            "status": "ready" if ready else "not_ready",
-            "service": "aberration-core",
-            "roles": role_names,
-        }
+            return {
+                "status": "not_ready",
+                "service": "aberration-core",
+                "roles": role_names,
+                "problems": problems,
+            }
+        return {"status": "ready", "service": "aberration-core", "roles": role_names}
 
     @app.get("/ready/schema", include_in_schema=False)
     async def schema_ready_check(request: Request) -> dict:
@@ -238,17 +348,19 @@ def _attach_readiness_probes(app: FastAPI, roles: frozenset[Role]) -> None:
 def build_role_app(
     roles: frozenset[Role],
     *,
-    bootstrap_schema_on_start: bool = True,
+    schema: SchemaStartup | None = SchemaStartup.APPLY,
     app_settings: AppSettings | None = None,
     demo_settings: DemoSettings | None = None,
 ) -> FastAPI:
-    """Build the FastAPI application for the requested set of server roles."""
+    """Build the FastAPI application for the requested set of server roles.
+
+    ``schema`` None leaves the schema alone, for an app whose database a test
+    has prepared.
+    """
     if Role.MIGRATE in roles or not roles:
         raise ValueError("build_role_app requires one or more server roles")
 
-    composed = _compose_lifespan(
-        roles, bootstrap_schema_on_start=bootstrap_schema_on_start
-    )
+    composed = _compose_lifespan(roles, schema=schema)
 
     if Role.API in roles:
         app = build_gateway_app(

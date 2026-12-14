@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from off_key_core.config.logs import logger
 from off_key_core.db.base import get_async_session_local
+from off_key_core.db.maintenance import is_deployment_in_progress
 from off_key_core.db.models import PipelineActivation
 from off_key_core.db.pipeline_claims import TERMINAL_ACTIVATION_PHASES
 from sqlalchemy import or_, select
@@ -54,6 +55,8 @@ class PipelineActivationSupervisor:
         pass can admit a newly cancelled request immediately.
         """
         async with self._session() as session:
+            if await is_deployment_in_progress(session):
+                return
             pending = (
                 await session.execute(
                     select(

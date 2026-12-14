@@ -120,7 +120,7 @@ one:
 
 ```bash
 docker exec "$(docker ps -q -f name=off-key_dojo-worker | head -1)" /app/bin/python -c \
-  "from off_key_mqtt_radar.forecasting import service_client; [print(m.id, m.status, m.revision) for m in service_client().models()]"
+  "from off_key_radar.forecasting import service_client; [print(m.id, m.status, m.revision) for m in service_client().models()]"
 ```
 
 ## Local development

@@ -27,7 +27,8 @@ from off_key_core.db.models import (
 from off_key_core.db.pipeline_claims import (
     TERMINAL_ACTIVATION_PHASES,
     claim_owners,
-    first_overlap,
+    claimed_reading_ids,
+    first_reading_overlap,
     monitor_claim_condition,
     pending_activations,
 )
@@ -228,7 +229,7 @@ class PipelineActivations:
         performance, topics, bindings, snapshot = await self._bindings(
             request, definition, performance or PerformanceConfig()
         )
-        claims = await self._claims(request, predecessor, topics)
+        claims = await self._claims(request, predecessor, bindings, topics)
         now = datetime.now(UTC)
         identifier, service_id, run_id = str(uuid4()), str(uuid4()), str(uuid4())
         execution = PipelineExecutionConfig(
@@ -238,18 +239,24 @@ class PipelineActivations:
             run_id=run_id,
             fingerprint=execution_fingerprint(definition, bindings),
         )
+        system_revision = await self.session.scalar(
+            select(SystemConfiguration.revision).where(SystemConfiguration.id == 1)
+        )
         config = RadarStartConfig(
-            container_name=f"pipeline-{service_id}",
+            service_name=f"pipeline-{service_id}",
             display_name=request.display_name,
-            mqtt_topics=topics,
+            topics=topics,
             monitoring=derive_monitoring_config(definition),
             performance_config=performance,
             pipeline=execution,
             shadow=request.shadow,
             silence_after_seconds=self._silence_limits(bindings, snapshot),
+            catalogue_revision=system_revision,
+            collection_revision=snapshot.revision,
         )
+        reading_ids = [binding.reading_id for binding in bindings]
         collection_fingerprint = await monitoring_collection_fingerprint(
-            self.session, topics
+            self.session, topics, reading_ids=reading_ids
         )
         predecessor_run = (
             await service_run(self.session, predecessor.id) if predecessor else None
@@ -284,7 +291,7 @@ class PipelineActivations:
             else None,
             retirement_started=False,
             phase="requested",
-            claim_topics=claims,
+            claim_reading_ids=claims,
             collection_fingerprint=collection_fingerprint,
             launch_config=launch,
             cancel_requested=False,
@@ -515,7 +522,7 @@ class PipelineActivations:
             readings=metadata,
         )
 
-    async def _claims(self, request, predecessor, topics):
+    async def _claims(self, request, predecessor, bindings, topics):
         pending = await pending_activations(self.session)
         if any(
             item.predecessor_service_id == request.replace_service_id
@@ -523,13 +530,18 @@ class PipelineActivations:
             for item in pending
         ):
             raise ConflictError("Another activation already replaces this service")
-        claims = sorted(
-            set(topics) | set(predecessor.mqtt_topic if predecessor else [])
+        requested_ids = sorted(
+            {binding.reading_id for binding in bindings}
+            | set(claimed_reading_ids(predecessor))
         )
-        starting = next(
-            (item for item in pending if first_overlap(claims, item.claim_topics)),
-            None,
-        )
+
+        def _overlaps(item) -> bool:
+            return (
+                first_reading_overlap(requested_ids, claimed_reading_ids(item))
+                is not None
+            )
+
+        starting = next((item for item in pending if _overlaps(item)), None)
         if starting is not None:
             raise ConflictError(
                 f"{_named(starting.launch_config, starting.service_id)} is starting "
@@ -548,8 +560,7 @@ class PipelineActivations:
             (
                 item
                 for item in active
-                if item.id != request.replace_service_id
-                and first_overlap(claims, item.mqtt_topic or [])
+                if item.id != request.replace_service_id and _overlaps(item)
             ),
             None,
         )
@@ -570,7 +581,7 @@ class PipelineActivations:
                 f"RADAR capacity reached: {len(owners)} of {limit} monitors run or "
                 "start. Stop another monitor before activation"
             )
-        return claims
+        return requested_ids
 
     async def cancel(self, identifier):
         await lock_collection_configuration(self.session)
@@ -728,8 +739,9 @@ class PipelineActivations:
     async def _validated(self, row, token):
         row = await self._owned_row(row.id, token, "validated")
         config = RadarStartConfig.model_validate(row.launch_config)
+        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
         fingerprint = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics
+            self.session, config.topics, reading_ids=reading_ids or None
         )
         if fingerprint != row.collection_fingerprint:
             raise PreflightRejected("Inputs changed after runtime preflight")
@@ -760,8 +772,9 @@ class PipelineActivations:
         config = RadarStartConfig.model_validate(row.launch_config)
         report = await validator.run(row.id, config.pipeline, row.image_digest)
         row = await self._owned_row(row.id, token, "preflighting")
+        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
         expected = await monitoring_collection_fingerprint(
-            self.session, config.mqtt_topics
+            self.session, config.topics, reading_ids=reading_ids or None
         )
         if (
             expected != row.collection_fingerprint

@@ -48,7 +48,7 @@ class MemoryWorkloads(RadarWorkloadManager):
         for workload_id in workload_ids:
             workload = self.rows.get(workload_id) if workload_id else None
             if not workload_id:
-                found.append(("no_container_id", {}))
+                found.append(("no_workload_id", {}))
             elif workload is None:
                 found.append(("not_found", {}))
             else:
@@ -102,8 +102,8 @@ def _db_row(**overrides):
             "lifecycle_version": 1,
             "config_fingerprint": None,
             "id": "svc-1",
-            "container_id": "ctr-1",
-            "container_name": "radar-static",
+            "workload_id": "ctr-1",
+            "service_name": "radar-static",
             "active": True,
             **overrides,
         }
@@ -168,7 +168,7 @@ async def test_teardown_managed_radar_workloads_removes_workloads_and_clears_db(
     assert summary["db_rows_deleted"] == 1
     assert sorted(workloads.removed) == ["svc-1", "svc-2"]
     statements = [call.args[0] for call in session.execute.await_args_list]
-    assert "WHERE services.container_id IN" in str(statements[0])
+    assert "WHERE services.workload_id IN" in str(statements[0])
     assert "UPDATE monitoring_pipeline_runs" in str(statements[1])
     assert "DELETE FROM services" in str(statements[2])
     session.commit.assert_awaited_once()
@@ -207,8 +207,8 @@ async def test_teardown_managed_radar_workloads_cleans_up_successes_on_partial_f
         ).teardown_managed_radar_workloads()
 
     delete_stmt = session.execute.await_args_list[0].args[0]
-    assert "WHERE services.container_id IN" in str(delete_stmt)
-    assert delete_stmt.compile().params == {"container_id_1": ["svc-ok"]}
+    assert "WHERE services.workload_id IN" in str(delete_stmt)
+    assert delete_stmt.compile().params == {"workload_id_1": ["svc-ok"]}
     session.commit.assert_awaited_once()
     session.rollback.assert_not_awaited()
 
@@ -306,7 +306,7 @@ async def test_get_radar_service_reads_saved_configuration_over_labels(
     monkeypatch, labels, model_type
 ):
     db_row = _db_row(
-        mqtt_topic=["telemetry/a"],
+        topics=["telemetry/a"],
         operational_status={"stage": "starting"},
         operational_stage="starting",
         operational_updated_at=None,
@@ -321,8 +321,8 @@ async def test_get_radar_service_reads_saved_configuration_over_labels(
 
     assert detail is not None
     assert detail["id"] == "svc-1"
-    assert detail["container_id"] == "ctr-1"
-    assert detail["container_name"] == "radar-static"
+    assert detail["workload_id"] == "ctr-1"
+    assert detail["service_name"] == "radar-static"
     assert detail["workload_status"] == "running"
     assert detail["monitoring_strategy"] == "static_baseline"
     assert detail["model_type"] == model_type
@@ -375,8 +375,8 @@ async def test_create_radar_service_never_launches_before_intent_commit(
     with pytest.raises(RuntimeError, match="commit failed"):
         await service.create_radar_service(
             form_launch(
-                container_name="radar-duplicate",
-                mqtt_topics=[selected_collection.accepted_topic],
+                service_name="radar-duplicate",
+                topics=[selected_collection.accepted_topic],
                 monitoring={"strategy": "static_baseline", "model_type": "pyod_knn"},
             ),
             deployment_revision="release",
@@ -393,9 +393,9 @@ async def test_existing_active_service_with_missing_workload_is_recreated(
 ):
     db_row = _db_row(
         id="old-svc",
-        container_id="missing-workload",
-        container_name="radar-stale",
-        mqtt_topic=["telemetry/charger-1/sine"],
+        workload_id="missing-workload",
+        service_name="radar-stale",
+        topics=["telemetry/charger-1/sine"],
         operational_status={},
         operational_stage="starting",
         operational_updated_at=None,
@@ -420,7 +420,7 @@ async def test_existing_active_service_with_missing_workload_is_recreated(
 
     async def attach_pending(_controller, _service_id):
         pending = session.add.call_args.args[0]
-        pending.container_id = "new-workload"
+        pending.workload_id = "new-workload"
         return pending
 
     monkeypatch.setattr(
@@ -429,15 +429,15 @@ async def test_existing_active_service_with_missing_workload_is_recreated(
 
     created = await service.create_radar_service(
         form_launch(
-            container_name="radar-stale",
-            mqtt_topics=["telemetry/charger-1/sine"],
+            service_name="radar-stale",
+            topics=["telemetry/charger-1/sine"],
             monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
         ),
         deployment_revision="release",
     )
 
-    assert created.container_name == "radar-stale"
-    assert created.container_id == "new-workload"
+    assert created.service_name == "radar-stale"
+    assert created.workload_id == "new-workload"
     assert session.commit.await_count == 4
     session.add.assert_called_once()
 
@@ -449,9 +449,9 @@ async def test_existing_active_service_rejects_config_fingerprint_mismatch(
 ):
     db_row = _db_row(
         id="svc-existing",
-        container_id="workload-1",
-        container_name="radar-existing",
-        mqtt_topic=["telemetry/charger-1/sine"],
+        workload_id="workload-1",
+        service_name="radar-existing",
+        topics=["telemetry/charger-1/sine"],
     )
     session = _session(scalars_result(first=db_row), row=db_row)
     monkeypatch.setattr(
@@ -467,8 +467,8 @@ async def test_existing_active_service_rejects_config_fingerprint_mismatch(
     with pytest.raises(ValueError, match="different RADAR configuration"):
         await service.create_radar_service(
             form_launch(
-                container_name="radar-existing",
-                mqtt_topics=["telemetry/charger-1/sine"],
+                service_name="radar-existing",
+                topics=["telemetry/charger-1/sine"],
                 monitoring={"strategy": "static_baseline", "model_type": "pyod_knn"},
             ),
             deployment_revision="release",

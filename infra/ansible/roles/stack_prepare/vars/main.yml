@@ -12,12 +12,21 @@ stack_common_environment: &common
   LOG_HEARTBEAT_INTERVAL_SECONDS: "{{ log_heartbeat_interval_seconds }}"
   LOG_REPEAT_SUPPRESSION_SECONDS: "{{ log_repeat_suppression_seconds }}"
 
+# Where the database is; each service adds its own login below.
 stack_database_environment: &database
-  POSTGRES_USER: "{{ postgres_user }}"
-  POSTGRES_PASSWORD: "{{ postgres_password }}"
   POSTGRES_DB: "{{ postgres_db }}"
   POSTGRES_HOST: "{{ postgres_host }}"
   POSTGRES_PORT: "{{ postgres_port }}"
+
+# Services log in as their own least-privilege roles; the superuser is for the
+# database container and the database-roles release job alone.
+stack_core_login: &core_login
+  POSTGRES_USER: aberration_core
+  POSTGRES_PASSWORD: "{{ core_postgres_password }}"
+
+stack_radar_login: &radar_login
+  POSTGRES_USER: aberration_radar
+  POSTGRES_PASSWORD: "{{ radar_postgres_password }}"
 
 stack_auth_environment: &auth
   JWT_SECRET: "{{ jwt_secret }}"
@@ -60,14 +69,7 @@ stack_domain_environment: &domain
   TACTIC_PIPELINE_PHASE_TIMEOUT_SECONDS: "{{ tactic_pipeline_phase_timeout_seconds | default(900) }}"
   # Handed to every RADAR worker and preflight job; the token is a secret.
   TACTIC_FORECAST_API_URL: "{{ forecast_api_url }}"
-  TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST: "{{ tactic_radar_default_mqtt_broker_host }}"
-  TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT: "{{ tactic_radar_default_mqtt_broker_port }}"
-  TACTIC_RADAR_DEFAULT_MQTT_USE_TLS: "{{ tactic_radar_default_mqtt_use_tls }}"
-  TACTIC_RADAR_DEFAULT_MQTT_CLIENT_ID_PREFIX: "{{ tactic_radar_default_mqtt_client_id_prefix }}"
-  TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH: "{{ tactic_radar_default_mqtt_use_auth }}"
-  TACTIC_RADAR_DEFAULT_MQTT_USERNAME: "{{ tactic_radar_default_mqtt_username | default('') }}"
   SYSTEM_COLLECTION_ENABLED: "{{ system_collection_enabled | default(true) | bool | lower }}"
-  TACTIC_RADAR_DEFAULT_MQTT_QOS: "{{ tactic_radar_default_mqtt_qos }}"
   TACTIC_RADAR_DEFAULT_MEMORY_LIMIT_MB: "{{ tactic_radar_default_memory_limit_mb }}"
   TACTIC_RADAR_DEFAULT_MAX_QUEUE_SIZE: "{{ tactic_radar_default_max_queue_size | default(256) }}"
   TACTIC_RADAR_DEFAULT_CHECKPOINT_INTERVAL: "{{ tactic_radar_default_checkpoint_interval }}"
@@ -87,7 +89,7 @@ service_environment:
     TS_EXTRA_ARGS: "{{ broker_route_tailscale_extra_args }}"
     TS_HOSTNAME: "{{ broker_route_tailscale_hostname | default(stack_name ~ '-broker-route') }}"
   core:
-    <<: [*common, *database, *auth, *email, *domain]
+    <<: [*common, *core_login, *database, *auth, *email, *domain]
     # Keep core below the database's slot limit even during a request burst.
     POSTGRES_ASYNC_POOL_SIZE: "12"
     POSTGRES_ASYNC_MAX_OVERFLOW: "0"
@@ -103,17 +105,21 @@ service_environment:
     TELEMETRY_RETENTION_DAYS: "{{ telemetry_retention_days }}"
     TELEMETRY_STORAGE_CAP_GB: "{{ telemetry_storage_cap_gb }}"
     TELEMETRY_COMPRESS_AFTER_HOURS: "{{ telemetry_compress_after_hours }}"
+    METRICS_PORT: "{{ metrics_port }}"
   demo-relay:
     DEMO_FEEDS_JSON: "{{ demo_feed_selection | default({}) | to_json }}"
   # The RADAR pool; its monitor children inherit this environment.
   mqtt-radar:
-    <<: [*common, *database]
+    <<: [*common, *radar_login, *database]
     ENVIRONMENT: "{{ app_environment }}"
     RADAR_POOL_RUNTIME: "{{ mqtt_radar_image }}"
-    RADAR_POOL_CAPACITY: "{{ radar_pool_capacity | default(8) }}"
+    RADAR_POOL_CAPACITY: "{{ radar_pool_capacity | default(6) }}"
+    RADAR_POOL_PREFLIGHT_CAPACITY: "{{ radar_pool_preflight_capacity | default(2) }}"
     FORECAST_API_URL: "{{ forecast_api_url }}"
+    # Only the pool process serves metrics; its children inherit but never bind.
+    METRICS_PORT: "{{ metrics_port }}"
   dojo-worker:
-    <<: [*common, *database]
+    <<: [*common, *radar_login, *database]
     ENVIRONMENT: "{{ app_environment }}"
     DOJO_MEMORY_LIMIT_MB: "{{ dojo_memory_limit_mb | default(1024) }}"
     FORECAST_API_URL: "{{ forecast_api_url }}"

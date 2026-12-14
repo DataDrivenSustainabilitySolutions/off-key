@@ -13,10 +13,18 @@ from ..config.logs import (
 from ..schemas.alarms import Alarm
 
 
+class EmailNotificationsDisabledError(RuntimeError):
+    """Raised when interactive mail delivery is attempted while email is disabled."""
+
+
 @lru_cache(maxsize=1)
 def get_mail_config() -> ConnectionConfig:
     """Create and cache FastMail connection config."""
     settings = get_email_settings()
+    if not settings.EMAIL_NOTIFICATIONS_ENABLED:
+        raise EmailNotificationsDisabledError(
+            "Email notifications are disabled (EMAIL_NOTIFICATIONS_ENABLED=false)."
+        )
     return ConnectionConfig(
         MAIL_USERNAME=settings.EMAIL_USERNAME,
         MAIL_PASSWORD=settings.EMAIL_PASSWORD.get_secret_value(),
@@ -72,50 +80,66 @@ async def send_password_reset_email(email: str, token: str):
         raise
 
 
-async def send_alarm_email(alarm: Alarm):
-    """Tell the configured alert recipients about an alarm, by catalogue name."""
+def _alarm_line(alarm: Alarm, base_url: str) -> str:
+    source = alarm.device_label or "An unknown device"
+    readings = ", ".join(alarm.reading_labels.values()) or "readings not recorded"
+    raised = "a monitor" if alarm.monitor_id else "a member, by hand"
+    return (
+        f"- {alarm.timestamp.isoformat()}: {source}, {readings}\n"
+        f"  {alarm.alarm_type} {alarm.value:g}, raised by {raised}\n"
+        f"  {base_url}/anomalies/{alarm.alarm_id}"
+    )
+
+
+def alarm_email(alarms: list[Alarm], total: int) -> tuple[str, str]:
+    """Subject and body naming new alarms by catalogue name, oldest first.
+
+    ``total`` counts every new alarm; ``alarms`` are the ones listed.
+    """
+    base_url = get_email_settings().FRONTEND_BASE_URL.rstrip("/")
+    sources = {alarm.device_label or "an unknown device" for alarm in alarms}
+    noun = "alarm" if total == 1 else "alarms"
+    subject = (
+        f"{total} new {noun} on {sources.pop()}"
+        if len(sources) == 1
+        else f"{total} new {noun} on {len(sources)} devices"
+    )
+    lines = [_alarm_line(alarm, base_url) for alarm in alarms]
+    if total > len(alarms):
+        lines.append(f"\nAnd {total - len(alarms)} more.")
+    body = (
+        f"Aberration recorded {total} new {noun}:\n\n"
+        + "\n".join(lines)
+        + f"\n\nReview every alarm in Reporting: {base_url}/anomalies\n"
+    )
+    return subject, body
+
+
+async def send_alarms_email(alarms: list[Alarm], total: int) -> None:
+    """Tell the configured alert recipients about new alarms in one email."""
     start_time = time.time()
     settings = get_email_settings()
-    source = alarm.device_label or "an unknown device"
-    readings = ", ".join(alarm.reading_labels.values()) or "not recorded"
-
-    try:
-        body = f"""
-    Alarm on {source}
-
-    Readings: {readings}
-    Time: {alarm.timestamp.isoformat()}
-    Type: {alarm.alarm_type}
-    Value: {alarm.value}
-    Alarm ID: {alarm.alarm_id}
-    """
-        recipients = settings.anomaly_alert_recipients_list
-        message = MessageSchema(
-            subject=f"Alarm on {source}",
-            recipients=recipients,
-            body=body,
-            subtype=MessageType.plain,
+    recipients = settings.anomaly_alert_recipients_list
+    if not settings.EMAIL_NOTIFICATIONS_ENABLED or not recipients:
+        logger.info(
+            "event=mail.alarms_skipped alarm_count=%s reason=notifications_disabled",
+            total,
         )
-        fm = FastMail(get_mail_config())
-        await fm.send_message(message)
-
-        logger.warning(
-            "event=mail.alarm_sent alarm_id=%s alarm_type=%s recipient_count=%s",
-            alarm.alarm_id,
-            alarm.alarm_type,
-            len(recipients),
-        )
-        log_performance("send_alarm_email", start_time)
-
-    except Exception as e:
-        logger.error(
-            "event=mail.alarm_send_failed alarm_id=%s alarm_type=%s error=%s",
-            alarm.alarm_id,
-            alarm.alarm_type,
-            str(e),
-            exc_info=True,
-        )
-        raise
+        return
+    subject, body = alarm_email(alarms, total)
+    message = MessageSchema(
+        subject=subject,
+        recipients=recipients,
+        body=body,
+        subtype=MessageType.plain,
+    )
+    await FastMail(get_mail_config()).send_message(message)
+    logger.warning(
+        "event=mail.alarms_sent alarm_count=%s recipient_count=%s",
+        total,
+        len(recipients),
+    )
+    log_performance("send_alarms_email", start_time)
 
 
 async def send_invitation_email(email: str, token: str):

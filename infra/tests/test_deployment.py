@@ -108,6 +108,7 @@ class DeploymentTests(unittest.TestCase):
                 "prod",
                 {
                     "postgres_password": "literal-$OFFKEY_REVIEW_SENTINEL-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-trailing\\",
+                    "core_database_password": "core-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-tail",
                     "jwt_secret": "synthetic-jwt-$OFFKEY_REVIEW_SENTINEL-'\"\\#=\n-tail",
                     "oauth2_client_secret": "literal-${OFFKEY_REVIEW_SENTINEL}-'\"\\#=\n-tail",
                     "broker_route_login": {
@@ -118,6 +119,14 @@ class DeploymentTests(unittest.TestCase):
             ),
             ("prod-moved", "prod", {"broker_route_nfs_addr": "100.100.10.99"}),
             ("prod-rotated", "prod", {"cloudflare_tunnel_token": TOKEN + "rotated"}),
+            (
+                "prod-credential-keys",
+                "prod",
+                {
+                    "credential_encryption_key": "a" * 64,
+                    "credential_encryption_key_previous": "b" * 64,
+                },
+            ),
             ("prod-ephemeral", "prod", all_off),
             (
                 "prod-ingress-disabled",
@@ -143,11 +152,22 @@ class DeploymentTests(unittest.TestCase):
     def test_credentials_remain_literal_through_compose_and_swarm(self):
         result = self.results["literal-credentials"]
         services, inputs = result["swarm_config"]["services"], result["inputs"]
-        for service in ("postgres", "core"):
-            self.assertEqual(
-                services[service]["environment"]["POSTGRES_PASSWORD"],
-                inputs["postgres_password"],
-            )
+        self.assertEqual(
+            services["postgres"]["environment"]["POSTGRES_PASSWORD"],
+            inputs["postgres_password"],
+        )
+        for service, role in (
+            ("core", "aberration_core"),
+            ("mqtt-radar", "aberration_radar"),
+            ("dojo-worker", "aberration_radar"),
+        ):
+            environment = services[service]["environment"]
+            self.assertEqual(environment["POSTGRES_USER"], role)
+            self.assertNotIn(inputs["postgres_password"], environment.values())
+        self.assertEqual(
+            services["core"]["environment"]["POSTGRES_PASSWORD"],
+            inputs["core_database_password"],
+        )
         self.assertEqual(
             services["core"]["environment"]["JWT_SECRET"], inputs["jwt_secret"]
         )
@@ -160,6 +180,20 @@ class DeploymentTests(unittest.TestCase):
             result["deployment_secret_material"]["system_broker_routes"]
         )
         self.assertEqual(routes[0]["credential"], inputs["broker_route_login"])
+
+    def test_service_database_logins_are_derived_without_vault_entries(self):
+        result = self.results["prod"]
+        services, inputs = result["swarm_config"]["services"], result["inputs"]
+        passwords = {
+            services[service]["environment"]["POSTGRES_PASSWORD"]
+            for service in ("postgres", "core", "mqtt-radar")
+        }
+        self.assertEqual(len(passwords), 3)
+        self.assertEqual(
+            services["mqtt-radar"]["environment"]["POSTGRES_PASSWORD"],
+            services["dojo-worker"]["environment"]["POSTGRES_PASSWORD"],
+        )
+        self.assertNotIn("core_database_password", inputs)
 
     def test_route_node_settings_reach_compose_and_swarm(self):
         for name, result in self.results.items():
@@ -717,6 +751,37 @@ class DeploymentTests(unittest.TestCase):
                     }
                     self.assertEqual(actual, expected.get(service, {}))
 
+    def test_credential_encryption_keys_reach_core_only_as_secrets(self):
+        keys = {
+            "credential_encryption_key": "CREDENTIAL_ENCRYPTION_KEY",
+            "credential_encryption_key_previous": "CREDENTIAL_ENCRYPTION_KEY_PREVIOUS",
+        }
+        for name in ("prod", "prod-credential-keys"):
+            result = self.results[name]
+            for model in ("config", "swarm_config"):
+                for service, definition in result[model]["services"].items():
+                    with self.subTest(case=name, model=model, service=service):
+                        self.assertFalse(
+                            set(keys.values()) & set(definition.get("environment", {}))
+                        )
+        self.assertFalse(
+            set(keys) & set(self.results["prod"]["deployment_secret_material"])
+        )
+        result = self.results["prod-credential-keys"]
+        for key in keys:
+            self.assertEqual(
+                result["deployment_secret_material"][key], result["inputs"][key]
+            )
+        for model in ("config", "swarm_config"):
+            for service, definition in result[model]["services"].items():
+                with self.subTest(model=model, service=service):
+                    mounted = {
+                        secret["source"]: secret["target"]
+                        for secret in definition.get("secrets", [])
+                        if secret["source"] in keys
+                    }
+                    self.assertEqual(mounted, keys if service == "core" else {})
+
     def test_forecast_service_is_internal_pinned_and_reached_with_a_secret_token(
         self,
     ):
@@ -985,7 +1050,7 @@ class DeploymentTests(unittest.TestCase):
             {key for key in radar["environment"] if key.startswith("RADAR_MQTT")}
         )
         self.assertEqual(
-            radar["command"], ["/app/bin/python", "-m", "off_key_mqtt_radar.pool"]
+            radar["command"], ["/app/bin/python", "-m", "off_key_radar.pool"]
         )
         self.assertEqual(
             {secret["target"] for secret in radar["secrets"]},
@@ -1055,7 +1120,7 @@ class DeploymentTests(unittest.TestCase):
                 backend / "libs/domain/src",
                 ROOT / "scripts/check_application.py",
             ],
-            "dojo-worker": [backend / "services/mqtt/radar/src"],
+            "dojo-worker": [backend / "services/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],
         }
         shared = [backend / "libs/core/src"]

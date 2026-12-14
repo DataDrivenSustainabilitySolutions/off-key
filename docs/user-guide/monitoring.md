@@ -1049,13 +1049,13 @@ curl --fail http://localhost:8000/v1/alarms/count
 | Start fails with a validation error | Invalid model parameters or sensors already claimed | Retry with defaults and check active monitors |
 | Monitor runs but evidence is empty | No MQTT data flow or warm-up/calibration is incomplete | Verify the topic stream and allow the initial window to complete |
 | Monitor disappears after a restart | Ephemeral lifecycle is configured | Use `TACTIC_RADAR_WORKLOAD_LIFECYCLE=persistent` only when persistence is required |
-| Model endpoint fails | TACTIC is unreachable | Check TACTIC `/ready` and its logs |
+| Model endpoint fails | Core is not ready | Check core `/ready` and its logs |
 | A pipeline monitor failed or keeps restarting | A node failed, the worker ran out of memory, or the database refused its writes | Open **Run timeline**; in production, search Grafana for its `service_id` (see [Production](../operations/production.md#logs-and-grafana)) |
 | Evidence exists but no anomalies appear | Current observations have not crossed the detector threshold | Inspect evidence before changing model parameters |
 
 ## Telemetry persistence during outages
 
-The MQTT proxy uses one database worker and a bounded pending batch. Database
+The direct collector uses one database writer and a bounded pending batch. Database
 failures retain the active batch for retry and apply backpressure to ingestion.
 Shutdown attempts to drain the buffers within the configured deadline and logs
 unwritten records if it cannot. These buffers are in memory, not a durable spool;

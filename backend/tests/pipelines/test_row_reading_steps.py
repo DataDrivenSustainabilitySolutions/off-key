@@ -17,10 +17,10 @@ from off_key_core.models.pipeline_prepare import (
 from off_key_core.models.pipelines import (
     validate_pipeline,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import PrepareRejected, PrepareStage
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
-from off_key_mqtt_radar.pipelines.sequence import runnable
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import PrepareRejected, PrepareStage
+from off_key_radar.pipelines.resources import estimate_resources
+from off_key_radar.pipelines.sequence import runnable
 
 from tests.support.pipelines import (
     assert_resumes_identically,

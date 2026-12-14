@@ -107,9 +107,21 @@ class DojoPoint(Base):
     series_id: Mapped[str] = mapped_column(Text, nullable=False)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     value: Mapped[float] = mapped_column(Float, nullable=False)
+    # Committed telemetry log position and server receipt time when copied from
+    # recorded history; NULL for CSV/benchmark imports.
+    log_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     __table_args__ = (
         # One value per series and instant; also the ordered read path.
         PrimaryKeyConstraint("series_id", "timestamp", name="pk_dojo_point"),
+        Index(
+            "ix_dojo_points_series_log_seq",
+            "series_id",
+            "log_seq",
+            postgresql_where=text("log_seq IS NOT NULL"),
+        ),
     )
 
 

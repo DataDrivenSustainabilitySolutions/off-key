@@ -13,8 +13,13 @@ from off_key_core.db.pipeline_claims import (
     monitor_claim_condition,
     require_no_pipeline_activation,
 )
+from off_key_core.db.pipeline_locks import complete_stopped_runs, lock_execution_records
 from off_key_core.schemas.radar import RadarStartConfig
+from off_key_domain.services.orchestration.monitor_intent import complete_stop
 from off_key_domain.services.orchestration.radar import RadarOrchestrationService
+from off_key_domain.services.orchestration.radar_lifecycle import (
+    RadarLifecycleController,
+)
 from off_key_domain.services.orchestration.radar_status import (
     RUNTIME_STATUS_STALE_AFTER_SECONDS,
     heartbeat_age_seconds,
@@ -22,12 +27,15 @@ from off_key_domain.services.orchestration.radar_status import (
 from off_key_domain.services.pipelines.release import (
     normalize_saved_launch,
     prepare_release_monitors,
-    record_release_run,
+    relaunch_release_monitor,
 )
 from sqlalchemy import select, text
 
 # A saved launch can be restarted without reading the old workload.
-_LAUNCH_KEYS = ("container_name", "mqtt_topics", "monitoring")
+_LAUNCH_KEYS = ("service_name", "topics", "monitoring")
+RELEASE_ABORTED_DETAIL = (
+    "A release stopped before this monitor restarted. Start it again."
+)
 
 
 def _has_launch(configuration: dict) -> bool:
@@ -53,12 +61,11 @@ async def prepare_operation(session, workloads, revision: str):
         if restart and not _has_launch(service.launch_config or {}):
             raise ValueError("An active monitor has no saved launch configuration")
         snapshot = {
-            "previous_id": service.id,
-            "workload_id": service.container_id,
+            "service_id": service.id,
+            "workload_id": service.workload_id,
             "stopped": False,
+            "restarted": False,
             "config": None,
-            "replacement_id": None,
-            "previous_config": service.launch_config,
         }
         if restart:
             snapshot["config"] = normalize_saved_launch(
@@ -109,12 +116,12 @@ async def reserve(session, revision: str) -> dict:
     )
     operation.monitors = [
         {
-            "previous_id": service.id,
-            "workload_id": service.container_id,
+            "service_id": service.id,
+            "workload_id": service.workload_id,
             "config": service.launch_config,
             "active": service.stop_requested_at is None,
             "stopped": False,
-            "replacement_id": None,
+            "restarted": False,
         }
         for service in services
     ]
@@ -145,19 +152,26 @@ async def begin(session, orchestration, revision: str) -> dict:
 
 
 async def stop_release_monitor(session, orchestration, monitor, revision):
-    """Retire attached or pending intent, preserving the claim on uncertainty."""
-    workload_id = monitor["workload_id"]
-    if workload_id:
-        # The pool ends the child; the row stays until the stop below removes it.
-        await orchestration.workloads.request_stop(workload_id)
-        await orchestration.workloads.wait_stopped(workload_id)
-    service = await session.get(MonitoringService, monitor["previous_id"])
-    if service is not None and not await orchestration.stop_radar_service(
-        service.id, deployment_revision=revision
-    ):
-        raise ValueError(
-            "A retiring monitor could not stop; deployment remains blocked"
-        )
+    """Stop a monitor's worker and point the monitor at its release launch.
+
+    A monitor that restarts keeps its id, run and checkpoint; one whose stop was
+    pending is retired. On uncertainty the claim stays and the release blocks.
+    """
+    service_id = monitor["service_id"]
+    if monitor["config"] is None:
+        service = await session.get(MonitoringService, service_id)
+        if service is not None and not await orchestration.stop_radar_service(
+            service.id, deployment_revision=revision
+        ):
+            raise ValueError(
+                "A retiring monitor could not stop; deployment remains blocked"
+            )
+        return
+    # The worker saves its checkpoint as it stops.
+    await orchestration.workloads.remove_intent(service_id, monitor["workload_id"])
+    await relaunch_release_monitor(
+        session, service_id, RadarStartConfig.model_validate(monitor["config"])
+    )
 
 
 async def resume(session, orchestration, revision: str) -> dict:
@@ -169,17 +183,12 @@ async def resume(session, orchestration, revision: str) -> dict:
         raise ValueError("Monitor stops must complete before restarting")
     snapshots = list(operation.monitors)
     await session.commit()
+    lifecycle = RadarLifecycleController(session, orchestration.workloads)
     for index, monitor in enumerate(snapshots):
-        if monitor["config"] is None:
+        if monitor["config"] is None or monitor["restarted"]:
             continue
-        arguments = {"deployment_revision": revision}
-        if monitor.get("replacement_service_id"):
-            arguments["execution_service_id"] = monitor["replacement_service_id"]
-        service = await orchestration.create_radar_service(
-            RadarStartConfig.model_validate(monitor["config"]), **arguments
-        )
-        await record_release_run(session, service)
-        snapshots[index] = monitor | {"replacement_id": service.id}
+        await lifecycle.complete_creation(monitor["service_id"])
+        snapshots[index] = monitor | {"restarted": True}
         operation.monitors = list(snapshots)
         operation.updated_at = datetime.now(UTC)
         await session.commit()
@@ -187,7 +196,7 @@ async def resume(session, orchestration, revision: str) -> dict:
     await session.commit()
     return {
         "phase": operation.phase,
-        "restarted": sum(m["replacement_id"] is not None for m in snapshots),
+        "restarted": sum(monitor["restarted"] for monitor in snapshots),
     }
 
 
@@ -200,7 +209,7 @@ async def verify_restarted(session, revision: str, *, lock: bool = False) -> dic
     for monitor in operation.monitors:
         if monitor["config"] is None:
             continue
-        await verify_monitor(session, monitor["replacement_id"], lock=lock)
+        await verify_monitor(session, monitor["service_id"], lock=lock)
     return {"verified": len(operation.monitors)}
 
 
@@ -258,17 +267,13 @@ async def finish_static(session, revision: str) -> dict:
     ):
         raise ValueError("No matching unchanged static release reservation")
     for monitor in operation.monitors:
-        if (
-            "active" not in monitor
-            or monitor["stopped"]
-            or monitor["replacement_id"] is not None
-        ):
+        if "active" not in monitor or monitor["stopped"] or monitor["restarted"]:
             raise ValueError("A static release cannot complete a monitor cutover")
         if not monitor["active"]:
             continue
         service = await session.get(
             MonitoringService,
-            monitor["previous_id"],
+            monitor["service_id"],
             with_for_update=True,
             populate_existing=True,
         )
@@ -278,8 +283,8 @@ async def finish_static(session, revision: str) -> dict:
             )
         if service.stop_requested_at is not None:
             continue
-        await verify_monitor(session, monitor["previous_id"], lock=True)
-        if service.container_id != monitor["workload_id"]:
+        await verify_monitor(session, monitor["service_id"], lock=True)
+        if service.workload_id != monitor["workload_id"]:
             raise ValueError("A static release replaced an existing monitor worker")
     operation.phase = "complete"
     operation.updated_at = datetime.now(UTC)
@@ -291,16 +296,6 @@ async def finish(session, revision: str) -> dict:
     await lock_collection_configuration(session)
     await verify_restarted(session, revision, lock=True)
     operation = await session.get(DeploymentMaintenance, 1)
-    for monitor in operation.monitors:
-        if monitor.get("replacement_id"):
-            run = await session.scalar(
-                select(PipelineRun)
-                .where(PipelineRun.service_id == monitor["replacement_id"])
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if run is not None and run.ended_at is None:
-                run.status = "running"
     operation.phase = "complete"
     operation.updated_at = datetime.now(UTC)
     await session.commit()
@@ -311,8 +306,8 @@ async def abort(session, revision: str) -> dict:
     """Reopen catalog and monitor changes without verifying the restarted monitors.
 
     For a release that cannot finish: monitors it restarted keep running as they
-    are and their runs count as running; monitors it stopped and did not restart
-    stay stopped. Their saved configurations are reported so they can be started
+    are. Monitors it stopped and did not restart are stopped, since their launch
+    names an image that may never run; they are reported so they can be started
     again from the workbench.
     """
     await lock_collection_configuration(session)
@@ -323,19 +318,23 @@ async def abort(session, revision: str) -> dict:
         return {"phase": "complete", "aborted": False}
     restarted, not_restarted = [], []
     for monitor in operation.monitors:
-        replacement = monitor.get("replacement_id")
-        if replacement:
-            restarted.append(replacement)
-            run = await session.scalar(
-                select(PipelineRun)
-                .where(PipelineRun.service_id == replacement)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if run is not None and run.ended_at is None and run.status != "failed":
-                run.status = "running"
-        elif monitor.get("stopped") or operation.phase in {"stopped", "restarted"}:
-            not_restarted.append(monitor["previous_id"])
+        if not (monitor.get("stopped") or operation.phase in {"stopped", "restarted"}):
+            continue
+        if monitor.get("config") is None:
+            continue
+        service_id = monitor["service_id"]
+        await lock_execution_records(session, [service_id])
+        service = await session.get(
+            MonitoringService, service_id, with_for_update=True, populate_existing=True
+        )
+        if service is None:
+            continue
+        if monitor.get("restarted") or service.workload_id:
+            restarted.append(service_id)
+            continue
+        complete_stop(service, RELEASE_ABORTED_DETAIL)
+        await complete_stopped_runs(session, [service_id])
+        not_restarted.append(service_id)
     aborted_phase = operation.phase
     operation.phase = "complete"
     operation.updated_at = datetime.now(UTC)

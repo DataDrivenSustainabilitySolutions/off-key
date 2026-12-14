@@ -8,11 +8,10 @@ import pytest
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.worker_ownership import WorkerOwnershipLost
 from off_key_domain.services.collection.models import (
-    CollectionStateUpdate,
     CollectionWriteItem,
     SourceStampToken,
-    TelemetryRecord,
 )
+from off_key_domain.services.collection.samples import Sample
 from off_key_domain.services.collection.writer import TelemetryWriter
 from sqlalchemy.exc import DBAPIError, OperationalError
 
@@ -26,19 +25,12 @@ def _item(
     token: SourceStampToken | None = None,
 ) -> CollectionWriteItem:
     return CollectionWriteItem(
-        telemetry=TelemetryRecord(
+        sample=Sample(
             reading_id=reading_id,
-            timestamp=ts,
-            value=value,
-            created=ts,
-        )
-        if numeric
-        else None,
-        state=CollectionStateUpdate(
-            reading_id=reading_id,
-            value=value if numeric else True,
+            value=value if numeric and value is not None else True,
+            event_time=ts,
             received_at=ts,
-            is_snapshot=not numeric,
+            snapshot=not numeric,
         ),
         stamp_token=token,
     )
@@ -68,7 +60,16 @@ class _FakeSession:
         self._staged_sql.append(sql)
         if params:
             self._staged_params.append(dict(params))
-        return type("Result", (), {"rowcount": 1})()
+        rows: list[tuple] = []
+        if "INSERT INTO telemetry" in sql:
+            multi = getattr(stmt, "_multi_values", None) or ()
+            for batch in multi:
+                for row in batch:
+                    by_name = {getattr(k, "key", k): v for k, v in row.items()}
+                    rows.append((by_name["reading_id"], by_name["timestamp"]))
+        return type(
+            "Result", (), {"rowcount": len(rows) or 1, "all": lambda _s: rows}
+        )()
 
     async def commit(self):
         if self._state["remaining_failures"] > 0:

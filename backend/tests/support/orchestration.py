@@ -17,7 +17,7 @@ class FakeWorkloads:
         found = []
         for workload_id in workload_ids:
             if not workload_id:
-                found.append(("no_container_id", {}))
+                found.append(("no_workload_id", {}))
             else:
                 state = self.statuses.pop(0) if self.statuses else "not_found"
                 found.append((state, self.labels))

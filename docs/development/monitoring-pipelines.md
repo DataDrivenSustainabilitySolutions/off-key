@@ -567,7 +567,7 @@ field is cut off at four times the boundary's height above the lowest value, so
 one outlying score does not flatten the rest.
 
 The values of a step come from the diagnostics that a live service previews.
-`Replay` (`off_key_mqtt_radar/dojo/replay.py`) asks the detector's
+`Replay` (`off_key_radar/dojo/replay.py`) asks the detector's
 `PipelineDiagnostics` to sample the next observation with `sample_next()`,
 because a replay reads a week in seconds and the diagnostics otherwise sample
 by the wall clock. It keeps the sampled observation of the first result and of
@@ -690,7 +690,7 @@ have strategy-specific identities. Changing preprocessing coordinates online doe
 not re-express geometry already retained by an adaptive detector.
 
 Every learned feature step has one RADAR entry in `STEPS`
-(`off_key_mqtt_radar/pipelines/steps.py`): how a graph fitted once builds it,
+(`off_key_radar/pipelines/steps.py`): how a graph fitted once builds it,
 how the streaming graph builds it, and, for a step whose state grows with its
 settings, the estimate of that state the memory budget counts. A new step is
 added there and to core's catalog; `test_pipeline_runtime_registry.py` fails
@@ -1274,7 +1274,7 @@ either kind, under the fixed split with the calibrated score threshold or under
 a calibration step that keeps adapting. The conformal alarm policy does not run
 on it.
 
-In RADAR, `off_key_mqtt_radar/forecasting.py` gives the service ABERRANT's
+In RADAR, `off_key_radar/forecasting.py` gives the service ABERRANT's
 forecaster interface. `ServiceForecaster` keeps the recent values and asks the
 service for quantile forecasts; `forecast_from_quantiles()` turns them into
 ABERRANT's `Forecast`, with the median as the expected value and the
@@ -1409,7 +1409,7 @@ the extreme-value methods SPOT and DSPOT, whose boundary can sit above every
 score seen.
 `calibration_catalog.json` describes them (name, reference, family, coverage,
 parameters). RADAR generates it from the installed aberrant
-(`python -m off_key_mqtt_radar.catalog --write`, checked with `--check`), so the
+(`python -m off_key_radar.catalog --write`, checked with `--check`), so the
 control plane imports no numerics; `pipeline_calibration.py` builds one parameter
 model per method from it. A step takes `alpha`, the target alarm rate, the
 method's own parameters and `fusion`. The method's window is the design's
@@ -1489,7 +1489,7 @@ change, and every one after them until a score falls back below. Without that
 catch-up the model stays behind and the next stretch opens at once. On
 readings whose normal level drifts the policy can still run away, which the
 withheld share shows. `LearningGate`
-(`off_key_mqtt_radar/learning_gate.py`) decides, and the adaptive and
+(`off_key_radar/learning_gate.py`) decides, and the adaptive and
 boundary services ask it in their operational step, so a monitor and a Dojo
 replay run the same policy. The gate keeps its count in the checkpoint. Only
 the detector graphs are gated: the Prepare stage, a calibration step that

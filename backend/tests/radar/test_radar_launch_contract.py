@@ -12,11 +12,11 @@ from unittest.mock import patch
 import pytest
 from off_key_core.schemas.radar import RadarStartConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
-from off_key_domain.config.config import RadarDefaultsConfig, TacticSettings
+from off_key_domain.config.config import TacticSettings
 from off_key_domain.services.orchestration.radar_launch import (
     build_monitor_launch,
 )
-from off_key_mqtt_radar.config.config import (
+from off_key_radar.config.config import (
     PIPELINE_HEARTBEAT_INTERVAL_CAP,
     RadarConfig,
     radar_config,
@@ -27,17 +27,17 @@ from tests.support.pipelines import minimal_static_execution
 
 MODULE = "off_key_domain.services.orchestration.radar_launch"
 GOLDEN_FINGERPRINTS = {
-    "static": "a825280cf3c96b2ed3240c47daa091e5666f5f187c618bc303c83205a8da20a3",
+    "static": "9b15071ecb9d5d84270c385e014640962ca1484d2c4d625634b3b934038becb8",
     # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "1e3dbd76dd7719387db7de51c2b9b5c163dd6646c93c465ffe5c01d5fa420669",
-    "pipeline": "5c2a11744038189edc5f636e1bbeffe26931a9b6be4f7eec386bdfd24eb35739",
+    "adaptive": "71601c7ad219bd966059a0b1aa73044e6fd033328ab8f0ab448b17e3bc6ab78f",
+    "pipeline": "62f321bae3422bf0dc619197f7bab81a2fed8a5cd6f9fa13e5a3a47d49c8ebfd",
 }
 
 
 def _static_config():
     return form_launch(
-        container_name="radar-static",
-        mqtt_topics=["telemetry/c1/L1", "telemetry/c1/L2"],
+        service_name="radar-static",
+        topics=["telemetry/c1/L1", "telemetry/c1/L2"],
         performance_config={
             "sensor_key_strategy": "leaf",
             "minimum_hold_seconds": 20.0,
@@ -55,8 +55,8 @@ def _static_config():
 
 def _adaptive_config():
     return form_launch(
-        container_name="radar-adaptive",
-        mqtt_topics=["telemetry/charger-1/L1"],
+        service_name="radar-adaptive",
+        topics=["telemetry/charger-1/L1"],
         monitoring={
             "strategy": "adaptive_stream",
             "model_type": "aberrant_online_isolation_forest",
@@ -69,8 +69,8 @@ def _adaptive_config():
 
 def _pipeline_config():
     return RadarStartConfig(
-        container_name="radar-pipeline",
-        mqtt_topics=["telemetry/entity/a"],
+        service_name="radar-pipeline",
+        topics=["telemetry/entity/a"],
         pipeline=minimal_static_execution(),
     )
 
@@ -83,9 +83,7 @@ CONFIGS = {
 
 
 def _launch(config, *, service_id="svc-golden", lifecycle_version=1):
-    settings = SimpleNamespace(
-        config=SimpleNamespace(radar_defaults=RadarDefaultsConfig())
-    )
+    settings = SimpleNamespace(config=SimpleNamespace(radar_defaults=RadarLimits()))
     with patch(f"{MODULE}.get_tactic_settings", return_value=settings):
         return build_monitor_launch(
             service_id=service_id,
@@ -109,7 +107,7 @@ def test_radar_runs_exactly_what_tactic_launched(name):
     assert runtime.shadow is True
     assert runtime.timing() == config.performance_config.timing()
     assert runtime.sensor_key_strategy == config.performance_config.sensor_key_strategy
-    limits = RadarDefaultsConfig().limits().model_dump()
+    limits = RadarLimits().model_dump()
     # Pipeline workers report at least this often, whatever the default.
     limits["health_check_interval"] = min(
         limits["health_check_interval"], PIPELINE_HEARTBEAT_INTERVAL_CAP
@@ -131,8 +129,13 @@ def test_limits_are_declared_once():
 def test_a_launch_names_only_what_the_child_reads():
     """Anything the child does not read would be a setting nobody applies."""
     read = set(RadarConfig.model_fields) | {"kind", "performance", "limits"}
-    # TACTIC's own: which pool runs it, and what the bound readings were.
-    read |= {"runtime_image", "collection_fingerprint"}
+    # TACTIC's own: which pool runs it, and what the bound readings and revisions were.
+    read |= {
+        "runtime_image",
+        "collection_fingerprint",
+        "catalogue_revision",
+        "collection_revision",
+    }
 
     assert not set(MonitorLaunch.model_fields) - read
     assert not set(RadarLimits.model_fields) - set(RadarConfig.model_fields)
@@ -165,6 +168,23 @@ def test_the_fingerprint_covers_behaviour_not_identity(name):
     assert len(fingerprints) == 3
 
 
+def _reverse_keys(value):
+    if isinstance(value, dict):
+        return {key: _reverse_keys(value[key]) for key in sorted(value, reverse=True)}
+    if isinstance(value, list):
+        return [_reverse_keys(item) for item in value]
+    return value
+
+
+@pytest.mark.parametrize("name", CONFIGS)
+def test_the_fingerprint_ignores_how_storage_orders_keys(name):
+    """PostgreSQL JSONB reorders object keys; a stored launch keeps its fingerprint."""
+    launch = _launch(CONFIGS[name]())
+    stored = MonitorLaunch.model_validate(_reverse_keys(launch.model_dump(mode="json")))
+
+    assert stored.fingerprint() == launch.fingerprint()
+
+
 def test_a_silence_limit_names_a_bound_input():
     config = _pipeline_config()
     with pytest.raises(ValueError, match="Silence limits must name bound input"):
@@ -179,3 +199,27 @@ def test_a_reading_without_a_silence_limit_leaves_it_out():
     stream = SystemStream(id="r", label="R", connection_id="c", topic="t")
     assert "max_silence_seconds" not in stream.model_dump(mode="json")
     assert "max_silence_seconds" not in stream.model_dump(mode="json", by_alias=True)
+
+
+def test_radar_looks_back_as_far_as_core_accepts(monkeypatch):
+    """RADAR's log lookback comes from core's intake bound, not its own environment."""
+    from off_key_domain.config.system_live import get_system_live_settings
+
+    monkeypatch.setenv("INGEST_MAX_PAST_SECONDS", "7200")
+    get_system_live_settings.cache_clear()
+    try:
+        launch = _launch(CONFIGS["pipeline"]())
+    finally:
+        get_system_live_settings.cache_clear()
+
+    runtime = radar_config(MonitorLaunch.model_validate_json(launch.model_dump_json()))
+
+    assert runtime.log_max_lateness_seconds == 7200.0
+
+
+def test_a_launch_without_the_lookback_is_refused():
+    launch = _launch(CONFIGS["pipeline"]()).model_dump(mode="json")
+    del launch["log_max_lateness_seconds"]
+
+    with pytest.raises(ValueError, match="log_max_lateness_seconds"):
+        MonitorLaunch.model_validate(launch)

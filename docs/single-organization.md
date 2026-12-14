@@ -91,7 +91,7 @@ For Resend, configure `SMTP_SERVER=smtp.resend.com`, `SMTP_PORT=587`,
 `EMAIL_USERNAME=resend`, and `EMAIL_PASSWORD` as the real Resend API key.
 Use `MAIL_STARTTLS=True`, `MAIL_SSL_TLS=False`, `USE_CREDENTIALS=True`, and
 `VALIDATE_CERTS=True`. Set `EMAIL_FROM` to an address on your verified domain.
-Both API and TACTIC need the mail settings; the frontend never needs the key.
+Core needs the mail settings; the frontend never needs the key.
 See [Production releases](operations/production.md#credentials-ingress-and-certificates)
 for the vault and deployment steps. Local Mailpit settings remain unchanged.
 
@@ -104,9 +104,9 @@ New passwords require at least 12 characters and at most 72 UTF-8 bytes.
 
 ## Operating boundary
 
-The API checks current membership on every protected request. The TACTIC worker
-serves only health and readiness; its port is bound to localhost in development
-and is not published by the Swarm stack. Keep databases, SMTP, and brokers on
+The API checks current membership on every protected request. A core replica
+started with only worker roles (`control`, `ingest`) serves only health and
+readiness. Keep databases, SMTP, and brokers on
 private networks. Remote users enter through the HTTPS dashboard/API ingress.
 
 The infrastructure renders a host-only `.env` and scoped `.env.<service>` files

@@ -15,11 +15,11 @@ from off_key_core.schemas.pipelines import (
     PipelineDefinition,
     PipelineExecutionConfig,
 )
-from off_key_mqtt_radar.pipelines.adapters import adaptive_graph
-from off_key_mqtt_radar.pipelines.batch import BatchFeatureGraph
-from off_key_mqtt_radar.pipelines.components import ScopedStep
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.resources import estimate_resources
+from off_key_radar.pipelines.adapters import adaptive_graph
+from off_key_radar.pipelines.batch import BatchFeatureGraph
+from off_key_radar.pipelines.components import ScopedStep
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.resources import estimate_resources
 
 from tests.support.pipelines import branched, template
 

@@ -1,12 +1,10 @@
-"""Alarms are read, recorded and removed by catalogue id, and a recorded alarm
-emails its catalogue names."""
+"""Alarms are read, recorded and removed by catalogue id."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from off_key_api_gateway import providers
-from off_key_api_gateway.api.v1 import alarms
 
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.http import asgi_client
@@ -125,10 +123,8 @@ async def test_an_inconsistent_alarm_scope_is_refused(stores, params, detail):
 
 
 @pytest.mark.asyncio
-async def test_a_recorded_alarm_is_stored_and_emailed(stores, monkeypatch):
+async def test_a_recorded_alarm_is_stored_by_catalogue_reading(stores):
     stores.alarms.create_alarm.return_value = CREATED
-    mail = AsyncMock(side_effect=RuntimeError("smtp down"))
-    monkeypatch.setattr(alarms, "send_alarm_email", mail)
     body = {
         "reading_ids": ["pump:flow"],
         "timestamp": "2026-11-06T12:00:00Z",
@@ -138,7 +134,6 @@ async def test_a_recorded_alarm_is_stored_and_emailed(stores, monkeypatch):
     async with client(stores) as http:
         response = await http.post("/v1/alarms", json=body)
 
-    # A failed email does not undo the alarm.
     assert response.status_code == 201
     assert response.json() == CREATED
     recorded, catalogue = stores.alarms.create_alarm.await_args.args
@@ -148,7 +143,6 @@ async def test_a_recorded_alarm_is_stored_and_emailed(stores, monkeypatch):
         "spike",
         3.0,
     )
-    assert mail.await_args.args[0].device_label == "Pump 3"
 
 
 @pytest.mark.asyncio

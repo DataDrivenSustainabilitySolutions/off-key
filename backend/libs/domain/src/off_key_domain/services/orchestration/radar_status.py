@@ -13,7 +13,7 @@ FAILED_WORKLOAD_STATES = {"dead", "exited", "failed", "rejected"}
 STOPPED_WORKLOAD_STATES = {
     "complete",
     "completed",
-    "no_container_id",
+    "no_workload_id",
     "not_found",
     "removed",
     "shutdown",

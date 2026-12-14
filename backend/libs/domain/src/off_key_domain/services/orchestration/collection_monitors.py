@@ -53,7 +53,7 @@ class CollectionMonitorService:
                         or monitor.desired_state not in {"stopped", "deleted"}
                     ):
                         continue
-                    workload_id = monitor.container_id
+                    workload_id = monitor.workload_id
                     version = monitor.lifecycle_version
                     fingerprint = monitor.config_fingerprint
                 await retire_workload(workloads, monitor_id, workload_id, fingerprint)
@@ -65,7 +65,7 @@ class CollectionMonitorService:
                     if (
                         monitor is not None
                         and monitor.lifecycle_version == version
-                        and monitor.container_id == workload_id
+                        and monitor.workload_id == workload_id
                         and monitor.stop_requested_at is not None
                         and monitor.desired_state == "stopped"
                     ):

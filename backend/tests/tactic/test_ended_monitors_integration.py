@@ -108,9 +108,7 @@ async def ended_db(disposable_database):
         # An update of "live" that failed before stopping it: no handoff.
         session.add(run("attempt", predecessor="live", status="failed"))
         session.add(
-            MonitoringService(
-                id="live", container_name="pipeline-live", mqtt_topic=["t"]
-            )
+            MonitoringService(id="live", service_name="pipeline-live", topics=["t"])
         )
         await session.flush()
         session.add(
@@ -126,7 +124,7 @@ async def ended_db(disposable_database):
                     service_id=service_id,
                     run_id=f"run-{service_id}",
                     launch_config={},
-                    claim_topics=[],
+                    claim_reading_ids=[],
                     collection_fingerprint="fingerprint",
                     phase="succeeded" if handed_off else "failed",
                     retirement_started=handed_off,

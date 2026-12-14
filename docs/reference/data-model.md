@@ -30,6 +30,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `anomalies` | `(alarm_id, timestamp)` | Alarms, each with its own id and the catalogue readings it is about |
 | `monitoring_evidence` | `(service_id, timestamp, sequence_number)` | Per-inference strategy evidence used by charts and alarms |
 | `monitoring_evidence_clock` | `id = 1` | Durable watermark serializing evidence creation times, and alarm changes on evidence, through commit, so forward cursors cannot skip late commits |
+| `alarm_notifications` | `alarm_id` | Alarms the alert recipients have not been emailed about yet, written with each alarm |
 | `alarm_deletions` | `id` | Short-lived exact event selections and committed counts for confirmed, retryable bulk deletion |
 | `remembered_sessions` | `token_hash` | Rotating remember-me refresh tokens grouped by session family |
 | `revoked_access_tokens` | `token_hash` | Hashed access tokens revoked at logout, retained until their expiry |
@@ -41,7 +42,7 @@ Use this page when mapping API behaviour to persisted entities and relationships
 | `system_configuration` | `id` (singleton) | Current saved catalogue document and its revision. A connection's `protocol` is `mqtt`, `http` or `push`; MQTT and HTTP readings store `timestamp_pointer` only when configured |
 | `system_revisions` | `revision` | Every saved catalogue document, for conflict checks and history |
 | `system_collection_configuration` | `id` (singleton) | Collection policy per reading plus ingress and collector status |
-| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied (carrying both `event_time` and `received_at`), and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
+| `collection_state` | `reading_id` | Latest value of each collected reading since the collection was last applied (carrying both `event_time` and `received_at`; an older event that arrives late never replaces it), and whether it came from a retained snapshot. A device's `last_seen` is the newest live value of its readings |
 | `source_credentials` | `id` | AES-256-GCM envelope-encrypted MQTT and HTTP source credentials (per-record DEK wrapped by operator KEK), plus non-secret display metadata |
 | `ingest_tokens` | `id` | Source-scoped bearer tokens (`offkey_ingest_*`, stored only as SHA-256 digest and 4-char hint) authorizing `POST /v1/ingest*` writes for one `push` source |
 | `ingest_idempotency_keys` | `(token_id, idempotency_key)` | Bounded 24-hour TTL cache recording normalized batch hashes and committed responses so push retries return the exact first outcome without duplicate writes |
@@ -119,6 +120,12 @@ Use this page when mapping API behaviour to persisted entities and relationships
   readings_key)` is unique, where `readings_key` is a hash of `reading_ids` that fits the index however many readings an alarm names, so retrying one monitor's result remains idempotent. The API returns this ID for exact chart
   attribution; manually created events return `null`. Monitor IDs are retained
   after monitor deletion, alongside their evidence and alarms.
+- Every alarm, raised by a monitor or recorded by hand, is stored together with a
+  row in `alarm_notifications`, in one transaction; a retried result stores and
+  queues nothing twice. The control role sends what is queued to
+  `ANOMALY_ALERT_RECIPIENTS` in one email a minute and then removes it. A failed
+  email keeps the rows and is tried again after a minute, doubling up to an hour;
+  rows unsent after a day are dropped. The public demo drops them without email.
 
 ### Monitoring evidence
 
@@ -158,20 +165,21 @@ Use this page when mapping API behaviour to persisted entities and relationships
 
 - `services.desired_state` records whether the controller wants a worker running,
   stopped, or deleted. `lifecycle_version` fences delayed workload starts.
-- The row and sensor claim commit before Docker creation. `container_id` can be
-  empty during a recoverable pending creation; `launch_config`,
-  `config_fingerprint` and `collection_fingerprint` identify its validated inputs.
-- Reconciliation adopts matching workloads by deterministic name and verifies
-  service, configuration and generation labels. Ambiguous Docker outcomes retain
-  the row and claim; stop or delete persists intent before removing the worker.
+- The row and sensor claim commit before the `radar_workloads` row is written.
+  `workload_id` holds that row's id and is empty while a start is pending;
+  `launch_config`, `config_fingerprint` and `collection_fingerprint` identify its
+  validated inputs.
+- Reconciliation matches workload rows by service, configuration and lifecycle
+  version. Stop or delete persists intent first, and the claim is released only
+  after the RADAR pool reports that the child ended.
 
 ## Data access paths
 
 - Frontend → API (domain services in process) → database.
-- The TACTIC worker reads and writes through the same services in the background.
-- MQTT Proxy writes telemetry through the shared backend service layer.
+- TACTIC (core's `control` role) reads and writes through the same services in the background.
+- The direct collector (core's `ingest` role) and push ingest write telemetry through the shared telemetry sink.
 - RADAR writes monitoring evidence and anomalies.
-- DB Sync initializes the current schema and exposes schema readiness. Startup does
+- Core's `migrate` role (part of `--role all`) initializes the current schema and exposes schema readiness at `/ready/schema`. Startup does
   not migrate historical development schemas. An obsolete table shape fails
   readiness without rewriting existing data; use a fresh development database.
   Current tables, indexes, identity synchronization, and TimescaleDB policies are

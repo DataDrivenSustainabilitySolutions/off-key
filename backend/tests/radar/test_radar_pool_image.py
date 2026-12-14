@@ -47,7 +47,7 @@ for pid in filter(str.isdigit, os.listdir("/proc")):
             arguments = source.read().split(b"\\0")
     except OSError:
         continue
-    if arguments[-2:] == [b"off_key_mqtt_radar", b""]:
+    if arguments[-2:] == [b"off_key_radar", b""]:
         os.kill(int(pid), signal.SIGKILL)
         print(pid)
 """
@@ -59,9 +59,9 @@ import os
 import time
 
 from off_key_core.schemas.radar_launch import MonitorLaunch
-from off_key_mqtt_radar.config.config import radar_config
-from off_key_mqtt_radar.config.runtime import get_radar_checkpoint_settings
-from off_key_mqtt_radar.runtime_checkpoint import RuntimeCheckpointCodec
+from off_key_radar.config.config import radar_config
+from off_key_radar.config.runtime import get_radar_checkpoint_settings
+from off_key_radar.runtime_checkpoint import RuntimeCheckpointCodec
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -138,8 +138,8 @@ def log_reading(engine, topic, value, received):
         )
         connection.execute(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES (:reading, :timestamp, :value)"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES (:reading, :timestamp, :timestamp, :value)"
             ),
             {"reading": topic, "timestamp": received, "value": value},
         )
@@ -244,7 +244,7 @@ def pool_runtime():
             image,
             "/app/bin/python",
             "-m",
-            "off_key_mqtt_radar.pool",
+            "off_key_radar.pool",
         )
         yield owner, label, image, engine, database, pool
     finally:
@@ -264,8 +264,8 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         connection.execute(
             insert(MonitoringService).values(
                 id=service_id,
-                container_name="radar-" + service_id,
-                mqtt_topic=topics,
+                service_name="radar-" + service_id,
+                topics=topics,
                 desired_state="running",
                 lifecycle_version=1,
             )
@@ -279,6 +279,7 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
         service_id=service_id,
         lifecycle_version=1,
         pipeline=form_pipeline(monitoring, topics),
+        log_max_lateness_seconds=3600.0,
         limits=RadarLimits(
             checkpoint_interval=5,
             health_check_interval=0.5,
@@ -295,7 +296,7 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
                 kind="monitor",
                 labels={"radar_service_id": service_id},
                 runtime=image,
-                module="off_key_mqtt_radar",
+                module="off_key_radar",
                 launch=launch.model_dump(mode="json"),
                 memory_limit_bytes=512 * 1024 * 1024,
                 restart=True,

@@ -183,6 +183,7 @@ class SavedGraph:
     activation_id: str
     run_ids: list[str]
     service_ids: list[str]
+    releases: int = 0
 
 
 def exercise_graph(client, entity, service_id, run_id, batch):
@@ -207,8 +208,7 @@ def exercise_graph(client, entity, service_id, run_id, batch):
             assert message.is_published()
 
     try:
-        # Pace the frames across several diagnostic sampling intervals. Each
-        # release starts a new run, which must warm up and calibrate for itself.
+        # Pace the frames across several diagnostic sampling intervals.
         for index in range(30):
             publish_frame(index)
             time.sleep(0.1)
@@ -224,12 +224,16 @@ def exercise_graph(client, entity, service_id, run_id, batch):
                 # Each log read refreshes the observation, so a score-ready sample
                 # can appear before the run has learned from every paced frame;
                 # wait for enough of them instead of judging the first sample.
+                # A restored run replays readings from before the release first;
+                # judge the first observation of this batch.
                 if (
                     learning.get("state") == "operational"
                     and learning.get("model_updates", 0) >= 8
                     and observation is not None
                     and observation["sequence_number"] >= 8
                     and observation["passes"]["score"]["detector"]["state"] == "ready"
+                    and observation["passes"]["score"]["input"]["output"]["processed"]
+                    >= 1.0 + batch
                 ):
                     assert learning["ready"]
                     assert state["sequence_number"] >= observation["sequence_number"]
@@ -389,21 +393,29 @@ def assert_graph_restored(client, entity, saved, workers, release):
     matches = [item for item in workers if item["display_name"] == saved.display_name]
     assert len(matches) == 1
     service_id = matches[0]["id"]
-    assert service_id not in saved.service_ids
+    # A release restarts the same monitor and run, resuming what it learned.
+    assert service_id == saved.service_ids[-1]
     view = get_json(client, f"/v1/monitors/{service_id}/pipeline")
     run = view["run"]
     assert run["status"] == "running" and run["ended_at"] is None
-    assert run["id"] not in saved.run_ids
-    assert run["predecessor_run_id"] == saved.run_ids[-1]
+    assert run["id"] == saved.run_ids[-1]
+    started = [
+        event
+        for event in get_json(client, f"/v1/monitors/{service_id}/pipeline/timeline")[
+            "events"
+        ]
+        if event["kind"] == "runtime_started"
+    ]
+    latest = max(started, key=lambda event: event["occurred_at"])
+    assert latest["detail"]["restored_from_checkpoint"] is True, latest
     assert view["layout"] == saved.layout
     assert view["definition"] == saved.revision["definition"]
     assert run["binding_metadata"] == saved.initial_run["binding_metadata"]
     assert (
         run["execution"]["fingerprint"] == saved.initial_run["execution"]["fingerprint"]
     )
-    exercise_graph(client, entity, service_id, run["id"], batch=len(saved.run_ids))
-    saved.run_ids.append(run["id"])
-    saved.service_ids.append(service_id)
+    saved.releases += 1
+    exercise_graph(client, entity, service_id, run["id"], batch=saved.releases)
     assert [item["id"] for item in view["history"]] == list(reversed(saved.run_ids))
     for ancestor in view["history"]:
         assert ancestor["revision_id"] == saved.revision["id"]

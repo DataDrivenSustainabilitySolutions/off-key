@@ -51,7 +51,7 @@ members = [
     "libs/*",
     "services/core",
     "services/forecast/*",
-    "services/mqtt/*",
+    "services/radar",
 ]
 
 [project.urls]
@@ -133,12 +133,12 @@ include = [
     "libs/domain/src",
     "libs/gateway/src",
     "services/core/src",
-    "services/mqtt/radar/src",
+    "services/radar/src",
 ]
 # The two remaining detection engines give way to one graph executor, typed from the start.
 exclude = [
-    "services/mqtt/radar/src/off_key_mqtt_radar/adaptive_detector.py",
-    "services/mqtt/radar/src/off_key_mqtt_radar/detector.py",
+    "services/radar/src/off_key_radar/adaptive_detector.py",
+    "services/radar/src/off_key_radar/detector.py",
 ]
 
 [tool.ty.rules]

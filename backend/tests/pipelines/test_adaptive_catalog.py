@@ -20,7 +20,7 @@ from off_key_core.models.adaptive import (
 from off_key_core.models.pipelines import validate_pipeline
 from off_key_core.schemas.pipelines import PipelineDefinition
 from off_key_core.schemas.radar import AdaptiveStreamConfig
-from off_key_mqtt_radar.catalog import generate_catalog
+from off_key_radar.catalog import generate_catalog
 
 from tests.support.pipelines import template
 

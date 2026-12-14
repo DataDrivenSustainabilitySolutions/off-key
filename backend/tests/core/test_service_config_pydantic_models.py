@@ -5,7 +5,7 @@ from off_key_core.schemas.radar import (
     StaticMartingaleConfig,
 )
 from off_key_core.schemas.radar_launch import MonitorLaunch
-from off_key_mqtt_radar.config.config import RadarConfig, radar_config
+from off_key_radar.config.config import RadarConfig, radar_config
 from pydantic import ValidationError
 
 from tests.support.form_pipeline import form_monitor_launch, form_radar_config

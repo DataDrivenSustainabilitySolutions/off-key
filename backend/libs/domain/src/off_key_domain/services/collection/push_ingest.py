@@ -11,17 +11,19 @@ from typing import Any
 
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.ingest import IngestIdempotencyKey, IngestToken
+from off_key_core.db.locks import INGEST_IDEMPOTENCY_LOCK
 from off_key_core.db.maintenance import (
     DeploymentInProgressError,
     require_application_writes,
 )
 from off_key_core.db.system import SystemConfiguration
 from off_key_core.schemas.system import SystemDocument
-from off_key_core.utils.payload_decode import _scalar
+from off_key_core.utils.payload_decode import scalar_value
 from off_key_core.utils.timestamps import parse_event_timestamp
+from prometheus_client import Counter
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
-from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,12 +35,29 @@ from ...errors import (
     ValidationError,
 )
 from ..catalogue.system_collection import SystemCollectionService
-from .adapter import IngestionSample
+from .policy import RecordingPolicyEvaluator
+from .push_samples import PushItem, PushSample, RejectedPushSample, canonical_item
+from .samples import Sample
 from .sink import TelemetrySink
 
 _IDEMPOTENCY_TTL = timedelta(hours=24)
 _MAX_REJECTION_DETAILS = 50
 _TRANSIENT_SQLSTATES = {"55P03", "57014", "53300", "53200", "53100"}
+
+PUSH_SAMPLES = Counter(
+    "aberration_push_samples",
+    "Pushed samples by what ingestion did with them.",
+    ["outcome"],
+)
+PUSH_REFUSED = Counter(
+    "aberration_push_batches_refused",
+    "Push batches answered 503 before commit, by reason.",
+    ["reason"],
+)
+for _outcome in ("accepted", "deduplicated", "rejected"):
+    PUSH_SAMPLES.labels(_outcome)
+for _reason in ("busy", "maintenance", "database"):
+    PUSH_REFUSED.labels(_reason)
 
 
 class PushRejection(BaseModel):
@@ -72,6 +91,7 @@ class PushIngestGate:
         except TimeoutError as exc:
             raise BackpressureError(
                 "Push ingestion is busy. Retry after a short delay.",
+                reason="busy",
                 retry_after=5,
             ) from exc
         try:
@@ -98,25 +118,12 @@ def _is_transient_db_error(exc: Exception) -> bool:
     return False
 
 
-def _canonical_batch_hash(
-    connection_id: str,
-    samples: list[dict[str, Any]],
-) -> str:
-    normalized = []
-    for item in samples:
-        ts = item.get("timestamp")
-        ts_repr = ts.isoformat() if isinstance(ts, datetime) else ts
-        normalized.append(
-            {
-                "reading_id": item.get("reading_id"),
-                "metric": item.get("metric"),
-                "service_name": item.get("service_name"),
-                "value": item.get("value"),
-                "timestamp": ts_repr,
-            }
-        )
+def _canonical_batch_hash(connection_id: str, items: list[PushItem]) -> str:
     raw = json.dumps(
-        {"connection_id": connection_id, "samples": normalized},
+        {
+            "connection_id": connection_id,
+            "samples": [canonical_item(item) for item in items],
+        },
         sort_keys=True,
         separators=(",", ":"),
         default=str,
@@ -143,6 +150,10 @@ class PushIngestService:
             max_inflight=self.settings.PUSH_INGEST_MAX_INFLIGHT,
             acquire_timeout=self.settings.PUSH_INGEST_QUEUE_TIMEOUT_SECONDS,
         )
+        self._evaluator = RecordingPolicyEvaluator(
+            max_past_seconds=self.settings.INGEST_MAX_PAST_SECONDS,
+            max_future_seconds=self.settings.INGEST_MAX_FUTURE_SECONDS,
+        )
 
     async def _load_source_streams(self, connection_id: str):
         """Return active reading definitions scoped strictly to ``connection_id``."""
@@ -162,49 +173,47 @@ class PushIngestService:
             by_topic.setdefault(stream.definition.topic, []).append(stream)
         return by_id, by_topic
 
+    @staticmethod
+    def _lookup_by_topic(
+        key: str, by_topic: dict[str, list[Any]]
+    ) -> tuple[Any | None, str | None]:
+        matches = by_topic.get(key)
+        if not matches:
+            return None, "unknown_reading"
+        if len(matches) > 1:
+            return None, "ambiguous_metric"
+        return matches[0], None
+
     def _resolve_stream(
         self,
-        item: dict[str, Any],
+        item: PushSample,
         by_id: dict[str, Any],
         by_topic: dict[str, list[Any]],
     ) -> tuple[Any | None, str | None]:
-        reading_id = item.get("reading_id")
-        if reading_id is not None:
-            if not isinstance(reading_id, str) or not reading_id.strip():
-                return None, "invalid_reading_id"
-            stream = by_id.get(reading_id.strip())
-            if stream is None:
-                return None, "unknown_reading"
-            return stream, None
-
-        metric = item.get("metric")
-        if not isinstance(metric, str) or not metric.strip():
+        if item.reading_id is not None:
+            stream = by_id.get(item.reading_id)
+            return (stream, None) if stream is not None else (None, "unknown_reading")
+        if item.topic is None:
             return None, "missing_reading_or_metric"
-        metric = metric.strip()
-        service_name = item.get("service_name")
-        candidates: list[str] = []
-        if isinstance(service_name, str) and service_name.strip():
-            candidates.append(f"{service_name.strip()}/{metric}")
-        candidates.append(metric)
-        for key in candidates:
-            matches = by_topic.get(key)
-            if not matches:
-                continue
-            if len(matches) > 1:
-                return None, "ambiguous_metric"
-            return matches[0], None
-        return None, "unknown_reading"
+        # OTLP series keys carry full resource/host/attribute dimensions;
+        # match strictly so two hosts or attribute sets never conflate.
+        return self._lookup_by_topic(item.topic, by_topic)
 
     async def ingest_batch(
         self,
         token: IngestToken,
-        samples: list[dict[str, Any]],
+        items: list[PushItem],
         *,
         idempotency_key: str | None = None,
     ) -> PushIngestResponse:
         """Validate, deduplicate, commit durably to TimescaleDB, and ack."""
+        if not self.settings.SYSTEM_COLLECTION_ENABLED:
+            raise ConflictError(
+                "Collection is turned off on this server, so pushed readings are "
+                "not accepted. Ask the operator to turn collection on."
+            )
         limit = self.settings.PUSH_INGEST_MAX_BATCH_SIZE
-        if len(samples) > limit:
+        if len(items) > limit:
             raise PayloadTooLargeError(f"Batch exceeds the limit of {limit} samples.")
         if idempotency_key is not None:
             idempotency_key = idempotency_key.strip()
@@ -213,36 +222,69 @@ class PushIngestService:
                     "Idempotency-Key must be between 1 and 128 characters."
                 )
 
-        async with self.gate.slot():
-            try:
-                return await self._commit_batch(
-                    token, samples, idempotency_key=idempotency_key
-                )
-            except DeploymentInProgressError as exc:
+        try:
+            async with self.gate.slot():
+                response = await self._commit_or_refuse(token, items, idempotency_key)
+        except BackpressureError as exc:
+            PUSH_REFUSED.labels(exc.reason).inc()
+            raise
+        if not response.idempotency_replayed:
+            PUSH_SAMPLES.labels("accepted").inc(response.accepted)
+            PUSH_SAMPLES.labels("deduplicated").inc(response.deduplicated)
+            PUSH_SAMPLES.labels("rejected").inc(response.rejected)
+        return response
+
+    async def _commit_or_refuse(
+        self,
+        token: IngestToken,
+        items: list[PushItem],
+        idempotency_key: str | None,
+    ) -> PushIngestResponse:
+        try:
+            return await self._commit_batch(
+                token, items, idempotency_key=idempotency_key
+            )
+        except DeploymentInProgressError as exc:
+            raise BackpressureError(
+                "Application writes are paused for maintenance. Retry shortly.",
+                reason="maintenance",
+                retry_after=5,
+            ) from exc
+        except Exception as exc:
+            if _is_transient_db_error(exc):
+                await self.session.rollback()
                 raise BackpressureError(
-                    "Application writes are paused for maintenance. Retry shortly.",
+                    "Database is temporarily unavailable or overloaded. Retry shortly.",
+                    reason="database",
                     retry_after=5,
                 ) from exc
-            except Exception as exc:
-                if _is_transient_db_error(exc):
-                    await self.session.rollback()
-                    raise BackpressureError(
-                        "Database is temporarily unavailable or overloaded. "
-                        "Retry shortly.",
-                        retry_after=5,
-                    ) from exc
-                raise
+            raise
+
+    async def _lock_idempotency_key(
+        self, token_id: str, idempotency_key: str | None
+    ) -> None:
+        if idempotency_key is None:
+            return
+        bind = self.session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            await self.session.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, hashtext(:claim_key))"),
+                {
+                    "ns": INGEST_IDEMPOTENCY_LOCK,
+                    "claim_key": f"{token_id}:{idempotency_key}",
+                },
+            )
 
     async def _check_idempotency(
         self,
         token: IngestToken,
-        samples: list[dict[str, Any]],
+        items: list[PushItem],
         idempotency_key: str | None,
         now: datetime,
     ) -> tuple[str | None, PushIngestResponse | None]:
         if idempotency_key is None:
             return None, None
-        request_hash = _canonical_batch_hash(token.connection_id, samples)
+        request_hash = _canonical_batch_hash(token.connection_id, items)
         existing = await self.session.scalar(
             select(IngestIdempotencyKey).where(
                 IngestIdempotencyKey.token_id == token.id,
@@ -276,116 +318,80 @@ class PushIngestService:
 
     def _normalize_sample(
         self,
-        item: Any,
+        item: PushItem,
         by_id: dict[str, Any],
         by_topic: dict[str, list[Any]],
         now: datetime,
         seen_fallback_us: dict[str, int],
-    ) -> tuple[IngestionSample | None, str | None]:
-        if not isinstance(item, dict):
-            return None, "invalid_sample"
+    ) -> Sample | str:
+        """The sample to commit, or the reason ``item`` is rejected."""
+        if isinstance(item, RejectedPushSample):
+            return item.reason
         stream, err = self._resolve_stream(item, by_id, by_topic)
         if err is not None or stream is None:
-            return None, err or "unknown_reading"
-        if stream.policy.mode == "off":
-            return None, "recording_disabled"
-        if "value" not in item:
-            return None, "missing_value"
+            return err or "unknown_reading"
+        if not item.has_value:
+            return "missing_value"
         try:
-            value = _scalar(item["value"], stream.value_type)
+            value = scalar_value(item.value, stream.value_type)
         except ValueError:
-            return None, "invalid_value"
+            return "invalid_value"
         try:
             ts = self._sample_timestamp(
-                item.get("timestamp"), stream.definition.id, now, seen_fallback_us
+                item.timestamp, stream.definition.id, now, seen_fallback_us
             )
         except (ValueError, OverflowError, OSError):
-            return None, "invalid_timestamp"
-        return (
-            IngestionSample(
-                reading_id=stream.definition.id,
-                timestamp=ts,
-                received_at=now,
-                value=value,
-                is_snapshot=False,
-            ),
-            None,
+            return "invalid_timestamp"
+
+        decision = self._evaluator.evaluate(
+            protocol=self.protocol,
+            policy=stream.policy,
+            event_time=ts,
+            received_at=now,
+            collection_enabled=self.settings.SYSTEM_COLLECTION_ENABLED,
+            is_snapshot=False,
+        )
+        if decision.action == "reject":
+            return decision.reason or "recording_disabled"
+        return Sample(
+            reading_id=stream.definition.id,
+            value=value,
+            event_time=ts,
+            received_at=now,
+            snapshot=decision.action == "state_only",
         )
 
-    def _prepare_rows(
+    def _prepare_samples(
         self,
-        samples: list[dict[str, Any]],
+        items: list[PushItem],
         by_id: dict[str, Any],
         by_topic: dict[str, list[Any]],
         now: datetime,
-    ) -> tuple[
-        list[dict[str, object]],
-        list[dict[str, object]],
-        int,
-        int,
-        list[PushRejection],
-    ]:
-        telemetry_rows: list[dict[str, object]] = []
-        latest_state: dict[str, dict[str, object]] = {}
-        latest_ts: dict[str, datetime] = {}
+    ) -> tuple[list[Sample], int, list[PushRejection]]:
+        samples: list[Sample] = []
         errors: list[PushRejection] = []
         rejected = 0
-        non_numeric_accepted = 0
         seen_fallback_us: dict[str, int] = {}
-
-        for idx, item in enumerate(samples):
-            sample, reason = self._normalize_sample(
+        for idx, item in enumerate(items):
+            outcome = self._normalize_sample(
                 item, by_id, by_topic, now, seen_fallback_us
             )
-            if reason is not None or sample is None:
+            if isinstance(outcome, str):
                 rejected += 1
                 if len(errors) < _MAX_REJECTION_DETAILS:
-                    errors.append(
-                        PushRejection(index=idx, reason=reason or "invalid_sample")
-                    )
+                    errors.append(PushRejection(index=idx, reason=outcome))
                 continue
-            t_row = sample.telemetry_row()
-            if t_row is not None:
-                telemetry_rows.append(t_row)
-            else:
-                non_numeric_accepted += 1
-            prev_ts = latest_ts.get(sample.reading_id)
-            if prev_ts is None or sample.timestamp >= prev_ts:
-                latest_ts[sample.reading_id] = sample.timestamp
-                latest_state[sample.reading_id] = sample.state_row()
-
-        return (
-            telemetry_rows,
-            list(latest_state.values()),
-            non_numeric_accepted,
-            rejected,
-            errors,
-        )
+            samples.append(outcome)
+        return samples, rejected, errors
 
     async def _commit_batch(
         self,
         token: IngestToken,
-        samples: list[dict[str, Any]],
+        items: list[PushItem],
         *,
         idempotency_key: str | None,
     ) -> PushIngestResponse:
         await require_application_writes(self.session)
-
-        now = datetime.now(UTC)
-        request_hash, replayed = await self._check_idempotency(
-            token, samples, idempotency_key, now
-        )
-        if replayed is not None:
-            return replayed
-
-        by_id, by_topic = await self._load_source_streams(token.connection_id)
-        (
-            telemetry_rows,
-            state_rows,
-            non_numeric_accepted,
-            rejected,
-            errors,
-        ) = self._prepare_rows(samples, by_id, by_topic, now)
 
         # Bound DB wait time during lock contention so callers get a crisp 503.
         bind = self.session.get_bind()
@@ -393,11 +399,24 @@ class PushIngestService:
             await self.session.execute(text("SET LOCAL lock_timeout = '3000ms'"))
             await self.session.execute(text("SET LOCAL statement_timeout = '5000ms'"))
 
-        commit_result = await TelemetrySink.write_in_transaction(
-            self.session, telemetry_rows, state_rows
+        # Serialize concurrent retries sharing the same (token_id, idempotency_key)
+        # strictly before checking idempotency and before TELEMETRY_LOG_LOCK.
+        await self._lock_idempotency_key(token.id, idempotency_key)
+
+        now = datetime.now(UTC)
+        request_hash, replayed = await self._check_idempotency(
+            token, items, idempotency_key, now
         )
+        if replayed is not None:
+            return replayed
+
+        by_id, by_topic = await self._load_source_streams(token.connection_id)
+        samples, rejected, errors = self._prepare_samples(items, by_id, by_topic, now)
+
+        commit_result = await TelemetrySink.write_in_transaction(self.session, samples)
+        snapshots = sum(1 for sample in samples if sample.snapshot)
         response = PushIngestResponse(
-            accepted=commit_result.inserted + non_numeric_accepted,
+            accepted=commit_result.inserted + snapshots,
             deduplicated=commit_result.deduplicated,
             rejected=rejected,
             idempotency_replayed=False,
@@ -422,6 +441,15 @@ class PushIngestService:
                 )
             )
 
-        # Strict ack-after-commit: never answer 200 before PostgreSQL commits.
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            if idempotency_key is not None:
+                _, fallback = await self._check_idempotency(
+                    token, items, idempotency_key, datetime.now(UTC)
+                )
+                if fallback is not None:
+                    return fallback
+            raise
         return response

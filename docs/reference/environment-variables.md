@@ -39,6 +39,11 @@ Production values are rendered by Ansible from the encrypted vault. See
 
 Treat the values of these variables as secrets:
 
+Services refuse to start while a secret still holds an example placeholder
+(a value that still contains CHANGE_ME or REPLACE_ME, in any case or spelling).
+`JWT_SECRET`, and `RADAR_CHECKPOINT_SECRET` in production, must also be at least
+32 characters and look random. Generate each with `openssl rand -hex 32`.
+
 | Variable | Requirement |
 | --- | --- |
 | `JWT_SECRET` | Unique signing secret, at least 32 characters; do not reuse between environments |
@@ -94,6 +99,7 @@ for deployment, administrator setup and source attribution.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
+| `EMAIL_NOTIFICATIONS_ENABLED` | `true` (`false` in `compose.appliance.yml`) | Set `false` to boot without SMTP or alert recipients; when `true`, `SMTP_SERVER`, `EMAIL_FROM`, and valid `ANOMALY_ALERT_RECIPIENTS` are required |
 | `EMAIL_USERNAME` | Local Mailpit user | SMTP username when credentials are enabled |
 | `EMAIL_PASSWORD` | Not documented | SMTP password when credentials are enabled |
 | `EMAIL_FROM` | Local placeholder address | Valid sender address |
@@ -103,7 +109,7 @@ for deployment, administrator setup and source attribution.
 | `MAIL_SSL_TLS` | `false` | Enable implicit TLS when required by the provider |
 | `USE_CREDENTIALS` | `false` | Enables SMTP username/password authentication |
 | `VALIDATE_CERTS` | `false` | Enable certificate validation outside local Mailpit use |
-| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated recipient addresses |
+| `ANOMALY_ALERT_RECIPIENTS` | Local administrator address | Comma-separated addresses that get an email about new alarms, at most one a minute (optional when `EMAIL_NOTIFICATIONS_ENABLED=false`) |
 
 ## PostgreSQL and TimescaleDB
 
@@ -111,17 +117,34 @@ Every backend service reads these with the same rules and no code defaults; the
 defaults below come from `.env.example`. Monitors inherit them from the RADAR
 pool; `RADAR_DATABASE_URL`, when set, replaces them for RADAR.
 
+Each service logs in as its own role. The superuser in `.env`'s
+`POSTGRES_USER` and `POSTGRES_PASSWORD` belongs to the database container and to
+the `database-roles` job (`python -m off_key_core.db.roles apply`), which runs
+before core and creates the other two:
+
+- `aberration_core` owns the schema and applies migrations, but is not a
+  superuser, so it cannot run server programs or read server files.
+- `aberration_radar` (the RADAR pool, its monitors and the Dojo workers) reads
+  and writes rows only. It cannot change the schema, and cannot read member
+  logins, sessions, agent keys or source credentials.
+
+The Compose files hand each service its login; in production Ansible derives
+both passwords from the superuser password unless the vault sets
+`core_database_password` or `radar_database_password`.
+
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `POSTGRES_USER` | `postgres` | Database user |
+| `POSTGRES_USER` | `postgres` | Superuser in `.env`; each service gets its own role instead |
 | `POSTGRES_PASSWORD` | Not documented | Database credential |
+| `CORE_DATABASE_PASSWORD` | `local-development-core-password` | Password the `database-roles` job sets for `aberration_core` |
+| `RADAR_DATABASE_PASSWORD` | `local-development-radar-password` | Password the `database-roles` job sets for `aberration_radar` |
 | `POSTGRES_DB` | `off_key` | Database name |
 | `POSTGRES_HOST` | `timescaledb` | Host reachable from backend containers |
 | `POSTGRES_PORT` | `5432` | Database port, `1–65535` |
 
 ## Direct telemetry collection
 
-TACTIC's in-process `SystemCollector` subscribes to configured external MQTT
+Core's in-process `SystemCollector` (the `ingest` role) subscribes to configured external MQTT
 brokers and polls HTTP sources directly, buffering measurements in memory and
 committing `telemetry` and `collection_state` atomically to TimescaleDB.
 
@@ -142,14 +165,10 @@ TACTIC writes each monitor and preflight job as a row of `radar_workloads`; repl
 | --- | --- | --- |
 | `RADAR_POOL_REPLICAS` | `1` | Pool replicas (Compose `deploy.replicas`); add replicas for more monitors |
 | `RADAR_POOL_CAPACITY` | `8` | Children one replica runs at once, 1–256 |
-| `RADAR_POOL_RUNTIME` | the `mqtt-radar` image | Set by Compose to the replica's own image; a replica claims only rows pinned to it, so it must equal `TACTIC_RADAR_IMAGE` |
+| `RADAR_POOL_RUNTIME` | the `mqtt-radar` image | Set by Compose to the replica's own image; a replica claims only rows pinned to it, so it must equal `TACTIC_RADAR_IMAGE`. The appliance uses the fixed name `appliance`, so an upgrade keeps its monitors claimable |
 | `TACTIC_RADAR_IMAGE` | `${MQTT_RADAR_IMAGE}` | The runtime TACTIC pins new monitors and preflight jobs to |
 | `TACTIC_POOL_MEMORY_LIMIT` | `512m` | Memory one child may use before the pool kills it (reported as exit 137) |
 | `TACTIC_POOL_RESTART_MONITORS` | `true` | Restart a crashed monitor child, within the crash budget |
-| `TACTIC_RADAR_DEFAULT_MQTT_BROKER_HOST` | `localhost` | Default MQTT host in TACTIC settings (unused by TimescaleDB-backed monitors) |
-| `TACTIC_RADAR_DEFAULT_MQTT_BROKER_PORT` | `1883` | Default MQTT port in TACTIC settings |
-| `TACTIC_RADAR_DEFAULT_MQTT_USE_TLS` | `false` | Default MQTT TLS toggle in TACTIC settings |
-| `TACTIC_RADAR_DEFAULT_MQTT_USE_AUTH` | `false` | Default MQTT authentication toggle in TACTIC settings |
 | `TACTIC_RADAR_WORKLOAD_LIFECYCLE` | `ephemeral` | `ephemeral` or `persistent` |
 | `TACTIC_PIPELINE_AUTHORING_ENABLED` | `true` | Enables creating and editing pipeline designs, publication and new activations in the visual workbench. Set `false` to place authoring in read-only mode while keeping existing graph execution, inspection, stopping and release recovery available. |
 | `TACTIC_PIPELINE_PREFLIGHT_TIMEOUT_SECONDS` | `90` | Constructor preflight deadline, 5–300 seconds. Jobs run in the pool with a scrubbed environment: no broker or database credentials and no subscriptions. |
@@ -207,6 +226,7 @@ ask the service which models it holds for the composer.
 | `TELEMETRY_STORAGE_CAP_GB` | empty | Optional storage ceiling for telemetry and monitoring evidence, `0.1–100000` GB (decimal). Every 15 minutes, while over the cap, the oldest completed daily chunk is dropped, even if it is inside the retention window. Empty disables the cap. Restart/redeploy `core` after changing it. |
 | `TELEMETRY_COMPRESS_AFTER_HOURS` | `24` | Age in hours (`24–8760`) after which TimescaleDB compresses completed `telemetry` chunks by `reading_id`. Raise this if monitors routinely replay outages longer than a day. Restart/redeploy `core` after changing it. |
 | `DOJO_BENCHMARK_MIRROR` | empty | Optional base URL the API gateway downloads Dojo benchmark files from, instead of each collection's pinned mirror. Every file is still checked against the SHA-256 the catalogue records, so a mirror must serve identical files. The gateway needs outbound HTTPS to it. |
+| `METRICS_PORT` | empty | Port (`1024–65535`) on which `aberration-core` and the RADAR pool serve Prometheus metrics. Empty serves none. Production sets `9464` |
 | `LOG_LEVEL` | `INFO` | Standard log-level token |
 | `LOG_FORMAT` | `simple` | `simple` writes text lines that end with any `extra=` context as `key=value` pairs; `json` writes one object per line with that context under `extra` |
 | `LOG_REDACT_PII` | `true` | Keep enabled where logs may contain user data |
@@ -237,7 +257,7 @@ tested main commit. Images are recorded in the verified server release; local
 | `SYSTEM_HTTP_MIN_POLL_SECONDS` | `1` | Shortest time between two requests for one request path (1–3600) |
 | `CREDENTIAL_ENCRYPTION_KEY` | empty (optional secret) | 32-byte KEK (base64url or 64 hex chars) wrapping per-record AES-256-GCM DEKs for DB-stored source credentials (`source_credentials`) |
 | `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` | empty (optional secret) | Previous 32-byte KEK kept during zero-downtime key rotation until `POST /v1/source-credentials/rotate-kek` re-wraps all rows |
-| `SYSTEM_ALLOW_UNRESTRICTED_SOURCES` | `false` | Opt-in self-hosted appliance toggle permitting MQTT/HTTP hosts outside operator allowlists while continuing to block cloud-metadata and link-local HTTP SSRF addresses |
+| `SYSTEM_ALLOW_UNRESTRICTED_SOURCES` | `false` | Opt-in for a single-operator appliance: members may name MQTT brokers and HTTP hosts outside the allowlists. Such a host is resolved when its connection opens and refused if any address is loopback, link-local (cloud metadata), multicast, reserved, or on a network the container is attached to (the stack's own database and services, the Docker host). Other private networks, such as a plant LAN, stay reachable; list a refused host in `SYSTEM_LIVE_ALLOWED_HOSTS` or `SYSTEM_HTTP_ALLOWED_ORIGINS` to allow it |
 | `PUSH_INGEST_MAX_BYTES` | `1048576` | Maximum request body size in bytes (`1024–16777216`) accepted by `POST /v1/ingest` and `POST /v1/ingest/otlp` before returning `413` |
 | `PUSH_INGEST_MAX_BATCH_SIZE` | `5000` | Maximum samples per push ingest request (`1–50000`) before returning `413` |
 | `PUSH_INGEST_MAX_INFLIGHT` | `8` | Maximum concurrent push ingest DB commits per API process (`1–128`) before failing fast with `503` + `Retry-After` |

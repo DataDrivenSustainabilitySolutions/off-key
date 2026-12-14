@@ -1,0 +1,10 @@
+# Managed by the off-key postgres_backup role.
+[Unit]
+Description=off-key PostgreSQL {{ item.description }} ({{ stack_name }})
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecCondition=/bin/sh -c 'test -n "$(docker ps -q --filter label=com.docker.swarm.service.name={{ stack_name }}_postgres)"'
+ExecStart=/usr/bin/python3 {{ postgres_backup_script }} {{ item.kind }} {{ stack_name }} {{ item.arguments }}

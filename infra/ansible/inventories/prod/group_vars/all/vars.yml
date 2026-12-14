@@ -73,6 +73,11 @@ oauth2_redirect_url:  "https://auth.aberration.app/oauth2/callback"
 observability_enabled: true
 observability_data_node: DDSS-2
 observability_storage_size_gib: 20
+# Core and every RADAR pool replica serve Prometheus metrics on this port,
+# inside the stack network only. Prometheus and Alertmanager run with the logs.
+metrics_port: "9464"
+# Alert mail goes to these addresses; without the list, to superuser_mail.
+# operator_alert_recipients: ["ops@example.com"]
 
 # ── Database ──────────────────────────────────────────────────────────────────
 
@@ -121,34 +126,9 @@ broker_route_seed_dir: "{{ playbook_dir }}/../stack/state/{{ offkey_env }}/tails
 # broker routes read their login from {{ stack_dir }}/ambibox-access.json on the
 # manager; keep that file while a rollback past broker routes stays possible.
 broker_route_legacy_exports_file: ambibox.exports
-# Stopped before the release starts, so the node identity never runs twice.
-stack_replaced_services: [tailscale-ambibox, mqtt-tailscale-bridge]
-# Releases before broker routes required the manager in the private hosts.yml
-# group ambibox_nfs; see "Rolling back past the broker route release" in
-# docs/operations/recovery.md.
-# Secrets and files of the replaced services, removed once they are gone.
-stack_retired_secret_keys:
-  - ambibox_mqtt_username
-  - ambibox_mqtt_password
-  - ambibox_api_key
-  - ambibox_api_secret
-  - ambibox_api_bootstrap
-  - ambibox_gost_password
-  - ambibox_gost_config
-  - emqx_ca_cert
-  - emqx_server_cert
-  - emqx_server_key
-  - emqx_auth_users
-  - mqtt_proxy_password
-stack_retired_files:
-  - docker-compose.ambibox.yml
-  - emqx-security.hocon
-  - docker-compose.landing.yml
-  - docker-compose.docs.yml
-  - landing.html
-  - landing.md
-  - landing-llms.txt
-  - landing-nginx.conf
+stack_replaced_services: []
+stack_retired_secret_keys: []
+stack_retired_files: []
 
 # ── Persistence ──────────────────────────────────────────────────────────────────────────
 # Which stateful paths are volume-backed. Flipping any of these is a data-visibility change,
@@ -161,6 +141,13 @@ stack_retired_files:
 
 persist_postgres:  true
 
+# Persistent PostgreSQL archives every WAL segment on its node; a weekly base backup
+# makes the archive restorable to any moment, and an off-host copy every 15 minutes
+# keeps it when the node is lost (docs/operations/recovery.md). Name a restic
+# repository here and put postgres_offsite_password (and the repository's
+# credentials as postgres_offsite_environment) in the vault.
+# postgres_offsite_repository: "s3:https://s3.example.com/offkey-backups/prod"
+
 # Restore the backup taken at the moment of the flip. Per-service override available as
 # persist_<service>_restore.
 persistence_restore_on_switch: true
@@ -168,19 +155,15 @@ persistence_restore_on_switch: true
 # ── TACTIC / RADAR ───────────────────────────────────────────────────────────
 
 # RADAR worker pool: replicas x capacity bounds the running monitors; each
-# child may use tactic_pool_memory_limit before the pool kills it.
+# child may use tactic_pool_memory_limit before the pool kills it, leaving
+# explicit headroom inside radar_pool_memory_limit for the supervisor and
+# reserved preflight slots.
 radar_pool_replicas: "2"
-radar_pool_capacity: "8"
+radar_pool_capacity: "6"
+radar_pool_preflight_capacity: "2"
 radar_pool_memory_limit: 4G
 tactic_pool_memory_limit: 512m
-tactic_radar_max_active_monitors: "20"
-tactic_radar_default_mqtt_broker_host:      localhost
-tactic_radar_default_mqtt_broker_port:      "1883"
-tactic_radar_default_mqtt_use_tls:          "false"
-tactic_radar_default_mqtt_client_id_prefix: radar
-tactic_radar_default_mqtt_use_auth:         "false"
-tactic_radar_default_mqtt_username:         ""
-tactic_radar_default_mqtt_qos:              "0"
+tactic_radar_max_active_monitors: "16"
 tactic_radar_default_memory_limit_mb:       "384"
 tactic_radar_default_max_queue_size: "256"
 tactic_radar_default_checkpoint_interval:   "10000"

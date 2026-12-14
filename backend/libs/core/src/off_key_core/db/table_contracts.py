@@ -73,6 +73,34 @@ def anomalies_table(metadata: MetaData) -> Table:
     )
 
 
+def alarm_notifications_table(metadata: MetaData) -> Table:
+    """Alarms the alert recipients have not been told about yet.
+
+    A row is written in the transaction that stores its alarm, and removed once
+    the email naming it is sent. ``due_at`` is when the next attempt may run.
+    """
+    return Table(
+        "alarm_notifications",
+        metadata,
+        Column("alarm_id", Text, primary_key=True),
+        Column("timestamp", TIMESTAMP(timezone=True), nullable=False),
+        Column(
+            "queued_at",
+            TIMESTAMP(timezone=True),
+            nullable=False,
+            server_default=func.now(),
+        ),
+        Column("attempts", Integer, nullable=False, server_default=text("0")),
+        Column(
+            "due_at",
+            TIMESTAMP(timezone=True),
+            nullable=False,
+            server_default=func.now(),
+        ),
+        Index("ix_alarm_notifications_due", "due_at"),
+    )
+
+
 def radar_runtime_checkpoints_table(metadata: MetaData) -> Table:
     """One authenticated, bounded recovery snapshot per managed monitor."""
     return Table(

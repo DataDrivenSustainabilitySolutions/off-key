@@ -6,70 +6,40 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from off_key_core.schemas.collection_policy import (
+    DEFAULT_INGEST_MAX_FUTURE_SECONDS,
+    DEFAULT_INGEST_MAX_PAST_SECONDS,
+)
 from off_key_core.schemas.system_collection import (
     SystemCollectionDefinition,
     SystemCollectionStream,
 )
 from off_key_core.utils.payload_decode import MAX_PAYLOAD_BYTES, PayloadDecoder
 
-from .models import (
-    CollectionStateUpdate,
-    CollectionWriteItem,
-    SourceStampToken,
-    TelemetryRecord,
-)
+from .models import CollectionWriteItem, SourceStampToken
+from .policy import RecordingPolicyEvaluator
+from .samples import ReadingValue, Sample
 
 
 @dataclass(frozen=True, slots=True)
 class Observation:
     stream: SystemCollectionStream
-    value: float | bool | str
+    value: ReadingValue
     received_at: datetime
     snapshot: bool
     stamp_token: SourceStampToken | None = None
     event_time: datetime | None = None
 
     def to_write_item(self) -> CollectionWriteItem:
-        """Build the atomic telemetry + collection_state write item."""
-        event_at = self.event_time or self.received_at
-        telemetry: TelemetryRecord | None = None
-        if not self.snapshot:
-            if self.stream.value_type == "number":
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=float(self.value),
-                    created=datetime.now(UTC),
-                )
-            elif self.stream.value_type == "boolean":
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=None,
-                    value_bool=bool(self.value),
-                    created=datetime.now(UTC),
-                )
-            else:
-                telemetry = TelemetryRecord(
-                    reading_id=self.stream.reading_id,
-                    timestamp=event_at,
-                    received_at=self.received_at,
-                    value=None,
-                    value_text=str(self.value),
-                    created=datetime.now(UTC),
-                )
-        state = CollectionStateUpdate(
-            reading_id=self.stream.reading_id,
-            value=self.value,
-            received_at=self.received_at,
-            event_time=event_at,
-            is_snapshot=self.snapshot,
-        )
+        """The sample to commit, with the HTTP stamp it confirms."""
         return CollectionWriteItem(
-            telemetry=telemetry,
-            state=state,
+            sample=Sample(
+                reading_id=self.stream.reading_id,
+                value=self.value,
+                event_time=self.event_time or self.received_at,
+                received_at=self.received_at,
+                snapshot=self.snapshot,
+            ),
             stamp_token=self.stamp_token,
         )
 
@@ -100,9 +70,20 @@ def decode_observation(
 class CollectionBuffer:
     """Thread-safe ingestion buffer with bounded original queue and latest sampling."""
 
-    def __init__(self, original_capacity: int = 10_000):
+    def __init__(
+        self,
+        original_capacity: int = 10_000,
+        *,
+        max_past_seconds: float = DEFAULT_INGEST_MAX_PAST_SECONDS,
+        max_future_seconds: float = DEFAULT_INGEST_MAX_FUTURE_SECONDS,
+    ):
         self._lock = threading.Lock()
         self._streams: dict[str, SystemCollectionStream] = {}
+        self._protocols: dict[str, str] = {}
+        self._evaluator = RecordingPolicyEvaluator(
+            max_past_seconds=max_past_seconds,
+            max_future_seconds=max_future_seconds,
+        )
         self._latest: dict[str, Observation] = {}
         self._deadlines: dict[str, float] = {}
         self._original: deque[Observation] = deque()
@@ -127,28 +108,46 @@ class CollectionBuffer:
             return tokens
 
     def configure(
-        self, catalog: SystemCollectionDefinition, *, now: float | None = None
+        self,
+        catalog: SystemCollectionDefinition,
+        *,
+        keep: frozenset[str] = frozenset(),
+        now: float | None = None,
     ) -> list[SourceStampToken]:
-        """Load selected streams and reset deadlines; returns cleared stamp tokens."""
+        """Load selected streams, keeping queued observations of ``keep``.
+
+        Returns the stamp tokens of the observations it drops.
+        """
         now = time.monotonic() if now is None else now
         with self._lock:
-            tokens = [
-                obs.stamp_token
+            dropped = [
+                obs
                 for obs in (*self._latest.values(), *self._original)
-                if obs.stamp_token is not None
+                if obs.stream.reading_id not in keep
             ]
             self._streams = {
                 stream.reading_id: stream
                 for stream in catalog.streams(selected_only=True)
             }
-            self._latest.clear()
-            self._original.clear()
+            self._protocols = {
+                conn.id: conn.protocol for conn in catalog.document.connections
+            }
+            self._latest = {
+                reading_id: obs
+                for reading_id, obs in self._latest.items()
+                if reading_id in keep
+            }
+            self._original = deque(
+                obs for obs in self._original if obs.stream.reading_id in keep
+            )
             self._deadlines = {
-                reading_id: now + (stream.policy.cadence or 1)
+                reading_id: self._deadlines[reading_id]
+                if reading_id in keep and reading_id in self._deadlines
+                else now + (stream.policy.cadence or 1)
                 for reading_id, stream in self._streams.items()
             }
             self._enabled = True
-            return tokens
+            return [obs.stamp_token for obs in dropped if obs.stamp_token is not None]
 
     def receive(
         self,
@@ -184,13 +183,23 @@ class CollectionBuffer:
             except (KeyError, TypeError, ValueError, OverflowError, OSError):
                 self.counters["invalid"] += 1
                 return False
-            if observation.snapshot:
+            protocol = self._protocols.get(stream.source_id, "mqtt")
+            decision = self._evaluator.evaluate(
+                protocol=protocol,
+                policy=stream.policy,
+                event_time=observation.event_time or observation.received_at,
+                received_at=observation.received_at,
+                collection_enabled=True,
+                is_snapshot=observation.snapshot,
+            )
+            if decision.action == "reject":
+                self.counters[decision.reason or "rejected"] += 1
+                return False
+            if decision.action == "state_only":
                 self.counters["snapshots"] += 1
-            if stream.policy.mode == "original" and not observation.snapshot:
+            if decision.action == "record":
                 if len(self._original) >= self._capacity:
-                    self.counters["overload_dropped"] += 1
-                    self.counters["coverage_gaps"] += 1
-                    self.last_gap_at = received_at
+                    self._record_gap_locked(received_at, "overload_dropped")
                     self._gap_readings[reading_id] += 1
                     return False
                 self._original.append(observation)
@@ -205,6 +214,16 @@ class CollectionBuffer:
                 self.counters["coalesced"] += 1
             self._latest[reading_id] = observation
             return True
+
+    def record_gap(self, at: datetime, cause: str) -> None:
+        """Count a stretch of observations that never reached the buffer."""
+        with self._lock:
+            self._record_gap_locked(at, cause)
+
+    def _record_gap_locked(self, at: datetime, cause: str) -> None:
+        self.counters[cause] += 1
+        self.counters["coverage_gaps"] += 1
+        self.last_gap_at = at
 
     def take(self, *, now: float | None = None, limit: int = 500) -> list[Observation]:
         now = time.monotonic() if now is None else now

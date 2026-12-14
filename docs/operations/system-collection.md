@@ -129,6 +129,67 @@ while committed rows and state updates are durable together. Device online
 status requires current collection workers and recent fresh receipts; stored
 contact timestamps alone do not keep a silent device online.
 
+## Restarts and reconnects
+
+The collector subscribes to MQTT topics with QoS 1. When every recorded reading
+of a broker has a source timestamp (`timestamp_pointer`), the collector also
+keeps a persistent session on that broker. The broker then queues messages
+while the collector is away, during a release, a restart or a network outage,
+and delivers them when it is back. Their source timestamps place them where
+they belong; repeats are recognised as described below.
+
+A broker whose readings use the receipt time starts a clean session on every
+connection, because messages delivered later would all be stamped with the
+time they finally arrived. Messages sent while such a broker was disconnected
+are lost. Give those readings a source timestamp to keep them.
+
+Each reconnect that cannot resume a session counts as a coverage gap
+(`session_gaps` in the collection counters), as does a broker that forgot the
+session it kept. The session belongs to this database: its client id is
+derived from the PostgreSQL cluster, the database name and the broker entry, so
+two installations that share a broker never take over each other's session.
+Removing a broker entry leaves its session on the broker until the broker
+expires it, for Mosquitto after `persistent_client_expiration`.
+
+Messages are acknowledged once they are in the collector's memory, so a crash,
+unlike a planned stop that drains the buffer first, can still lose the last
+seconds of queued observations.
+
+## Duplicates
+
+A sample is stored once per reading and event time (`(reading_id, timestamp)`).
+Pull collection and push ingestion enforce this in the same database transaction:
+a repeat or conflicting sample for an already-stored `(reading_id, timestamp)` is
+ignored (`ON CONFLICT DO NOTHING`) and leaves both history and `collection_state`
+unchanged. Push answers count it as `deduplicated`. High-rate sources should send
+millisecond or microsecond timestamps (or leave source timestamps unset so server
+receipt time is used).
+
+## Write throughput
+
+Monitors read the `telemetry` log in commit order, so every write, pulled or
+pushed, holds one PostgreSQL advisory lock from its insert to its commit. Writes
+therefore commit one at a time, and that sets the stack's ceiling. On a
+four-core test machine it was about 8,000 rows per second; a full push batch of
+5,000 rows held the lock for about 0.7 seconds.
+
+The collector commits up to `COLLECTION_BATCH_SIZE` rows (default 5,000) per turn
+of the lock, so whatever queued while push batches held it goes out in one
+commit. With small batches the collector fell behind as soon as one client kept
+pushing full batches. If collection status shows a growing queue while pushes
+are busy, the stack is at its ceiling: send fewer, larger push batches, or move
+heavy pushers to their own stack.
+
+Measure the ceiling on your own database server with:
+
+```bash
+uv run --project backend python backend/scripts/benchmark_telemetry_writes.py \
+  --server postgresql://postgres:postgres@127.0.0.1:5432/postgres
+```
+
+It writes into a scratch database for a few seconds per scenario and drops it
+again. Point it only at a server you can load.
+
 ## Applying configuration
 
 Saves use an expected revision and a PostgreSQL advisory lock. Concurrent edits
@@ -137,11 +198,19 @@ with input claims. Monitor stop intent commits before workload removal; complete
 stops remain durable even if a later stop or catalogue save fails.
 
 When the active catalogue or collection revision changes, TACTIC's direct
-collector pauses admission, drains pending database writes, reconfigures its
-buffer and upstream broker/HTTP workers for the new generation, and updates
-`collection_status` and `ingress_status` atomically. Failure remains visible and
-retries; an empty selection is healthy idle. Old queued generations cannot enter
-a new mapping. Turning an input Off preserves previously recorded history.
+collector restarts only the brokers and HTTP APIs whose settings or recorded
+readings changed. Other sources keep their connection, their queued
+observations and their readings' latest state. Observations of changed
+readings are dropped from the buffer, pending database writes are drained, and
+the latest state of those readings is cleared before their new clients start,
+so a remapped reading never shows a value from its old mapping. The collector
+then updates `collection_status` and `ingress_status` atomically. Failure
+remains visible and retries; an empty selection is healthy idle. Turning an
+input Off preserves previously recorded history.
+
+The collector checks stored source logins every two seconds and reconnects only
+the sources whose login changed; a key rotation that leaves a login unchanged
+reconnects nothing.
 
 The direct collector retains a PostgreSQL ownership connection (`SYSTEM_INGRESS_LOCK`).
 Every database write batch takes a transaction fence and verifies ownership before
@@ -171,7 +240,7 @@ System status reports unified collector revisions and diagnostics.
 
 Storage diagnostics are under **System status** in the sidebar's account menu (`?settings=status`; `/system/status` still opens it). `TELEMETRY_RETENTION_DAYS` (1–365,
 default 14) controls managed TimescaleDB retention for telemetry, monitoring
-evidence and anomalies. DB sync reconciles those policies on startup without
+evidence and anomalies. Core reconciles those policies on startup without
 changing other jobs. Shortening retention makes old data eligible for scheduled
 cleanup; it does not affect accounts or catalogues. Increasing retention cannot
 recover data already removed.

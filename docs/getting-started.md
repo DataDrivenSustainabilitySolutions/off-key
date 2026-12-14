@@ -68,7 +68,7 @@ The core services should be running; health-checked services should become `heal
 
 ```bash
 curl http://localhost:8000/health
-curl http://localhost:8001/ready
+curl http://localhost:8000/ready
 ```
 
 | Interface | URL |
@@ -85,7 +85,7 @@ See [Single-organization operation](single-organization.md) for upgrades and SMT
 
 ## 5. Prepare monitoring when needed
 
-TACTIC creates one RADAR workload per monitoring service. Build the local RADAR image before starting the first monitoring service, and rebuild it after RADAR source or dependency changes:
+Each monitor runs as a child process of the RADAR pool (`mqtt-radar`). Startup builds its image; rebuild it after RADAR source or dependency changes:
 
 ```bash
 docker compose build mqtt-radar

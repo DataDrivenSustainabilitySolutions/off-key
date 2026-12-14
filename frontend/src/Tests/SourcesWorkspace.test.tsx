@@ -403,6 +403,13 @@ describe("dedicated Sources configuration", () => {
     expect(screen.queryByText("Disconnected")).toBeNull();
     expect(screen.getByText("POST /v1/ingest")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Discover readings" })).toBeNull();
+    const recordingGroup = screen.getByRole("radiogroup", { name: "Recording" });
+    expect(
+      within(recordingGroup)
+        .getAllByRole("radio")
+        .map(option => (option as HTMLInputElement).value),
+    ).toEqual(["off", "original"]);
+    expect(within(recordingGroup).queryByLabelText("Seconds between samples")).toBeNull();
   });
 
   it("opens Discover readings for an editable pull source", async () => {

@@ -17,7 +17,6 @@ from off_key_core.schemas.alarms import (
     AlarmQuery,
     AlarmSelection,
 )
-from off_key_core.utils.mail import send_alarm_email
 from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.data import AlarmService
 from off_key_domain.services.data.alarm_actions import AlarmActions
@@ -100,11 +99,12 @@ async def create_alarm(
     service: AlarmService = Depends(get_alarm_service),
     system: SystemService = Depends(get_system_service),
 ):
-    """Record an alarm by hand and email the configured alert recipients.
+    """Record an alarm by hand; the alert recipients get it by email.
 
     Monitors record their own alarms; this is for external detectors. Name
-    the readings it is about, all of one device. 404 for an unknown reading.
-    Needs `manage_alarms`.
+    the readings it is about, all of one device. Alarms raised by monitors and
+    by hand reach the recipients the same way, gathered into one email a
+    minute. 404 for an unknown reading. Needs `manage_alarms`.
     """
     created = Alarm.model_validate(
         await service.create_alarm(alarm, await system.read())
@@ -115,15 +115,6 @@ async def create_alarm(
         created.device_id,
         created.alarm_type,
     )
-    try:
-        await send_alarm_email(created)
-    except Exception as e:
-        # The alarm is recorded either way.
-        logger.error(
-            "event=gateway.alarm_email_failed alarm_id=%s error=%s",
-            created.alarm_id,
-            e,
-        )
     return created
 
 

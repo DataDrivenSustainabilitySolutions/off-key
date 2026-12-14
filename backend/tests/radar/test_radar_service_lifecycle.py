@@ -5,11 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from off_key_mqtt_radar import service as radar_service_module
-from off_key_mqtt_radar.database import DatabaseWriter
-from off_key_mqtt_radar.execution_errors import FatalExecutionError
-from off_key_mqtt_radar.health_monitor import HealthMonitor
-from off_key_mqtt_radar.service import RadarService
+from off_key_radar import service as radar_service_module
+from off_key_radar.database import DatabaseWriter
+from off_key_radar.execution_errors import FatalExecutionError
+from off_key_radar.health_monitor import HealthMonitor
+from off_key_radar.service import RadarService
 
 
 class _FakeMessageProcessor:
@@ -381,8 +381,8 @@ async def test_readings_after_a_fatal_error_are_dropped_unprocessed(monkeypatch)
 @pytest.mark.asyncio
 async def test_checkpoint_if_due_skips_export_and_dispatch_when_not_due(monkeypatch):
     """Readings that do not trigger a checkpoint must neither dispatch nor export."""
-    from off_key_mqtt_radar.coverage import CoverageTracker
-    from off_key_mqtt_radar.runtime_checkpoint import ProcessorCheckpoint
+    from off_key_radar.coverage import CoverageTracker
+    from off_key_radar.runtime_checkpoint import ProcessorCheckpoint
 
     radar_service = _radar_service(monkeypatch)
     radar_service.config.checkpoint_interval = 10
@@ -490,7 +490,7 @@ async def test_checkpoint_if_due_skips_export_and_dispatch_when_not_due(monkeypa
 
 
 def test_process_rss_mb_caches_within_ttl_and_fresh_bypasses(monkeypatch):
-    from off_key_mqtt_radar import memory as memory_module
+    from off_key_radar import memory as memory_module
 
     reads = 0
     now = [100.0]
@@ -525,9 +525,9 @@ def test_process_rss_mb_caches_within_ttl_and_fresh_bypasses(monkeypatch):
 @pytest.mark.parametrize("strategy", ["adaptive_stream", "static_baseline"])
 def test_process_data_point_uses_lightweight_model_info(strategy, monkeypatch):
     from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-    from off_key_mqtt_radar.adaptive_detector import AdaptiveStreamDetectionService
-    from off_key_mqtt_radar.config.config import RadarConfig
-    from off_key_mqtt_radar.detector import StaticConformalDetectionService
+    from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
+    from off_key_radar.config.config import RadarConfig
+    from off_key_radar.detector import StaticConformalDetectionService
 
     from tests.support.form_pipeline import form_radar_config
 

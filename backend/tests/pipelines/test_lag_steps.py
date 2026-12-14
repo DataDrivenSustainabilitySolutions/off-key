@@ -20,9 +20,9 @@ from off_key_core.schemas.pipelines import (
     LagsParameters,
     PipelineDefinition,
 )
-from off_key_mqtt_radar.pipelines.plan import ExecutionPlan
-from off_key_mqtt_radar.pipelines.prepare import PrepareStage
-from off_key_mqtt_radar.pipelines.sequence import runnable
+from off_key_radar.pipelines.plan import ExecutionPlan
+from off_key_radar.pipelines.prepare import PrepareStage
+from off_key_radar.pipelines.sequence import runnable
 from pydantic import ValidationError
 
 from tests.support.pipelines import (

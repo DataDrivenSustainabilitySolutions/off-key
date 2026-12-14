@@ -2,13 +2,16 @@
 and polled HTTP APIs, for temporary observation and for recording."""
 
 import base64
-import ipaddress
 import json
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from off_key_core.config.validation import SECRETS_DIR
+from off_key_core.schemas.collection_policy import (
+    DEFAULT_INGEST_MAX_PAST_SECONDS,
+    IngestMaxPastSeconds,
+)
 from off_key_core.security.envelope import KeyRing
 from pydantic import (
     BaseModel,
@@ -19,6 +22,8 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from ..services.catalogue.address_guard import name_blocked
 
 
 class LiveCredential(BaseModel):
@@ -193,7 +198,9 @@ class SystemLiveSettings(BaseSettings):
     # No request path is polled more often than this, whatever its readings ask.
     SYSTEM_HTTP_MIN_POLL_SECONDS: int = Field(default=1, ge=1, le=3600)
     # Direct-to-TimescaleDB collector batching and DB-outage backpressure tuning.
-    COLLECTION_BATCH_SIZE: int = Field(default=100, ge=1, le=2000)
+    # Rows the collector commits at most per turn of TELEMETRY_LOG_LOCK. Large
+    # enough to clear what queued while push batches held the lock.
+    COLLECTION_BATCH_SIZE: int = Field(default=5_000, ge=1, le=20_000)
     COLLECTION_FLUSH_INTERVAL_SECONDS: float = Field(default=1.0, gt=0, le=30.0)
     COLLECTION_ORIGINAL_CAPACITY: int = Field(default=10_000, ge=64, le=200_000)
     COLLECTION_DB_RETRY_BASE_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
@@ -206,13 +213,17 @@ class SystemLiveSettings(BaseSettings):
     CREDENTIAL_ENCRYPTION_KEY: SecretStr = SecretStr("")
     CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: SecretStr = SecretStr("")
     # Opt-in mode for single-operator self-hosted appliances: allow MQTT/HTTP
-    # hosts outside operator allowlists while still blocking cloud metadata SSRF.
+    # hosts outside operator allowlists, except addresses inside the stack or
+    # reserved ranges (see services/catalogue/address_guard.py).
     SYSTEM_ALLOW_UNRESTRICTED_SOURCES: bool = False
     # Push HTTP ingest (/v1/ingest and /v1/ingest/otlp) bounds & backpressure.
     PUSH_INGEST_MAX_BYTES: int = Field(default=1_048_576, ge=1024, le=16_777_216)
     PUSH_INGEST_MAX_BATCH_SIZE: int = Field(default=5_000, ge=1, le=50_000)
     PUSH_INGEST_MAX_INFLIGHT: int = Field(default=8, ge=1, le=128)
     PUSH_INGEST_QUEUE_TIMEOUT_SECONDS: float = Field(default=0.5, gt=0, le=30.0)
+    # Shared event-time acceptance bounds for live pull and push ingestion.
+    INGEST_MAX_PAST_SECONDS: IngestMaxPastSeconds = DEFAULT_INGEST_MAX_PAST_SECONDS
+    INGEST_MAX_FUTURE_SECONDS: float = Field(default=300.0, ge=0.0, le=3600.0)
 
     @field_validator(
         "SYSTEM_LIVE_CREDENTIALS",
@@ -258,39 +269,25 @@ class SystemLiveSettings(BaseSettings):
             self.CREDENTIAL_ENCRYPTION_KEY_PREVIOUS.get_secret_value(),
         )
 
-    @staticmethod
-    def _is_metadata_or_link_local(host: str) -> bool:
-        lowered = host.strip().lower().rstrip(".")
-        if lowered in {
-            "metadata.google.internal",
-            "metadata.goog",
-            "instance-data",
-        }:
-            return True
-        try:
-            addr = ipaddress.ip_address(lowered)
-        except ValueError:
-            return False
-        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        return addr.is_link_local
+    def lists_host(self, host: str) -> bool:
+        """Whether the operator listed this MQTT broker host."""
+        return host in self.SYSTEM_LIVE_ALLOWED_HOSTS
 
-    def allows_host(self, host: str) -> bool:
-        if host in self.SYSTEM_LIVE_ALLOWED_HOSTS:
-            return True
-        return self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES and bool(host)
-
-    def allows_origin(self, connection) -> bool:
+    def lists_origin(self, connection) -> bool:
         """Whether the operator listed this HTTP source's scheme, host and port."""
         host = f"[{connection.host}]" if ":" in connection.host else connection.host
         scheme = "https" if connection.tls else "http"
-        origin = f"{scheme}://{host}:{connection.port}"
-        if origin in self.SYSTEM_HTTP_ALLOWED_ORIGINS:
-            return True
-        if not self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES:
-            return False
-        return bool(connection.host) and not self._is_metadata_or_link_local(
-            connection.host
+        return (
+            f"{scheme}://{host}:{connection.port}" in self.SYSTEM_HTTP_ALLOWED_ORIGINS
+        )
+
+    def admits_unlisted(self, host: str) -> bool:
+        """Unrestricted mode admits any other host whose name is not internal;
+        its resolved addresses are checked again when its socket opens."""
+        return (
+            self.SYSTEM_ALLOW_UNRESTRICTED_SOURCES
+            and bool(host)
+            and not name_blocked(host)
         )
 
     def route_for(self, host: str) -> BrokerRoute | None:

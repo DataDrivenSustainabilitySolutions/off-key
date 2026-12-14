@@ -7,7 +7,7 @@ from off_key_domain.services.orchestration.radar_status import (
     RUNTIME_STATUS_STALE_AFTER_SECONDS,
     heartbeat_age_seconds,
 )
-from off_key_mqtt_radar.config.config import (
+from off_key_radar.config.config import (
     PIPELINE_HEARTBEAT_INTERVAL_CAP,
     RadarConfig,
 )

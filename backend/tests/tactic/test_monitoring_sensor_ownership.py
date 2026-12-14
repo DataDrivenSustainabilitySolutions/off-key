@@ -27,8 +27,12 @@ def _service_with_session(session):
     return service
 
 
+def _launch(reading_id: str) -> dict:
+    return {"pipeline": {"bindings": [{"slot_id": "in_1", "reading_id": reading_id}]}}
+
+
 @pytest.mark.asyncio
-async def test_sensor_claim_rejects_overlapping_wildcard():
+async def test_sensor_claim_rejects_overlapping_reading_id():
     session = AsyncMock()
     session.bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
     session.execute.side_effect = [
@@ -37,8 +41,9 @@ async def test_sensor_claim_rejects_overlapping_wildcard():
             [
                 SimpleNamespace(
                     stop_requested_at=None,
-                    container_name="radar-existing",
-                    mqtt_topic=["telemetry/charger-1/#"],
+                    service_name="radar-existing",
+                    topics=["telemetry/charger-1/L1"],
+                    launch_config=_launch("charger-1-L1"),
                 )
             ]
         ),
@@ -47,31 +52,34 @@ async def test_sensor_claim_rejects_overlapping_wildcard():
 
     with pytest.raises(ValueError, match="one monitoring service"):
         await service._assert_topics_available(
-            mqtt_topics=["telemetry/charger-1/L1"],
-            container_name="radar-new",
+            topics=["telemetry/charger-1/L1"],
+            service_name="radar-new",
+            reading_ids=["charger-1-L1"],
         )
 
     assert "pg_advisory_xact_lock" in str(session.execute.await_args_list[0].args[0])
 
 
 @pytest.mark.asyncio
-async def test_sensor_claim_preserves_literal_namespace_boundaries():
+async def test_sensor_claim_allows_distinct_reading_ids():
     session = AsyncMock()
     session.bind = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
     session.execute.return_value = _query_result(
         [
             SimpleNamespace(
                 stop_requested_at=None,
-                container_name="radar-existing",
-                mqtt_topic=["telemetry/charger-1/#"],
+                service_name="radar-existing",
+                topics=["telemetry/charger-1/#"],
+                launch_config=_launch("charger-1-L1"),
             )
         ]
     )
     service = _service_with_session(session)
 
     await service._assert_topics_available(
-        mqtt_topics=["telemetry/charger-10/L1"],
-        container_name="radar-new",
+        topics=["telemetry/charger-10/L1"],
+        service_name="radar-new",
+        reading_ids=["charger-10-L1"],
     )
 
     session.execute.assert_awaited_once()
@@ -85,16 +93,18 @@ async def test_sensor_claim_ignores_current_container_for_idempotent_start():
         [
             SimpleNamespace(
                 stop_requested_at=None,
-                container_name="radar-same",
-                mqtt_topic=["telemetry/+/#"],
+                service_name="radar-same",
+                topics=["telemetry/+/#"],
+                launch_config=_launch("charger-1-L1"),
             )
         ]
     )
     service = _service_with_session(session)
 
     await service._assert_topics_available(
-        mqtt_topics=["telemetry/charger-1/L1"],
-        container_name="radar-same",
+        topics=["telemetry/charger-1/L1"],
+        service_name="radar-same",
+        reading_ids=["charger-1-L1"],
     )
 
 
@@ -104,9 +114,10 @@ async def test_sensor_claim_stays_reserved_until_reconciliation_confirms_stop():
     session.bind = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
     stale_service = SimpleNamespace(
         stop_requested_at=None,
-        container_name="radar-dead",
-        container_id="missing-container",
-        mqtt_topic=["telemetry/charger-1/L1"],
+        service_name="radar-dead",
+        workload_id="missing-container",
+        topics=["telemetry/charger-1/L1"],
+        launch_config=_launch("charger-1-L1"),
         active=True,
         operational_status={},
         operational_stage="operational",
@@ -116,10 +127,11 @@ async def test_sensor_claim_stays_reserved_until_reconciliation_confirms_stop():
     service = _service_with_session(session)
     service.workloads.get_status_and_labels.return_value = ("not_found", {})
 
-    with pytest.raises(ValueError, match="overlaps active service"):
+    with pytest.raises(ValueError, match="already watched by active service"):
         await service._assert_topics_available(
-            mqtt_topics=["telemetry/charger-1/L1"],
-            container_name="radar-replacement",
+            topics=["telemetry/charger-1/L1"],
+            service_name="radar-replacement",
+            reading_ids=["charger-1-L1"],
         )
 
     service.workloads.get_status_and_labels.assert_not_awaited()
@@ -136,9 +148,10 @@ async def test_unverified_or_starting_workload_keeps_sensor_claim(workload_statu
         desired_state="running",
         lifecycle_version=1,
         active=True,
-        container_name="existing",
-        container_id="ctr-1",
-        mqtt_topic=["telemetry/charger-1/L1"],
+        service_name="existing",
+        workload_id="ctr-1",
+        topics=["telemetry/charger-1/L1"],
+        launch_config=_launch("charger-1-L1"),
     )
     session.execute.return_value = _query_result([monitor])
     service = _service_with_session(session)
@@ -147,16 +160,17 @@ async def test_unverified_or_starting_workload_keeps_sensor_claim(workload_statu
 
     with pytest.raises(ValueError, match="one monitoring service"):
         await service._assert_topics_available(
-            mqtt_topics=monitor.mqtt_topic,
-            container_name="replacement",
+            topics=monitor.topics,
+            service_name="replacement",
+            reading_ids=["charger-1-L1"],
         )
     session.flush.assert_not_awaited()
 
     with pytest.raises(ValueError, match="not confirmed stopped"):
         await service._resolve_existing_service_request(
             existing_service=monitor,
-            container_name="existing",
-            mqtt_topics=monitor.mqtt_topic,
+            service_name="existing",
+            topics=monitor.topics,
             strategy="static_baseline",
             model_type="pyod_iforest",
             config_fingerprint="fingerprint",
@@ -175,9 +189,9 @@ async def test_a_running_workload_being_stopped_is_not_reused(desired_state):
         desired_state=desired_state,
         lifecycle_version=1,
         active=False,
-        container_name="existing",
-        container_id="ctr-1",
-        mqtt_topic=["telemetry/charger-1/L1"],
+        service_name="existing",
+        workload_id="ctr-1",
+        topics=["telemetry/charger-1/L1"],
     )
     service = _service_with_session(session)
     service.workloads.get_status_and_labels.return_value = ("running", {})
@@ -186,8 +200,8 @@ async def test_a_running_workload_being_stopped_is_not_reused(desired_state):
     with pytest.raises(ValueError, match="is stopping"):
         await service._resolve_existing_service_request(
             existing_service=monitor,
-            container_name="existing",
-            mqtt_topics=monitor.mqtt_topic,
+            service_name="existing",
+            topics=monitor.topics,
             strategy="static_baseline",
             model_type="pyod_iforest",
             config_fingerprint="fingerprint",

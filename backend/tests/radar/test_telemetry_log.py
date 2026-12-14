@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations
-from off_key_mqtt_radar.telemetry_log import LogClock, TelemetryLogReader
+from off_key_radar.telemetry_log import LogClock, TelemetryLogReader
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -41,8 +41,8 @@ async def append(sessions, rows):
         for reading, offset, value in rows:
             await session.execute(
                 text(
-                    "INSERT INTO telemetry (reading_id, timestamp, value)"
-                    " VALUES (:reading, :timestamp, :value)"
+                    "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                    " VALUES (:reading, :timestamp, :timestamp, :value)"
                 ),
                 {
                     "reading": reading,
@@ -203,8 +203,8 @@ async def test_positions_become_visible_in_commit_order(log_database):
         )
         await session.execute(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES ('a-x', :timestamp, 1)"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES ('a-x', :timestamp, :timestamp, 1)"
             ),
             {"timestamp": START},
         )
@@ -277,7 +277,7 @@ def _plan_chunks(node: dict) -> set[str]:
 
 async def test_chunk_exclusion_prunes_older_chunks_on_read_and_head(log_database):
     """Bounded reads and recent-head checks skip historical daily chunks."""
-    from off_key_mqtt_radar.telemetry_log import _HEAD_RECENT, _READ_BOUNDED
+    from off_key_radar.telemetry_log import _HEAD_RECENT, _READ_BOUNDED
     from sqlalchemy import bindparam
 
     now = datetime.now(UTC).replace(microsecond=0)
@@ -288,8 +288,8 @@ async def test_chunk_exclusion_prunes_older_chunks_on_read_and_head(log_database
         for day_age in (4, 3, 2, 1, 0):
             await session.execute(
                 text(
-                    "INSERT INTO telemetry (reading_id, timestamp, value)"
-                    " VALUES ('chunk-r', :timestamp, :value)"
+                    "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                    " VALUES ('chunk-r', :timestamp, :timestamp, :value)"
                 ),
                 {"timestamp": now - timedelta(days=day_age), "value": float(day_age)},
             )
@@ -342,8 +342,9 @@ async def test_backlog_reader_replays_multi_day_history_without_skipping(log_dat
         for day_age in (4, 3, 2, 1, 0):
             seq = await session.scalar(
                 text(
-                    "INSERT INTO telemetry (reading_id, timestamp, value)"
-                    " VALUES ('backlog-r', :timestamp, :value) RETURNING log_seq"
+                    "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                    " VALUES ('backlog-r', :timestamp, :timestamp, :value)"
+                    " RETURNING log_seq"
                 ),
                 {"timestamp": now - timedelta(days=day_age), "value": float(day_age)},
             )
@@ -374,8 +375,8 @@ async def test_late_reading_within_max_lateness_is_still_read(log_database):
         )
         first_seq = await session.scalar(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES ('late-r', :timestamp, 1.0) RETURNING log_seq"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES ('late-r', :timestamp, :timestamp, 1.0) RETURNING log_seq"
             ),
             {"timestamp": now},
         )
@@ -391,8 +392,8 @@ async def test_late_reading_within_max_lateness_is_still_read(log_database):
         )
         await session.execute(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES ('late-r', :timestamp, 2.0)"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES ('late-r', :timestamp, :timestamp, 2.0)"
             ),
             {"timestamp": now - timedelta(minutes=30)},
         )
@@ -418,15 +419,15 @@ async def test_dropped_chunk_ahead_of_watermark_records_retention_gap(log_databa
         )
         old_seq = await session.scalar(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES ('gap-r', :timestamp, 10.0) RETURNING log_seq"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES ('gap-r', :timestamp, :timestamp, 10.0) RETURNING log_seq"
             ),
             {"timestamp": now - timedelta(days=5)},
         )
         await session.execute(
             text(
-                "INSERT INTO telemetry (reading_id, timestamp, value)"
-                " VALUES ('gap-r', :timestamp, 20.0)"
+                "INSERT INTO telemetry (reading_id, timestamp, received_at, value)"
+                " VALUES ('gap-r', :timestamp, :timestamp, 20.0)"
             ),
             {"timestamp": now},
         )

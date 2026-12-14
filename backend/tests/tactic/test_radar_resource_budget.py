@@ -6,9 +6,9 @@ import pytest
 from off_key_core.config.resource_budget import MEBIBYTE, parse_memory_bytes
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
+from off_key_core.schemas.radar_launch import RadarLimits
 from off_key_domain.config.config import (
     PoolConfig,
-    RadarDefaultsConfig,
     TacticConfig,
     TacticSettings,
     clear_tactic_settings_caches,
@@ -16,7 +16,7 @@ from off_key_domain.config.config import (
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_mqtt_radar.config.config import RadarConfig
+from off_key_radar.config.config import RadarConfig
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -59,7 +59,7 @@ def test_internal_target_cannot_reach_the_pool_memory_limit(target):
     with pytest.raises(ValidationError, match="below its pool memory limit"):
         TacticConfig(
             pool=PoolConfig(),
-            radar_defaults=RadarDefaultsConfig(memory_limit_mb=target),
+            radar_defaults=RadarLimits(memory_limit_mb=target),
         )
 
 
@@ -99,13 +99,13 @@ async def test_concurrent_monitor_admissions_share_real_database_capacity_lock(
             orchestration = RadarOrchestrationService.__new__(RadarOrchestrationService)
             orchestration.session = session
             await orchestration._assert_topics_available(
-                mqtt_topics=[f"telemetry/entity/{name}"], container_name=name
+                topics=[f"telemetry/entity/{name}"], service_name=name
             )
             session.add(
                 MonitoringService(
                     id=name,
-                    container_name=name,
-                    mqtt_topic=[f"telemetry/entity/{name}"],
+                    service_name=name,
+                    topics=[f"telemetry/entity/{name}"],
                     desired_state="running",
                     operational_stage="starting",
                 )
@@ -123,12 +123,12 @@ async def test_concurrent_monitor_admissions_share_real_database_capacity_lock(
         async with sessions() as session:
             rows = (await session.scalars(select(MonitoringService))).all()
             assert len(rows) == 1
-            assert rows[0].container_id is None  # Pending intent consumes capacity.
+            assert rows[0].workload_id is None  # Pending intent consumes capacity.
             orchestration = RadarOrchestrationService.__new__(RadarOrchestrationService)
             orchestration.session = session
             # Retrying the accepted request does not allocate another worker.
             await orchestration._assert_topics_available(
-                mqtt_topics=rows[0].mqtt_topic, container_name=rows[0].container_name
+                topics=rows[0].topics, service_name=rows[0].service_name
             )
             await session.rollback()
     finally:

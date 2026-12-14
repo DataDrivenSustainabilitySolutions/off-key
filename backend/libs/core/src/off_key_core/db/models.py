@@ -81,6 +81,7 @@ from .system import SystemCollectionConfiguration as SystemCollectionConfigurati
 from .system import SystemConfiguration as SystemConfiguration
 from .system import SystemRevision as SystemRevision
 from .table_contracts import (
+    alarm_notifications_table,
     anomalies_table,
     monitoring_evidence_table,
     radar_runtime_checkpoints_table,
@@ -165,8 +166,8 @@ class CollectionState(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    event_time: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    event_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     is_snapshot: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
@@ -188,8 +189,8 @@ class Telemetry(Base):
     value_bool: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Canonical receipt_time (when collector or push ingest received the observation).
-    received_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     created: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -235,11 +236,10 @@ class MonitoringService(Base):
     __tablename__ = "services"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    container_id: Mapped[str | None] = mapped_column(
-        Text, unique=True, nullable=True
-    )  # (for FastAPI + Docker SDK)
-    container_name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
-    mqtt_topic: Mapped[Any] = mapped_column(JSON, nullable=False)
+    # The monitor's radar_workloads row; empty while its start is pending.
+    workload_id: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
+    service_name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    topics: Mapped[Any] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=func.now())
     operational_stage: Mapped[str] = mapped_column(
         Text, nullable=False, default="stopped"
@@ -254,7 +254,7 @@ class MonitoringService(Base):
         DateTime(timezone=True), nullable=True
     )
     launch_config: Mapped[Any | None] = mapped_column(JSON, nullable=True)
-    # Desired workload state outlives a controller request or Docker API timeout.
+    # Desired workload state outlives a controller request.
     desired_state: Mapped[str] = mapped_column(
         Text, nullable=False, default="running", server_default="running"
     )
@@ -330,6 +330,12 @@ class MemberFavorite(Base):
 
 class Anomaly(Base):
     __table__ = anomalies_table(Base.metadata)
+
+
+class AlarmNotification(Base):
+    """An alarm waiting to be emailed to the alert recipients."""
+
+    __table__ = alarm_notifications_table(Base.metadata)
 
 
 event.listen(

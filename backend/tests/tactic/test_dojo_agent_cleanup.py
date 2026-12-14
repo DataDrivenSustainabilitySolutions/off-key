@@ -32,7 +32,7 @@ from off_key_domain.errors import (
 )
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_mqtt_radar.dojo.worker import DojoWorker, WorkerOptions
+from off_key_radar.dojo.worker import DojoWorker, WorkerOptions
 from sqlalchemy import func, select
 
 from tests.support.dojo import create_dojo_tables

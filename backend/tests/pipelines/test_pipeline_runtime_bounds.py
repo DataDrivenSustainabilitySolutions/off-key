@@ -11,7 +11,7 @@ from backend.scripts.benchmark_pipeline_runtime import (
     observations,
     sustained_bounds,
 )
-from off_key_mqtt_radar.pipelines.diagnostics import PipelineDiagnostics
+from off_key_radar.pipelines.diagnostics import PipelineDiagnostics
 
 pytestmark = pytest.mark.radar_integration
 

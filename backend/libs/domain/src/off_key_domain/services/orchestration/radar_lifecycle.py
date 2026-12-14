@@ -39,7 +39,7 @@ class RadarLifecycleController:
                 .where(
                     MonitoringService.id == service_id,
                     MonitoringService.desired_state == "running",
-                    MonitoringService.container_id.is_(None),
+                    MonitoringService.workload_id.is_(None),
                     MonitoringService.stop_requested_at.is_(None),
                 )
                 .values(
@@ -65,7 +65,7 @@ class RadarLifecycleController:
         ):
             await self.session.rollback()
             raise RuntimeError("RADAR monitor no longer requests a running workload")
-        if service.container_id:
+        if service.workload_id:
             await self.session.commit()
             return service
         version = service.lifecycle_version
@@ -93,9 +93,9 @@ class RadarLifecycleController:
                 MonitoringService.lifecycle_version == version,
                 MonitoringService.desired_state == "running",
                 MonitoringService.stop_requested_at.is_(None),
-                MonitoringService.container_id.is_(None),
+                MonitoringService.workload_id.is_(None),
             )
-            .values(container_id=workload.id)
+            .values(workload_id=workload.id)
         )
         result = cast(CursorResult[Any], await self.session.execute(attach))
         await self.session.commit()
@@ -106,7 +106,7 @@ class RadarLifecycleController:
             service.desired_state == "running"
             and service.lifecycle_version == version
             and service.stop_requested_at is None
-            and service.container_id == workload.id
+            and service.workload_id == workload.id
         )
         await self.session.commit()
         if not owns_workload:
@@ -126,7 +126,7 @@ class RadarLifecycleController:
                     select(MonitoringService.id).where(
                         MonitoringService.desired_state == "running",
                         MonitoringService.stop_requested_at.is_(None),
-                        MonitoringService.container_id.is_(None),
+                        MonitoringService.workload_id.is_(None),
                         MonitoringService.config_fingerprint.is_not(None),
                     )
                 )

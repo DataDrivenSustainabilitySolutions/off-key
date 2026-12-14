@@ -121,7 +121,7 @@ jobs:
       - name: Check generated monitoring contracts and catalog
         run: |
           uv run --project backend python backend/scripts/generate_pipeline_types.py --check
-          uv run --project backend python -m off_key_mqtt_radar.catalog --check
+          uv run --project backend python -m off_key_radar.catalog --check
 
       - name: Check toolchain and platform image pins
         working-directory: infra

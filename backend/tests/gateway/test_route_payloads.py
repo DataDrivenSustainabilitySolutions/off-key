@@ -60,8 +60,8 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     session = service_session({})
     record = MonitoringService(
         id="m1",
-        container_name="workload",
-        mqtt_topic=["telemetry/fixture/temperature"],
+        service_name="workload",
+        topics=["telemetry/fixture/temperature"],
         operational_status={"pipeline_state": STATE},
     )
     session.scalars.return_value = SimpleNamespace(all=lambda: [record])
@@ -79,7 +79,7 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     assert "pipeline_state" not in monitor["operational_status"]
     assert monitor["reading_ids"] == []
     assert monitor["active"] is True
-    assert "container_name" not in monitor
+    assert "service_name" not in monitor
     assert (monitor["alarms_24h"], monitor["last_alarm_at"]) == (0, None)
     assert unknown.json()["pipeline_state"] is None
     assert none.json()["pipeline_state"] is None

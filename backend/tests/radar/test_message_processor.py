@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import MonitorTiming
-from off_key_mqtt_radar.feature_validation import TelemetryFeatureValidator
-from off_key_mqtt_radar.message_processor import MessageProcessor
-from off_key_mqtt_radar.models import AnomalyResult, Reading
+from off_key_radar.feature_validation import TelemetryFeatureValidator
+from off_key_radar.message_processor import MessageProcessor
+from off_key_radar.models import AnomalyResult, Reading
 
 
 def bound(*keys: str) -> list[BoundInput]:

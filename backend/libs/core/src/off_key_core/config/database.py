@@ -1,10 +1,10 @@
 from functools import lru_cache
 from urllib.parse import quote
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from off_key_core.config.validation import SECRETS_DIR
+from off_key_core.config.validation import SECRETS_DIR, check_secret
 
 
 def build_postgres_database_url(
@@ -44,6 +44,12 @@ class DatabaseSettings(BaseSettings):
     POSTGRES_ASYNC_POOL_SIZE: int = Field(default=10, ge=1)
     POSTGRES_ASYNC_MAX_OVERFLOW: int = Field(default=20, ge=0)
     POSTGRES_ASYNC_POOL_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+
+    @field_validator("POSTGRES_PASSWORD")
+    @classmethod
+    def not_a_placeholder(cls, value: SecretStr) -> SecretStr:
+        check_secret("POSTGRES_PASSWORD", value.get_secret_value())
+        return value
 
     @property
     def database_url(self) -> str:

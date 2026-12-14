@@ -10,8 +10,19 @@ from off_key_domain.services.catalogue.system_live import (
 
 
 class FakeWorker:
-    def __init__(self, connection, topics, credential, message, state, *, proxy=None):
+    def __init__(
+        self,
+        connection,
+        topics,
+        credential,
+        message,
+        state,
+        *,
+        proxy=None,
+        guarded=False,
+    ):
         self.connection = connection
+        self.guarded = guarded
         self.topics = topics
         self.credential = credential
         self.proxy = proxy

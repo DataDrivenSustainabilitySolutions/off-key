@@ -6,13 +6,13 @@ workload travels as environment strings: the child's environment holds only
 what the pool itself was deployed with (database, secrets, service addresses).
 """
 
-import hashlib
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
+from ..models.pipeline_digest import digest
 from .collection_policy import IngestMaxPastSeconds
 from .pipelines import PipelineExecutionConfig
 from .radar import PerformanceConfig
@@ -77,15 +77,17 @@ class MonitorLaunch(BaseModel):
 
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
-        behaviour = self.model_dump_json(
-            exclude={
-                "service_id",
-                "lifecycle_version",
-                "catalogue_revision",
-                "collection_revision",
-            }
+        return digest(
+            self.model_dump(
+                mode="json",
+                exclude={
+                    "service_id",
+                    "lifecycle_version",
+                    "catalogue_revision",
+                    "collection_revision",
+                },
+            )
         )
-        return hashlib.sha256(behaviour.encode()).hexdigest()
 
 
 class PreflightLaunch(BaseModel):

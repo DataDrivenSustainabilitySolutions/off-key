@@ -3,7 +3,6 @@
 import argparse
 import re
 from pathlib import Path
-from urllib.parse import quote
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,13 +46,6 @@ def exports() -> dict[Path, str]:
     }
     landing = ROOT / "sites/landing/landing.html.j2"
     template = landing.read_text(encoding="utf-8")
-    encoded_favicon = quote(favicon, safe="")
-    template, icons = re.subn(
-        r'<link rel="icon"[^>]*>',
-        f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,{encoded_favicon}">',
-        template,
-        count=1,
-    )
     template, marks = re.subn(
         r'(<svg class="brand-mark"[^>]*>).*?(</svg>)',
         rf'\g<1><path fill="currentColor" d="{geometry}"/>\g<2>',
@@ -61,8 +53,8 @@ def exports() -> dict[Path, str]:
         count=1,
         flags=re.DOTALL,
     )
-    if icons != 1 or marks != 1:
-        raise ValueError("Expected one public-page favicon and brand-mark SVG")
+    if marks != 1:
+        raise ValueError("Expected one public-page brand-mark SVG")
     output[landing] = template
     return output
 

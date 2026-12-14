@@ -45,6 +45,7 @@ def main():
                 "_redirects",
                 "functions/index.js",
                 "wordmark-white.svg",
+                "favicon.svg",
                 "fonts/OFL.txt",
             ):
                 content = (out / required).read_text(encoding="utf-8")

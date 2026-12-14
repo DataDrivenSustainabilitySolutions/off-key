@@ -227,30 +227,27 @@
     .product { grid-column: 1; grid-row: 1 / 3; margin: 0 calc(.7 * var(--inset)); align-self: stretch }
     .product + .text ~ .product { grid-row: 3 / 5 }
     .plate { position: sticky; top: clamp(24px, 18svh, 196px) }
+    @property --swapped { syntax: '<integer>'; inherits: true; initial-value: 0 }
+    @keyframes swap { to { --swapped: 1 } }
     @media (min-width: 821px) {
       @supports (animation-timeline: view()) and (timeline-scope: --swap) {
-        .story { timeline-scope: --swap }
+        .story { timeline-scope: --swap; animation: swap linear both; animation-timeline: --swap; animation-range: cover 30svh cover 46svh }
         #dojo { view-timeline: --swap block }
         .product, .product + .text ~ .product { grid-row: 1 / 5 }
-        .plate { animation: figure-out linear both; animation-timeline: --swap; animation-range: cover 30svh cover 46svh }
-        .product + .text ~ .product .plate { animation-name: figure-in }
+        .plate { transition: opacity .7s ease-in-out, filter .7s ease-in-out, visibility .7s }
+        .product + .text ~ .product .plate { opacity: 0; filter: blur(10px); visibility: hidden }
+        @container style(--swapped: 1) {
+          .plate { opacity: 0; filter: blur(10px); visibility: hidden }
+          .product + .text ~ .product .plate { opacity: 1; filter: blur(0); visibility: visible }
+        }
         @media (prefers-reduced-motion: reduce) {
-          .story .plate {
-            animation: figure-out steps(2, jump-none) both !important;
+          .story {
+            animation: swap linear both !important;
             animation-timeline: --swap !important;
             animation-range: cover 30svh cover 46svh !important;
           }
-          .story .product + .text ~ .product .plate { animation-name: figure-in !important }
         }
       }
-    }
-    @keyframes figure-out {
-      from { opacity: 1; filter: blur(0) }
-      to { opacity: 0; filter: blur(10px); visibility: hidden }
-    }
-    @keyframes figure-in {
-      from { opacity: 0; filter: blur(10px); visibility: hidden }
-      to { opacity: 1; filter: blur(0) }
     }
     .screen {
       display: block;

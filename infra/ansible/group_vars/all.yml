@@ -56,3 +56,12 @@ observability_grafana_environment:
 # but which node runs a given service is discovered at run time from `docker service ps`
 # (roles/swarm_task/tasks/main.yml), so backup/restore follow the task
 # wherever Swarm placed it rather than assuming the first backend.
+
+# Database logins of core (schema owner, no superuser) and of the RADAR pool,
+# its monitors and the Dojo workers (row access only). Each is derived from the
+# superuser password unless the vault sets core_database_password or
+# radar_database_password; the hash does not reveal that password.
+core_postgres_password: >-
+  {{ core_database_password | default((postgres_password ~ ':aberration_core') | hash('sha256'), true) }}
+radar_postgres_password: >-
+  {{ radar_database_password | default((postgres_password ~ ':aberration_radar') | hash('sha256'), true) }}

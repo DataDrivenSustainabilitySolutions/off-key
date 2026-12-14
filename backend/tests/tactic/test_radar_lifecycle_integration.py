@@ -145,6 +145,13 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
     return service_id, workload
 
 
+def launch_for_reading(service_name, topic, reading_id):
+    """A stored launch whose only pipeline binding claims this catalogue reading."""
+    launch = form_launch(service_name=service_name, topics=[topic])
+    launch.pipeline.bindings[0].reading_id = reading_id
+    return launch.model_dump(mode="json")
+
+
 async def wait_for_workload_state(workloads, workload, expected):
     state = None
     try:
@@ -264,9 +271,11 @@ async def test_cancelled_creation_is_adopted_once_and_keeps_sensor_claim(
         pending = await session.get(MonitoringService, service_id)
         assert pending.workload_id is None and pending.active
         orchestration = radar_module.RadarOrchestrationService(session)
-        with pytest.raises(ValueError, match="overlaps active service"):
+        with pytest.raises(ValueError, match="already watched by active service"):
             await orchestration._assert_topics_available(
-                topics=["telemetry/entity/value"], service_name="another"
+                topics=["telemetry/entity/value"],
+                service_name="another",
+                reading_ids=["telemetry/entity/value"],
             )
         await session.rollback()
 
@@ -545,11 +554,12 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
     service_id, _ = await pending_monitor(sessions, workloads)
     async with sessions() as session:
         await RadarLifecycleController(session, workloads).complete_creation(service_id)
+    temperature_topic = saved.runtime.bindings["temperature-1"]["accepted_topic"]
     async with sessions.begin() as session:
-        await session.execute(
-            update(MonitoringService)
-            .where(MonitoringService.id == service_id)
-            .values(topics=[saved.runtime.bindings["temperature-1"]["accepted_topic"]])
+        monitor = await session.get(MonitoringService, service_id)
+        monitor.topics = [temperature_topic]
+        monitor.launch_config = launch_for_reading(
+            monitor.service_name, temperature_topic, "temperature-1"
         )
     entered, release = asyncio.Event(), asyncio.Event()
     original_stop = RadarWorkloadManager.request_stop
@@ -598,12 +608,17 @@ async def test_collection_edit_revalidates_revision_after_unlocked_real_stop(
                 topic = latest.runtime.bindings["humidity"]["accepted_topic"]
                 await radar_module.RadarOrchestrationService(
                     session
-                )._assert_topics_available(topics=[topic], service_name="new-pending")
+                )._assert_topics_available(
+                    topics=[topic], service_name="new-pending", reading_ids=["humidity"]
+                )
                 session.add(
                     MonitoringService(
                         id="new-pending",
                         service_name="new-pending",
                         topics=[topic],
+                        launch_config=launch_for_reading(
+                            "new-pending", topic, "humidity"
+                        ),
                         desired_state="running",
                     )
                 )

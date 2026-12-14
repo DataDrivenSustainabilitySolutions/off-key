@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from off_key_core.db.models import MonitoringService, PipelineActivation
+from off_key_core.db.pipeline_claims import claimed_reading_ids
 from off_key_core.db.workloads import RadarWorkload
 from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.pipelines import (
@@ -215,6 +216,7 @@ async def test_real_preflight_handoff_recovery_and_newer_stop(
             )._assert_topics_available(
                 topics=row.launch_config["topics"],
                 service_name="competing-legacy",
+                reading_ids=claimed_reading_ids(row),
             )
     await drive_activation(sessions, workloads, second.id)
     async with sessions() as session:
@@ -317,13 +319,14 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
         row = await session.get(PipelineActivation, activation.id)
         assert row.phase == "starting" and row.controller_token is None
         with pytest.raises(
-            ValueError, match=r"pending pipeline activation|overlaps active service"
+            ValueError, match=r"pending pipeline activation|already watched by active"
         ):
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
                 topics=row.launch_config["topics"],
                 service_name="competing-legacy",
+                reading_ids=claimed_reading_ids(row),
             )
 
     await drive_activation(sessions, workloads, activation.id)
@@ -340,12 +343,13 @@ async def test_a_controller_lost_after_creating_the_successor_converges_on_it(
                 select(RadarWorkload.id).where(RadarWorkload.kind == "monitor")
             )
         )
-        with pytest.raises(ValueError, match="overlaps active service"):
+        with pytest.raises(ValueError, match="already watched by active service"):
             await RadarOrchestrationService(
                 session, workloads=workloads
             )._assert_topics_available(
                 topics=created[0].topics,
                 service_name="competing-legacy",
+                reading_ids=claimed_reading_ids(created[0]),
             )
     assert services == [activation.service_id]
     assert len(monitors) == 1

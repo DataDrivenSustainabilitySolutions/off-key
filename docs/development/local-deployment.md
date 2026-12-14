@@ -1,4 +1,6 @@
-# Local deployment for reworks
+# Local deployment
+
+Run a branch as a complete local application, built the way production is.
 
 Use this workflow to exercise a branch as a complete local application. It builds
 the current checkout with the normal Dockerfiles and locked dependencies, serves

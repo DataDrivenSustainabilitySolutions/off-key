@@ -1,14 +1,8 @@
 # Design file
 
-A monitoring design travels as one JSON document. The composer downloads it and
-opens it, and a script or an agent can write one. It holds what a saved
-template holds, which is also the body of `POST /pipelines`: a name, a
-description, the definition of the steps and the layout of their cards.
+A monitoring design travels as one JSON document.
 
-## When to use this page
-
-Use this page when keeping designs under version control, moving a design
-between installations, or writing a design outside the composer.
+The composer downloads it and opens it, and a script or an agent can write one. It holds what a saved template holds, which is also the body of `POST /pipelines`: a name, a description, the definition of the steps and the layout of their cards.
 
 ## The document
 
@@ -119,4 +113,4 @@ under the name and description entered there, as `<name>.design.json`. **Load
 template** has **Open a file…**, and a file dropped on the canvas is opened the
 same way. The opened design takes the place of the one on the canvas, and
 **Undo** brings that one back. See
-[Visual monitoring pipelines](../user-guide/monitoring.md#visual-monitoring-pipelines).
+[Composer](../user-guide/composer.md#templates-files-and-blocks).

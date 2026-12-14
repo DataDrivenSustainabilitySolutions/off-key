@@ -56,7 +56,7 @@ The app is then at <http://localhost:8080>.
 
 | | |
 | --- | --- |
-| **Use** | [Web app](https://docs.aberration.app/user-guide/web-app/) · [Monitoring](https://docs.aberration.app/user-guide/monitoring/) |
+| **Use** | [Workspace](https://docs.aberration.app/user-guide/workspace/) · [Sources](https://docs.aberration.app/user-guide/sources/) · [Monitors](https://docs.aberration.app/user-guide/monitoring/) · [Composer](https://docs.aberration.app/user-guide/composer/) · [Dojo](https://docs.aberration.app/user-guide/dojo/) |
 | **Develop** | [Setup](https://docs.aberration.app/development/setup/) · [Architecture](https://docs.aberration.app/development/architecture/) · [Testing](https://docs.aberration.app/development/testing-debugging/) · [Contributing and CI](https://docs.aberration.app/development/contributing-ci/) |
 | **Operate** | [Deployment modes](https://docs.aberration.app/operations/deployment-modes/) · [Production releases](https://docs.aberration.app/operations/production/) · [Recovery](https://docs.aberration.app/operations/recovery/) |
 | **Reference** | [Environment variables](https://docs.aberration.app/reference/environment-variables/) · [Backend API](https://docs.aberration.app/reference/backend-api/) · [Brand assets](https://docs.aberration.app/reference/brand/) |

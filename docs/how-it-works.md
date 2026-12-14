@@ -1,16 +1,10 @@
-# How aberration works
+# How it works
 
-aberration watches numeric telemetry from connected systems and tells people
-when something behaves unusually. Members point it at their MQTT brokers or
-HTTP APIs, choose readings to record, design a detection pipeline for them and
-start it as a monitor. The monitor scores every new observation, raises an alarm
-when the score is surprising enough, and stores the evidence behind each
-decision so a person can check it.
+Aberration watches numeric telemetry from connected systems and tells people when something behaves unusually.
 
-This page explains the whole application at the level you need to make design
-decisions and to explain it to someone else. Each section goes one level
-deeper; stop when you know enough. Detailed pages are linked at the end of each
-section.
+Members point it at their MQTT brokers or HTTP APIs, choose readings to record, design a detection pipeline for them and start it as a monitor. The monitor scores every new observation, raises an alarm when the score is surprising enough, and stores the evidence behind each decision so a person can check it.
+
+Each section goes one level deeper; stop when you know enough.
 
 ## In one picture
 
@@ -30,11 +24,11 @@ flowchart LR
 | --- | --- |
 | **Members** | Sign in with email and password. Describe sources, choose what to record, design and start monitors, review alarms. What each member may change depends on their role. |
 | **Agents** | Programs that sign in with a key, through the same API or its MCP server. They read data, test designs offline and propose or start monitors within the limits of their key. |
-| **Sources** | The systems being watched. aberration only reads from them: it subscribes to MQTT topics or polls HTTP paths with `GET`. It sends nothing back. |
+| **Sources** | The systems being watched. Aberration only reads from them: it subscribes to MQTT topics or polls HTTP paths with `GET`. It sends nothing back. |
 
 Alarms are shown in the app and through the API, and emailed to the alert
 recipients (`ANOMALY_ALERT_RECIPIENTS`): one email a minute names the new alarms
-and links to each in Reporting. aberration sends no other notifications.
+and links to each in Reporting. Aberration sends no other notifications.
 
 ## Words used on this page
 
@@ -51,7 +45,7 @@ and links to each in Reporting. aberration sends no other notifications.
 
 ## The services
 
-aberration is a set of Docker services around one PostgreSQL database. The
+Aberration is a set of Docker services around one PostgreSQL database. The
 database is the hub: services coordinate by writing and reading rows, not by
 calling each other.
 
@@ -181,7 +175,7 @@ A running monitor reports its stage: `starting`, `waiting_for_data`,
 and `degraded`, `failed` or `stopped` at the end.
 
 **Who owns what.** aberrant owns the numerics (detectors, online transforms,
-the graph executor). aberration compiles designs into aberrant's API and owns
+the graph executor). Aberration compiles designs into aberrant's API and owns
 everything around it: bindings to readings, lifecycle, calibration, alarm
 policy, persistence and presentation. The control plane (API, TACTIC, core
 models) never imports a numeric library. It reads a generated snapshot of
@@ -341,7 +335,7 @@ them on purpose.
 | If you want to… | Read |
 | --- | --- |
 | Run it locally | [Getting started](getting-started.md), [Local deployment](development/local-deployment.md) |
-| Use the app | [Web app](user-guide/web-app.md), [Monitoring](user-guide/monitoring.md) |
+| Use the app | [Workspace](user-guide/workspace.md), [Monitors](user-guide/monitoring.md), [Composer](user-guide/composer.md) |
 | Change a service | [Architecture](development/architecture.md), [Backend API](reference/backend-api.md) |
 | Change detection | [Monitoring pipelines](development/monitoring-pipelines.md), [Design file](reference/design-file.md) |
 | Test a design offline | [Dojo as a testbed](development/dojo.md) |

@@ -1,18 +1,8 @@
-# The Dojo as a testbed
+# Dojo as a testbed
 
-The Dojo is where people and agents try detection ideas on real data before
-anything runs live. This page records what it is for, the rules that keep its
-findings usable by the platform, what it can do today and what is still
-missing. Read it before you extend the Dojo, and update it when you change one
-of its contracts.
+The Dojo is where people and agents try detection ideas on real data before anything runs live.
 
-## When to use this page
-
-Use this page when you add a Dojo feature, when an agent needs to run an
-experiment, or when you decide whether an idea belongs in the Dojo or outside
-the repository. How a member uses the Dojo is in the
-[web app guide](../user-guide/web-app.md#dojo-workflow); the routes are in the
-[backend API reference](../reference/backend-api.md).
+This page records what it is for, the rules that keep its findings usable by the platform, what it can do today and what is still missing. Read it before you extend the Dojo, and update it when you change one of its contracts.
 
 ## Why the Dojo matters
 

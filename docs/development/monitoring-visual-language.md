@@ -1,4 +1,6 @@
-# Monitoring graph visual language
+# Monitoring visual language
+
+The grammar of nodes, ports, connections and states that every pipeline graph follows.
 
 This page treats the graph as the application's real-time process model. Its
 visual language must make a process understandable before it is activated and

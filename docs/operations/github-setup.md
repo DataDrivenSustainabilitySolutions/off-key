@@ -1,4 +1,6 @@
-# Turn on automatic production releases
+# GitHub setup
+
+One-time setup that lets a merge to `main` release to production.
 
 Think of GitHub as a robot holding a locked toolbox. A merged change is its work
 order; the tests are its checklist; production secrets are the tools. The repository

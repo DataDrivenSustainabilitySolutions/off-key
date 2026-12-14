@@ -1,10 +1,6 @@
 # Contributing and CI
 
-This page describes contribution expectations and automated pull-request checks.
-
-## When to use this page
-
-Use this page before opening a pull request and when matching local checks to CI.
+How a change reaches `main`: branches, pull requests and the automated checks.
 
 ## Branch and pull-request basics
 

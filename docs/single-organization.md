@@ -1,9 +1,8 @@
-# Single-organization operation
+# Single organization
 
-One off/key installation serves one organization. Active members share the same
-MQTT sources, telemetry, monitors, and anomalies. Favorites belong to the signed-in
-member. Use separate installations and separate credentials for separate
-organizations; this release does not provide tenant isolation inside one database.
+One Aberration installation serves one organization.
+
+Active members share the same MQTT sources, telemetry, monitors, and anomalies. Favorites belong to the signed-in member. Use separate installations and separate credentials for separate organizations; this release does not provide tenant isolation inside one database.
 
 Every active member can read the shared workspace and maintain their own
 favorites. A role decides what a member can change. It bundles permissions:

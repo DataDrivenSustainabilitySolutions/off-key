@@ -1,0 +1,114 @@
+# Workspace
+
+The web app is one page with a sidebar: four workspaces, your pinned items and the catalogue of everything Aberration can read.
+
+![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-light.webp#only-light)
+![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-dark.webp#only-dark)
+
+## Layout
+
+| Area | What it holds |
+| --- | --- |
+| **Monitoring** | Monitors, their phase and alarms, and a preview of the chosen reading. |
+| **Sources** | Brokers, HTTP APIs, devices and readings, and what is recorded. |
+| **Reporting** | Alarms, grouped by day, with the evidence behind each. |
+| **Dojo** | Offline tests of detection designs on stored data. Shown to roles that may use it. |
+| **Pinned** | Your pinned readings and devices. They follow your account to every browser. |
+| **Collections** | Shared groups of sources. Choosing one narrows the catalogue to its members. |
+| **Catalogue** | Search and a tree of brokers, devices, topic levels and readings. |
+| **Settings**, account | At the bottom of the sidebar, always in view. |
+
+Drag the sidebar's right edge to resize it, and use **Hide sidebar** for the full width. On a phone it opens as a drawer.
+
+## Choosing a source
+
+Select a catalogue row or a pinned item to choose that broker, device, topic or reading as the source for the current workspace.
+
+| Workspace | Shows for the chosen source |
+| --- | --- |
+| Monitoring | Its monitors and a preview of the reading. |
+| Sources | Its metadata and recording configuration. |
+| Reporting | The alarms that involve it. |
+
+The source is part of the URL, so links, reloads and the browser's Back button keep it, and it carries over from one workspace to the next. **Show all sources** clears it. Opening or closing a branch with its chevron never changes the chosen source.
+
+## Catalogue
+
+Brokers contain devices, devices may contain other devices, and below them come MQTT topic levels and readings. An HTTP API is listed like a broker, with the levels of its request paths. Hover a reading for its full name and address.
+
+| Key | Action |
+| --- | --- |
+| ++ctrl+k++ / ++cmd+k++ | Open the sidebar and focus search. |
+| ++escape++ in search | Clear the search and return to the tree as you left it. |
+| ++arrow-up++ ++arrow-down++ | Move between rows. |
+| ++arrow-right++ ++arrow-left++ | Open or close a branch. |
+| ++enter++ | Choose the row. |
+
+Search matches names, identifiers, units and full MQTT paths. It never changes the chosen source.
+
+## Activity
+
+Every reading shows one circle. The fill says whether values are arriving; the colour says whether the reading needs you.
+
+| Circle | State | Meaning |
+| --- | --- | --- |
+| Filled, teal | Receiving | A value arrived within three of its usual intervals. |
+| Outline, teal | Waiting | Recording or a live view is on, but no fresh value arrived. |
+| Outline, grey | Off | Nothing records the reading and no live view is open. |
+| Red | Anomaly | A monitor raised an alarm on it in the last 24 hours. |
+| Outline, amber | Problem | A running monitor watches it, but no fresh value arrives. |
+
+A faint number beside a name counts the alarms of the last 24 hours. Devices, topics, brokers and collections show the sum over their readings, so an alarm never hides in a closed branch. The filter icon beside **Catalogue** keeps only readings that receive values.
+
+## Account and access
+
+| Topic | How it works |
+| --- | --- |
+| Joining | By invitation from a member who manages members. Open the link and choose a password of at least 12 characters. |
+| Sign-in | Lasts 12 hours and ends when the browser closes. **Remember this device** keeps it for 30 days. |
+| Deep links | A protected link opened while signed out returns to the same page after sign-in. |
+| Roles | Every member can read the shared workspace. A role adds permissions; controls a role does not cover stay hidden. |
+| Agents | Programs sign in with a key instead of a password. See [Agents](agents.md). |
+
+| Permission | Allows |
+| --- | --- |
+| Manage sources | Catalogue, brokers, recording and live views. |
+| Manage monitors | Designs, templates, monitors and proposals. |
+| Manage alarms | Recording and deleting alarms. |
+| Use the Dojo | Datasets, labels, runs and studies. |
+| Manage members | Invitations, roles, access and agent keys. |
+
+**Administrator** holds every permission. See [Single organization](../single-organization.md) for the full access model.
+
+## Settings
+
+Select your email at the bottom of the sidebar, then **Settings**. Settings open over the current page, which keeps running underneath.
+
+| Section | Contents |
+| --- | --- |
+| **Account** | Who is signed in, and for members who manage members: **Members**, **Roles** and **Agents**. |
+| **Appearance** | **Light**, **Dark** or **Follow system**. Saved in this browser. |
+| **Catalogue** | Import and export the catalogue as one JSON document. |
+| **System status** | Live collection diagnostics, database size and retention. |
+
+The open section is part of the address, such as `/sources?settings=status`.
+
+## Routes
+
+| Route | Page |
+| --- | --- |
+| `/` | Monitoring |
+| `/sources` | Sources |
+| `/anomalies` | Reporting |
+| `/dojo` | Dojo |
+| `/details/:deviceId` | Recorded readings of one device |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Sign-in, invitation and password reset |
+
+## When something is wrong
+
+| Message | Likely cause | Action |
+| --- | --- | --- |
+| Login failed or unauthorized | Wrong credentials or an expired session | Sign in again, or reset the password. |
+| No brokers configured yet | The catalogue is empty | Add a broker in [Sources](sources.md) or import a catalogue. |
+| Telemetry request failed | The API or the database is slow or down | Check **Settings → System status**, then core and database health. |
+| Monitoring start failed | A reading is not recorded as a number, or readings belong to different devices | Record the readings in Sources and start again. |

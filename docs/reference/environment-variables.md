@@ -1,10 +1,6 @@
 # Environment variables
 
-This page is the canonical runtime-configuration reference for the tracked environment templates.
-
-## When to use this page
-
-Use this page when configuring local Compose or production deployments.
+Every runtime setting of the tracked environment templates, by group.
 
 ## Configuration files
 

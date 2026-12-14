@@ -1,36 +1,26 @@
 # Getting started
 
-This guide gets you from a fresh clone to a running local stack.
+From a fresh clone to a running local stack and a first sign-in.
 
-## When to use this page
+## Requirements
 
-Use this page for first-time local startup and health validation before deeper user or developer workflows.
+| | |
+| --- | --- |
+| Docker | Docker Engine with the Compose plugin, and at least 8 GB RAM. |
+| Free ports | `5173`, `8000`, `8001`, `5432`, `1025`, `1883`, `1884`, `8025`, `8083`, `8084`, `8883`, `18083` |
 
-## Audience
-
-- New users who want to run the platform locally.
-- New developers who need a known-good baseline before changing code.
-
-## Prerequisites
-
-- Docker Engine with the Docker Compose plugin.
-- At least 8 GB RAM available to Docker.
-- Available host ports: `5173`, `8000`, `8001`, `5432`, `1025`, `1883`, `1884`, `8025`, `8083`, `8084`, `8883`, and `18083`.
-
-## 1. Configure the environment
-
-Create the ignored local configuration file from the tracked development template:
+## 1. Configure
 
 ```bash
 cp .env.example .env
 ```
 
-Before using Off-Key outside local development, replace every example credential. At minimum, configure:
+The template runs as it is on a development machine. Outside local development, replace every example credential, and at least:
 
-- `JWT_SECRET` with a value of at least 32 characters.
-- `SUPERUSER_MAIL` with the intended administrator mailbox.
-
-Generate independent random values without writing them to documentation or source control:
+| Variable | Value |
+| --- | --- |
+| `JWT_SECRET` | At least 32 random characters. |
+| `SUPERUSER_MAIL` | The administrator's mailbox. |
 
 === "Bash"
 
@@ -46,80 +36,58 @@ Generate independent random values without writing them to documentation or sour
     [Convert]::ToHexString($bytes).ToLower()
     ```
 
-See [Environment variables](reference/environment-variables.md) for the configuration catalog and validation rules.
+[Environment variables](reference/environment-variables.md) lists every setting.
 
-## 2. Start the stack
-
-From the repository root:
+## 2. Start
 
 ```bash
 docker compose up -d --build
 ```
 
-The RADAR worker pool (`mqtt-radar`) idles until a monitor starts.
-
-## 3. Verify the stack
+## 3. Verify
 
 ```bash
 docker compose ps
-```
-
-The core services should be running; health-checked services should become `healthy` after their startup grace periods.
-
-```bash
 curl http://localhost:8000/health
 curl http://localhost:8000/ready
 ```
 
+Health-checked services become `healthy` after their startup grace periods.
+
 | Interface | URL |
 | --- | --- |
-| Frontend | `http://localhost:5173` |
-| Mailpit | `http://localhost:8025` |
+| Web app | <http://localhost:5173> |
+| Mailpit, for invitation and reset emails | <http://localhost:8025> |
 
 ## 4. Create the first user
 
-Run `docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin`.
-Open the printed invitation URL, choose a password, and log in. The account uses
-`SUPERUSER_MAIL`. Invite colleagues from **Account → Members**.
-See [Single-organization operation](single-organization.md) for upgrades and SMTP.
-
-## 5. Prepare monitoring when needed
-
-Each monitor runs as a child process of the RADAR pool (`mqtt-radar`). Startup builds its image; rebuild it after RADAR source or dependency changes:
-
 ```bash
-docker compose build mqtt-radar
+docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin
 ```
 
-## 6. Stop or reset
+Open the printed invitation URL, choose a password and sign in. The account uses `SUPERUSER_MAIL`. Invite colleagues under **Settings → Account → Members**.
 
-Stop containers while retaining volumes:
-
-```bash
-docker compose down
-```
-
-Delete local containers and volumes only when you intentionally want a full data reset:
+## 5. Stop or reset
 
 ```bash
-docker compose down -v
+docker compose down      # stop, keep data
+docker compose down -v   # stop and delete data
 ```
 
 !!! warning
-    `docker compose down -v` deletes the local database and other named-volume data for this Compose project.
+    `docker compose down -v` deletes the local database and every other named volume of this Compose project.
 
-## Common first-run issues
+## When something is wrong
 
 | Symptom | Likely cause | First action |
 | --- | --- | --- |
-| Core keeps restarting | The database schema is not ready | Wait for startup, then inspect `core` and `timescaledb` logs |
-| Invitation email is missing | Mailpit is unavailable | Check the `mailpit` service and open its UI |
-| Frontend cannot reach the API | Vite proxy target is wrong | Check `API_PROXY_TARGET` for the selected run mode |
-| Monitoring start cannot find its image | Local RADAR image has not been built | Run `docker compose build mqtt-radar` |
+| Core keeps restarting | The database schema is not ready | Wait for startup, then read the `core` and `timescaledb` logs. |
+| Invitation email is missing | Mailpit is not running | Check the `mailpit` service and open its UI. |
+| Web app cannot reach the API | The Vite proxy target is wrong | Check `API_PROXY_TARGET` for the selected run mode. |
+| A monitor cannot start | The local RADAR image is stale | `docker compose build mqtt-radar` after RADAR source or dependency changes. |
 
-## Related pages
+## Next
 
-- [Web app](user-guide/web-app.md)
-- [Developer setup](development/setup.md)
-- [Deployment modes](operations/deployment-modes.md)
-- [Testing and debugging](development/testing-debugging.md)
+- Use the app: [Workspace](user-guide/workspace.md), [Sources](user-guide/sources.md), [Monitors](user-guide/monitoring.md).
+- Understand it: [How it works](how-it-works.md).
+- Change it: [Developer setup](development/setup.md).

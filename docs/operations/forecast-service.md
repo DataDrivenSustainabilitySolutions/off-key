@@ -1,5 +1,7 @@
 # Forecast service
 
+Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker.
+
 The forecast service (`off-key-forecast`) holds pretrained forecasting models for
 forecaster steps: Mistral's Timestral checkpoints, and a seasonal-naive baseline
 that needs no weights. A RADAR worker or a Dojo worker sends the recent values of

@@ -1,5 +1,7 @@
 # Production releases
 
+How a tested commit on `main` becomes the running production stack.
+
 Production runs Docker Swarm from `infra/`. Local development remains Docker Compose;
 there is no staging environment. Application, migration and infrastructure files are
 released from one tested main commit. See [GitHub setup](github-setup.md) before cutover.

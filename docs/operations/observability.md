@@ -1,5 +1,7 @@
 # Worker observability
 
+Logs, metrics, dashboards and alerts for the production workers.
+
 Loki, Grafana, Prometheus and Alertmanager run on one explicitly selected worker
 (`observability_data_node`, production: `DDSS-2`). Alloy, a GET-only Docker log
 proxy, a tiny log canary and the node exporter run once per active worker. No

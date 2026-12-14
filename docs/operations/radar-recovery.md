@@ -1,5 +1,7 @@
 # RADAR recovery
 
+How a monitor resumes after a restart: signed checkpoints, compatibility and rollback.
+
 Each RADAR worker stores one signed recovery snapshot in
 `radar_runtime_checkpoints`, owned by its `services` row and deleted when that
 monitor is deleted. A worker whose launch sets `limits.db_write_enabled` to false

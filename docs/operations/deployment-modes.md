@@ -1,10 +1,6 @@
 # Deployment modes
 
-This page documents the supported local and Swarm deployment patterns.
-
-## When to use this page
-
-Use this page when selecting or switching a run mode.
+Three supported ways to run Aberration: local Compose, the four-container appliance and production Swarm.
 
 ## 1. Local development — default
 

@@ -29,7 +29,7 @@ def summary(markdown):
     """First sentence of the first prose paragraph."""
     for block in re.split(r"\n\s*\n", markdown):
         block = block.strip()
-        if block and not block.startswith(("#", "!!!", "|", "```", "-", ">")):
+        if block and not block.startswith(("#", "!!!", "|", "```", "-", ">", "<")):
             text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", " ".join(block.split()))
             return re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
     return ""

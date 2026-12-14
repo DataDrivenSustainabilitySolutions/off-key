@@ -1,5 +1,7 @@
 # Recovery
 
+What to do when a release fails: retry, complete, abandon or roll back, and restore the database.
+
 A failed release keeps the previous verified `release.json`. The attempted release
 is in `release-pending.json`; `release-maintenance.json` and the database's
 `deployment_maintenance` singleton identify incomplete work. Catalog and monitor

@@ -1,10 +1,6 @@
 # Data model
 
-This page summarizes the core persistence model used by the platform.
-
-## When to use this page
-
-Use this page when mapping API behaviour to persisted entities and relationships.
+The tables behind the API: entities, relationships and time-series storage.
 
 ## Storage backbone
 

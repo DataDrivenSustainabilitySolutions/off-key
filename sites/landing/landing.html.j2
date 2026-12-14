@@ -193,7 +193,7 @@
       background-color: var(--rule);
     }
     .spread { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2.25em; font-size: clamp(16px, 1.17vw, 20px) }
-    .spread + .spread { margin-top: 2.25em }
+    #dojo { margin-top: 2.25em }
     .text {
       color: var(--copy);
       grid-column: 2;
@@ -225,7 +225,33 @@
     .action:hover { background-color: var(--teal); color: white }
     .action .icon { width: 1.1em; height: 1.1em }
     .product { grid-column: 1; grid-row: 1 / 3; margin: 0 calc(.7 * var(--inset)); align-self: stretch }
+    .product + .text ~ .product { grid-row: 3 / 5 }
     .plate { position: sticky; top: clamp(24px, 18svh, 196px) }
+    @media (min-width: 821px) {
+      @supports (animation-timeline: view()) and (timeline-scope: --swap) {
+        .story { timeline-scope: --swap }
+        #dojo { view-timeline: --swap block }
+        .product, .product + .text ~ .product { grid-row: 1 / 5 }
+        .plate { animation: figure-out linear both; animation-timeline: --swap; animation-range: cover 30svh cover 46svh }
+        .product + .text ~ .product .plate { animation-name: figure-in }
+        @media (prefers-reduced-motion: reduce) {
+          .story .plate {
+            animation: figure-out steps(2, jump-none) both !important;
+            animation-timeline: --swap !important;
+            animation-range: cover 30svh cover 46svh !important;
+          }
+          .story .product + .text ~ .product .plate { animation-name: figure-in !important }
+        }
+      }
+    }
+    @keyframes figure-out {
+      from { opacity: 1; filter: blur(0) }
+      to { opacity: 0; filter: blur(10px); visibility: hidden }
+    }
+    @keyframes figure-in {
+      from { opacity: 0; filter: blur(10px); visibility: hidden }
+      to { opacity: 1; filter: blur(0) }
+    }
     .screen {
       display: block;
       width: 100%;
@@ -463,8 +489,6 @@
         <p>In this example, the sharpest rise in pressure lasts only seconds. A smaller rise 25 minutes later signals a developing blockage. Flow drops and the coolant warms as pressure builds.</p>
         <p>Your agent can study how these three readings normally move together, then build a monitor that detects when that relationship changes.</p>
       </div>
-    </section>
-    <section class="spread">
       <div class="text" id="dojo">
         <h3>Testing against past readings</h3>
         <p>In the {{ guide('Dojo', '/user-guide/web-app/#dojo-workflow') }}, your agent can replay the same readings through different designs. How early would each one have caught the blockage? How many false alarms would it have raised?</p>

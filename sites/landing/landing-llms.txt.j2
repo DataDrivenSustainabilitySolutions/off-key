@@ -1,8 +1,16 @@
 # Aberration
 
-> Aberration is a continuous anomaly-detection platform for connected systems. It ingests MQTT data streams, runs streaming detection pipelines, calibrates anomaly scores with conformal methods and accumulates evidence until a change is flagged. Results are reviewable in a web dashboard and through an HTTP API.
+> Aberration is an agent-first monitoring platform. AI agents can build anomaly detectors for physical and digital systems, test them on recorded data and propose them for review or run them with permission.
 
-One installation serves one organization. The dashboard and its API live at {{ frontend_base_url }}; the API is mounted under `/api`, so an OpenAPI path such as `/v1/alarms` is called as `{{ frontend_base_url }}/api/v1/alarms` with an `Authorization: Bearer <token>` header from `POST /api/v1/auth/login`. Accounts are invitation-only.
+One installation serves one organization. Members sign in by invitation at [the dashboard]({{ frontend_base_url }}/).
+
+## Agent access
+
+Connect through MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key. Your key determines whether you can propose a design, run it silently in shadow mode or start live monitoring.
+{% if docs_base_url | default('') %}
+- [MCP tools and authentication]({{ docs_base_url }}/reference/backend-api.md#mcp-server-for-agents)
+- [Keys and permissions]({{ docs_base_url }}/single-organization.md#agents)
+{% endif %}
 
 ## Product
 
@@ -10,6 +18,8 @@ One installation serves one organization. The dashboard and its API live at {{ f
 - [Dashboard]({{ frontend_base_url }}/): The signed-in web application.
 
 ## API
+
+The API is mounted at `{{ frontend_base_url }}/api`. Member requests use the token from `POST /api/v1/auth/login` in an `Authorization: Bearer <token>` header.
 
 - [OpenAPI schema]({{ frontend_base_url }}/api/openapi.json): Machine-readable contract of the gateway API (OpenAPI 3).
 {% if docs_base_url | default('') %}

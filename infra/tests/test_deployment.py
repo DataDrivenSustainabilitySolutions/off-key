@@ -893,6 +893,17 @@ class DeploymentTests(unittest.TestCase):
             landing_html = (built / "index.html").read_text()
             self.assertIn(f'href="{dashboard}/"', landing_html)
             self.assertNotIn("{{", landing_html)
+            self.assertEqual(
+                re.findall(r'<link rel="icon"[^>]*>', landing_html),
+                ['<link rel="icon" type="image/svg+xml" href="/favicon.svg">'],
+            )
+            self.assertEqual(
+                (built / "favicon.svg").read_bytes(),
+                (ROOT.parent / "assets/brand/favicon.svg").read_bytes(),
+            )
+            self.assertIn(
+                "<title>Aberration – Agentic Monitoring</title>", landing_html
+            )
             self.assertIn(
                 'href="https://demo.aberration.app/sources">Demo ',
                 landing_html,

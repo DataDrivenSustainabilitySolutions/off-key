@@ -96,7 +96,8 @@ build contexts. Their copies are generated from the master:
 
 The export check runs in pre-commit/CI. Edit the master, then regenerate; do not
 edit the distributed SVG geometry by hand. The public-page export only replaces
-its favicon and logo path, preserving the surrounding layout.
+its logo path, preserving the surrounding layout. The landing build serves
+`favicon.svg` at `/favicon.svg`, the same file and path as the app.
 
 The app references the master's exported path with an external SVG use element,
 so its current colour follows the app's explicit light/dark appearance setting.

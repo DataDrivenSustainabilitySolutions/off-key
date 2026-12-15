@@ -308,11 +308,12 @@
       line-height: 1.12;
     }
     .site-footer { border-top: 1px solid var(--rule); font-size: 14px; padding-inline: var(--edge) }
-    .footer-main { display: grid; grid-template-columns: 1fr repeat(2, max-content); gap: 24px clamp(48px, 9vw, 180px); align-items: start; padding-block: 50px }
+    .footer-main { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 4px 24px; align-items: center; padding-block: 50px }
     .footer-main .brand { font-size: clamp(32px, 3.3vw, 64px); line-height: 1; font-weight: 490; gap: .24em; letter-spacing: -.057em }
     .footer-main .brand svg { width: 1.21em; height: 1.21em; margin-left: -.19em }
-    .footer-main > .brand { align-self: center }
-    .links a { display: flex; align-items: center; min-height: 31px }
+    .footer-main > .brand { grid-row: 1 / 3 }
+    .links { display: grid; grid-column: 2 / -1; grid-template-columns: subgrid }
+    .links a { display: flex; align-items: center; min-height: 31px; width: max-content }
     .footer-bottom { display: flex; flex-wrap: wrap; align-items: center; padding-block: 14px; gap: 8px 26px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted) }
     .footer-bottom a { display: flex; align-items: center; min-height: 44px; margin-left: auto }
     .container { width: var(--frame); margin-inline: auto }
@@ -355,8 +356,9 @@
       .plate { position: relative; top: auto }
       .demo { padding-block: clamp(64px, 12vw, 85px) }
       .demo a { font-size: clamp(24px, 7vw, 40px) }
-      .footer-main { grid-template-columns: repeat(2, 1fr); gap: 22px 10px; padding-block: 36px }
-      .footer-main .brand { grid-column: 1 / -1 }
+      .footer-main { grid-template-columns: repeat(2, 1fr); gap: 22px 10px; align-items: start; padding-block: 36px }
+      .footer-main > .brand { grid-column: 1 / -1; grid-row: auto }
+      .links { display: block; grid-column: auto }
       .links a { min-height: 40px; font-size: 13px }
       .footer-draft-note { order: 3; width: 100% }
       .legal-details { grid-template-columns: 1fr; gap: 6px }
@@ -582,7 +584,6 @@
       <a href="{{ docs_base_url | e }}/getting-started/">Getting started</a>
       {% endif %}
       <a href="#contact">Contact</a>
-      <a href="#security">Security</a>
     </nav>
     <nav class="links" aria-label="Legal">
       <a href="#impressum">Impressum</a>

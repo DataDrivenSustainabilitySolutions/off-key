@@ -132,9 +132,9 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await expect(preview.getByText("Reading preview", { exact: true })).toHaveCount(0);
     await expect(preview.getByRole("status").filter({ hasText: "Receiving" })).toHaveText("Receiving");
     await expect(preview.locator(".ex-history-latest time")).toHaveText(/^(just now|\d+ (seconds?|minutes?) ago)$/);
-    await expect(preview.getByRole("navigation", { name: "Catalogue ancestry" })).toBeHidden();
+    await expect(preview.getByText("Value type", { exact: true })).toBeHidden();
     await preview.getByText("Source details", { exact: true }).click();
-    await expect(preview.getByRole("navigation", { name: "Catalogue ancestry" })).toBeVisible();
+    await expect(preview.getByText("Value type", { exact: true })).toBeVisible();
     await preview.getByText("Source details", { exact: true }).click();
     await expect(preview.locator('.ex-preview-chart[role="img"]')).toBeVisible();
     await expectNoHorizontalScroll(page);

@@ -17,6 +17,8 @@ const echartsMock = vi.hoisted(() => {
     off: ReturnType<typeof vi.fn>;
     getOption: ReturnType<typeof vi.fn>;
     getModel: ReturnType<typeof vi.fn>;
+    getZr: ReturnType<typeof vi.fn>;
+    convertToPixel: ReturnType<typeof vi.fn>;
     handlers: Map<string, (payload: unknown) => void>;
   }> = [];
   const init = vi.fn(() => {
@@ -38,17 +40,24 @@ const echartsMock = vi.hoisted(() => {
         legend: [{ selected: { Voltage: false } }],
       })),
       getModel: vi.fn(() => undefined),
+      getZr: vi.fn(() => ({ add: vi.fn() })),
+      convertToPixel: vi.fn(),
       handlers,
     };
     instances.push(instance);
     return instance;
   });
-  return { init, instances, register: vi.fn() };
+  // What the value crosshair draws: each shape's options, in order.
+  const drawn: Array<{ shape: string; options: Record<string, unknown> }> = [];
+  const shape = (name: string) => class { constructor(options: Record<string, unknown>) { drawn.push({ shape: name, options }); } };
+  class Group { add = vi.fn(); removeAll = vi.fn(() => { drawn.length = 0; }); }
+  return { init, instances, register: vi.fn(), drawn, graphic: { Group, Line: shape("line"), Text: shape("text") } };
 });
 
 vi.mock("echarts/core", () => ({
   init: echartsMock.init,
   use: echartsMock.register,
+  graphic: echartsMock.graphic,
   format: { getTextRect: (text: string) => ({ width: text.length * 7 }) },
 }));
 vi.mock("echarts/charts", () => ({ LineChart: {}, ScatterChart: {} }));
@@ -293,5 +302,28 @@ describe("EChart lifecycle", () => {
     const updated = instance.setOption.mock.lastCall?.[0] as { grid: Array<{ left: number; top: number }>; dataZoom: unknown[] };
     expect(updated.grid).toEqual([{ left: 72, top: 26 }, { left: 72, top: 242 }]);
     expect(updated.dataZoom).toEqual([{ id: "inside", type: "inside" }, { id: "slider", type: "slider", startValue: 1_000, left: 72 }]);
+  });
+
+  it("rules the hovered reading's value across its pane and names it on the value axis", () => {
+    const withCrosshair = {
+      ...option("telemetry"),
+      valueCrosshair: { lineColor: "#666", labelColor: "#111", labelBackground: "#fff", labelBorder: "#ddd", panes: [{ gridIndex: 0,
+        yAxisId: "telemetry-values", reach: 1_000, format: String, points: [[1_000, 233.4], [2_000, 234.1]] }] },
+    } as TelemetryChartOption;
+    render(<EChart option={withCrosshair} resolvedTheme="light" accessibleDescription="Voltage" />);
+    const instance = echartsMock.instances[0]!;
+    expect(instance.setOption.mock.lastCall?.[0]).not.toHaveProperty("valueCrosshair");
+    instance.getModel.mockReturnValue({ getComponent: () => ({ coordinateSystem: { getRect: () => ({ x: 60, y: 20, width: 500, height: 200 }) } }) });
+    instance.convertToPixel.mockReturnValue(120.3);
+
+    // The pointer sits nearer the second reading, but between both: the rule snaps to the line, not the pointer.
+    act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [{ axisDim: "x", value: 1_700 }] }));
+    expect(instance.convertToPixel).toHaveBeenLastCalledWith({ yAxisId: "telemetry-values" }, 234.1);
+    expect(echartsMock.drawn.map(({ shape }) => shape)).toEqual(["line", "text"]);
+    expect(echartsMock.drawn[0]?.options.shape).toEqual({ x1: 60, y1: 120.5, x2: 560, y2: 120.5 });
+    expect(echartsMock.drawn[1]?.options.style).toMatchObject({ text: "234.1", align: "right" });
+
+    act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [] }));
+    expect(echartsMock.drawn).toEqual([]);
   });
 });

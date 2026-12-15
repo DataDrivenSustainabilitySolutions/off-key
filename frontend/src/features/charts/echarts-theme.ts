@@ -74,7 +74,7 @@ export const resolveChartThemeColors = (
 };
 
 /** Canvas text cannot read CSS variables; keep in step with --font-sans in App.css. */
-const CHART_FONT = '"Geist Variable", "Helvetica Neue", Helvetica, Arial, sans-serif';
+export const CHART_FONT = '"Geist Variable", "Helvetica Neue", Helvetica, Arial, sans-serif';
 
 export const createEChartsTheme = (colors: ChartThemeColors) => ({
   backgroundColor: "transparent",

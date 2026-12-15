@@ -29,6 +29,7 @@ import {
 } from "./echarts-theme";
 import type { TelemetryChartOption } from "./telemetry-chart";
 import { valueAxisGutter } from "./axis-labels";
+import { createValueCrosshairLayer, type ValueCrosshair } from "./value-crosshair";
 
 registerEChartsModules([
   LineChart,
@@ -60,6 +61,8 @@ export interface EChartProps {
   onRangeSelect?: (startMs: number, endMs: number) => void;
   className?: string;
 }
+
+type AxisPointerPayload = { axesInfo?: Array<{ axisDim?: string; value?: unknown }> };
 
 type BrushEndPayload = { areas?: Array<{ coordRange?: unknown }> };
 
@@ -184,8 +187,10 @@ export function EChart({
   const gutterCallbackRef = useRef(onGutter);
   const rangeCallbackRef = useRef(onRangeSelect);
   const axisIdsRef = useRef<string | undefined>(undefined);
-  const optionRef = useRef(option);
+  const optionRef = useRef<TelemetryChartOption>(option);
+  const optionCrosshairRef = useRef<ValueCrosshair | undefined>(undefined);
   const gutterRef = useRef<number | undefined>(undefined);
+  const crosshairRef = useRef<ReturnType<typeof createValueCrosshairLayer> | undefined>(undefined);
 
   useEffect(() => {
     viewportCallbackRef.current = onViewportChange;
@@ -218,6 +223,13 @@ export function EChart({
       if (end > start) rangeCallbackRef.current?.(start, end);
     };
     chart.on("brushEnd", handleBrushEnd);
+    const crosshair = createValueCrosshairLayer(chart);
+    crosshair.set(optionCrosshairRef.current);
+    crosshairRef.current = crosshair;
+    // A pointer that leaves the chart is reported with no axis, which clears the rules.
+    const handleAxisPointer = (payload: unknown) => crosshair.hover(
+      finiteNumber((payload as AxisPointerPayload).axesInfo?.find(axis => axis.axisDim === "x")?.value));
+    chart.on("updateAxisPointer", handleAxisPointer);
     // Value labels are only known once ECharts has chosen the ticks. When they no longer
     // fit the gutter, or leave it needlessly wide, the panes move to fit them.
     const fitGutter = () => {
@@ -229,7 +241,9 @@ export function EChart({
       gutterCallbackRef.current?.(gutter);
       chart.setOption(gutterOnly(optionRef.current, gutter), { lazyUpdate: true });
     };
-    chart.on("finished", fitGutter);
+    // A render can move the scale under a pointer that stayed put.
+    const handleFinished = () => { fitGutter(); crosshair.redraw(); };
+    chart.on("finished", handleFinished);
 
     const resizeObserver =
       typeof ResizeObserver === "undefined"
@@ -241,12 +255,14 @@ export function EChart({
       resizeObserver?.disconnect();
       chart.off("datazoom", handleDataZoom);
       chart.off("brushEnd", handleBrushEnd);
-      chart.off("finished", fitGutter);
+      chart.off("updateAxisPointer", handleAxisPointer);
+      chart.off("finished", handleFinished);
       chart.dispose();
       chartRef.current = undefined;
       appliedThemeRef.current = undefined;
       axisIdsRef.current = undefined;
       gutterRef.current = undefined;
+      crosshairRef.current = undefined;
     };
   }, []);
 
@@ -271,9 +287,12 @@ export function EChart({
     // ECharts retains component indices when merging stable axis IDs. Replacing
     // the axis set must rebuild those indices before series refer to them.
     const axesChanged = axisIdsRef.current !== undefined && axisIdsRef.current !== axisIds;
-    optionRef.current = option;
+    const { valueCrosshair, ...chartOption } = option;
+    optionRef.current = chartOption;
+    optionCrosshairRef.current = valueCrosshair;
+    crosshairRef.current?.set(valueCrosshair);
     const gutter = gutterRef.current;
-    chartRef.current?.setOption(gutter === undefined ? option : withGutter(option, gutter), {
+    chartRef.current?.setOption(gutter === undefined ? chartOption : withGutter(chartOption, gutter), {
       lazyUpdate: true,
       ...(axesChanged ? { notMerge: true } : {}),
       replaceMerge: ["series", "grid", "xAxis", "yAxis", "dataZoom"],

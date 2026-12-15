@@ -14,6 +14,7 @@ import type { AnomalyMarker } from "@/lib/anomaly-utils";
 import type { TelemetryHistory } from "@/types/telemetry-history";
 import type { DetectorInputSeries } from "./detector-inputs";
 import type { TimeValue } from "./telemetry-data";
+import type { ValueCrosshair } from "./value-crosshair";
 import {
   buildSelectedDetectorSeries,
   type SecondaryChartSeries,
@@ -51,7 +52,10 @@ export type TelemetryChartOption = ComposeOption<
   | ScatterSeriesOption
   | ToolboxComponentOption
   | TooltipComponentOption
->;
+> & {
+  /** Reading panes that rule the hovered value across the pane; drawn by `EChart`, not by ECharts. */
+  valueCrosshair?: ValueCrosshair;
+};
 
 type ChartViewport =
   | { mode: "live" }

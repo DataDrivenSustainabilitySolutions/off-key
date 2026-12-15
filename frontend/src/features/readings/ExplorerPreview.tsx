@@ -123,6 +123,8 @@ export default function ExplorerPreview({
     : "MQTT topics";
   const ancestry = navigationTrail(index, node.key);
   const parent = isReading ? ancestry.slice().reverse().find(ancestor => ancestor.kind === "device" || ancestor.kind === "connection") : undefined;
+  // A reading's header names its parent; the details add only the broker and the devices above that parent.
+  const enclosingDevices = isReading ? ancestry.filter(ancestor => ancestor.kind === "device" && ancestor !== parent).map(ancestor => ancestor.label) : [];
   const trail = <nav className="ex-preview-trail" aria-label="Catalogue ancestry">
     {ancestry.map((ancestor, position) => <span key={ancestor.key}>
       {position > 0 && <span aria-hidden="true"> / </span>}{ancestor.label}
@@ -188,7 +190,10 @@ export default function ExplorerPreview({
   const edit = canEdit && node.entityKind && node.objectId && <button type="button" disabled={saving}
     onClick={() => onEdit(node.entityKind!, node.objectId!)}>Edit structure</button>;
   const details = <>
-    {stream && <dl><dt>Value type</dt><dd>{stream.value_type}</dd>
+    {stream && <dl>
+      {readingConnection && parent?.kind !== "connection" && <><dt>Broker</dt><dd>{readingConnection.label}</dd></>}
+      {enclosingDevices.length > 0 && <><dt>Part of</dt><dd>{enclosingDevices.join(" › ")}</dd></>}
+      <dt>Value type</dt><dd>{stream.value_type}</dd>
       <dt>Category</dt><dd>{stream.category || "Other"}</dd>
     </dl>}
     {broker && (broker.protocol === "push"
@@ -265,7 +270,7 @@ export default function ExplorerPreview({
       </div>}
       {children && <div className="ex-preview-host">{children}</div>}
       <section className="ex-preview-details is-collapsible" aria-label="Source details">
-        <details><summary>Source details</summary>{edit && <div className="ex-preview-section-heading">{edit}</div>}{isReading && trail}{details}</details>
+        <details><summary>Source details</summary>{edit && <div className="ex-preview-section-heading">{edit}</div>}{details}</details>
       </section>
     </section>
   );

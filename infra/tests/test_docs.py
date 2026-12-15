@@ -40,6 +40,7 @@ REPOSITORY_NOTES = {
     "CLAUDE.md",
     "README.md",
     "assets/brand/README.md",
+    "backend/libs/sdk/README.md",
     "infra/README.md",
 }
 

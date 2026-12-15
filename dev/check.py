@@ -59,6 +59,42 @@ FRONTEND = [
     ["npm", "--prefix", "frontend", "run", "knip"],
     ["npm", "--prefix", "frontend", "test"],
     ["npm", "--prefix", "frontend", "run", "build"],
+    [
+        "frontend/node_modules/.bin/tsc",
+        "--strict",
+        "--noEmit",
+        "--target",
+        "es2022",
+        "--module",
+        "esnext",
+        "--moduleResolution",
+        "bundler",
+        "--lib",
+        "es2023,dom",
+        "--types",
+        "",
+        "backend/libs/sdk/typescript/aberration.ts",
+    ],
+    [
+        "frontend/node_modules/.bin/tsc",
+        "--strict",
+        "--noEmit",
+        "--target",
+        "es2022",
+        "--module",
+        "esnext",
+        "--moduleResolution",
+        "bundler",
+        "--lib",
+        "es2023,dom",
+        "--allowImportingTsExtensions",
+        "--typeRoots",
+        "frontend/node_modules/@types",
+        "--types",
+        "node",
+        "backend/libs/sdk/typescript/aberration.test.ts",
+    ],
+    ["node", "--test", "backend/libs/sdk/typescript/aberration.test.ts"],
 ]
 CI = [
     [
@@ -120,7 +156,15 @@ def changed():
 
 
 def suites(paths, everything, browser=False):
-    frontend = everything or any(p.startswith("frontend/") for p in paths)
+    frontend = everything or any(
+        p.startswith(("frontend/", "backend/libs/sdk/typescript/"))
+        or p
+        in {
+            "backend/scripts/sdk_clients.py",
+            "backend/scripts/generate_pipeline_types.py",
+        }
+        for p in paths
+    )
     ci = everything or any(
         p.startswith((".github/", "infra/", "docs/", "docker-compose"))
         or p.endswith("Dockerfile")

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { AuthLayout, AUTH_LINK_CLASS, AUTH_ERROR_CLASS, AUTH_SUBMIT_BUTTON_CLASS } from "@/components/AuthLayout";
 import { validatePassword, validatePasswordConfirmation } from "@/lib/validation";
@@ -41,8 +41,8 @@ export default function Registration() {
       ) : (
         <form onSubmit={accept} className="space-y-4">
           <p className="text-sm text-muted-foreground">Use at least 12 characters.</p>
-          <div className="grid gap-2"><Label htmlFor="password">Password</Label><Input id="password" type="password" autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div>
-          <div className="grid gap-2"><Label htmlFor="confirmPassword">Confirm password</Label><Input id="confirmPassword" type="password" autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></div>
+          <div className="grid gap-2"><Label htmlFor="password">Password</Label><PasswordInput id="password" autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div>
+          <div className="grid gap-2"><Label htmlFor="confirmPassword">Confirm password</Label><PasswordInput id="confirmPassword" autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></div>
           {error && <p role="alert" className={AUTH_ERROR_CLASS}>{error}</p>}
           <Button className={AUTH_SUBMIT_BUTTON_CLASS} disabled={busy} type="submit">Accept invitation</Button>
         </form>

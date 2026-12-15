@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Button } from '@/components/ui/button';
 import {
   AuthLayout,
@@ -93,9 +93,8 @@ const ResetPassword: React.FC = () => {
                 <Label htmlFor="newPassword" className={AUTH_LABEL_CLASS}>
                   New password
                 </Label>
-                <Input
+                <PasswordInput
                   id="newPassword"
-                  type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
@@ -109,9 +108,8 @@ const ResetPassword: React.FC = () => {
                 <Label htmlFor="confirmNewPassword" className={AUTH_LABEL_CLASS}>
                   Confirm password
                 </Label>
-                <Input
+                <PasswordInput
                   id="confirmNewPassword"
-                  type="password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   required

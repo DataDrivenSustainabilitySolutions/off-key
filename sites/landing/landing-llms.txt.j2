@@ -7,9 +7,12 @@ One installation serves one organization. Members sign in by invitation at [the 
 ## Agent access
 
 Connect through MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key. Your key determines whether you can propose a design, run it silently in shadow mode or start live monitoring.
+
+If you can run code, script work of many steps with the typed client instead, with the same key: `pip install "aberration-sdk @ git+https://github.com/DataDrivenSustainabilitySolutions/off-key#subdirectory=backend/libs/sdk"`, then `aberration.Client("{{ frontend_base_url }}/api", key)`. Only what your script prints comes back to you.
 {% if docs_base_url | default('') %}
 - [MCP tools and authentication]({{ docs_base_url }}/reference/backend-api.md#mcp-server-for-agents)
 - [Keys and permissions]({{ docs_base_url }}/single-organization.md#agents)
+- [Typed Python and TypeScript clients]({{ docs_base_url }}/user-guide/agents.md#script-it-with-the-sdk)
 {% endif %}
 
 ## Product

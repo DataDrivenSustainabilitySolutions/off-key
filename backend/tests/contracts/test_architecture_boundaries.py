@@ -5,6 +5,7 @@ Allowed dependency DAG:
   off_key_api_gateway -> {off_key_domain, off_key_core}
   off_key_domain -> {off_key_core}
   off_key_core -> {}
+  aberration (the SDK) -> {}, as it calls the API over HTTP
 """
 
 from __future__ import annotations
@@ -27,6 +28,12 @@ LAYER_FORBIDDEN_IMPORTS: dict[Path, set[str]] = {
         "aberration_core",
     },
     BACKEND / "libs/gateway/src/off_key_api_gateway": {
+        "aberration_core",
+    },
+    BACKEND / "libs/sdk/src/aberration": {
+        "off_key_core",
+        "off_key_domain",
+        "off_key_api_gateway",
         "aberration_core",
     },
 }

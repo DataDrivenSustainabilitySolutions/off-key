@@ -25,6 +25,7 @@ read the page for the area you touch instead of guessing.
 - `backend/libs/gateway/src/off_key_api_gateway`: the one HTTP API under `/v1` and MCP server.
 - `backend/libs/domain/src/off_key_domain`: domain logic (services, direct collector, repositories, settings).
 - `backend/services/mqtt/radar`, `backend/services/forecast/service`.
+- `backend/libs/sdk`: typed Python and TypeScript clients of the API, generated from its OpenAPI document, for agents that script it.
 - `backend/libs/core/src/off_key_core`: shared models and logic. Pipeline and Dojo schemas are canonical here.
 - `frontend/src`: layered as `app → pages → features/* → domain → shared`.
 - `infra/`: Ansible and the production stack. `dev/local`: the local stack and fixtures.

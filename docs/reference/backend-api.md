@@ -748,6 +748,16 @@ names each start with an idempotency key of its own unless the agent gives
 one, and cannot replace a running monitor: that stays a proposal with
 `replace_monitor_id`.
 
+### Typed clients
+
+`backend/libs/sdk` holds a Python package, `aberration-sdk`, and a TypeScript
+file, `typescript/aberration.ts`, with one typed method per operation under
+`/v1` except pushing readings to `/v1/ingest`. Each method carries the
+operation's name, description and `x-agent-access`. Both are written by
+`backend/scripts/generate_pipeline_types.py` from this document, whose `--check`
+fails the pull request that changes a route without them. How an agent uses
+them is under [Agents](../user-guide/agents.md#script-it-with-the-sdk).
+
 ### Gateway health
 
 | Method | Path | Purpose |

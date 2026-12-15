@@ -132,6 +132,7 @@ include = [
     "libs/core/src",
     "libs/domain/src",
     "libs/gateway/src",
+    "libs/sdk/src",
     "services/core/src",
     "services/radar/src",
 ]

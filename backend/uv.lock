@@ -15,6 +15,7 @@ resolution-markers = [
 [manifest]
 members = [
     "aberration-core",
+    "aberration-sdk",
     "off-key",
     "off-key-api-gateway",
     "off-key-core",
@@ -53,6 +54,17 @@ requires-dist = [
     { name = "off-key-domain", editable = "libs/domain" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.25.0" },
 ]
+
+[[package]]
+name = "aberration-sdk"
+version = "0.1.0"
+source = { editable = "libs/sdk" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
 
 [[package]]
 name = "aiosmtplib"

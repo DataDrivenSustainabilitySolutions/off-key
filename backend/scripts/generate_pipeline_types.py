@@ -1,6 +1,7 @@
 """Generate browser contracts from the canonical Pydantic pipeline and Dojo schemas,
 and the types of every model the API reads and answers with from its OpenAPI
-document. A route without a typed answer stops the generator.
+document. A route without a typed answer stops the generator. The typed Python
+and TypeScript clients agents script the API with come from the same document.
 
 The schema of a design file is written beside them, for the documentation to publish,
 and the step catalog the API serves is written for the frontend tests to read, so a
@@ -373,12 +374,17 @@ def main() -> None:
     declared = {name: "pipelines.generated" for name in shared} | {
         name: "dojo.generated" for name in contracts(dojo) if name not in shared
     }
+    from sdk_clients import python_client, typescript_client
+
     repository = Path(__file__).resolve().parents[2]
     types = repository / "frontend/src/types"
+    sdk = repository / "backend/libs/sdk"
     files = {
         types / "pipelines.generated.ts": pipeline_contracts(shared),
         types / "dojo.generated.ts": dojo_contracts(shared),
         types / "api.generated.ts": api_contracts(document, declared),
+        sdk / "src/aberration/api.py": python_client(document),
+        sdk / "typescript/aberration.ts": typescript_client(document),
         repository / "docs/reference/design-file.schema.json": design_file_schema(),
         repository
         / "frontend/src/Tests/support/fixtures/pipelineCatalog.generated.json": (

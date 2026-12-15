@@ -95,6 +95,7 @@
     .bar a:hover { color: #b8d7ce }
     .frame { width: var(--frame); margin-inline: auto; border-inline: 1px solid var(--rule) }
     .hero {
+      --text-blur: .44em;
       position: relative;
       isolation: isolate;
       overflow: hidden;
@@ -144,11 +145,12 @@
                     #efefed98 85%, #efefedd8 91%, #efefedf9 96%, var(--paper) 99%);
     }
     .hero-copy {
+      --bottom-space: 14svh;
       align-self: center;
       text-align: center;
       width: var(--frame);
       margin-inline: auto;
-      padding: 2svh 0 14svh;
+      padding: 2svh 0 var(--bottom-space);
     }
     h1 {
       font-size: clamp(39px, 4.27vw, 80px);
@@ -365,7 +367,7 @@
     }
     @media (max-height: 560px) and (orientation: landscape) {
       .photos { height: 56svh }
-      .hero-copy { padding: 2svh 0 8svh }
+      .hero-copy { --bottom-space: 8svh }
       h1 { font-size: min(5vw, 13svh) }
       h1 span { display: inline }
       .hero-copy p { margin-top: 2svh; font-size: clamp(14px, 2vw, 19px) }
@@ -375,6 +377,59 @@
       .access { gap: 12px }
       .bar .icon { display: none }
       .brand { font-size: 18px }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      @supports (animation-timeline: view()) and (timeline-scope: --intro) and (animation-range: cover 40svh cover 60svh) {
+        main { timeline-scope: --intro }
+        .opening { view-timeline: --intro block }
+        .hero { overflow: clip }
+        .hero-copy {
+          align-self: stretch;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          padding-bottom: 0;
+        }
+        .hero-copy::after { content: ''; flex: 0 0 var(--bottom-space) }
+        .hero-type { position: sticky; top: 18svh }
+        @media (max-width: 820px) {
+          .hero-type { top: 16svh }
+        }
+        @keyframes defocus {
+          from { opacity: 1; filter: blur(0) }
+          to { opacity: 0; filter: blur(var(--text-blur)) }
+        }
+        .hero-type h1, .hero-type p {
+          animation: defocus ease-in-out forwards;
+          animation-timeline: --intro;
+        }
+        .hero-type p { animation-range: cover 26svh cover 46svh }
+        .hero-type h1 { animation-range: cover 40svh cover 60svh }
+
+        @property --arrived { syntax: '<integer>'; inherits: true; initial-value: 1 }
+        @keyframes arrive { from { --arrived: 0 } to { --arrived: 1 } }
+        .opening, .opening + .product {
+          animation: arrive linear both;
+          animation-timeline: view(block);
+          animation-range: entry 0px entry 1px;
+        }
+        .opening > * {
+          transition: opacity .42s ease-out, translate .52s cubic-bezier(.2,.65,.25,1);
+        }
+        .opening + .product .screen, .opening + .product figcaption {
+          transition: opacity .62s cubic-bezier(.2,.55,.3,1) .07s,
+                      filter .65s cubic-bezier(.2,.55,.3,1) .07s;
+        }
+        @container style(--arrived: 0) {
+          .opening:not(:focus-within) > * { transition: none; opacity: .2; translate: 0 10px }
+          .opening + .product:not(:focus-within) .screen,
+          .opening + .product:not(:focus-within) figcaption {
+            transition: none;
+            opacity: .06;
+            filter: blur(8px);
+          }
+        }
+      }
     }
     @media (prefers-reduced-motion: reduce) {
       :root { scroll-behavior: auto }
@@ -395,7 +450,7 @@
     }
     {% endfor %}
     @keyframes example-focus {
-      0%, {{ slot + fade }}%, 100% { opacity: 0; filter: blur(.44em) }
+      0%, {{ slot + fade }}%, 100% { opacity: 0; filter: blur(var(--text-blur)) }
       {{ fade }}%, {{ slot }}% { opacity: 1; filter: blur(0) }
     }
   </style>
@@ -461,15 +516,17 @@
       {% endfor %}
     </div>
     <div class="hero-copy">
-      <h1 id="headline">Agent-first <span>monitoring platform</span></h1>
-      <p>
-        <span class="statement"><span>Real-time anomaly detection</span> <span>and decision support</span></span>
-        <span class="examples" aria-hidden="true">
-          {% for name, file, width, subject, example in hero_slides %}
-          <span style="animation-delay:{{ loop.index0 * hero_slide_seconds - hero_crossfade_seconds }}s">{{ example | e }}</span>
-          {% endfor %}
-        </span>
-      </p>
+      <div class="hero-type">
+        <h1 id="headline">Agent-first <span>monitoring platform</span></h1>
+        <p>
+          <span class="statement"><span>Real-time anomaly detection</span> <span>and decision support</span></span>
+          <span class="examples" aria-hidden="true">
+            {% for name, file, width, subject, example in hero_slides %}
+            <span style="animation-delay:{{ loop.index0 * hero_slide_seconds - hero_crossfade_seconds }}s">{{ example | e }}</span>
+            {% endfor %}
+          </span>
+        </p>
+      </div>
     </div>
   </section>
   <article class="story frame" id="platform" aria-labelledby="platform-title">

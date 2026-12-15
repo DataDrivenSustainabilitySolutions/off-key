@@ -894,13 +894,18 @@ class DeploymentTests(unittest.TestCase):
             self.assertIn(f'href="{dashboard}/"', landing_html)
             self.assertNotIn("{{", landing_html)
             self.assertEqual(
-                re.findall(r'<link rel="icon"[^>]*>', landing_html),
-                ['<link rel="icon" type="image/svg+xml" href="/favicon.svg">'],
+                re.findall(r'<link rel="(?:apple-touch-)?icon"[^>]*>', landing_html),
+                [
+                    '<link rel="icon" href="/favicon.ico" sizes="32x32">',
+                    '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+                    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+                ],
             )
-            self.assertEqual(
-                (built / "favicon.svg").read_bytes(),
-                (ROOT.parent / "assets/brand/favicon.svg").read_bytes(),
-            )
+            for icon in ("favicon.svg", "favicon.ico", "apple-touch-icon.png"):
+                self.assertEqual(
+                    (built / icon).read_bytes(),
+                    (ROOT.parent / "assets/brand" / icon).read_bytes(),
+                )
             self.assertIn(
                 "<title>Aberration – Agentic Monitoring</title>", landing_html
             )

@@ -2,7 +2,7 @@
 
 Aberration's mark uses two opposing angular forms.
 
-Its geometry is kept in the repository's assets/brand/logo.svg master; the folder also contains plain black and white SVGs and a white-on-black favicon for reuse.
+Its geometry is kept in the repository's assets/brand/logo.svg master; the folder also contains plain black and white SVGs, an adaptive favicon that is black in light browser themes and white in dark ones, and white-on-black tiles for home screens.
 
 <img class="brand-reference" src="../assets/brand/logo-black.svg" width="96" height="96" alt="Aberration mark">
 

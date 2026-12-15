@@ -93,6 +93,8 @@
     .access { gap: clamp(18px, 2.1vw, 36px) }
     .access a { min-height: 44px; gap: .34em; font-size: clamp(14px, 1.02vw, 17px); font-weight: 455; letter-spacing: -.025em }
     .bar a:hover { color: #b8d7ce }
+    .access a:last-child { padding-inline: 16px; border: 1px solid rgb(255 255 255 / 52%); border-radius: 2px }
+    .access a:last-child:hover { border-color: #b8d7ce }
     .frame { width: var(--frame); margin-inline: auto; border-inline: 1px solid var(--rule) }
     .hero {
       --text-blur: .44em;
@@ -304,9 +306,10 @@
       line-height: 1.12;
     }
     .site-footer { border-top: 1px solid var(--rule); font-size: 14px; padding-inline: var(--edge) }
-    .footer-main { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 24px; align-items: start; padding-block: 50px }
+    .footer-main { display: grid; grid-template-columns: 1fr repeat(2, max-content); gap: 24px clamp(48px, 9vw, 180px); align-items: start; padding-block: 50px }
     .footer-main .brand { font-size: clamp(32px, 3.3vw, 64px); line-height: 1; font-weight: 490; gap: .24em; letter-spacing: -.057em }
     .footer-main .brand svg { width: 1.21em; height: 1.21em; margin-left: -.19em }
+    .footer-main > .brand { align-self: center }
     .links a { display: flex; align-items: center; min-height: 31px }
     .footer-bottom { display: flex; flex-wrap: wrap; align-items: center; padding-block: 14px; gap: 8px 26px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted) }
     .footer-bottom a { display: flex; align-items: center; min-height: 44px; margin-left: auto }
@@ -335,6 +338,7 @@
       .access { gap: 16px }
       .brand { gap: .28em; font-size: 19px }
       .access a { font-size: 13px; gap: .2em }
+      .access a:last-child { padding-inline: 10px; min-height: 40px }
       .photos { height: clamp(245px, 45svh, 462px) }
       h1 { font-size: 5.8vw }
       .hero-copy p { max-width: 90%; font-size: 16px }
@@ -350,7 +354,7 @@
       .demo { padding-block: clamp(64px, 12vw, 85px) }
       .demo a { font-size: clamp(24px, 7vw, 40px) }
       .footer-main { grid-template-columns: repeat(2, 1fr); gap: 22px 10px; padding-block: 36px }
-      .footer-main .brand, .footer-main .action { grid-column: 1 / -1 }
+      .footer-main .brand { grid-column: 1 / -1 }
       .links a { min-height: 40px; font-size: 13px }
       .footer-draft-note { order: 3; width: 100% }
       .legal-details { grid-template-columns: 1fr; gap: 6px }
@@ -583,7 +587,6 @@
       <a href="#privacy">Privacy &amp; cookies</a>
       <a href="#terms">Terms of use</a>
     </nav>
-    <a class="action" href="{{ frontend_base_url | e }}/">Open dashboard {{ icon('out') }}</a>
   </div>
   <div class="footer-bottom">
     <span>© Aberration</span>

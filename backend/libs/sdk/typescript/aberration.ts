@@ -289,7 +289,7 @@ export type CanvasPosition = {
 export type CanvasViewport = {
   x: number;
   y: number;
-  zoom: number;
+  zoom?: number;
 };
 
 export type Catalogue = {
@@ -357,15 +357,15 @@ export type CollectionHealth = {
 };
 
 export type CollectionPolicy = {
-  mode: "off" | "original" | "sample";
-  interval_seconds: number;
+  mode?: "off" | "original" | "sample";
+  interval_seconds?: number;
 };
 
 export type CollectionRule = {
   scope: CollectionRuleScope;
   policy?: CollectionPolicy | null;
-  include_future_readings: boolean;
-  admitted_before: number;
+  include_future_readings?: boolean;
+  admitted_before?: number;
 };
 
 export type CollectionRuleEdit = {
@@ -953,7 +953,7 @@ export type InputSlot = {
   id: string;
   label: string;
   unit?: string | null;
-  value_type: "number" | "boolean" | "text" | "identifier";
+  value_type?: "number" | "boolean" | "text" | "identifier";
 };
 
 export type InvestigationCreate = {
@@ -1116,12 +1116,12 @@ export type LabelView = {
 };
 
 export type LearnEverything = {
-  kind: "everything";
+  kind?: "everything";
 };
 
 export type LearnSkippingAlarms = {
   kind: "skip_alarms";
-  accept_after: number;
+  accept_after?: number;
 };
 
 export type LearningMetrics = {
@@ -1493,8 +1493,8 @@ export type PipelineBlockList = {
 
 export type PipelineBlockStep = {
   component: string;
-  contract_version: number;
-  params: Record<string, unknown>;
+  contract_version?: number;
+  params?: Record<string, unknown>;
   label?: string | null;
 };
 
@@ -1547,11 +1547,11 @@ export type PipelineCreate = {
 };
 
 export type PipelineDefinition = {
-  schema_version: 2;
-  input_slots: Array<InputSlot>;
-  nodes: Array<PipelineNode>;
-  edges: Array<PipelineEdge>;
-  settings: PipelineSettings;
+  schema_version?: 2;
+  input_slots?: Array<InputSlot>;
+  nodes?: Array<PipelineNode>;
+  edges?: Array<PipelineEdge>;
+  settings?: PipelineSettings;
 };
 
 export type PipelineDraftSave = {
@@ -1565,7 +1565,7 @@ export type PipelineDraftSave = {
 export type PipelineEdge = {
   source: string;
   target: string;
-  order: number;
+  order?: number;
 };
 
 export type PipelineHistoryPage = {
@@ -1583,12 +1583,12 @@ export type PipelineIssue = {
 };
 
 export type PipelineLayout = {
-  schema_version: 1;
-  version: number;
-  nodes: Record<string, CanvasPosition>;
+  schema_version?: 1;
+  version?: number;
+  nodes?: Record<string, CanvasPosition>;
   viewport?: CanvasViewport | null;
-  switched_off: Record<string, SwitchedOffStep>;
-  notes: Array<CanvasNote>;
+  switched_off?: Record<string, SwitchedOffStep>;
+  notes?: Array<CanvasNote>;
 };
 
 export type PipelineListPage = {
@@ -1607,8 +1607,8 @@ export type PipelineNode = {
   id: string;
   kind: "source" | "transform" | "merge" | "detector" | "calibration" | "policy" | "output";
   component: string;
-  contract_version: number;
-  params: Record<string, unknown>;
+  contract_version?: number;
+  params?: Record<string, unknown>;
   label?: string | null;
 };
 
@@ -1844,12 +1844,12 @@ export type PipelineServiceView = {
 };
 
 export type PipelineSettings = {
-  training_window_size: number;
-  calibration_window_size: number;
-  calibration_window_automatic: boolean;
+  training_window_size?: number;
+  calibration_window_size?: number;
+  calibration_window_automatic?: boolean;
   seed?: number | null;
-  conformal_strategy: "split";
-  learning: LearnEverything | LearnSkippingAlarms;
+  conformal_strategy?: "split";
+  learning?: LearnEverything | LearnSkippingAlarms;
 };
 
 export type PipelineSummary = {
@@ -2168,9 +2168,9 @@ export type RoleUpdate = {
 };
 
 export type RunAlignment = {
-  hold_intervals: number;
-  minimum_hold_seconds: number;
-  replay_order: "event_time" | "delivery";
+  hold_intervals?: number;
+  minimum_hold_seconds?: number;
+  replay_order?: "event_time" | "delivery";
 };
 
 export type RunBinding = {
@@ -2695,8 +2695,8 @@ export type SuiteView = {
 
 export type SwitchedOffStep = {
   component: string;
-  contract_version: number;
-  params: Record<string, unknown>;
+  contract_version?: number;
+  params?: Record<string, unknown>;
 };
 
 export type SystemChange = {
@@ -2725,13 +2725,13 @@ export type SystemCollectionScope = {
 };
 
 export type SystemConnection = {
-  id: string;
+  id?: string;
   label: string;
-  protocol: "mqtt" | "http" | "push";
-  transport: "tcp" | "websocket";
-  host: string;
-  port: number;
-  tls: boolean;
+  protocol?: "mqtt" | "http" | "push";
+  transport?: "tcp" | "websocket";
+  host?: string;
+  port?: number;
+  tls?: boolean;
   websocket_path?: string | null;
   credential_ref?: string | null;
 };
@@ -2749,28 +2749,28 @@ export type SystemConnectionCheckScope = {
 };
 
 export type SystemDevice = {
-  id: string;
+  id?: string;
   label: string;
   broker_id?: string | null;
   parent_id?: string | null;
-  kind: string;
+  kind?: string;
 };
 
 export type SystemDocument = {
-  schema_version: 1;
-  format: "aberration-system";
-  label: string;
-  default_policy: CollectionPolicy;
-  brokers: Array<SystemConnection>;
-  devices: Array<SystemDevice>;
-  readings: Array<SystemStream>;
-  groups: Array<SystemGroup>;
+  schema_version?: 1;
+  format?: "aberration-system";
+  label?: string;
+  default_policy?: CollectionPolicy;
+  brokers?: Array<SystemConnection>;
+  devices?: Array<SystemDevice>;
+  readings?: Array<SystemStream>;
+  groups?: Array<SystemGroup>;
 };
 
 export type SystemGroup = {
-  id: string;
+  id?: string;
   label: string;
-  member_ids: Array<string>;
+  member_ids?: Array<string>;
 };
 
 export type SystemLiveScope = {
@@ -2783,16 +2783,16 @@ export type SystemLiveStart = {
 };
 
 export type SystemStream = {
-  id: string;
+  id?: string;
   label: string;
   broker_id: string;
   device_id?: string | null;
   topic: string;
   payload_pointer?: string | null;
   timestamp_pointer?: string | null;
-  value_type: "number" | "boolean" | "text" | "identifier";
+  value_type?: "number" | "boolean" | "text" | "identifier";
   unit?: string | null;
-  category: string;
+  category?: string;
   policy?: CollectionPolicy | null;
   max_silence_seconds?: number | null;
 };
@@ -2849,6 +2849,7 @@ export class ApiError extends Error {
   constructor(status: number, detail: unknown, operation: string) {
     const said = typeof detail === "string" ? detail : JSON.stringify(detail);
     super(`${operation} answered ${status}: ${said}`);
+    this.name = "ApiError";
     this.status = status;
     this.detail = detail;
     this.operation = operation;
@@ -2904,10 +2905,23 @@ export class Client {
     const address = `${this.url}${path}${query}`;
     const response = await this.send(address, { method, headers, body });
     const text = await response.text();
-    const json = response.headers.get("content-type")?.includes("application/json");
-    const answer = json && text ? JSON.parse(text) : text || undefined;
+    const json = response.headers
+      .get("content-type")
+      ?.toLowerCase()
+      .includes("application/json");
+    let answer: unknown = text || undefined;
+    if (json && text) {
+      try {
+        answer = JSON.parse(text);
+      } catch {
+        answer = text;
+      }
+    }
     if (!response.ok) {
-      const detail = answer?.detail ?? answer;
+      const detail =
+        typeof answer === "object" && answer !== null && "detail" in answer
+          ? (answer as { detail: unknown }).detail
+          : answer;
       throw new ApiError(response.status, detail, `${method} ${path}`);
     }
     return answer as never;

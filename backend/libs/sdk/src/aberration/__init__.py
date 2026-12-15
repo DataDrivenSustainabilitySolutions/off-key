@@ -23,6 +23,7 @@ import httpx
 
 from aberration.api import (
     DatasetView,
+    ExperimentView,
     Measurement,
     Operations,
     PipelineActivationView,
@@ -95,6 +96,7 @@ class Client(Operations):
             )
         self._url = url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {key}"}
+        self._owns_http = http is None
         self._http = http or httpx.Client(timeout=timeout)
         self._pause = pause
 
@@ -105,7 +107,8 @@ class Client(Operations):
         self.close()
 
     def close(self) -> None:
-        self._http.close()
+        if self._owns_http:
+            self._http.close()
 
     def _call(
         self,
@@ -135,11 +138,19 @@ class Client(Operations):
             headers=headers,
             content=content,
         )
-        answered = response.headers.get("content-type", "").startswith(
-            "application/json"
+        answered = (
+            response.headers.get("content-type", "")
+            .lower()
+            .startswith("application/json")
         )
-        if response.is_error:
-            said = response.json() if answered else response.text
+        if not response.is_success:
+            if answered and response.content:
+                try:
+                    said = response.json()
+                except ValueError:
+                    said = response.text
+            else:
+                said = response.text
             detail = said.get("detail", said) if isinstance(said, dict) else said
             raise ApiError(response.status_code, detail, f"{method} {path}")
         if not response.content:
@@ -171,7 +182,7 @@ class Client(Operations):
                 not values
                 or not page["pagination"]["has_more"]
                 or cursor is None
-                or _time(values[-1]["timestamp"]) < since
+                or _time(values[-1]["timestamp"]) <= since
             ):
                 break
             before = _time(cursor["timestamp"])
@@ -254,7 +265,9 @@ class Client(Operations):
             what=f"Study {study_id}",
         )
 
-    def wait_for_experiment(self, experiment_id: str, *, timeout: float = 3600):
+    def wait_for_experiment(
+        self, experiment_id: str, *, timeout: float = 3600
+    ) -> ExperimentView:
         """An experiment once none of its runs waits or runs."""
         return self.wait_until(
             lambda: self.get_dojo_experiment(experiment_id),

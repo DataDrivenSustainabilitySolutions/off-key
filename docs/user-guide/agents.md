@@ -70,7 +70,7 @@ with Client() as client:
 - Work of several calls has a helper: `measurements` reads every value of a reading in a time window, `test_design` replays a design in the Dojo as the MCP tool does, and `wait_for_run`, `wait_for_study`, `wait_for_experiment` and `wait_for_start` wait for what runs.
 - [`compare_starters.py`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/backend/libs/sdk/examples/compare_starters.py) tests every starter design on the same week of one reading and prints a table.
 
-A TypeScript client with the same methods is a single file without dependencies, [`aberration.ts`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/backend/libs/sdk/typescript/aberration.ts). Node 22.6 or newer runs it as it is: `new Client({ url, key })`.
+A TypeScript client with the same API methods is a single file without dependencies, [`aberration.ts`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/backend/libs/sdk/typescript/aberration.ts). Node 22.6 or newer runs it as it is: `new Client({ url, key })`.
 
 Both clients are generated from the API's schema and change with it.
 

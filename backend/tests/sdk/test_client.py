@@ -1,13 +1,23 @@
 """The typed Python client agents script the API with, against the API's own routes."""
 
+import inspect
 import json
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import NotRequired, get_origin, get_type_hints
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from aberration import ApiError, Client, TimedOut
-from aberration.api import Operations
+from aberration.api import (
+    ComponentField,
+    ComponentSummary,
+    ExperimentView,
+    Operations,
+    PipelineComponent,
+)
 from off_key_api_gateway import providers
 from off_key_api_gateway.app import build_app
 from off_key_api_gateway.settings import AppSettings
@@ -15,6 +25,8 @@ from off_key_core.db.base import get_db_async
 from starlette.testclient import TestClient
 
 from tests.support.gateway import AGENT_KEY, Callers, agent, member, returning
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
 class Gateway(httpx.BaseTransport):
@@ -57,8 +69,10 @@ def client(monkeypatch, data):
     Callers(monkeypatch, agent=agent(), member=member())
     app = gateway()
     app.dependency_overrides[providers.get_catalogue_data_service] = returning(data)
-    http = httpx.Client(transport=Gateway(app))
-    with Client("http://gateway/", AGENT_KEY, http=http) as opened:
+    with (
+        httpx.Client(transport=Gateway(app)) as http,
+        Client("http://gateway/", AGENT_KEY, http=http) as opened,
+    ):
         yield opened
 
 
@@ -115,6 +129,24 @@ def test_measurements_pages_back_to_the_start_and_answers_oldest_first(client, d
     assert all(call.kwargs["paginated"] for call in data.measurements.mock_calls)
 
 
+def test_measurements_stops_when_the_page_ends_at_start(client, data):
+    data.measurements.side_effect = [
+        page("2026-03-01T02:00:00Z", "2026-03-01T00:00:00Z", more=True),
+    ]
+
+    values = client.measurements(
+        "r-power",
+        datetime(2026, 3, 1, tzinfo=UTC),
+        datetime(2026, 3, 1, 4, tzinfo=UTC),
+    )
+
+    assert [item["timestamp"] for item in values] == [
+        "2026-03-01T00:00:00Z",
+        "2026-03-01T02:00:00Z",
+    ]
+    assert data.measurements.call_count == 1
+
+
 class Recorded(httpx.BaseTransport):
     """Answers each request from ``answers`` by method and path, and keeps it."""
 
@@ -126,6 +158,8 @@ class Recorded(httpx.BaseTransport):
         said = json.loads(request.content) if request.content else None
         self.sent.append((request.method, request.url.path, said))
         answer = self.answers[f"{request.method} {request.url.path}"].pop(0)
+        if isinstance(answer, httpx.Response):
+            return answer
         return httpx.Response(200, json=answer)
 
 
@@ -199,6 +233,59 @@ def test_waiting_reads_until_the_run_ends_or_time_is_up():
     assert late.value.last == {"status": "running"}
 
 
+def test_wait_for_experiment_is_typed_and_waits_for_active_runs():
+    assert get_type_hints(Client.wait_for_experiment)["return"] is ExperimentView
+    client, _ = recorded(
+        {
+            "GET /v1/dojo/experiments/exp-1": [
+                {"id": "exp-1", "runs": {"running": 1}},
+                {"id": "exp-1", "runs": {"succeeded": 2}},
+            ]
+        }
+    )
+
+    assert client.wait_for_experiment("exp-1")["runs"] == {"succeeded": 2}
+
+
+def test_redirects_and_broken_error_json_raise_api_error():
+    client, _ = recorded(
+        {
+            "GET /v1/agents/me": [
+                httpx.Response(308, headers={"location": "https://other/v1/agents/me"}),
+                httpx.Response(
+                    502, headers={"content-type": "application/json"}, content=b""
+                ),
+                httpx.Response(
+                    502,
+                    headers={"content-type": "application/json"},
+                    content=b"<html>bad gateway</html>",
+                ),
+            ]
+        }
+    )
+
+    with pytest.raises(ApiError) as redirected:
+        client.get_agent()
+    assert redirected.value.status == 308
+
+    with pytest.raises(ApiError) as empty_json:
+        client.get_agent()
+    assert empty_json.value.status == 502
+    assert empty_json.value.detail == ""
+
+    with pytest.raises(ApiError) as broken_json:
+        client.get_agent()
+    assert broken_json.value.status == 502
+    assert broken_json.value.detail == "<html>bad gateway</html>"
+
+
+def test_closing_a_client_leaves_a_caller_http_client_open():
+    with httpx.Client(transport=Recorded({})) as shared:
+        with Client("http://api", "offkey_x", http=shared):
+            pass
+        assert not shared.is_closed
+
+
 def test_every_operation_an_agent_scripts_is_a_method_and_no_helper_hides_one():
     document = build_app(AppSettings(APP_NAME="off-key-test")).openapi()
     offered = {
@@ -213,6 +300,73 @@ def test_every_operation_an_agent_scripts_is_a_method_and_no_helper_hides_one():
     assert offered <= set(vars(Operations))
     assert offered.isdisjoint(helpers)
     assert "push_ingest_batch" not in offered
+
+
+def _optional_fields(model: type) -> set[str]:
+    hints = get_type_hints(model, include_extras=True)
+    return {field for field, hint in hints.items() if get_origin(hint) is NotRequired}
+
+
+def test_compacted_response_models_keep_omitted_fields_optional():
+    assert {"details", "parameter_schema", "fields"} <= _optional_fields(
+        PipelineComponent
+    )
+    assert {"description", "fields"} <= _optional_fields(ComponentField)
+    assert "settings" in _optional_fields(ComponentSummary)
+
+
+def test_optional_nullable_bodies_do_not_repeat_none():
+    for method in (Operations.stop_monitor, Operations.renew_live_view):
+        assert "| None | None" not in str(inspect.signature(method))
+
+
+def test_generator_handles_optional_body_with_required_query_and_allof():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import sdk_clients
+    finally:
+        sys.path.remove(str(SCRIPTS))
+
+    ts_method = sdk_clients.typescript_method(
+        {
+            "operationId": "update_widget",
+            "method": "POST",
+            "path": "/v1/widgets",
+            "parameters": [
+                {
+                    "name": "mode",
+                    "in": "query",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            ],
+            "requestBody": {
+                "required": False,
+                "content": {
+                    "application/json": {
+                        "schema": {"$ref": "#/components/schemas/Widget"}
+                    }
+                },
+            },
+            "responses": {"200": {}},
+        }
+    )
+    assert "body?: Widget, query:" not in ts_method
+    assert "body: Widget | undefined, query: { mode: string }" in ts_method
+
+    assert (
+        sdk_clients.python({"allOf": [{"$ref": "#/components/schemas/Widget"}]})
+        == "Widget"
+    )
+    with pytest.raises(SystemExit):
+        sdk_clients.python(
+            {
+                "allOf": [
+                    {"$ref": "#/components/schemas/Widget"},
+                    {"$ref": "#/components/schemas/Extra"},
+                ]
+            }
+        )
 
 
 def test_a_client_without_an_address_or_key_says_what_to_set(monkeypatch):

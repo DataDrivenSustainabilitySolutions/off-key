@@ -644,10 +644,10 @@ class ComponentField(TypedDict):
     exclusive_maximum: NotRequired[float | None]
     options: NotRequired[list[str] | None]
     nullable: bool
-    description: str
+    description: NotRequired[str]
     advanced: bool
     shown_when: NotRequired[FieldCondition | None]
-    fields: list[ComponentField]
+    fields: NotRequired[list[ComponentField]]
     discriminator: NotRequired[str | None]
     variants: NotRequired[dict[str, list[ComponentField]] | None]
 
@@ -693,7 +693,7 @@ class ComponentSummary(TypedDict):
         "features", "scores", "forecasts", "p_values", "decisions", "evidence"
     ]
     # Names of its settings. Read the component for what each does.
-    settings: list[str]
+    settings: NotRequired[list[str]]
 
 
 class Connect(TypedDict):
@@ -2348,12 +2348,12 @@ class PipelineComponent(TypedDict):
     ]
     label: str
     description: str
-    details: str
+    details: NotRequired[str]
     library: NotRequired[str | None]
     learning: Literal["none", "batch", "online", "pretrained"]
     counterpart: NotRequired[str | None]
-    parameter_schema: dict[str, Any]
-    fields: list[ComponentField]
+    parameter_schema: NotRequired[dict[str, Any]]
+    fields: NotRequired[list[ComponentField]]
     input_type: NotRequired[
         Literal["features", "scores", "forecasts", "p_values", "decisions", "evidence"]
         | None
@@ -4565,7 +4565,7 @@ class Operations:
         )
 
     def stop_monitor(
-        self, monitor_id: str, body: MonitorStop | None | None = None
+        self, monitor_id: str, body: MonitorStop | None = None
     ) -> MonitorStopped:
         """Stop a monitor and remove its workload. Needs `manage_monitors`.
 
@@ -5371,7 +5371,7 @@ class Operations:
         return self._call("POST", "/v1/live/views", body=body)
 
     def renew_live_view(
-        self, view_id: str, body: SystemLiveScope | None | None = None
+        self, view_id: str, body: SystemLiveScope | None = None
     ) -> LiveView:
         """Keep a live view open, optionally with other `reading_ids`.
 

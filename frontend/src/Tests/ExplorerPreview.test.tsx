@@ -412,9 +412,27 @@ describe("explorer selected-object preview", () => {
     expect(screen.getByText(/No value received yet/)).toBeTruthy();
     expect(screen.getByText("Waiting for live values")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Catalogue ancestry" }).textContent).toContain("Test system / North building / Room sensor / site / room / temperature");
+    expect(screen.queryByRole("navigation", { name: "Catalogue ancestry" })).toBeNull();
+    expect(screen.getByText("Broker").nextElementSibling?.textContent).toBe("North building");
+    expect(screen.queryByText("Part of")).toBeNull();
     expect(screen.getByText("site/room/temperature")).toBeTruthy();
     expect(screen.queryByText("broker.test")).toBeNull();
+  });
+
+  it("names the broker and the devices above a reading's parent once, without repeating its path", () => {
+    const nested: SystemDocument = { ...system,
+      devices: [{ id: "box", label: "AmbiBox 1", kind: "gateway", broker_id: "broker" },
+        { id: "device", label: "Charger 1", kind: "charger", broker_id: "broker", parent_id: "box" }],
+      readings: [{ ...system.readings[0]!, label: "currentAc", topic: "device/evCharger/0/currentAc" }] };
+    const nestedIndex = buildNavigationIndex(nested);
+    const selected = nestedIndex.nodes.get(nestedIndex.objectKeys.get("temperature")![0]!)!;
+    const { props } = fixture(selected);
+    const view = render(<ExplorerPreview {...props} index={nestedIndex} document={nested} />);
+    expect(view.container.querySelector(".ex-preview-parent")?.textContent).toBe("Charger 1");
+    expect(screen.getByText("Broker").nextElementSibling?.textContent).toBe("North building");
+    expect(screen.getByText("Part of").nextElementSibling?.textContent).toBe("AmbiBox 1");
+    expect(screen.getAllByText(/Charger 1/)).toHaveLength(1);
+    expect(screen.getByText("device/evCharger/0/currentAc")).toBeTruthy();
   });
 
   it("plots only received samples with the active dark theme and responds to telemetry updates", () => {

@@ -323,6 +323,12 @@ describe("EChart lifecycle", () => {
     expect(echartsMock.drawn[0]?.options.shape).toEqual({ x1: 60, y1: 120.5, x2: 560, y2: 120.5 });
     expect(echartsMock.drawn[1]?.options.style).toMatchObject({ text: "234.1", align: "right" });
 
+    // The canvas paint the rule causes ends in "finished"; an unchanged rule is left alone, so painting stops.
+    const shapes = echartsMock.drawn.slice();
+    act(() => instance.handlers.get("finished")?.(undefined));
+    expect(echartsMock.drawn).toEqual(shapes);
+    expect(echartsMock.drawn[0]).toBe(shapes[0]);
+
     act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [] }));
     expect(echartsMock.drawn).toEqual([]);
   });

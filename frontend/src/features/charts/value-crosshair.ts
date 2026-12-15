@@ -61,23 +61,31 @@ export const createValueCrosshairLayer = (chart: EChartsType) => {
   let group: graphic.Group | undefined;
   let crosshair: ValueCrosshair | undefined;
   let hovered: number | undefined;
+  let drawn = "";
+  const rules = () => hovered === undefined || !crosshair ? [] : crosshair.panes.flatMap(pane => {
+    const value = nearestValue(pane.points, hovered!, pane.reach);
+    const rect = gridRect(chart, pane.gridIndex);
+    if (value === undefined || !rect) return [];
+    const pixel = chart.convertToPixel({ yAxisId: pane.yAxisId }, value);
+    if (!Number.isFinite(pixel) || pixel < rect.y || pixel > rect.y + rect.height) return [];
+    // Half a pixel off the grid keeps a one-pixel rule sharp.
+    return [{ left: rect.x, right: rect.x + rect.width, y: Math.round(pixel) + 0.5, text: pane.format(value) }];
+  });
+  // Every canvas paint ends in a "finished" event that redraws; changing nothing then
+  // leaves the canvas clean, so a resting pointer does not keep it repainting.
   const draw = () => {
+    const next = rules();
+    const key = JSON.stringify([next, crosshair?.lineColor, crosshair?.labelColor, crosshair?.labelBackground, crosshair?.labelBorder]);
+    if (key === drawn) return;
+    drawn = key;
     group?.removeAll();
-    if (hovered === undefined || !crosshair?.panes.length) return;
+    if (!next.length || !crosshair) return;
     if (!group) chart.getZr().add(group = new graphic.Group());
-    for (const pane of crosshair.panes) {
-      const value = nearestValue(pane.points, hovered, pane.reach);
-      const rect = gridRect(chart, pane.gridIndex);
-      if (value === undefined || !rect) continue;
-      const pixel = chart.convertToPixel({ yAxisId: pane.yAxisId }, value);
-      if (!Number.isFinite(pixel) || pixel < rect.y || pixel > rect.y + rect.height) continue;
-      // Half a pixel off the grid keeps a one-pixel rule sharp.
-      const y = Math.round(pixel) + 0.5;
-      group.add(new graphic.Line({ silent: true, z: 50,
-        shape: { x1: rect.x, y1: y, x2: rect.x + rect.width, y2: y },
+    for (const { left, right, y, text } of next) {
+      group.add(new graphic.Line({ silent: true, z: 50, shape: { x1: left, y1: y, x2: right, y2: y },
         style: { stroke: crosshair.lineColor, lineWidth: 1, opacity: 0.55, lineDash: [4, 3] } }));
-      group.add(new graphic.Text({ silent: true, z: 51, x: rect.x - 3, y,
-        style: { text: pane.format(value), fill: crosshair.labelColor, backgroundColor: crosshair.labelBackground,
+      group.add(new graphic.Text({ silent: true, z: 51, x: left - 3, y,
+        style: { text, fill: crosshair.labelColor, backgroundColor: crosshair.labelBackground,
           borderColor: crosshair.labelBorder, borderWidth: 1,
           fontFamily: CHART_FONT, fontSize: 12, padding: [5, 7], borderRadius: 3, align: "right", verticalAlign: "middle" } }));
     }

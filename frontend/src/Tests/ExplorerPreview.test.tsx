@@ -421,7 +421,7 @@ describe("explorer selected-object preview", () => {
 
   it("names the broker and the devices above a reading's parent once, without repeating its path", () => {
     const nested: SystemDocument = { ...system,
-      devices: [{ id: "box", label: "AmbiBox 1", kind: "gateway", broker_id: "broker" },
+      devices: [{ id: "box", label: "Gateway 1", kind: "gateway", broker_id: "broker" },
         { id: "device", label: "Charger 1", kind: "charger", broker_id: "broker", parent_id: "box" }],
       readings: [{ ...system.readings[0]!, label: "currentAc", topic: "device/evCharger/0/currentAc" }] };
     const nestedIndex = buildNavigationIndex(nested);
@@ -430,7 +430,7 @@ describe("explorer selected-object preview", () => {
     const view = render(<ExplorerPreview {...props} index={nestedIndex} document={nested} />);
     expect(view.container.querySelector(".ex-preview-parent")?.textContent).toBe("Charger 1");
     expect(screen.getByText("Broker").nextElementSibling?.textContent).toBe("North building");
-    expect(screen.getByText("Part of").nextElementSibling?.textContent).toBe("AmbiBox 1");
+    expect(screen.getByText("Part of").nextElementSibling?.textContent).toBe("Gateway 1");
     expect(screen.getAllByText(/Charger 1/)).toHaveLength(1);
     expect(screen.getByText("device/evCharger/0/currentAc")).toBeTruthy();
   });

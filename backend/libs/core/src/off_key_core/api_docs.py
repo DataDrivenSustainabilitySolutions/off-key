@@ -14,6 +14,7 @@ file in the package's npm tarball, for example
 
 from dataclasses import dataclass
 from html import escape
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
@@ -24,12 +25,10 @@ from fastapi.openapi.docs import (
 )
 from fastapi.responses import HTMLResponse
 
-FAVICON_URL = "data:image/svg+xml," + quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<rect width="64" height="64" rx="12" fill="#090909"/>'
-    '<path d="M37 12h9L27 52h-9Z" fill="#f2f2f2"/>'
-    "</svg>"
-)
+FAVICON_SVG = (Path(__file__).parent / "favicon.svg").read_text(encoding="utf-8")
+
+FAVICON_URL = "data:image/svg+xml," + quote(FAVICON_SVG)
+
 
 CDN = "https://cdn.jsdelivr.net"
 

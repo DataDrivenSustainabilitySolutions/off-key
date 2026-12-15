@@ -35,6 +35,7 @@ def test_documentation_keeps_schema_and_oauth_links_with_embedded_favicon(root_p
         svg = ElementTree.fromstring(unquote(url.split(",", 1)[1]))
         assert svg.tag == "{http://www.w3.org/2000/svg}svg"
         assert svg.find("{http://www.w3.org/2000/svg}path") is not None
+        assert "prefers-color-scheme:dark" in unquote(url)
         icons.append(url)
 
     assert icons[0] == icons[1]

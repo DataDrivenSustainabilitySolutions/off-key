@@ -51,6 +51,12 @@ def main():
                 content = (out / required).read_text(encoding="utf-8")
                 if not content.strip():
                     raise ValueError(f"Empty static output: {required}")
+            for icon, signature in (
+                ("favicon.ico", b"\0\0\1\0"),
+                ("apple-touch-icon.png", b"\x89PNG"),
+            ):
+                if not (out / icon).read_bytes().startswith(signature):
+                    raise ValueError(f"Invalid static icon: {icon}")
             images = re.findall(r'<img\b[^>]*src="/assets/([^"]+)"', html)
             products = {a["file"] for a in assets if a["name"].startswith("product_")}
             if not products.issubset(images):

@@ -67,8 +67,12 @@ Exports:
 
 - [logo-black.svg](logo-black.svg): black, for light backgrounds.
 - [logo-white.svg](logo-white.svg): white, for dark backgrounds.
-- [favicon.svg](favicon.svg): white mark on a solid black background in every
-  browser colour scheme.
+- [favicon.svg](favicon.svg): the mark on a transparent background, black in a
+  light browser theme and white in a dark one, so the tab colour shows around it.
+  Its viewBox is cropped to 2 units of clear space so the mark fills the tab.
+- [favicon.ico](favicon.ico) (32 × 32) and [apple-touch-icon.png](apple-touch-icon.png)
+  (180 × 180): white mark on a solid black tile, for browsers that request
+  `/favicon.ico` and for home screens, which need a filled tile.
 
 Where the mark links to dashboard home, give that link an accessible name,
 “Aberration home”, and a minimum 44 × 44 interaction area. The SVG itself is
@@ -97,10 +101,12 @@ build contexts. Their copies are generated from the master:
 The export check runs in pre-commit/CI. Edit the master, then regenerate; do not
 edit the distributed SVG geometry by hand. The public-page export only replaces
 its logo path, preserving the surrounding layout. The landing build serves
-`favicon.svg` at `/favicon.svg`, the same file and path as the app.
+`favicon.svg`, `favicon.ico` and `apple-touch-icon.png` at the site root, the
+same files and paths as the app. The API reference embeds the same SVG favicon.
 
 The app references the master's exported path with an external SVG use element,
 so its current colour follows the app's explicit light/dark appearance setting.
 Documentation embeds the same mark inline and follows its selected theme.
-Standalone favicons keep the white mark on a solid black background in every
-browser colour scheme.
+The SVG favicon follows the browser's light or dark theme, not the app's
+appearance setting. Safari ignores `prefers-color-scheme` inside favicons, so it
+always shows the black light-theme mark.

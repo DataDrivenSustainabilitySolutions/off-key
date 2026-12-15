@@ -124,7 +124,8 @@ def build_landing(
     shutil.copy2(
         ROOT / "assets/brand/wordmark-white.svg", output / "wordmark-white.svg"
     )
-    shutil.copy2(ROOT / "assets/brand/favicon.svg", output / "favicon.svg")
+    for icon in ("favicon.svg", "favicon.ico", "apple-touch-icon.png"):
+        shutil.copy2(ROOT / "assets/brand" / icon, output / icon)
 
     (output / "_headers").write_text(HEADERS_TEMPLATE, encoding="utf-8")
     (output / "_redirects").write_text(

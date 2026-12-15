@@ -441,7 +441,14 @@ export const buildMonitoringChartOption = ({
       ...buildExcursionSeries(series, paneIndex, colors)];
   });
 
+  // A numeric reading names the value under the pointer on its own axis; a boolean's two levels need no rule.
+  const valueCrosshair = { lineColor: colors.mutedForeground, labelColor: colors.popoverForeground, labelBackground: colors.popover, labelBorder: colors.border,
+    panes: model.readings.flatMap((reading, index) => (reading.valueType ?? "number") === "number" ? [{
+      gridIndex: index, yAxisId: `${reading.id}-values`, reach: reach.get(reading.id) ?? Number.POSITIVE_INFINITY, format: formatNumber,
+      points: displays[index]?.map(point => point.value) ?? reading.data }] : []) };
+
   return {
+    valueCrosshair,
     backgroundColor: "transparent",
     animation: false,
     aria: { enabled: true, description: accessibleDescription },
@@ -459,9 +466,12 @@ export const buildMonitoringChartOption = ({
     axisPointer: {
       link: [{ xAxisIndex: "all" }],
       lineStyle: { color: colors.mutedForeground, type: "solid", width: 1, opacity: 0.55 },
+      // Framed like the value label the reading panes draw beside it.
       label: {
         color: colors.popoverForeground,
         backgroundColor: colors.popover,
+        borderColor: colors.border,
+        borderWidth: 1,
       },
     },
     tooltip: {

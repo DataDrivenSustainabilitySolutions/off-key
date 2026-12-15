@@ -3,6 +3,7 @@ import { FormDialog } from "@/components/FormDialog";
 import { SettingsGroup, SettingsRow } from "@/components/SettingsGroup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/hooks/use-confirm";
 import { systemApi } from "@/domain/system/systemApi";
@@ -370,9 +371,8 @@ export function SourceCredentialsSection({ canEdit }: { canEdit: boolean }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="source-cred-password">Password</Label>
-                  <Input
+                  <PasswordInput
                     id="source-cred-password"
-                    type="password"
                     autoComplete="new-password"
                     value={draft.password}
                     onChange={(event) =>
@@ -400,9 +400,8 @@ export function SourceCredentialsSection({ canEdit }: { canEdit: boolean }) {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="source-cred-token">Token</Label>
-                  <Input
+                  <PasswordInput
                     id="source-cred-token"
-                    type="password"
                     autoComplete="new-password"
                     value={draft.token}
                     required

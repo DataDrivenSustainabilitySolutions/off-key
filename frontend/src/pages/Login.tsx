@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
@@ -15,7 +16,6 @@ import {
 } from "@/components/AuthLayout";
 import { API_CONFIG, getApiUrl } from "@/lib/api-config";
 import { validateEmail, sanitizeInput } from "@/lib/validation";
-import { Eye, EyeOff } from "lucide-react";
 import { clientLogger } from "@/lib/logger";
 
 interface LoginResponse {
@@ -29,7 +29,6 @@ const Login: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const [message, setMessage] = useState("");
@@ -140,30 +139,19 @@ const Login: React.FC = () => {
           <Label htmlFor="password" className={AUTH_LABEL_CLASS}>
             Password
           </Label>
-          <div className="relative">
-          <Input
+          <PasswordInput
             id="password"
-            type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
               if (passwordError) setPasswordError(undefined);
             }}
-            className={passwordError ? 'pr-12 border-destructive' : 'pr-12'}
+            className={passwordError ? 'border-destructive' : undefined}
             aria-invalid={Boolean(passwordError)}
             aria-describedby={passwordError ? 'password-error' : undefined}
             required
           />
-          <button
-            type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/25"
-            onClick={() => setShowPassword(!showPassword)}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-          >
-            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-          </button>
-          </div>
           {passwordError && (
             <p id="password-error" className="text-sm text-destructive mt-1">{passwordError}</p>
           )}

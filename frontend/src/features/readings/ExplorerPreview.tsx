@@ -31,7 +31,7 @@ type Props = {
   /** Why the last check of an unrecorded broker could not connect; it stands in for the live view's own error. */
   connectionCheck?: string;
   favourite?: boolean;
-  onFavourite?: (id: string) => void;
+  onFavourite?: (kind: "reading" | "device", id: string) => void;
   /** Header actions of the hosting page, before the favourite star. */
   actions?: ReactNode;
   /**
@@ -238,7 +238,10 @@ export default function ExplorerPreview({
             </p>}
           </div>
         </div>
-        <div className="mn-detail-actions">{actions}{stream && onFavourite && <button className="mn-favourite ex-icon-button" aria-pressed={!!favourite} aria-label={favourite ? "Unpin reading" : "Pin reading"} onClick={() => onFavourite(stream.id)}><Pin size={17} /></button>}</div>
+        <div className="mn-detail-actions">{actions}{onFavourite && (entity ? <button className="mn-favourite ex-icon-button" aria-pressed={!!favourite}
+          aria-label={favourite ? "Unpin device" : "Pin device"} onClick={() => onFavourite("device", entity.id)}><Pin size={17} /></button>
+          : stream ? <button className="mn-favourite ex-icon-button" aria-pressed={!!favourite}
+          aria-label={favourite ? "Unpin reading" : "Pin reading"} onClick={() => onFavourite("reading", stream.id)}><Pin size={17} /></button> : null)}</div>
       </header>
       {!isReading && trail}
       {/* Brokers, devices and topics: what is happening now, in one row. A reading shows this by its name and chart. */}

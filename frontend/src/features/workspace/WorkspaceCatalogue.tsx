@@ -12,7 +12,7 @@ import { useLiveStatus } from "./use-live-status";
 /** The catalogue category of the sidebar, bound to the shared catalogue state. */
 export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () => void; searchRef?: Ref<HTMLInputElement> }) {
   const { document, index, system, telemetry, previewStreamIds, selected, query, setQuery, positions,
-    preferences, setPreferences, expanded, setExpanded, collapseAll, collection, showCollection, selectSource, openEditor } = useCatalogue();
+    preferences, setPreferences, expanded, setExpanded, collapseAll, collection, showCollection, selectSource, openEditor, editingLocked } = useCatalogue();
   const onlineOnly = preferences.onlineOnly ?? false;
   const now = useNow(1000, onlineOnly);
   const liveStatus = useLiveStatus(telemetry, onlineOnly);
@@ -31,6 +31,19 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
   const rows = useMemo(() => listed.map(row => row.expanded ? row
     : { ...row, anomalies: anomalyCount(scopeReadingIds(index, row.node), watchers) }),
     [listed, index, watchers]);
+  const collections = useMemo(() => document.groups.map(group => {
+    const memberNodes = group.member_ids.flatMap(id => {
+      const node = index.nodes.get(index.objectKeys.get(id)?.[0] ?? "");
+      return node ? [node] : [];
+    });
+    return {
+      id: group.id,
+      label: group.label,
+      count: group.member_ids.length,
+      anomalies: anomalyCount(memberNodes.flatMap(node => scopeReadingIds(index, node)), watchers),
+      active: collection?.id === group.id,
+    };
+  }), [document.groups, index, watchers, collection?.id]);
   const viewKey = searching ? `search:${JSON.stringify([deferredQuery, onlineOnly])}`
     : `tree:${JSON.stringify([collection?.id ?? null, onlineOnly])}`;
   const emptyCatalogue = !document.brokers.length && !document.readings.length && !document.devices.length;
@@ -38,7 +51,18 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
   const error = !system.document && system.status === "unavailable" ? `The catalogue could not be loaded. ${system.error}`.trim() : undefined;
   return <CatalogueBrowser rows={rows} viewKey={viewKey} query={query} resultsQuery={deferredQuery} selectedKey={selected?.key ?? null}
     positions={positions} loading={loading} error={error} searchRef={searchRef}
-    collection={collection ? { label: collection.label, onClear: () => showCollection(null) } : undefined}
+    collection={collection ? {
+      label: collection.label,
+      onClear: () => showCollection(null),
+      onEdit: system.canEdit && !system.saving && !editingLocked ? () => { openEditor("group", collection.id); onDismiss?.(); } : undefined,
+    } : undefined}
+    collections={collections.length ? {
+      items: collections,
+      canEdit: system.canEdit,
+      editDisabled: system.saving || editingLocked,
+      onSelect: id => { setQuery(""); showCollection(id); },
+      onEdit: id => { openEditor("group", id); onDismiss?.(); },
+    } : undefined}
     activity={activity} watchers={watchers} onlineOnly={onlineOnly}
     onOnlineOnlyChange={value => { setPreferences(previous => ({ ...previous, onlineOnly: value })); }}
     onQuery={setQuery}

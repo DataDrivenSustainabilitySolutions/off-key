@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetView } from "@/types/dojo.generated";
 import { useCatalogue } from "../workspace/catalogue-context";
-import { SelectedSourceBar } from "../workspace/SelectedSourceBar";
 import { DatasetDetail } from "./DatasetDetail";
 import { DatasetList, type DojoView } from "./DatasetList";
 import { ExperimentPage } from "./ExperimentPage";
@@ -20,7 +19,7 @@ export function DojoWorkspace() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const allowed = useDojoAccess();
-  const { selected, document } = useCatalogue();
+  const { document } = useCatalogue();
   const datasetId = params.get("dataset");
   const runId = params.get("run");
   const suiteId = params.get("suite");
@@ -49,13 +48,6 @@ export function DojoWorkspace() {
     const query = url.toString();
     return `/dojo${query ? `?${query}` : ""}`;
   };
-  const readings = useMemo(() => {
-    const ids = new Set(selected?.streamIds ?? []);
-    return document.readings.filter(stream => ids.has(stream.id));
-  }, [selected, document.readings]);
-  // Choosing a source in the catalogue keeps the Dojo open: it picks what “Copy recorded
-  // readings” starts from. Its readings page stays one link away.
-  const scoped = selected && selected.kind !== "root" ? selected : undefined;
   const open = (dataset: DatasetView) => navigate(href({ dataset: dataset.id, tab: null, run: null }));
   // A dataset opened from a suite leaves the suite: its link leads back to the list.
   const datasetHref = (id: string) => href({ dataset: id, suite: null, study: null, tab: null, run: null });
@@ -89,7 +81,6 @@ export function DojoWorkspace() {
         onDeleted={() => navigate(experimentsHref, { replace: true })} />
       : <DatasetList view={view} viewHref={next => href({ view: next === "datasets" ? null : next })} datasetHref={datasetHref} suiteHref={id => href({ suite: id, study: null })}
         experimentHref={id => href({ experiment: id, view: null })} investigationHref={id => href({ investigation: id, view: null })}
-        onCreated={open}
-        scope={scoped?.label} readings={readings} selection={<SelectedSourceBar />} />}
+        onCreated={open} document={document} />}
   </main>;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -7,7 +7,7 @@ import { useConfirm } from "@/hooks/use-confirm";
 import { usePollingLoop } from "@/hooks/use-polling";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetSummary, DatasetView, ExperimentSummary, InvestigationSummary, SuiteSummary } from "@/types/dojo.generated";
-import type { SystemStream } from "@/types/system";
+import type { SystemDocument } from "@/types/system";
 import { dojoApi } from "./api";
 import { experimentProgress } from "./experiments";
 import { STATUS } from "./investigations";
@@ -62,7 +62,7 @@ const INVESTIGATION_COLUMNS: ListColumn<InvestigationSummary>[] = [
 ];
 const NEWEST = { column: "created", descending: true };
 
-export function DatasetList({ view, viewHref, datasetHref, suiteHref, experimentHref, investigationHref, onCreated, scope, readings, selection: catalogueSelection }: {
+export function DatasetList({ view, viewHref, datasetHref, suiteHref, experimentHref, investigationHref, onCreated, document }: {
   view: DojoView;
   viewHref: (view: DojoView) => string;
   datasetHref: (id: string) => string;
@@ -70,10 +70,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
   experimentHref: (id: string) => string;
   investigationHref: (id: string) => string;
   onCreated: (dataset: DatasetView) => void;
-  scope?: string;
-  readings: SystemStream[];
-  /** The catalogue selection, with a link to its readings. */
-  selection?: ReactNode;
+  document?: SystemDocument;
 }) {
   const { can } = useAuth();
   const editable = can("use_dojo");
@@ -128,8 +125,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
   return <section className="dj-page" aria-label="Dojo datasets">
     <header className="dj-header">
       <div><h1>Dojo</h1>
-        <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p>
-        {view === "datasets" && catalogueSelection}</div>
+        <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p></div>
       {editable && view === "investigations" && <div className="dj-actions">
         <button type="button" className="dj-primary" onClick={() => setOpening(true)}>Ask a question</button></div>}
       {editable && view !== "experiments" && view !== "investigations" && (view === "datasets" ? <div className="dj-actions">
@@ -169,7 +165,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
           note={item => <small>{[experimentProgress(item), item.created_by_agent && `by agent ${item.created_by_agent}`].filter(Boolean).join(" · ")}</small>}
           columns={EXPERIMENT_COLUMNS} initial={NEWEST} />
       : view === "datasets" ? own?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>
-        <p>{editable ? "Upload a CSV file, or pick a device or reading in the catalogue and copy what it recorded." : "Datasets appear here when a member adds them."}</p></div>
+        <p>{editable ? "Upload a CSV file, or copy recorded readings from your sources." : "Datasets appear here when a member adds them."}</p></div>
         : own && <ListTable label="Datasets" rows={own} rowId={item => item.id} name={item => item.name} href={item => datasetHref(item.id)}
           note={item => <small>{ORIGIN[item.origin]}{item.series_count > 1 ? ` · ${item.series_count} series` : ""}</small>}
           columns={DATASET_COLUMNS} initial={NEWEST} selection={pick} />
@@ -196,7 +192,7 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
         else void reload();
       }} />
     <HistoryImportDialog open={importing === "history"} onOpenChange={open => setImporting(open ? "history" : null)}
-      onCreated={onCreated} scope={scope} readings={readings} />
+      onCreated={onCreated} document={document} />
     <InvestigationDialog open={opening} onOpenChange={setOpening} onCreated={made => navigate(investigationHref(made.id))} />
     {confirmation}
   </section>;

@@ -14,7 +14,7 @@ import { ancestorKeys } from "./catalogue-tree";
 import { useFavourites } from "./favourites";
 import type { ListPosition } from "./ExplorerList";
 import { CatalogueContext, type CatalogueContextValue, type CatalogueDialog } from "./catalogue-context";
-import { catalogueSelection, hasCatalogueSelection, isWorkspacePath, selectedSourceHref, withCatalogueSource } from "./catalogue-navigation";
+import { catalogueSelection, hasCatalogueSelection, isSourceTab, selectedSourceHref } from "./catalogue-navigation";
 import { monitoringNavigationKey } from "@/domain/monitoring/monitoringView";
 import type { SystemRuntime, SystemStream } from "@/types/system";
 
@@ -31,8 +31,10 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
   const system = useSystemDocument({ isAuthenticated: isAuthenticated || isGuest, accountKey: isGuest ? "demo" : userId });
   const document = system.document ?? empty;
   const index = useMemo(() => buildNavigationIndex(document), [document]);
-  const selected = useMemo(() => catalogueSelection(index, params), [index, params]);
-  const selectionRequested = hasCatalogueSelection(params);
+  // The canonical source page lives at /sources?source=...; fleet-wide workspaces keep no catalogue selection.
+  const onSourcePage = location.pathname === "/sources";
+  const selected = useMemo(() => onSourcePage ? catalogueSelection(index, params) : undefined, [onSourcePage, index, params]);
+  const selectionRequested = onSourcePage && hasCatalogueSelection(params);
   const selectionMissing = !!system.document && selectionRequested && !selected;
   const streamIds = useMemo(() => selected ? [...new Set(scopeReadingIds(index, selected))]
     : selectionRequested ? [] : undefined, [index, selected, selectionRequested]);
@@ -109,26 +111,30 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
     };
   }, [telemetry]);
 
-  const selectSource: CatalogueContextValue["selectSource"] = node => {
-    const path = isWorkspacePath(location.pathname) ? location.pathname : "/sources";
-    const returnTo = path === "/sources" ? safeServiceReturn(params.get("returnTo")) : "/";
-    const href = selectedSourceHref(returnTo === "/" ? path : `${path}?returnTo=${encodeURIComponent(returnTo)}`, node);
-    // A change made from the settings overlay, such as an import, keeps the overlay open.
+  const selectSource: CatalogueContextValue["selectSource"] = (node, options) => {
     const section = settingsSectionOf(location.search);
+    // A change made from the settings overlay, such as an import, clears selection without switching pages.
+    if (section && !node) {
+      const url = new URL(`${location.pathname}${location.search}`, "https://workspace.invalid");
+      for (const key of ["source", "reading", "entity", "broker", "topic", "tab"]) url.searchParams.delete(key);
+      return navigate(settingsHref(url, section), { replace: true, state: location.state });
+    }
+    const returnTo = onSourcePage ? safeServiceReturn(params.get("returnTo")) : "/";
+    const base = returnTo === "/" ? "/sources" : `/sources?returnTo=${encodeURIComponent(returnTo)}`;
+    const currentTab = params.get("tab");
+    const stickyTab = options?.tab ?? (onSourcePage && isSourceTab(currentTab) ? currentTab : undefined);
+    const href = selectedSourceHref(base, node, stickyTab);
     if (!section) return navigate(href);
     const url = new URL(href, "https://workspace.invalid");
     navigate(settingsHref(url, section), { replace: true, state: location.state });
   };
   const sectionHref = (path: string) => {
-    let href = path;
     if (path === "/" && location.pathname !== "/") {
       const returnTo = safeServiceReturn(params.get("returnTo"));
-      const remembered = navigationDraft(monitoringNavigationKey(userId), () => "/");
-      const oldSource = catalogueSelection(index, new URL(remembered, "https://workspace.invalid").searchParams);
-      if (returnTo !== "/") href = returnTo;
-      else if (oldSource?.key === selected?.key) href = remembered;
+      if (returnTo !== "/") return returnTo;
+      return navigationDraft(monitoringNavigationKey(userId), () => "/");
     }
-    return withCatalogueSource(href, selected ?? params.get("source") ?? undefined);
+    return path;
   };
   const openEditor: CatalogueContextValue["openEditor"] = (kind, id) => {
     if (editingLocked || !system.canEdit) return;

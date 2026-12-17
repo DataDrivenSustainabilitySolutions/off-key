@@ -70,8 +70,13 @@
 .app-sidebar-tool { flex-shrink: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); color: var(--ex-muted); }
 .app-sidebar-tool:hover { color: var(--ex-ink); background: var(--ex-hover); }
 .app-sidebar-tool[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
-.app-sidebar-filter { display: flex; align-items: center; gap: 4px; margin: 0 8px 4px; padding: 0 0 0 8px; min-height: 28px; border-radius: var(--radius-control); background: var(--ex-active); font-size: var(--text-caption); }
+.app-sidebar-filter { display: flex; align-items: center; gap: 2px; margin: 0 8px 4px; padding: 0 0 0 8px; min-height: 28px; border-radius: var(--radius-control); background: var(--ex-active); font-size: var(--text-caption); }
 .app-sidebar-filter > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-collection-popover { min-width: 220px; padding: 8px; }
+.app-collection-option { display: flex; align-items: center; gap: 2px; }
+.app-collection-option > button:first-child { flex: 1; min-width: 0; }
+.app-collection-popover .app-collection-edit { width: 28px; height: 28px; padding: 0; flex: none; justify-content: center; color: var(--ex-muted); }
+.app-collection-popover .app-collection-edit:hover { color: var(--ex-ink); }
 
 .app-sidebar-footer { flex-shrink: 0; display: grid; gap: 1px; padding: 8px; border-top: 1px solid var(--ex-line); }
 .app-sidebar-footer > a[data-slot="button"] { justify-self: start; }
@@ -90,6 +95,8 @@
 
 @media (max-width: 1050px) {
   .app-main :is(.ex-main-content, .app-page-content) { padding-inline: 28px; }
+  /* Keep room for the collapsed desktop reopen button at tablet widths. */
+  .app-shell.is-sidebar-hidden .app-main :is(.ex-main-content, .app-page-content) { padding-inline-start: 48px; }
 }
 @media (max-width: 760px) {
   .app-shell, .app-shell.is-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
@@ -111,19 +118,4 @@
   .app-shell, .app-sidebar-chevron { transition: none; }
 }
 
-/* The catalogue selection on Reporting and the Dojo. */
-.ex-selected-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; font-size: var(--text-caption); }
-.app-page-content > .ex-selected-source { margin-top: 0; }
-.ex-selected-source > small { margin-right: -6px; color: var(--ex-muted); font-size: var(--text-caption); }
-.ex-selected-source-name { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
-.ex-selected-source-name > .source-identity { gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
-.ex-shell .ex-selected-source-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ex-accent); }
-.ex-shell .ex-selected-source-link:hover { text-decoration: underline; }
-.ex-shell .ex-selected-source-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-control); color: var(--ex-muted); flex: none; }
-.ex-shell .ex-selected-source-clear:hover:not(:disabled) { background: var(--ex-hover); color: var(--ex-ink); }
-@media (max-width: 760px) {
-  .ex-selected-source { row-gap: 0; }
-  .ex-shell .ex-selected-source-link { min-height: 44px; }
-  .ex-shell .ex-selected-source-clear { width: 44px; height: 44px; }
-}
 .source-identity { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }

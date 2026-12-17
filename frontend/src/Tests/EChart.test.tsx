@@ -332,4 +332,21 @@ describe("EChart lifecycle", () => {
     act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [] }));
     expect(echartsMock.drawn).toEqual([]);
   });
+
+  it("hides an open tooltip once when a chart switches from axis tooltips to crosshair-only mode", () => {
+    const withTooltip = (showContent: boolean) => ({
+      ...option("telemetry"),
+      tooltip: { trigger: "axis", showContent },
+    }) as TelemetryChartOption;
+    const { rerender } = render(<EChart option={withTooltip(true)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    const instance = echartsMock.instances[0]!;
+    instance.dispatchAction.mockClear();
+
+    rerender(<EChart option={withTooltip(false)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    expect(instance.dispatchAction).toHaveBeenCalledWith({ type: "hideTip" });
+
+    instance.dispatchAction.mockClear();
+    rerender(<EChart option={withTooltip(false)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    expect(instance.dispatchAction).not.toHaveBeenCalledWith({ type: "hideTip" });
+  });
 });

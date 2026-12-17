@@ -1,21 +1,25 @@
 .source-overview { display: grid; margin-top: 24px; border-top: 1px solid hsl(var(--border)); }
-.ex-main-content .source-overview .source-broker { margin-top: 0; }
 .ex-main-content .source-broker { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0,1fr) auto; text-align: left; gap: 4px 20px; margin-top: 8px; padding: 14px 4px; border-bottom: 1px solid hsl(var(--border)); }
+.ex-main-content .source-overview .source-broker { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 0; padding: 7px 4px; min-height: 46px; }
 .source-broker strong { font-weight: 500; }
 .source-broker span { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }
 .source-broker .mn-state { color: hsl(var(--foreground)); }
 button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-self: center; }
-/* The name opens the broker; its hit area covers the whole card, under the connect action. */
-.ex-main-content .source-broker-open { padding: 0; text-align: left; }
+.source-broker-main { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1 1 auto; }
+/* The name opens the broker; its hit area covers the whole row, under the status and actions. */
+.ex-main-content .source-broker-open { min-width: 0; max-width: 100%; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-main-content .source-broker-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.ex-main-content .source-broker .source-broker-meta { grid-column: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ex-main-content .source-broker .source-broker-reason { color: hsl(var(--destructive)); }
-.source-broker-status { position: relative; z-index: 1; grid-column: 2; grid-row: 1 / span 3; align-self: center; display: flex; align-items: center; gap: 14px; }
+.ex-main-content .source-broker .source-broker-meta { flex-shrink: 0; white-space: nowrap; }
+.source-broker-status { position: relative; z-index: 1; flex-shrink: 0; display: flex; align-items: center; gap: 12px; }
 .source-broker-actions { display: flex; align-items: center; gap: 8px; }
-.source-check-mark { display: inline-block; flex-shrink: 0; margin-left: 8px; vertical-align: -2px; color: hsl(var(--muted-foreground)); }
-.source-check-mark--positive { color: var(--ex-accent); }
-.source-check-mark--warning { color: hsl(var(--warning)); }
-.source-check-mark--danger { color: hsl(var(--destructive)); }
+.source-check-mark { display: inline-block; flex-shrink: 0; color: hsl(var(--muted-foreground)); }
+.ex-main-content .source-check-trigger { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 2px 6px; border-radius: var(--radius-control); font-size: var(--text-caption); color: hsl(var(--muted-foreground)); white-space: nowrap; transition: background-color 120ms ease; }
+.ex-main-content .source-check-trigger:hover { background: hsl(var(--accent)); }
+.ex-main-content .source-check-trigger:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.ex-main-content .source-check-trigger span { color: inherit; }
+.source-check-mark--positive { color: var(--ex-accent) !important; }
+.source-check-mark--warning { color: hsl(var(--warning)) !important; }
+.source-check-mark--danger { color: hsl(var(--destructive)) !important; }
 .source-recording { padding: 0 0 18px; margin: 0 0 20px; border-bottom: 1px solid hsl(var(--border)); font-size: 13px; }
 .source-recording .ex-preview-section-heading { margin-bottom: 12px; }
 .source-recording .ex-preview-section-heading > span { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
@@ -57,13 +61,11 @@ button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-
 .source-anomalies-actions { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 760px) {
   button.source-broker > span:last-child { grid-column: 1; grid-row: auto; }
-  /* Phone rows keep two columns: name and count on the left, the action above the state on the right. */
-  .ex-main-content .source-overview .source-broker { padding: 12px 4px; gap: 4px 12px; }
-  .ex-main-content .source-overview .source-broker-status { display: contents; }
-  .source-broker-actions { position: relative; z-index: 1; grid-column: 2; grid-row: 1; justify-self: end; }
-  .source-broker-status > .mn-state { grid-column: 2; grid-row: 2; justify-self: end; align-self: start; font-size: var(--text-caption); white-space: nowrap; }
-  /* Phones have no hover, so the whole reason wraps instead of being cut. */
-  .ex-main-content .source-broker .source-broker-meta { white-space: normal; }
+  .ex-main-content .source-overview .source-broker { flex-wrap: wrap; gap: 6px 12px; padding: 10px 4px; }
+  .source-broker-main { flex-wrap: wrap; gap: 2px 8px; }
+  .ex-main-content .source-broker-open { white-space: normal; }
+  .source-broker-status { margin-left: auto; gap: 8px; }
+  .ex-main-content .source-check-trigger { min-height: 36px; }
   .source-recording select, .source-recording input { font-size: 16px; }
   .source-recording-choice { display: grid; width: 100%; }
   .source-recording-option { border-left: 0; border-top: 1px solid hsl(var(--border)); min-height: 44px; }

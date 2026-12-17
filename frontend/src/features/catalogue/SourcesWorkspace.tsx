@@ -12,7 +12,7 @@ import { PushTokensSection } from "./PushTokensSection";
 import { SourceDiscoveryDialog } from "./SourceDiscoveryDialog";
 import { POLL_SECONDS, startRecording, stopRecording } from "./recordingEdits";
 import { BrokerCheckMark } from "./BrokerCheck";
-import { checkProblem, checkTone, useBrokerChecks } from "./useBrokerChecks";
+import { checkProblem, checkTone, outcomes, useBrokerChecks } from "./useBrokerChecks";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
 import { useReadingState } from "../workspace/use-reading-state";
@@ -249,16 +249,29 @@ export function SourcesWorkspace({
         const status = brokerStatus(source, enabled, item.protocol, source ? undefined : checkProblem(check));
         const reason = status.reason ?? reconnects[item.id]?.error;
         const node = index.nodes.get(index.objectKeys.get(item.id)![0]!)!;
+        const checkLabel = check && !check.pending
+          ? (check.result ? outcomes[check.result.status] : "Check failed")
+          : undefined;
+        const showStatus = !(status.tone === "neutral" && system.canEdit);
+        const problemLabel = reason ? (showStatus ? status.label : checkLabel ?? "Unreachable") : undefined;
+        const markTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
         return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
-          <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
-            <strong className="source-identity">{item.label}<BrokerCheckMark check={check} problem={reason}
-              tone={status.reason || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger"} /></strong></button>
-          {/* The reason shares the count's line, so a problem never makes its row taller. */}
-          <span className="source-broker-meta">{readings} {readings === 1 ? "reading" : "readings"}{enabled > 0 && readings > 1 ? ` · ${enabled} enabled` : ""}
-            {reason && <> · <span className="source-broker-reason" title={reason}>{reason}</span></>}</span>
-          <div className="source-broker-status">{/* A Record button already says that recording is off. */}
-            {!(status.tone === "neutral" && system.canEdit) && <span className={`mn-state mn-state--${status.tone}`}>{status.label}</span>}
-            <div className="source-broker-actions">{rowActions(item.id, item.label)}</div></div>
+          <div className="source-broker-main">
+            <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
+              <strong className="source-identity">{item.label}</strong>
+            </button>
+            <span className="source-broker-meta">{readings} {readings === 1 ? "reading" : "readings"}{enabled > 0 && readings > 1 ? ` · ${enabled} enabled` : ""}</span>
+          </div>
+          <div className="source-broker-status">
+            {reason ? (
+              <BrokerCheckMark check={check} problem={reason} label={problemLabel} tone={markTone} />
+            ) : <>
+              <BrokerCheckMark check={check} />
+              {/* A Record button already says that recording is off. */}
+              {showStatus && <span className={`mn-state mn-state--${status.tone}`}>{status.label}</span>}
+            </>}
+            <div className="source-broker-actions">{rowActions(item.id, item.label)}</div>
+          </div>
         </div>;
       })}
     </section>}

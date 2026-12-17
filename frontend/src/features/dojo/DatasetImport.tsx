@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import type { BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, CsvImportQuery, DatasetView } from "@/types/dojo.generated";
 import { DOJO_LIMITS } from "@/types/dojo.generated";
-import type { SystemStream } from "@/types/system";
+import type { SystemDocument, SystemStream } from "@/types/system";
 import { dojoApi } from "./api";
 import { fromLocalInput, toLocalInput } from "./model";
 import { requestIds } from "./requestId";
@@ -228,14 +228,39 @@ const WINDOWS = [
 ] as const;
 type WindowId = (typeof WINDOWS)[number]["id"];
 
-/** Copy recorded readings of the catalogue selection for one window. */
-export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, readings }: {
+/** Copy recorded readings of a catalogue source for one window. */
+export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, readings, document }: {
   open: boolean; onOpenChange: (open: boolean) => void; onCreated: (dataset: DatasetView) => void;
-  /** What is selected in the catalogue, for the default name. */
+  /** Pre-selected source name when opened from a Source or Details page. */
   scope?: string;
-  readings: SystemStream[];
+  /** Pre-selected readings when opened from a Source or Details page. */
+  readings?: SystemStream[];
+  /** Full catalogue document, used to choose a source directly inside the dialog. */
+  document?: SystemDocument;
 }) {
-  const numeric = useMemo(() => readings.filter(item => item.value_type === "number").slice(0, DOJO_LIMITS.series), [readings]);
+  const sources = useMemo(() => {
+    if (readings !== undefined || !document) return [];
+    const brokers = new Map((document.brokers ?? []).map(item => [item.id, item.label]));
+    const devices = new Map((document.devices ?? []).map(item => [item.id, item.label]));
+    const multipleBrokers = (document.brokers ?? []).length > 1;
+    const grouped = new Map<string, { id: string; label: string; readings: SystemStream[] }>();
+    for (const stream of document.readings) {
+      if (stream.value_type !== "number") continue;
+      const id = stream.device_id ? `device:${stream.device_id}` : `broker:${stream.broker_id}`;
+      const broker = brokers.get(stream.broker_id) ?? stream.broker_id;
+      const device = stream.device_id ? devices.get(stream.device_id) ?? stream.device_id : undefined;
+      const label = device ? (multipleBrokers && broker && device !== broker ? `${device} · ${broker}` : device) : broker;
+      const group = grouped.get(id) ?? { id, label, readings: [] };
+      group.readings.push(stream);
+      grouped.set(id, group);
+    }
+    return [...grouped.values()].sort((a, b) => a.label.localeCompare(b.label, LOCALE));
+  }, [readings, document]);
+  const [pickedSource, setPickedSource] = useState<string | null>(null);
+  const activeSource = readings === undefined ? (sources.find(item => item.id === pickedSource) ?? sources[0]) : undefined;
+  const activeScope = scope ?? activeSource?.label;
+  const numeric = useMemo(() => (readings ?? activeSource?.readings ?? [])
+    .filter(item => item.value_type === "number").slice(0, DOJO_LIMITS.series), [readings, activeSource]);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [name, setName] = useState("");
   const [windowId, setWindowId] = useState<WindowId>("all");
@@ -249,7 +274,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
   const windowValid = !custom || (!!startAt && !!endAt && endAt > startAt);
   const [requestId] = useState(requestIds);
   const close = (next: boolean) => {
-    if (!next) { setChosen(null); setName(""); setError(""); setWindowId("all"); requestId.forget(); }
+    if (!next) { setPickedSource(null); setChosen(null); setName(""); setError(""); setWindowId("all"); requestId.forget(); }
     onOpenChange(next);
   };
   /** The window to copy, measured when the copy starts so "now" is current. */
@@ -266,7 +291,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
     if (!chosenWindow) return;
     setBusy(true); setError("");
     const form = {
-      name: (name.trim() || scope || "Recorded readings").slice(0, 120),
+      name: (name.trim() || activeScope || "Recorded readings").slice(0, 120),
       reading_ids: numeric.filter(item => selected.has(item.id)).map(item => item.id),
     };
     try {
@@ -286,9 +311,19 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
   return <ImportDialog open={open} onOpenChange={close} title="Copy recorded readings" busy={busy} error={error}
     description="The recorded values of the chosen readings are copied into a frozen dataset. Retention and catalogue edits never change it."
     submitLabel="Copy" canSubmit={selected.size > 0 && windowValid} onSubmit={() => void submit()}>
+    {readings === undefined && sources.length > 0 && <label className="dj-field">Source
+      <select value={activeSource?.id ?? ""} disabled={busy} onChange={event => {
+        setPickedSource(event.target.value);
+        setChosen(null);
+      }}>
+        {sources.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </label>}
     {numeric.length === 0
-      ? <p className="dj-help" role="status">Select a device or reading with numeric values in the catalogue first.</p>
-      : <fieldset className="dj-field"><legend>Readings{scope ? ` of ${scope}` : ""}</legend>
+      ? <p className="dj-help" role="status">{readings === undefined
+        ? "No numeric readings in the catalogue yet. Add readings in Sources first."
+        : "This source has no numeric readings to copy."}</p>
+      : <fieldset className="dj-field"><legend>Readings{activeScope ? ` of ${activeScope}` : ""}</legend>
         <ul className="dj-reading-list">{numeric.map(item => <li key={item.id}><label>
           <input type="checkbox" checked={selected.has(item.id)} disabled={busy} onChange={event => {
             const next = new Set(selected);
@@ -296,7 +331,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
             setChosen(next);
           }} />{item.label}{item.unit && <small>{item.unit}</small>}</label></li>)}</ul>
       </fieldset>}
-    <label className="dj-field">Name<input maxLength={120} value={name} disabled={busy} placeholder={scope ?? "Recorded readings"}
+    <label className="dj-field">Name<input maxLength={120} value={name} disabled={busy} placeholder={activeScope ?? "Recorded readings"}
       onChange={event => setName(event.target.value)} /></label>
     <fieldset className="dj-field"><legend>Window</legend><div className="dj-choices">
       {WINDOWS.map(item => <label key={item.id}><input type="radio" name="history-window" checked={windowId === item.id}

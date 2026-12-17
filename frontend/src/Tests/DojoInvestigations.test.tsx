@@ -13,9 +13,8 @@ vi.mock("@/features/charts/EChart", () => ({
   EChart: ({ accessibleDescription }: { accessibleDescription: string }) => <div role="img" aria-label={accessibleDescription} />,
 }));
 vi.mock("@/features/workspace/catalogue-context", () => ({
-  useCatalogue: () => ({ selected: undefined, streamIds: [], selectSource: vi.fn(), document: { readings: [] } }),
+  useCatalogue: () => ({ document: { brokers: [], devices: [], readings: [], groups: [] } }),
 }));
-vi.mock("@/features/workspace/SelectedSourceBar", () => ({ SelectedSourceBar: () => null }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), investigation: vi.fn(), addEntry: vi.fn(),
   createInvestigation: vi.fn(), deleteInvestigation: vi.fn(), run: vi.fn(), labels: vi.fn(), points: vi.fn(), results: vi.fn(),

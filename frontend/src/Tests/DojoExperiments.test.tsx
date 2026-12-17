@@ -10,12 +10,11 @@ vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthentica
   can: (permission: string) => permission === "use_dojo" }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
 vi.mock("@/features/workspace/catalogue-context", () => ({
-  useCatalogue: () => ({ selected: undefined, streamIds: [], selectSource: vi.fn(), document: { readings: [] } }),
+  useCatalogue: () => ({ document: { brokers: [], devices: [], readings: [], groups: [] } }),
 }));
 vi.mock("@/features/charts/EChart", () => ({
   EChart: ({ accessibleDescription }: { accessibleDescription: string }) => <div role="img" aria-label={accessibleDescription} />,
 }));
-vi.mock("@/features/workspace/SelectedSourceBar", () => ({ SelectedSourceBar: () => null }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), experiment: vi.fn(), experimentTable: vi.fn(), experimentFront: vi.fn(),
   experimentCsv: vi.fn(), cancelExperiment: vi.fn(), deleteExperiment: vi.fn(),

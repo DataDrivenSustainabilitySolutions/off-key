@@ -121,7 +121,7 @@ describe("dedicated Sources configuration", () => {
     const target = new URL(monitoring.getAttribute("href")!, "https://workspace.invalid");
     expect(target.searchParams.get("create")).toBe("monitoring");
     expect(target.searchParams.get("reading")).toBe("temperature");
-    expect(target.searchParams.has("source")).toBe(true);
+    expect(target.searchParams.has("source")).toBe(false);
     fireEvent.click(monitoring);
     await screen.findByRole("heading", { name: "Monitoring home" });
     expect(new URLSearchParams(router.state.location.search).get("reading")).toBe("temperature");

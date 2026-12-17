@@ -16,9 +16,8 @@ vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthentica
   can: (permission: string) => !access.guest && permission === "use_dojo" }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
 vi.mock("@/features/workspace/catalogue-context", () => ({
-  useCatalogue: () => ({ selected: undefined, streamIds: [], selectSource: vi.fn(), document: { readings: [] } }),
+  useCatalogue: () => ({ document: { brokers: [], devices: [], readings: [], groups: [] } }),
 }));
-vi.mock("@/features/workspace/SelectedSourceBar", () => ({ SelectedSourceBar: () => null }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   datasets: vi.fn(), dataset: vi.fn(), run: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), suite: vi.fn(), createSuite: vi.fn(), deleteSuite: vi.fn(),
   reviewSuite: vi.fn(), deleteItems: vi.fn(), createFaultSuite: vi.fn(), compareStudies: vi.fn(), study: vi.fn(), createStudy: vi.fn(), cancelStudy: vi.fn(), deleteStudy: vi.fn(),

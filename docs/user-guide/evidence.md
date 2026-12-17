@@ -8,7 +8,7 @@ Every scored observation is stored as evidence, and every alarm can be traced to
 ## Reporting
 
 1. Open **Reporting**. Alarms are grouped by day; each names its device and the readings it is about.
-2. Narrow by reading, time range and p-value, or choose a source in the catalogue.
+2. Narrow by source, reading, time range and p-value.
 3. Open an alarm for its description, or a reading for its values around the alarm.
 
 | Action | Effect |

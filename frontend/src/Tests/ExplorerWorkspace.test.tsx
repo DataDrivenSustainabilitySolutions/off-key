@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError, apiUtils } from "@/lib/api-client";
 import { formatDay } from "@/lib/format-time";
 import MonitoringWorkspace from "@/pages/MonitoringWorkspace";
-import { SourcesWorkspace } from "@/features/catalogue/SourcesWorkspace";
+import SystemCatalogue from "@/pages/SystemCatalogue";
 import Reporting from "@/pages/Anomalies";
 import { buildNavigationIndex } from "@/domain/system/navigationIndex";
 import { loadExplorerPreferences } from "@/features/workspace/preferences";
@@ -55,8 +55,8 @@ function Location() { return <output data-testid="location">{useLocation().searc
 function makeRouter(path = "/") {
   return createMemoryRouter([{ element: <ApplicationWorkspace />, children: [
     { path: "/", element: <><MonitoringWorkspace /><Location /></> },
-    { path: "/sources", element: <SourcesWorkspace /> },
-    { path: "/anomalies", element: <Reporting /> },
+    { path: "/sources", element: <><SystemCatalogue /><Location /></> },
+    { path: "/anomalies", element: <><Reporting /><Location /></> },
   ] }], { initialEntries: [path] });
 }
 const mount = (path = "/") => {
@@ -123,8 +123,12 @@ const service = (id = "service-one", name = "Room climate"): ActiveService => ({
 function favouritesServer() {
   const items: Array<{ kind: string; id: string }> = [];
   const get = vi.mocked(apiUtils.get).getMockImplementation()!;
+  const post = vi.mocked(apiUtils.post).getMockImplementation()!;
   vi.mocked(apiUtils.get).mockImplementation(async (endpoint, options) => endpoint === "/v1/favorites" ? [...items] : get(endpoint, options));
-  vi.mocked(apiUtils.post).mockImplementation(async (endpoint, body) => { if (endpoint === "/v1/favorites") items.push(body as { kind: string; id: string }); return body; });
+  vi.mocked(apiUtils.post).mockImplementation(async (endpoint, body, options) => {
+    if (endpoint === "/v1/favorites") { items.push(body as { kind: string; id: string }); return body; }
+    return post(endpoint, body, options);
+  });
   vi.mocked(apiUtils.delete).mockImplementation(async endpoint => {
     const params = new URLSearchParams(endpoint.split("?")[1]);
     items.splice(items.findIndex(item => item.kind === params.get("kind") && item.id === params.get("id")), 1);
@@ -334,7 +338,7 @@ describe("service-centred monitoring workspace", () => {
     expect(within(details).getByRole("alert").textContent).toContain("Monitoring coverage has gaps");
   });
 
-  it("keeps the same catalogue DOM, search, scroll and source selection across all sections", async () => {
+  it("keeps the same catalogue DOM, search and scroll across workspaces while opening every catalogue item on the unified Source page", async () => {
     withServices([service(), { ...service("other", "Other service"), reading_ids: [] }]);
     const { router } = mount();
     await loaded();
@@ -342,22 +346,30 @@ describe("service-centred monitoring workspace", () => {
     const search = within(sidebar).getByRole("searchbox", { name: "Search catalogue" });
     fireEvent.change(search, { target: { value: "Room station" } });
     fireEvent.click(await within(sidebar).findByRole("button", { name: "Room station, open" }));
+    // Selecting a catalogue item always opens the unified Source page with its Monitoring, Recording and Anomalies tabs.
+    expect(router.state.location.pathname).toBe("/sources");
     await screen.findByRole("link", { name: "Room climate" });
     expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
     const list = within(sidebar).getByRole("list", { name: "Search results" });
     fireEvent.scroll(list.parentElement!, { target: { scrollTop: 72 } });
-    const selection = new URLSearchParams(router.state.location.search).get("source");
-    // With a source selected, its header carries the page heading on Sources and Monitoring alike.
-    for (const [section, heading] of [["Sources", "Room station"], ["Reporting", "Reporting"], ["Monitoring", "Room station"]]) {
-      fireEvent.click(screen.getByRole("link", { name: section }));
+    // Switching sub-tabs on the Source page stays sticky across catalogue selections.
+    fireEvent.click(screen.getByRole("tab", { name: "Recording" }));
+    expect(await screen.findByRole("region", { name: "Device readings" })).toBeTruthy();
+    expect(new URLSearchParams(router.state.location.search).get("tab")).toBe("recording");
+    // Workspace links return to fleet-wide overviews without carrying ?source=.
+    for (const [section, heading, path] of [
+      ["Sources", "Sources", "/sources"],
+      ["Reporting", "Reporting", "/anomalies"],
+      ["Monitoring", "Monitoring", "/"],
+    ] as const) {
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: section }));
       await screen.findByRole("heading", { name: heading, level: 1 });
-      expect(window.document.title).toBe(`Room station – ${section} – Aberration`);
+      expect(router.state.location.pathname).toBe(path);
+      expect(new URLSearchParams(router.state.location.search).has("source")).toBe(false);
       expect(screen.getByRole("navigation", { name: "Catalogue" })).toBe(sidebar);
       expect(within(sidebar).getByRole("list", { name: "Search results" })).toBe(list);
       expect((search as HTMLInputElement).value).toBe("Room station");
       expect(list.parentElement!.scrollTop).toBe(72);
-      expect(new URLSearchParams(router.state.location.search).get("source")).toBe(selection);
-      expect(within(sidebar).getByRole("button", { name: "Room station, open" }).getAttribute("aria-current")).toBe("true");
     }
     expect(vi.mocked(apiUtils.get).mock.calls.filter(([path]) => path === "/v1/catalogue")).toHaveLength(1);
     expect(apiUtils.put).not.toHaveBeenCalled();
@@ -461,11 +473,12 @@ describe("service-centred monitoring workspace", () => {
     expect(screen.getByRole("link", { name: "Room climate" })).toBeTruthy(); expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search monitors" }), { target: { value: "" } });
     await enterReadings();
-    // Choosing a branch row scopes the page; opening it alone did not.
+    // Choosing a branch row opens its canonical Source page; opening the branch alone did not.
     expect(screen.getByRole("link", { name: "Other service" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "weather, open" }));
+    await screen.findByRole("region", { name: "Topic path preview" });
     expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Monitoring" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Monitoring" }));
     expect(await screen.findByRole("link", { name: "Other service" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
   });
@@ -512,7 +525,7 @@ describe("service-centred monitoring workspace", () => {
     expect(reading.getAttribute("aria-describedby")).toBeTruthy();
   });
 
-  it("saves service favourites to the account and quietly saves display names without changing workload identifiers", async () => {
+  it("saves service favourites to the account, shows pinned monitors in the sidebar, and quietly saves display names", async () => {
     const saved = [service()]; withServices(saved);
     const starred = favouritesServer();
     vi.mocked(apiUtils.patch).mockImplementation(async (_path, payload) => { saved[0] = { ...saved[0]!, ...(payload as { display_name: string }) }; return {}; });
@@ -533,7 +546,10 @@ describe("service-centred monitoring workspace", () => {
     view.unmount(); mount();
     expect(await screen.findByRole("link", { name: "Climate monitor" })).toBeTruthy();
     expect((await screen.findByRole("button", { name: "Pinned 1" })).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+    // Pinned monitors appear under Pinned in the sidebar and open directly into Monitoring.
+    const pinned = await screen.findByRole("region", { name: "Pinned" });
+    fireEvent.click(within(pinned).getByRole("button", { name: "Climate monitor" }));
+    expect(await screen.findByRole("region", { name: "Monitor details" })).toBeTruthy();
   });
 
   it("opens input setup from a stable reading ID but keeps collection off until explicitly applied", async () => {
@@ -582,7 +598,7 @@ describe("hierarchical explorer workspace", () => {
   it("closes a linked entity without reopening it and reports missing stable IDs honestly", async () => {
     const view = mount("/?entity=station");
     await screen.findByRole("region", { name: "Device preview" });
-    fireEvent.click(screen.getByRole("button", { name: "Monitoring" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sources" }));
     expect(new URLSearchParams(screen.getByTestId("location").textContent ?? "").has("entity")).toBe(false);
     expect(screen.queryByRole("region", { name: "Device preview" })).toBeNull();
     view.unmount();
@@ -624,7 +640,7 @@ describe("hierarchical explorer workspace", () => {
     expect(screen.getByRole("button", { name: "weather, open" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Air temperature, preview" })).toBeNull();
     expect(screen.getByRole("region", { name: "Reading preview" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Monitoring" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Monitoring" }));
     expect(screen.queryByRole("region", { name: "Reading preview" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "No monitors" })).toBeTruthy();
   });
@@ -643,7 +659,7 @@ describe("hierarchical explorer workspace", () => {
     fireEvent.blur(input);
     await waitFor(() => expect(within(preview).getByRole("button", { name: "Rename reading" }).textContent).toBe("Room temperature"));
     // The tab title is set in an effect, which runs after the render that renames the button.
-    await waitFor(() => expect(document.title).toBe("Room temperature – Monitoring – Aberration"));
+    await waitFor(() => expect(document.title).toBe("Room temperature – Sources – Aberration"));
     expect(apiUtils.put).toHaveBeenCalledOnce();
     const request = vi.mocked(apiUtils.put).mock.calls[0]!;
     expect(request[0]).toBe("/v1/catalogue");
@@ -653,16 +669,18 @@ describe("hierarchical explorer workspace", () => {
     expect((request[1] as { document: SystemDocument }).document.groups).toEqual(fixture().groups);
   });
 
-  it("narrows the tree to a collection without personal groups", async () => {
+  it("narrows the tree to a collection from the catalogue filter without personal groups", async () => {
     mount(); await loaded();
     expect(screen.queryByText("Favorites")).toBeNull();
     expect(screen.queryByText("Personal groups")).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage personal groups" })).toBeNull();
     const location = screen.getByTestId("location").textContent;
-    const roof = within(screen.getByRole("region", { name: "Collections" })).getByRole("button", { name: "Show collection Roof" });
+    const filterButton = screen.getByRole("button", { name: "Filter by collection" });
+    fireEvent.click(filterButton);
+    const roof = within(await screen.findByRole("dialog", { name: "Collections" })).getByRole("button", { name: "Show collection Roof" });
     fireEvent.click(roof);
     // Applying a collection narrows the tree to its members; it does not choose a source.
-    expect(roof.getAttribute("aria-pressed")).toBe("true");
+    expect(filterButton.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("location").textContent).toBe(location);
     expect(screen.queryByRole("button", { name: "Building broker, open" })).toBeNull();
     expect(screen.getByRole("button", { name: "Room station, open" })).toBeTruthy();
@@ -737,7 +755,7 @@ describe("hierarchical explorer workspace", () => {
     expect(within(preview).queryByRole("button", { name: "Edit structure" })).toBeNull();
     expect(within(preview).queryByText("Personal groups")).toBeNull();
     expect((screen.getByRole("button", { name: "View live" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create monitor" })).toBeNull();
     expect(apiUtils.put).not.toHaveBeenCalled();
   });
 
@@ -747,7 +765,7 @@ describe("hierarchical explorer workspace", () => {
     mount();
     const preview = await selectTemperature();
     expect(within(preview).queryByRole("button", { name: "Rename reading" })).toBeNull();
-    expect(await screen.findByRole("button", { name: "Create" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Create monitor" })).toBeTruthy();
   });
 
   it("uses a mobile drawer, preserves its hierarchy when selecting a topic, and restores trigger focus", async () => {
@@ -997,5 +1015,37 @@ describe("reporting", () => {
     expect(apiUtils.delete).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete anomaly" }));
     await waitFor(() => expect(apiUtils.post).toHaveBeenCalledWith('/v1/alarms/delete', { token: 'reviewed' }));
+  });
+
+  it("filters Reporting with its own Source filter while keeping range and p-value, and opens the Source page from the Catalogue", async () => {
+    const items = reports();
+    withReports(items);
+    const starred = favouritesServer();
+    const { router } = mount("/anomalies?range=7d&p=0.01");
+    const events = await screen.findByRole("region", { name: "Anomaly events" });
+    await within(events).findByText("Temperature spike");
+    const index = buildNavigationIndex(fixture());
+    const stationKey = index.objectKeys.get("station")![0]!;
+    fireEvent.change(within(events).getByRole("combobox", { name: "Source" }), { target: { value: stationKey } });
+    await waitFor(() => {
+      const search = new URLSearchParams(router.state.location.search);
+      expect(search.get("scope")).toBe(stationKey);
+      expect(search.get("range")).toBe("7d");
+      expect(search.get("p")).toBe("0.01");
+    });
+    // Clicking a Catalogue item from Reporting always opens the canonical Source page.
+    await enterReadings();
+    fireEvent.click(screen.getByRole("button", { name: "Room station, open" }));
+    const preview = await screen.findByRole("region", { name: "Device preview" });
+    expect(router.state.location.pathname).toBe("/sources");
+    // Devices can be pinned directly from the Source page header.
+    fireEvent.click(within(preview).getByRole("button", { name: "Pin device" }));
+    await waitFor(() => expect(starred).toContainEqual({ kind: "device", id: "station" }));
+    // Anomalies tab on the Source page shows its anomalies and links cleanly to Reporting.
+    fireEvent.click(screen.getByRole("tab", { name: "Anomalies" }));
+    const panel = await screen.findByRole("region", { name: "Source anomalies" });
+    expect(await within(panel).findByText("Temperature spike")).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Open in Reporting" }).getAttribute("href"))
+      .toBe(`/anomalies?scope=${encodeURIComponent(stationKey)}`);
   });
 });

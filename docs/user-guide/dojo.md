@@ -20,7 +20,7 @@ A dataset is frozen: retention and catalogue edits never change it.
 | Source | How |
 | --- | --- |
 | A file | **Upload CSV**. A **Label column** of 0 and 1 marks known anomalies. |
-| Recorded readings | **Copy recorded readings** for the chosen device or reading: everything stored, the last 30 days, 7 days or 24 hours, or a window you type. **Copy to Dojo** in Monitoring and Reporting does the same. |
+| Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Dojo** on any Source or Details page does the same. |
 | A public benchmark | **Add public series** imports up to 20 series of the UCR Time Series Anomaly Archive, each with its labelled anomaly. |
 
 ## Labels

@@ -191,6 +191,7 @@ export function EChart({
   const optionCrosshairRef = useRef<ValueCrosshair | undefined>(undefined);
   const gutterRef = useRef<number | undefined>(undefined);
   const crosshairRef = useRef<ReturnType<typeof createValueCrosshairLayer> | undefined>(undefined);
+  const tooltipShowContentRef = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {
     viewportCallbackRef.current = onViewportChange;
@@ -263,6 +264,7 @@ export function EChart({
       axisIdsRef.current = undefined;
       gutterRef.current = undefined;
       crosshairRef.current = undefined;
+      tooltipShowContentRef.current = undefined;
     };
   }, []);
 
@@ -297,6 +299,11 @@ export function EChart({
       ...(axesChanged ? { notMerge: true } : {}),
       replaceMerge: ["series", "grid", "xAxis", "yAxis", "dataZoom"],
     });
+    const showContent = !Array.isArray(chartOption.tooltip) ? chartOption.tooltip?.showContent : undefined;
+    if (tooltipShowContentRef.current === true && showContent === false) {
+      chartRef.current?.dispatchAction({ type: "hideTip" });
+    }
+    tooltipShowContentRef.current = showContent;
     axisIdsRef.current = axisIds;
   }, [option]);
 

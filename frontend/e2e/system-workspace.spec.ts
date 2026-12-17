@@ -81,6 +81,7 @@ test("records only an opted-in reading and restores its history in the mobile wo
     const preview = page.getByRole("region", { name: "Reading preview", exact: true });
     await expect(preview).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await preview.getByRole("tab", { name: "Recording", exact: true }).click();
     const collection = preview.getByRole("region", { name: "Recording configuration", exact: true });
     expect((await readSystem()).runtime.bindings?.[stream.id]?.policy.mode).toBe("off");
     // Choosing a rate saves it at once; there is no separate apply step.
@@ -145,8 +146,7 @@ test("records only an opted-in reading and restores its history in the mobile wo
     const allHistory = page.getByRole("group", { name: "Chart time range", exact: true }).getByRole("button", { name: "All", exact: true });
     await allHistory.click();
     await expect(allHistory).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
-    await workspaces.getByRole("link", { name: "Sources", exact: true }).click();
+    await preview.getByRole("tab", { name: "Recording", exact: true }).click();
     await expect(collection.getByRole("radio", { name: /^At intervals/ })).toBeChecked();
     const stored = await api.get(`/api/v1/readings/${encodeURIComponent(stream.id)}/measurements/buckets`, { headers });
     expect(stored.ok(), await stored.text()).toBe(true);

@@ -1,7 +1,17 @@
-import { graphic, type EChartsType } from "echarts/core";
+import { format as echartsFormat, graphic, type EChartsType } from "echarts/core";
 import { CHART_FONT } from "./echarts-theme";
 
 type Plotted = readonly [time: number, value: number | null, ...rest: unknown[]];
+
+const LABEL_FONT_SIZE = 12;
+const LABEL_FONT = `${LABEL_FONT_SIZE}px ${CHART_FONT}`;
+const LABEL_PADDING: [number, number] = [5, 7];
+const LABEL_BORDER = 1;
+const LABEL_GAP = 3;
+/** Horizontal padding and border around a crosshair value badge's text. */
+const LABEL_BOX_CHROME = LABEL_PADDING[1] * 2 + LABEL_BORDER * 2;
+/** Extra canvas edge margin so the badge's left border sits cleanly inside x = 0. */
+const LABEL_EDGE_MARGIN = 2;
 
 /** One reading pane whose hovered value is ruled across the pane and named on its value axis. */
 interface ValueCrosshairPane {
@@ -53,6 +63,23 @@ interface ChartWithGrids {
 const gridRect = (chart: EChartsType, index: number): Rect | undefined =>
   (chart as unknown as ChartWithGrids).getModel?.()?.getComponent?.("grid", index)?.coordinateSystem?.getRect?.();
 
+/** Minimum left gutter width needed so the widest framed crosshair label sits inside the canvas. */
+const widestBadgeGutter = (crosshair: ValueCrosshair | undefined): number => {
+  if (!crosshair) return 0;
+  let longest = "";
+  for (const pane of crosshair.panes) {
+    for (const [, value] of pane.points) {
+      if (value === null) continue;
+      const text = pane.format(value);
+      if (text.length > longest.length) longest = text;
+    }
+  }
+  if (!longest) return 0;
+  // Measure with wide digits so a neighbour of the same length never clips.
+  const textWidth = echartsFormat.getTextRect(longest.replace(/\d/g, "8"), LABEL_FONT).width;
+  return textWidth + LABEL_BOX_CHROME + LABEL_GAP + LABEL_EDGE_MARGIN;
+};
+
 /**
  * Draws the value rules on the chart's own canvas, beside the time pointer. It keeps
  * the hovered time, so a redraw after new data or a zoom moves the rules with the line.
@@ -61,6 +88,7 @@ export const createValueCrosshairLayer = (chart: EChartsType) => {
   let group: graphic.Group | undefined;
   let crosshair: ValueCrosshair | undefined;
   let hovered: number | undefined;
+  let gutterWidth = 0;
   let drawn = "";
   const rules = () => hovered === undefined || !crosshair ? [] : crosshair.panes.flatMap(pane => {
     const value = nearestValue(pane.points, hovered!, pane.reach);
@@ -82,17 +110,21 @@ export const createValueCrosshairLayer = (chart: EChartsType) => {
     if (!next.length || !crosshair) return;
     if (!group) chart.getZr().add(group = new graphic.Group());
     for (const { left, right, y, text } of next) {
+      const boxWidth = echartsFormat.getTextRect(text, LABEL_FONT).width + LABEL_BOX_CHROME;
+      const x = Math.max(LABEL_BORDER + boxWidth, left - LABEL_GAP);
       group.add(new graphic.Line({ silent: true, z: 50, shape: { x1: left, y1: y, x2: right, y2: y },
         style: { stroke: crosshair.lineColor, lineWidth: 1, opacity: 0.55, lineDash: [4, 3] } }));
-      group.add(new graphic.Text({ silent: true, z: 51, x: left - 3, y,
+      group.add(new graphic.Text({ silent: true, z: 51, x, y,
         style: { text, fill: crosshair.labelColor, backgroundColor: crosshair.labelBackground,
-          borderColor: crosshair.labelBorder, borderWidth: 1,
-          fontFamily: CHART_FONT, fontSize: 12, padding: [5, 7], borderRadius: 3, align: "right", verticalAlign: "middle" } }));
+          borderColor: crosshair.labelBorder, borderWidth: LABEL_BORDER,
+          fontFamily: CHART_FONT, fontSize: LABEL_FONT_SIZE, padding: LABEL_PADDING, borderRadius: 3, align: "right", verticalAlign: "middle" } }));
     }
   };
   return {
     /** The panes to rule, from the newest option. */
-    set: (next: ValueCrosshair | undefined) => { crosshair = next; },
+    set: (next: ValueCrosshair | undefined) => { crosshair = next; gutterWidth = widestBadgeGutter(next); },
+    /** The left gutter width needed to fit the widest framed crosshair label. */
+    minGutter: () => gutterWidth,
     /** The time under the pointer, or none once the pointer has left. */
     hover: (time: number | undefined) => { hovered = time; draw(); },
     redraw: draw,

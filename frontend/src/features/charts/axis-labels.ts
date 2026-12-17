@@ -55,8 +55,8 @@ const GUTTER_STEP = 8;
 const MINIMUM_GUTTER = 32;
 
 /** The left gutter that shows the widest value label whole, shared by every pane so their times line up. */
-export const valueAxisGutter = (labelWidths: readonly number[]): number => {
+export const valueAxisGutter = (labelWidths: readonly number[], minimumWidth = 0): number => {
   const widest = Math.max(0, ...labelWidths);
-  const needed = Math.ceil((widest + LABEL_MARGIN + EDGE_PADDING) / GUTTER_STEP) * GUTTER_STEP;
-  return Math.max(MINIMUM_GUTTER, needed);
+  const needed = Math.max(widest + LABEL_MARGIN + EDGE_PADDING, minimumWidth);
+  return Math.max(MINIMUM_GUTTER, Math.ceil(needed / GUTTER_STEP) * GUTTER_STEP);
 };

@@ -446,13 +446,11 @@ export const buildMonitoringChartOption = ({
     panes: model.readings.flatMap((reading, index) => (reading.valueType ?? "number") === "number" ? [{
       gridIndex: index, yAxisId: `${reading.id}-values`, reach: reach.get(reading.id) ?? Number.POSITIVE_INFINITY, format: formatNumber,
       points: displays[index]?.map(point => point.value) ?? reading.data }] : []) };
-  // Plain numeric readings are already named on the time and value axes; keep the floating box
-  // only when hovering adds detail the axes cannot show (interval min–max, scores, forecasts,
-  // detector inputs, pending samples, or boolean states without a value crosshair).
+  // Plain numeric readings — raw or averaged — are already named on the time and value axes;
+  // keep the floating box only when hovering adds detail the axes cannot show (scores,
+  // forecasts, detector inputs, pending samples, or boolean states without a value crosshair).
   const hasAxisTooltipContent =
-    model.readings.some((reading, index) =>
-      (reading.valueType ?? "number") !== "number"
-      || displays[index]?.some(point => point.summary !== undefined))
+    model.readings.some(reading => (reading.valueType ?? "number") !== "number")
     || pendingTelemetrySeries.length > 0
     || detectorInputs.length > 0
     || forecasts.length > 0

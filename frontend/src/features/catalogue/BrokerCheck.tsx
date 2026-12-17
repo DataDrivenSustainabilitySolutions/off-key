@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Check, CircleAlert, LoaderCircle, Minus } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatTimeOfDay } from "@/lib/format-time";
 import { checkTone, outcomes, type BrokerCheck } from "./useBrokerChecks";
 
@@ -10,14 +12,53 @@ function checkSummary(check: BrokerCheck, problem?: string) {
     check.result && `Checked at ${formatTimeOfDay(check.result.checked_at)}`].filter(Boolean).join(" · ");
 }
 
-/** A small mark beside a broker name: "!" for a problem, otherwise the outcome of its last check. */
-export function BrokerCheckMark({ check, problem, tone = "danger" }: { check?: BrokerCheck; problem?: string;
-  tone?: "warning" | "danger" }) {
-  if (check?.pending) return <LoaderCircle size={14} className="source-check-mark animate-spin" role="img" aria-label="Checking connection" />;
+/**
+ * Compact status or check indicator for a broker row. Hovering, focusing, or tapping
+ * reveals the full connection detail in a tooltip so rows stay a single line.
+ */
+export function BrokerCheckMark({
+  check,
+  problem,
+  label: shortLabel,
+  tone = "danger",
+}: {
+  check?: BrokerCheck;
+  problem?: string;
+  label?: string;
+  tone?: "positive" | "warning" | "danger" | "neutral";
+}) {
+  const [open, setOpen] = useState(false);
+  if (check?.pending) {
+    return <LoaderCircle size={14} className="source-check-mark animate-spin" role="img" aria-label="Checking connection" />;
+  }
   if (!problem && !check) return null;
   const status = check?.result?.status;
-  const label = [problem, check && checkSummary(check, problem)].filter(Boolean).join(" · ");
+  const summary = check ? checkSummary(check, problem) : undefined;
+  const details = [problem, summary].filter(Boolean).join(" · ");
   const Icon = problem ? CircleAlert : status === "reachable" ? Check : Minus;
-  return <Icon size={14} strokeWidth={2.5} role="img" aria-label={label}
-    className={`source-check-mark source-check-mark--${problem ? tone : checkTone(check)}`}><title>{label}</title></Icon>;
+  const markTone = problem ? tone : checkTone(check);
+  const triggerLabel = shortLabel ? `${shortLabel}: ${details}` : details;
+
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(current => !current);
+      }}>
+        <button
+          type="button"
+          className={`source-check-trigger source-check-mark--${markTone}`}
+          aria-label={triggerLabel}
+        >
+          <Icon size={14} strokeWidth={2.2} aria-hidden="true" />
+          {shortLabel && <span>{shortLabel}</span>}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6} className="max-w-[min(22rem,calc(100vw-2rem))] text-left leading-5 text-pretty">
+        {problem && <p className="font-medium">{problem}</p>}
+        {summary && <p className={problem ? "mt-1 opacity-80" : undefined}>{summary}</p>}
+      </TooltipContent>
+    </Tooltip>
+  );
 }

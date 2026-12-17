@@ -236,7 +236,7 @@ export function EChart({
     const fitGutter = () => {
       const widths = valueLabelWidths(chart);
       if (!widths.length) return;
-      const gutter = valueAxisGutter(widths);
+      const gutter = valueAxisGutter(widths, crosshair.minGutter());
       if (gutter === gutterRef.current) return;
       gutterRef.current = gutter;
       gutterCallbackRef.current?.(gutter);

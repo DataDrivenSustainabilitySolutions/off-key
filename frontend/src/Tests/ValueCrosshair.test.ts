@@ -75,7 +75,7 @@ it("omits the floating axis tooltip when the crosshair already names every readi
   });
   expect(multi.tooltip).toMatchObject({ showContent: false });
 
-  // Charts with detail beyond the axes keep the floating tooltip.
+  // Averaged plain numeric readings also rely on the crosshair axes and shaded min–max band.
   const averaged = build({
     presentation: {
       representation: "mean", interval_ms: 5_000, sample_count: 10, extent: ["1970-01-01T00:00:00.000Z", "1970-01-01T00:00:05.000Z"],
@@ -83,7 +83,8 @@ it("omits the floating axis tooltip when the crosshair already names every readi
         start: "1970-01-01T00:00:00.000Z", end: "1970-01-01T00:00:05.000Z" }],
     },
   });
-  expect(averaged.tooltip).toMatchObject({ showContent: true });
+  expect(averaged.tooltip).toMatchObject({ showContent: false });
+  // Charts with detail beyond plain numeric readings keep the floating tooltip.
   expect(build({}, "boolean").tooltip).toMatchObject({ showContent: true });
   expect(build({ pendingTelemetryTimestamps: [1_000] }).tooltip).toMatchObject({ showContent: true });
 });

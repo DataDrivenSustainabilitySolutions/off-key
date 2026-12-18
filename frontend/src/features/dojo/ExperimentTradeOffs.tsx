@@ -51,7 +51,7 @@ export function ExperimentTradeOffs({ id, metrics, refresh }: { id: string; metr
   return <section className="dj-section" aria-label="Trade-offs">
     <div className="dj-section-head"><h2>Trade-offs</h2></div>
     <p className="dj-help">An arm is on the front when no other arm is at least as good on every objective and better on
-      one. Each value is the mean over all suites and repeats. Arms that break a constraint are left out of the front.</p>
+      one. Each value is the mean over all datasets and repeats. Arms that break a constraint are left out of the front.</p>
     <fieldset className="dj-front-rows" aria-label="Objectives">
       <legend>Objectives</legend>
       {objectives.map((item, index) => <div key={index} className="dj-front-row">

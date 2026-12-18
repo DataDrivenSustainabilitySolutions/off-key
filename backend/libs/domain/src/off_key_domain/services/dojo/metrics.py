@@ -47,7 +47,6 @@ from sqlalchemy.exc import DBAPIError
 from ...errors import ConflictError, NotFoundError, ValidationError
 from .diagnostics import alone, run_diagnostics
 from .labels import (
-    all_labels_hidden,
     dataset_labels,
     dataset_row,
     label_view,
@@ -316,20 +315,16 @@ class DojoMetrics:
             raise ConflictError(TIMED_OUT) from None
 
     async def run(self, run_id: str, caller: User | Agent | None = None) -> RunMetrics:
-        """The run's metrics; a key reading a holdout dataset gets label-free
-        metrics, and a test suite's copy gets them without the label intervals."""
+        """The run's metrics; a key on a holdout dataset gets label-free metrics."""
         async with self._budget():
             run = await self._run(run_id)
             dataset = await dataset_row(self.session, run.dataset_id)
             labels = (
                 []
-                if all_labels_hidden(dataset, caller)
+                if labels_hidden(dataset, caller)
                 else await dataset_labels(self.session, run.dataset_id)
             )
-            metrics = await self._metrics(run, labels)
-        if labels_hidden(dataset, caller):
-            return metrics.model_copy(update={"labels": []})
-        return metrics
+            return await self._metrics(run, labels)
 
     async def compare(
         self,
@@ -348,17 +343,11 @@ class DojoMetrics:
                 )
             labels = (
                 []
-                if all_labels_hidden(dataset, caller)
+                if labels_hidden(dataset, caller)
                 else await dataset_labels(self.session, dataset.id)
             )
             measured = await alone(
                 self.session, [await self._metrics(run, labels) for run in runs]
-            )
-        if labels_hidden(dataset, caller):
-            return Comparison(
-                dataset_id=dataset.id,
-                labels=[],
-                runs=[item.model_copy(update={"labels": []}) for item in measured],
             )
         return Comparison(
             dataset_id=dataset.id,
@@ -379,7 +368,7 @@ class DojoMetrics:
             dataset = await dataset_row(self.session, run.dataset_id)
             labels = (
                 []
-                if all_labels_hidden(dataset, caller)
+                if labels_hidden(dataset, caller)
                 else await dataset_labels(self.session, run.dataset_id)
             )
             return await self._cached(

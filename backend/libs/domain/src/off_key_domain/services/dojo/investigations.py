@@ -1,7 +1,7 @@
 """Investigations: a question, the record of how it was answered, and a review.
 
 An investigation holds what an experiment cannot: the question in words, the
-protocol written before the evidence, what each experiment, study or run was
+protocol written before the evidence, what each experiment or run was
 taken to show, windows of runs a person or an agent looked at and judged,
 the conclusion (which may be a changed method, carried by a pipeline
 proposal) and a member's verdict on it. Entries are only ever added, so the
@@ -24,7 +24,6 @@ from off_key_core.db.models import (
     DojoInvestigation,
     DojoInvestigationEntry,
     DojoRun,
-    DojoStudy,
     PipelineProposal,
     User,
 )
@@ -52,7 +51,6 @@ VERDICTS: dict[str, InvestigationStatus] = {
 }
 CITED = (
     ("experiment_id", DojoExperiment, "experiment"),
-    ("study_id", DojoStudy, "study"),
     ("run_id", DojoRun, "run"),
     ("proposal_id", PipelineProposal, "pipeline proposal"),
 )

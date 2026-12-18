@@ -17,7 +17,7 @@ from off_key_core.schemas.pipelines import (
 from sqlalchemy import func, select
 
 from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
-from ..dojo.suites import DojoSuites
+from ..dojo.runs import DojoRuns
 from .library import begin_library_write
 
 
@@ -43,16 +43,14 @@ class PipelineBlocks:
         self, change: PipelineBlockCreate, caller: User | Agent
     ) -> PipelineBlockView:
         agent = isinstance(caller, Agent)
-        if agent and change.study_id is None:
+        if agent and change.run_id is None:
             # Members read a block by what it did; an agent's word is not enough.
             raise ValidationError(
-                "A key saves a block with the Dojo study that tested it: run a "
-                "design with these steps on a suite, then pass the study's id."
+                "A key saves a block with the Dojo run that tested it: run a "
+                "design with these steps on a dataset, then pass the run's id."
             )
         evidence = (
-            await self._evidence(change.study_id, change.steps)
-            if change.study_id
-            else None
+            await self._evidence(change.run_id, change.steps) if change.run_id else None
         )
         # The write lock makes the name and the count hold until the commit.
         await begin_library_write(self.session)
@@ -79,7 +77,7 @@ class PipelineBlocks:
             author=caller.name if agent else caller.email,
             author_kind="agent" if agent else "member",
             agent_id=caller.id if agent else None,
-            study_id=change.study_id,
+            run_id=change.run_id,
             evidence=evidence,
             created_at=datetime.now(UTC),
         )
@@ -87,24 +85,22 @@ class PipelineBlocks:
         await self.session.commit()
         return block_view(row)
 
-    async def _evidence(self, study_id: str, steps: Sequence[PipelineBlockStep]) -> str:
-        """What a study found, once it is sure the study ran the steps."""
+    async def _evidence(self, run_id: str, steps: Sequence[PipelineBlockStep]) -> str:
+        """What a run found, once it is sure the run executed the steps."""
         try:
-            study = await DojoSuites(self.session).get_study(study_id, calculate=True)
+            run = await DojoRuns(self.session).get(run_id)
         except NotFoundError:
-            raise ValidationError(f"There is no study {study_id}.") from None
-        if not study.complete:
+            raise ValidationError(f"There is no run {run_id}.") from None
+        if run.status != "succeeded":
             raise ValidationError(
-                "The study has not finished. Save the block once its runs are done."
+                "The run has not finished. Save the block once the run is done."
             )
-        if not ran_steps(PipelineDefinition.model_validate(study.definition), steps):
+        if not ran_steps(PipelineDefinition.model_validate(run.definition), steps):
             raise ValidationError(
-                "The study ran another design: none of its paths has these steps "
+                "The run used another design: none of its paths has these steps "
                 "one after another with these settings."
             )
-        if study.protocol is not None:
-            return study.protocol.headline
-        return f"Tested in study {study.name}."
+        return f"Tested in run {run.name}." if run.name else f"Tested in run {run.id}."
 
     async def remove(self, identifier: str, caller: User | Agent) -> None:
         """Delete a block. Designs that copied its steps keep them. A key

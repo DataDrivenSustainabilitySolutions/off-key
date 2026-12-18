@@ -36,32 +36,12 @@ LONE_ALARM = timedelta(seconds=1)
 
 def dataset_hides_labels(dataset: DojoDataset) -> bool:
     """Whether this dataset withholds labels from agent keys."""
-    source = dataset.source or {}
-    protocol = source.get("protocol") or {}
-    return bool(source.get("labels_hidden")) or protocol.get("purpose") == "test"
-
-
-def all_labels_hidden(dataset: DojoDataset, caller: User | Agent | None) -> bool:
-    """Whether every label (and label-derived metric) of this dataset stays
-    hidden from ``caller``."""
-    return isinstance(caller, Agent) and bool(
-        (dataset.source or {}).get("labels_hidden")
-    )
+    return bool((dataset.source or {}).get("labels_hidden"))
 
 
 def labels_hidden(dataset: DojoDataset, caller: User | Agent | None) -> bool:
-    """Whether ``caller`` may not read this dataset's hidden labels: either
-    the whole dataset is marked holdout, or it is a protocol test-suite copy."""
+    """Whether ``caller`` may not read this dataset's labels."""
     return isinstance(caller, Agent) and dataset_hides_labels(dataset)
-
-
-def injected(dataset: DojoDataset) -> set[str]:
-    """The labels the dataset's own faults wrote."""
-    return {
-        item["label_id"]
-        for item in (dataset.source or {}).get("faults") or []
-        if item.get("label_id")
-    }
 
 
 def label_view(row: DojoLabel) -> LabelView:
@@ -172,7 +152,7 @@ class DojoLabels:
         """
         dataset = await dataset_row(self.session, dataset_id)
         none = LabelSuggestionList(items=[], truncated=False)
-        if all_labels_hidden(dataset, caller):
+        if labels_hidden(dataset, caller):
             return none
         reading_ids = list(
             (
@@ -221,12 +201,9 @@ class DojoLabels:
         self, dataset_id: str, caller: User | Agent | None = None
     ) -> LabelList:
         dataset = await dataset_row(self.session, dataset_id)
-        if all_labels_hidden(dataset, caller):
+        if labels_hidden(dataset, caller):
             return LabelList(items=[])
         rows = await dataset_labels(self.session, dataset_id)
-        if labels_hidden(dataset, caller):
-            faults = injected(dataset)
-            rows = [row for row in rows if row.id not in faults]
         return LabelList(items=[label_view(row) for row in rows])
 
     async def create(

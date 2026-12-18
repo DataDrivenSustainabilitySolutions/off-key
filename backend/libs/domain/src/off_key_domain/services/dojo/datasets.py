@@ -27,8 +27,6 @@ from off_key_core.db.models import (
     DojoRun,
     DojoRunResult,
     DojoSeries,
-    DojoSuite,
-    DojoSuiteDataset,
     Telemetry,
     User,
 )
@@ -60,12 +58,10 @@ from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationEr
 from .csv_import import LabelRuns, read_points
 from .faults import kept, plan_faults, written_value
 from .labels import (
-    all_labels_hidden,
     dataset_hides_labels,
     dataset_labels,
     dataset_row,
     dataset_series,
-    injected,
     labels_hidden,
 )
 from .owners import made_by, require_no_evidence
@@ -281,20 +277,6 @@ class DojoDatasets:
         )
         if active:
             raise ConflictError("Cancel the dataset's runs before deleting it")
-        suites = (
-            await self.session.scalars(
-                select(DojoSuite.name)
-                .join(DojoSuiteDataset, DojoSuiteDataset.suite_id == DojoSuite.id)
-                .where(DojoSuiteDataset.dataset_id == row.id)
-                .order_by(DojoSuite.name)
-            )
-        ).all()
-        if suites:
-            # A suite's datasets never change, so its studies stay comparable.
-            raise ConflictError(
-                "The dataset belongs to the suite "
-                f"{', '.join(map(repr, suites[:3]))}; delete the suite first"
-            )
         # Points and results carry no foreign key, so they go first; the
         # runs themselves cascade with the dataset.
         await self.session.execute(
@@ -516,13 +498,12 @@ class DojoDatasets:
     async def _visible_label_intervals(
         self, dataset: DojoDataset, caller: User | Agent | None
     ):
-        if all_labels_hidden(dataset, caller):
-            return []
-        rows = await dataset_labels(self.session, dataset.id)
         if labels_hidden(dataset, caller):
-            faults = injected(dataset)
-            rows = [row for row in rows if row.id not in faults]
-        return [(row.start_at, row.end_at) for row in rows]
+            return []
+        return [
+            (row.start_at, row.end_at)
+            for row in await dataset_labels(self.session, dataset.id)
+        ]
 
     async def import_csv(
         self,
@@ -785,19 +766,15 @@ class DojoDatasets:
         *,
         created_by: int | None,
         created_by_agent: Agent | None = None,
-        extras: Sequence[dict] | None = None,
-        source_extra: dict | None = None,
     ) -> DatasetView:
         """Copy a dataset with faults written in, each one a new label.
 
         The copy keeps the source's labels and readings, so a run on it is
-        scored on every known problem, injected or not. ``extras`` adds facts
-        to each fault's record, and ``source_extra`` to the copy's source,
-        such as a protocol suite's cell and role.
+        scored on every known problem, injected or not.
         """
         await require_application_writes(self.session)
         source = await dataset_row(self.session, dataset_id)
-        if all_labels_hidden(source, created_by_agent):
+        if labels_hidden(source, created_by_agent):
             raise ForbiddenError(
                 "Cannot inject faults into a dataset whose labels are hidden "
                 "from agent keys"
@@ -839,11 +816,8 @@ class DojoDatasets:
                 "label_id": label_id,
                 "label_end": item.interval[1].isoformat(),
                 "note": note,
-                **(extras[number] if extras else {}),
             }
-            for number, (item, note, label_id) in enumerate(
-                zip(planned, notes, label_ids, strict=True)
-            )
+            for item, note, label_id in zip(planned, notes, label_ids, strict=True)
         ]
         dataset = self._dataset(
             request.name,
@@ -853,11 +827,10 @@ class DojoDatasets:
                 **{
                     key: value
                     for key, value in source.source.items()
-                    if key not in ("faults", "protocol")
+                    if key != "faults"
                 },
                 "copied_from": source.id,
                 "faults": faults,
-                **(source_extra or {}),
             },
             created_by,
             created_by_agent,

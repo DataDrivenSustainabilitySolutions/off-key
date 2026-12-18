@@ -41,10 +41,10 @@ from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationEr
 from .labels import (
     LONE_ALARM,
     DojoLabels,
-    all_labels_hidden,
     dataset_row,
     dataset_series,
     label_view,
+    labels_hidden,
     require_inside,
     require_label_room,
     require_ordered,
@@ -143,7 +143,7 @@ class DojoPendingLabels:
         self, dataset_id: str, caller: User | Agent | None = None
     ) -> PendingLabelList:
         dataset = await dataset_row(self.session, dataset_id)
-        if all_labels_hidden(dataset, caller):
+        if labels_hidden(dataset, caller):
             return PendingLabelList(items=[])
         rows = (
             await self.session.scalars(
@@ -160,7 +160,7 @@ class DojoPendingLabels:
         """Store intervals as pending labels, leaving out those on a label."""
         await require_application_writes(self.session)
         dataset = await dataset_row(self.session, dataset_id, lock=True)
-        if all_labels_hidden(dataset, caller):
+        if labels_hidden(dataset, caller):
             raise ForbiddenError("Labels of this dataset are hidden from agent keys")
         for item in proposal.labels:
             require_inside(dataset, item.start_at, item.end_at)
@@ -181,7 +181,7 @@ class DojoPendingLabels:
         """Propose a label for every interval where the condition holds."""
         await require_application_writes(self.session)
         dataset = await dataset_row(self.session, dataset_id, lock=True)
-        if all_labels_hidden(dataset, caller):
+        if labels_hidden(dataset, caller):
             raise ForbiddenError("Labels of this dataset are hidden from agent keys")
         series = {
             row.name: row.id for row in await dataset_series(self.session, dataset.id)

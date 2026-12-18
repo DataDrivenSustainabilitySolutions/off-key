@@ -181,6 +181,7 @@
    "created_by_agent_id INTEGER",
    "dataset_id TEXT NOT NULL",
    "error TEXT",
+   "experiment_id TEXT",
    "finished_at TIMESTAMP WITH TIME ZONE",
    "heartbeat_at TIMESTAMP WITH TIME ZONE",
    "id TEXT NOT NULL",
@@ -192,38 +193,7 @@
    "started_at TIMESTAMP WITH TIME ZONE",
    "stats JSONB NOT NULL",
    "status TEXT NOT NULL",
-   "study_id TEXT",
    "worker TEXT"
-  ],
-  "dojo_studies": [
-   "PrimaryKeyConstraint(id)",
-   "config JSONB NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent_id INTEGER",
-   "experiment_id TEXT",
-   "id TEXT NOT NULL",
-   "name TEXT NOT NULL",
-   "suite_id TEXT NOT NULL"
-  ],
-  "dojo_suite_datasets": [
-   "PrimaryKeyConstraint(suite_id, dataset_id)",
-   "dataset_id TEXT NOT NULL",
-   "position INTEGER NOT NULL",
-   "suite_id TEXT NOT NULL"
-  ],
-  "dojo_suites": [
-   "PrimaryKeyConstraint(id)",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent TEXT",
-   "created_by_agent_id INTEGER",
-   "derived_from TEXT",
-   "description TEXT NOT NULL",
-   "id TEXT NOT NULL",
-   "name TEXT NOT NULL",
-   "reviewed_at TIMESTAMP WITH TIME ZONE",
-   "reviewed_by INTEGER"
   ],
   "ingest_idempotency_keys": [
    "PrimaryKeyConstraint(token_id, idempotency_key)",
@@ -353,8 +323,8 @@
    "evidence TEXT",
    "id TEXT NOT NULL",
    "name TEXT NOT NULL",
-   "steps JSONB NOT NULL",
-   "study_id TEXT"
+   "run_id TEXT",
+   "steps JSONB NOT NULL"
   ],
   "monitoring_pipeline_proposals": [
    "CheckConstraint(ck_pipeline_proposal_author_kind)",

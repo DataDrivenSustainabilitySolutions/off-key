@@ -16,7 +16,7 @@ vi.mock("@/features/workspace/catalogue-context", () => ({
   useCatalogue: () => ({ document: { brokers: [], devices: [], readings: [], groups: [] } }),
 }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
-  datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), investigation: vi.fn(), addEntry: vi.fn(),
+  datasets: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), investigation: vi.fn(), addEntry: vi.fn(),
   createInvestigation: vi.fn(), deleteInvestigation: vi.fn(), run: vi.fn(), labels: vi.fn(), points: vi.fn(), results: vi.fn(),
   experimentFront: vi.fn(),
 } }));
@@ -47,7 +47,6 @@ function mount(path: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [], next_offset: null });
-  vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.investigations).mockResolvedValue({ items: [summary], next_offset: null });
   vi.mocked(dojoApi.investigation).mockResolvedValue(view);

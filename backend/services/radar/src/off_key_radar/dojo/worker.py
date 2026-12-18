@@ -46,8 +46,8 @@ CLAIM = text(
     "UPDATE dojo_runs SET status = 'running', worker = :worker, "
     "started_at = now(), heartbeat_at = now() "
     "WHERE id = (SELECT id FROM dojo_runs WHERE status = 'queued' "
-    # Single runs first: a study of many datasets never holds up a quick test.
-    "ORDER BY study_id IS NOT NULL, created_at, id "
+    # Single runs first: an experiment of many runs never holds up a quick test.
+    "ORDER BY experiment_id IS NOT NULL, created_at, id "
     "FOR UPDATE SKIP LOCKED LIMIT 1) "
     "RETURNING id, config"
 )

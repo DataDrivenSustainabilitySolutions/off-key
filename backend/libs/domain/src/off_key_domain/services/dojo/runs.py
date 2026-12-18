@@ -19,7 +19,6 @@ from off_key_core.db.models import (
     DojoRun,
     DojoRunResult,
     DojoSeries,
-    DojoStudy,
     User,
 )
 from off_key_core.models.dojo_runs import (
@@ -137,23 +136,22 @@ class DojoRuns:
     async def require_queue_room(self) -> None:
         """Hold the queue lock and refuse when it is full.
 
-        A study's runs take one place together, and so do an experiment's, so
-        neither can fill the queue; the worker claims single runs before a
-        study's, so a long study never holds up a quick test.
+        An experiment's runs take one place together, so an experiment cannot
+        fill the queue; the worker claims single runs before an experiment's,
+        so a long experiment never holds up a quick test.
         """
         await self.session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": DOJO_QUEUE_LOCK}
         )
-        place = func.coalesce(DojoStudy.experiment_id, DojoRun.study_id, DojoRun.id)
+        place = func.coalesce(DojoRun.experiment_id, DojoRun.id)
         active = await self.session.scalar(
             select(func.count(func.distinct(place)))
             .select_from(DojoRun)
-            .outerjoin(DojoStudy, DojoStudy.id == DojoRun.study_id)
             .where(DojoRun.status.in_(ACTIVE))
         )
         if active >= MAX_ACTIVE_RUNS:
             raise ConflictError(
-                f"At most {MAX_ACTIVE_RUNS} runs or studies can wait or run at "
+                f"At most {MAX_ACTIVE_RUNS} runs or experiments can wait or run at "
                 "once; wait for one to finish or cancel one"
             )
 
@@ -168,7 +166,7 @@ class DojoRuns:
         comparison=None,
         created_by: int | None,
         created_by_agent: Agent | None,
-        study_id: str | None = None,
+        experiment_id: str | None = None,
     ) -> str:
         """Bind the compiled design to the dataset's series and add a queued run."""
         run_id = str(uuid4())
@@ -193,7 +191,7 @@ class DojoRuns:
             DojoRun(
                 id=run_id,
                 dataset_id=dataset.id,
-                study_id=study_id,
+                experiment_id=experiment_id,
                 name=name.strip(),
                 status="queued",
                 config={
@@ -496,7 +494,7 @@ class DojoRuns:
             started_at=row.started_at,
             finished_at=row.finished_at,
             compares_calibration="calibration_comparison" in row.config,
-            study_id=row.study_id,
+            experiment_id=row.experiment_id,
         )
 
 

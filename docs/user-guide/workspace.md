@@ -76,7 +76,7 @@ A faint number beside a name counts the alarms of the last 24 hours. Devices, to
 | Manage sources | Catalogue, brokers, recording and live views. |
 | Manage monitors | Designs, templates, monitors and proposals. |
 | Manage alarms | Recording and deleting alarms. |
-| Use the Dojo | Datasets, labels, runs and studies. |
+| Use the Dojo | Datasets, labels, runs and experiments. |
 | Manage members | Invitations, roles, access and agent keys. |
 
 **Administrator** holds every permission. See [Single organization](../single-organization.md) for the full access model.

@@ -13,7 +13,7 @@ touching a running monitor. Detection research, tuning a member's design, and
 checking a change to RADAR all take that shape.
 
 It is also the least finished part of the platform. It started as a place to
-try one design on one dataset, and it grew suites, studies, fault protocols and
+try one design on one dataset, and it grew experiments, investigations and
 an MCP surface. It does not yet cover everything an experiment needs; the gaps
 are listed below and are the roadmap.
 
@@ -77,8 +77,8 @@ Agents in these roles share blind spots, so the platform enforces three rules
 instead of leaving them to an agent's judgement:
 
 1. **Data separation.** The evaluator holds back data the proposer can never
-   read, as an access rule. Test suites already keep where their faults lie
-   from keys.
+   read, as an access rule. Any dataset marked with hidden labels keeps its
+   labels and label-scored metrics from agent keys.
 2. **Commit before results.** The evaluator's protocol is frozen before the
    candidate runs.
 3. **Every attempt is logged.** An append-only record shows how many tries a
@@ -94,8 +94,8 @@ a miss and a false alarm, latency) says what a protocol should measure.
 The same Dojo has to serve three kinds of task, and each builds on the one
 before:
 
-1. **Improve a metric.** "Raise VUS-PR on this suite" is a grid, a table and
-   a baseline comparison. It must stay this simple.
+1. **Improve a metric.** "Raise VUS-PR on these datasets" is a grid, a table
+   and a baseline comparison. It must stay this simple.
 2. **Trade metrics off.** Most real choices weigh several things: detection
    against false alarms per day against replay cost, with some limits that
    are not negotiable. There is rarely one best design, but there is a front
@@ -115,11 +115,12 @@ experiment's front is read from the same metrics as its table.
 ## General, not tailored
 
 Every Dojo feature serves a whole class of experiments, never the question at
-hand. When one study needs something, build the general tool that study is an
-instance of: a parameter grid rather than one setting to vary, any metric by
-name rather than a new column, repeats over any seed rather than one kind of
-repeat, a pluggable measurement rather than a fixed one. A study that cannot
-be expressed is a gap in the Dojo, recorded below, not a special case.
+hand. When one experiment needs something, build the general tool that
+experiment is an instance of: a parameter grid rather than one setting to vary,
+any metric by name rather than a new column, repeats over any seed rather than
+one kind of repeat, a pluggable measurement rather than a fixed one. An
+experiment that cannot be expressed is a gap in the Dojo, recorded below, not a
+special case.
 
 ## What it can do today
 
@@ -138,34 +139,26 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   as hiding its labels from agent keys. Members keep full access to ground-truth
   labels and scored metrics; agent keys cannot read labels, pending labels,
   label suggestions, profile labels, labelled CSV exports, or label-derived
-  metrics across runs, reports, calibration comparisons, suites, studies, and
-  experiments, and are refused overlap-oracle writes (fault injection and
-  pending-label proposals). This keeps the contracts: an external evaluator or
-  member scores any harness's submitted designs against held-out datasets without
-  duplicating data or code paths.
+  metrics across runs, reports, calibration comparisons, and experiments, and
+  are refused overlap-oracle writes (fault injection and pending-label
+  proposals). This keeps the contracts: an external evaluator or member scores
+  any harness's submitted designs against held-out datasets without duplicating
+  data or code paths.
 - **Faults**: steps, drifts, gain errors, rising noise, spikes or spike trains,
   frozen values, gaps and impossible values, sized in the series' short-term
-  noise, each written as a label; fault suites by seed or by the screening and
-  full protocols, with practice and test seeds.
-- **Studies** run one design over every dataset of a suite; two studies compare
-  dataset by dataset with a Wilcoxon signed-rank test. On a protocol suite the
-  study also says, per fault family and size, how well the score alone sets a
-  fault apart from the clean copy before any threshold (`separation`, the
-  AUROC of the fault's scores against the clean copy's), and where the clean
-  copy's scores lie (`clean_scores`). An agent explores a feature this way:
-  it ends the feature in `rule.score` and runs a study, without downloading
-  values.
-- **Experiments** run designs × setting values × suites in one request
-  (`off_key_domain/services/dojo/experiments.py`). A grid key is any
-  setting by its path in the design; keys named as repeats, such as a seed,
-  fold into a mean and spread. The table reads any number of a run's metrics
-  by path and pairs every arm with a baseline by dataset and repeat. The
-  front weighs several metrics at once, each with a direction, under
-  constraints, and the web app draws it as a scatter. The
-  export pins every run to its dataset, design fingerprint and the code
-  revision and Aberrant version that replayed it. It keeps the contracts: its
-  studies are ordinary studies on frozen suites, every arm is a valid design,
-  and the results shape is the runs' own.
+  noise, written on demand into a new dataset copy via
+  `POST /v1/dojo/datasets/{dataset_id}/faults`, each recorded as a label.
+- **Experiments** run designs × setting values × datasets directly in one
+  request (`off_key_domain/services/dojo/experiments.py`), queuing one run per
+  cell. A grid key is any setting by its path in the design; keys named as
+  repeats, such as a seed, fold into a mean and spread. The table reads any
+  number of a run's metrics by path and pairs every arm with a baseline by
+  dataset and repeat with a Wilcoxon signed-rank test. The front weighs several
+  metrics at once, each with a direction, under constraints, and the web app
+  draws it as a scatter. The export pins every run to its dataset, design
+  fingerprint and the code revision and Aberrant version that replayed it. It
+  keeps the contracts: its runs are ordinary Dojo runs on frozen datasets,
+  every arm is a valid design, and the results shape is the runs' own.
 - **Metrics**: detection and delay per label, false alarms per day, PR-AUC,
   VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
   before, inside and after labels, for a design with a learning policy, what it
@@ -188,30 +181,28 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 - **Investigations** keep how a question was answered
   (`off_key_domain/services/dojo/investigations.py`): the question
   and what was known, then a record that is only ever added to. A protocol
-  says what will be measured; evidence cites one experiment, study or run,
-  drawn as its front or table; a case is a window of a run and whether it
-  supports or contradicts the answer, drawn with the run's values, labels and
-  alarms; a conclusion may name the pipeline proposal that changes the method;
-  and a member accepts, questions or rejects it. Any key adds to any
-  investigation, so one agent can check another; only who opened it concludes
-  it, only a member reviews it, and a key cannot delete a run an
-  investigation cites. The page marks a protocol written after the first
-  evidence. It keeps the contracts: it cites the platform's own runs and
-  experiments rather than copying results, and a member reviews it in the web
-  app.
-- **Agents** reach datasets, runs, suites, studies, experiments and
-  investigations with an agent key, over REST or the MCP tools
-  (`test_design`, `get_test`, `create_suite`, `run_study`, `get_study`,
+  says what will be measured; evidence cites one experiment or run, drawn as
+  its front or table; a case is a window of a run and whether it supports or
+  contradicts the answer, drawn with the run's values, labels and alarms; a
+  conclusion may name the pipeline proposal that changes the method; and a
+  member accepts, questions or rejects it. Any key adds to any investigation,
+  so one agent can check another; only who opened it concludes it, only a
+  member reviews it, and a key cannot delete a run an investigation cites. The
+  page marks a protocol written after the first evidence. It keeps the
+  contracts: it cites the platform's own runs and experiments rather than
+  copying results, and a member reviews it in the web app.
+- **Agents** reach datasets, runs, experiments and investigations with an agent
+  key, over REST or the MCP tools (`test_design`, `get_test`,
   `run_experiment`, `get_experiment`, `investigate`, `get_investigation`).
 - **Test report**: `GET /dojo/runs/{run_id}/report` is what a finished run
   found, in one answer: its metrics, its separate alarms (alarmed results in a
   row make one, the same episodes the diagnostics count), false alarms first,
   how many a day, and the results around the first few
   (`off_key_domain/services/dojo/report.py`). `get_test` only formats it, so
-  REST and MCP give one caller the same answer. A dataset with hidden labels or
-  a copy made by a test suite keeps hidden labels from keys: the labels,
-  dataset, metrics, comparison, study and report routes leave hidden labels out
-  for a key and give them to a member.
+  REST and MCP give one caller the same answer. A dataset with hidden labels
+  keeps them from keys: the labels, dataset, metrics, comparison, experiment
+  and report routes leave hidden labels out for a key and give them to a
+  member.
 
 ## What is missing
 

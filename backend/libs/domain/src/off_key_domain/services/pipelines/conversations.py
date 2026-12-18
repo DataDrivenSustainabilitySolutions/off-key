@@ -6,6 +6,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from off_key_core.auth.agents import AgentStarts, agent_key_digest, new_agent_key
+from off_key_core.config.assistant import get_assistant_settings
 from off_key_core.db.locks import MEMBERSHIP_LOCK
 from off_key_core.db.models import (
     Agent,
@@ -52,8 +53,13 @@ def _title(message: MessageCreate | None) -> str:
 
 
 class ConversationService:
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, run_minutes: int | None = None):
         self.session = session
+        self.run_minutes = (
+            get_assistant_settings().ASSISTANT_RUN_MINUTES
+            if run_minutes is None
+            else run_minutes
+        )
 
     async def hosted_agent(self) -> Agent:
         """The assistant's own agent, made the first time it is needed.
@@ -70,8 +76,23 @@ class ConversationService:
         agent = await self.session.scalar(select(Agent).where(Agent.hosted))
         if agent is None:
             key = new_agent_key() + secrets.token_urlsafe(8)
+            taken = set(
+                await self.session.scalars(
+                    select(func.lower(Agent.name)).where(
+                        func.lower(Agent.name).startswith(HOSTED_AGENT.lower())
+                    )
+                )
+            )
+            name = next(
+                candidate
+                for candidate in (
+                    HOSTED_AGENT if n == 1 else f"{HOSTED_AGENT} {n}"
+                    for n in range(1, len(taken) + 2)
+                )
+                if candidate.lower() not in taken
+            )
             agent = Agent(
-                name=HOSTED_AGENT,
+                name=name,
                 key_hash=agent_key_digest(key),
                 key_hint="none",
                 starts=AgentStarts.nothing,
@@ -155,21 +176,48 @@ class ConversationService:
         if (count or 0) >= MAX_MESSAGES:
             raise ConflictError("This conversation is full. Start a new one to go on.")
         by_member = not isinstance(caller, Agent)
-        if by_member and conversation.state == "working":
-            raise ConflictError(
-                "The assistant is still answering. Wait for its reply, then write."
-            )
+        if by_member:
+            await self._claim_for_member(conversation.id)
         item = self._message(conversation, caller, message)
         self.session.add(item)
-        conversation.updated_at = _now()
-        if by_member:
-            conversation.state, conversation.problem = "waiting", None
-        elif conversation.state != "working":
-            conversation.state = "idle"
+        if not by_member:
+            await self.session.execute(
+                update(DesignConversation)
+                .where(
+                    DesignConversation.id == conversation.id,
+                    DesignConversation.state != "working",
+                )
+                .values(state="idle", updated_at=_now())
+            )
         await self.session.commit()
         await self.session.refresh(item)
         hosted = by_member and agent is not None and agent.hosted
         return MessageView.model_validate(item), hosted
+
+    async def _claim_for_member(self, conversation_id: str) -> None:
+        """Hand the turn back to the agent, unless its reply is still running.
+
+        A reply that ran past the limit counts as stopped, e.g. by a crash.
+        """
+        stale = _now() - timedelta(minutes=self.run_minutes)
+        claimed = await self.session.scalar(
+            update(DesignConversation)
+            .where(
+                DesignConversation.id == conversation_id,
+                or_(
+                    DesignConversation.state != "working",
+                    DesignConversation.run_started_at < stale,
+                ),
+            )
+            .values(
+                state="waiting", problem=None, run_started_at=None, updated_at=_now()
+            )
+            .returning(DesignConversation.id)
+        )
+        if claimed is None:
+            raise ConflictError(
+                "The assistant is still answering. Wait for its reply, then write."
+            )
 
     async def update(
         self, member: User, conversation_id: str, change: ConversationUpdate
@@ -178,6 +226,11 @@ class ConversationService:
         if change.title is not None:
             conversation.title = change.title
         if change.responder is not None:
+            if conversation.state == "working":
+                raise ConflictError(
+                    "The assistant is still answering. Change who answers once "
+                    "it has replied."
+                )
             agent = await self._responder(change.responder, change.agent_id)
             conversation.agent_id = agent.id
         conversation.updated_at = _now()
@@ -189,9 +242,14 @@ class ConversationService:
         await self.session.delete(conversation)
         await self.session.commit()
 
-    async def start_run(self, conversation_id: str, minutes: int) -> bool:
-        """Mark the conversation as answered now; false while another run holds it."""
-        stale = _now() - timedelta(minutes=minutes)
+    async def start_run(self, conversation_id: str, minutes: int) -> datetime | None:
+        """Mark the conversation as answered now, and answer when the run began.
+
+        None while another run holds it. A run older than ``minutes`` counts as
+        stopped and is taken over.
+        """
+        started = _now()
+        stale = started - timedelta(minutes=minutes)
         claimed = await self.session.scalar(
             update(DesignConversation)
             .where(
@@ -201,16 +259,23 @@ class ConversationService:
                     DesignConversation.run_started_at < stale,
                 ),
             )
-            .values(state="working", problem=None, run_started_at=_now())
+            .values(state="working", problem=None, run_started_at=started)
             .returning(DesignConversation.id)
         )
         await self.session.commit()
-        return claimed is not None
+        return started if claimed is not None else None
 
-    async def finish_run(self, conversation_id: str, problem: str | None) -> None:
+    async def finish_run(
+        self, conversation_id: str, started: datetime, problem: str | None
+    ) -> None:
+        """End the run that began at ``started``; a run taken over since is kept."""
         await self.session.execute(
             update(DesignConversation)
-            .where(DesignConversation.id == conversation_id)
+            .where(
+                DesignConversation.id == conversation_id,
+                DesignConversation.state == "working",
+                DesignConversation.run_started_at == started,
+            )
             .values(
                 state="failed" if problem else "idle",
                 problem=problem,

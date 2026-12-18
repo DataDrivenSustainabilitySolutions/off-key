@@ -695,15 +695,17 @@ MCP. Every route needs `manage_monitors`.
 | `PATCH` | `/conversations/{conversation_id}` | Rename it or change the agent that answers | Body: optional `title`, `responder`, `agent_id` |
 | `DELETE` | `/conversations/{conversation_id}` | Delete it and its messages; designs, tests and proposals it led to stay | — |
 
-A message is a list of `parts`, each with a `kind`: `text`, `readings`
+A message is a list of `parts`, each with a `type`: `text`, `readings`
 (reading ids), `design` (a definition with its layout and bindings), `test`
 (a Dojo run id), `proposal` (a proposal id) and `choices` (a question with 2
 to 6 options). A conversation's `state` is `waiting` after the member wrote,
 `working` while the hosted assistant answers, `idle` once an agent answered,
 and `failed` with a `problem` in plain words when the reply could not be
 written. A member sees only their own conversations; a key sees those that
-name it. A reply that runs longer than `ASSISTANT_RUN_MINUTES` may be started
-again.
+name it. Agent keys are shared by the organisation, so any member who may
+manage monitors can name any key. A reply that runs longer than
+`ASSISTANT_RUN_MINUTES` counts as stopped: the member may write again, and a
+new reply starts.
 
 ### MCP server for agents
 

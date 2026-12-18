@@ -115,7 +115,7 @@ for deployment, administrator setup and source attribution.
 | `ANTHROPIC_API_KEY` | Empty | Anthropic API key the server uses to answer design conversations; empty means there is no hosted assistant and members connect an agent of their own. A secret: in production, put it in the secrets directory |
 | `ASSISTANT_MODEL` | `claude-opus-5-5` | Model the hosted assistant runs |
 | `ASSISTANT_EFFORT` | `high` | How hard it thinks: `low`, `medium`, `high`, `xhigh` or `max` |
-| `ASSISTANT_MAX_STEPS` | `40` | Tool calls one reply may take before the assistant stops and says so |
+| `ASSISTANT_MAX_STEPS` | `40` | Model turns one reply may take, each with its tool calls, before the assistant stops and says so |
 | `ASSISTANT_RUN_MINUTES` | `20` | A reply that has not finished by then counts as stopped, for example by a restart, and the member may ask again |
 
 ## PostgreSQL and TimescaleDB

@@ -24,7 +24,7 @@ class AssistantSettings(BaseSettings):
     ANTHROPIC_API_KEY: SecretStr = SecretStr("")
     ASSISTANT_MODEL: str = "claude-opus-5-5"
     ASSISTANT_EFFORT: Literal["low", "medium", "high", "xhigh", "max"] = "high"
-    # Tool calls one reply may take before the assistant stops and says so.
+    # Model turns one reply may take, each with its tool calls, before it stops.
     ASSISTANT_MAX_STEPS: int = 40
     # A run that has not finished by then counts as stopped, e.g. by a restart.
     ASSISTANT_RUN_MINUTES: int = 20

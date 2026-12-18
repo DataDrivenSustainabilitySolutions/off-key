@@ -26,7 +26,12 @@ from off_key_core.config.logs import correlation_headers
 from off_key_core.db.base import get_async_session_local
 from off_key_core.db.models import DesignMessage
 from off_key_core.schemas.agents import AgentProfile
-from off_key_core.schemas.conversations import AssistantStatus, MessageCreate
+from off_key_core.schemas.conversations import (
+    AssistantStatus,
+    ChoicesPart,
+    MessageCreate,
+    ReadingsPart,
+)
 from off_key_domain.services.pipelines.conversations import ConversationService
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -57,9 +62,18 @@ ATTACH: BetaToolParam = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "reading_ids": {"type": "array", "items": {"type": "string"}},
-            "question": {"type": "string"},
-            "options": {"type": "array", "items": {"type": "string"}},
+            "reading_ids": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 200},
+                "maxItems": 64,
+            },
+            "question": {"type": "string", "minLength": 1, "maxLength": 500},
+            "options": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 120},
+                "minItems": 2,
+                "maxItems": 6,
+            },
         },
         "additionalProperties": False,
     },
@@ -155,15 +169,29 @@ class Shown:
             if name == "propose_design" and answered.get("id"):
                 self.proposal_id = str(answered["id"])
 
-    def attach(self, arguments: Mapping[str, Any]) -> None:
-        self.readings = [str(item) for item in arguments.get("reading_ids") or []][:64]
-        options = [str(item)[:120] for item in arguments.get("options") or []][:6]
-        question = str(arguments.get("question") or "")[:500]
-        self.choices = (
-            {"question": question, "options": options}
-            if question and len(options) >= 2
-            else None
-        )
+    def attach(self, arguments: Mapping[str, Any]) -> str | None:
+        """Keep what the reply shows beside its text; the problem, if it is wrong.
+
+        Each call replaces what it names and keeps the rest.
+        """
+        readings = arguments.get("reading_ids")
+        question, options = arguments.get("question"), arguments.get("options")
+        try:
+            if readings:
+                readings = ReadingsPart.model_validate(
+                    {"reading_ids": readings}
+                ).reading_ids
+            if question or options:
+                choices = ChoicesPart.model_validate(
+                    {"question": question, "options": options}
+                )
+        except ValidationError as error:
+            return str(error.errors(include_url=False, include_input=False))
+        if readings:
+            self.readings = readings
+        if question or options:
+            self.choices = choices.model_dump(exclude={"type"})
+        return None
 
     def _design(self, source: Mapping[str, Any], bindings: Any) -> None:
         design: dict[str, Any] = {"type": "design", "definition": source["definition"]}
@@ -272,16 +300,18 @@ class Assistant:
 
     async def answer(self, conversation_id: str) -> None:
         async with self._sessions() as session:
-            service = ConversationService(session)
-            if not await service.start_run(
+            started = await ConversationService(session).start_run(
                 conversation_id, self._settings.ASSISTANT_RUN_MINUTES
-            ):
-                return
-            agent = AgentProfile.model_validate(await service.hosted_agent())
-            await session.commit()
-            history = await service.history(conversation_id)
+            )
+        if started is None:
+            return
         problem: str | None = None
         try:
+            async with self._sessions() as session:
+                service = ConversationService(session)
+                agent = AgentProfile.model_validate(await service.hosted_agent())
+                await session.commit()
+                history = await service.history(conversation_id)
             if self._client is None:
                 problem = self.status().reason
                 return
@@ -306,7 +336,9 @@ class Assistant:
             problem = _problem(error)
         finally:
             async with self._sessions() as session:
-                await ConversationService(session).finish_run(conversation_id, problem)
+                await ConversationService(session).finish_run(
+                    conversation_id, started, problem
+                )
 
     async def _think(
         self,
@@ -403,7 +435,9 @@ class Assistant:
     ) -> tuple[str, bool]:
         arguments = arguments if isinstance(arguments, Mapping) else {}
         if name == ATTACH["name"]:
-            shown.attach(arguments)
+            problem = shown.attach(arguments)
+            if problem:
+                return _result({"error": problem}), True
             return "Attached to your reply.", False
         tool = tools.get(name)
         if tool is None:

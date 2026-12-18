@@ -1,5 +1,6 @@
 """Design conversations through the API's routes against real PostgreSQL."""
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -161,6 +162,11 @@ async def test_the_assistant_replies_with_what_it_attached(conversations):
                 },
             ),
             tool("no_such_tool", {}, id="call_2"),
+            tool(
+                "attach_to_reply",
+                {"question": "Which?", "options": ["", "Pump 2"]},
+                id="call_3",
+            ),
         ),
         turn("end_turn", text("I found the pump's temperature. Which pump is it?")),
     )
@@ -186,7 +192,7 @@ async def test_the_assistant_replies_with_what_it_attached(conversations):
         {"type": "choices", "question": "Which pump?", "options": ["Pump 1", "Pump 2"]},
     ]
     results = model.requests[1]["messages"][-1]["content"]
-    assert [result["is_error"] for result in results] == [False, True]
+    assert [result["is_error"] for result in results] == [False, True, True]
     assert model.requests[0]["messages"][0] == {
         "role": "user",
         "content": "Watch the pump.",
@@ -310,9 +316,31 @@ async def test_a_member_waits_while_the_assistant_answers(conversations):
             headers=by["member"],
         )
         assert refused.status_code == 409
+        changed = await client.patch(
+            f"{PATH}/{conversation}",
+            json={"responder": "agent", "agent_id": 10},
+            headers=by["member"],
+        )
+        assert changed.status_code == 409
         async with conversations.sessions() as session:
-            # A run older than the limit counts as stopped and may start again.
-            assert await ConversationService(session).start_run(conversation, 0)
+            # A run that died without finishing, e.g. with its process.
+            await session.execute(
+                update(DesignConversation)
+                .where(DesignConversation.id == conversation)
+                .values(run_started_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+            await session.commit()
+        await conversations.app.state.assistant.drained()
+        again = await client.post(
+            f"{PATH}/{conversation}/messages",
+            json=said("Hello?"),
+            headers=by["member"],
+        )
+        assert again.status_code == 201
+        await conversations.app.state.assistant.drained()
+        read = await client.get(f"{PATH}/{conversation}", headers=by["member"])
+    # The new reply ran: without an API key it says why.
+    assert read.json()["state"] == "failed"
 
 
 @pytest.mark.asyncio
@@ -337,3 +365,19 @@ async def test_only_the_server_signs_in_as_the_hosted_assistant(conversations):
     assert refused.status_code == 403
     async with asgi_client(as_hosted_agent(conversations.app, 10)) as client:
         assert (await client.get(f"{PATH}/{conversation}")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_takes_a_free_name(conversations):
+    async with conversations.sessions() as session:
+        session.add(
+            Agent(
+                name="aberration ASSISTANT",
+                key_hash=agent_key_digest(new_agent_key()),
+                key_hint="ijkl",
+            )
+        )
+        await session.commit()
+        hosted = await ConversationService(session).hosted_agent()
+        await session.commit()
+    assert hosted.name == "Aberration assistant 2"

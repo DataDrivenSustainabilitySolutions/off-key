@@ -452,7 +452,8 @@ describe("service-centred monitoring workspace", () => {
     const preview = await selectTemperature();
     fireEvent.click(within(preview).getByRole("button", { name: "Copy to Dojo" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
-    expect(within(dialog).getAllByRole("checkbox").map(item => item.closest("label")?.textContent)).toEqual(["Air temperature"]);
+    const readings = within(dialog).getByRole("group", { name: /^Readings/ });
+    expect(within(readings).getAllByRole("checkbox").map(item => item.closest("label")?.textContent)).toEqual(["Air temperature"]);
     expect((within(dialog).getByRole("textbox", { name: "Name" }) as HTMLInputElement).placeholder).toBe("Air temperature");
   });
   it("shows monitors by default without starting telemetry or enabling collection, and keeps service selection in the URL", async () => {

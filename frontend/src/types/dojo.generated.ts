@@ -71,12 +71,18 @@ export type CsvImportQuery = {
   value_column?: string;
   delimiter?: "," | ";" | "\t" | "|" | null;
   label_column?: string | null;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
 export type DatasetChange = {
   name?: string | null;
   description?: string | null;
+  labels_hidden?: boolean | null;
+};
+
+export type DatasetCsvExportQuery = {
+  include_labels?: boolean;
 };
 
 export type DatasetFromHistory = {
@@ -85,6 +91,7 @@ export type DatasetFromHistory = {
   reading_ids: Array<string>;
   start?: string | null;
   end: string;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
@@ -148,6 +155,7 @@ export type DatasetSummary = {
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden?: boolean;
   created_at: string;
 };
 
@@ -162,6 +170,7 @@ export type DatasetView = {
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden?: boolean;
   created_at: string;
   source: Record<string, unknown>;
   series: Array<DatasetSeriesView>;

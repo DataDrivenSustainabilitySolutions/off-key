@@ -23,6 +23,7 @@ Every key can read what a member reads, check and edit a design, test it on hist
 | --- | --- |
 | Stop, replace or delete monitors | Except a shadow monitor its own key started, with a note. |
 | Change sources, labels, members, roles or keys | |
+| Read labels on holdout datasets | When a member hides labels on a dataset, keys see its values and diagnostics without its labels or label-scored metrics. |
 | Use an operation added later | New operations are closed to keys until they are opened on purpose. |
 
 Creating a key, changing what it may do, revoking it and every monitor a key starts are logged as security events.

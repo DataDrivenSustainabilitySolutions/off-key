@@ -117,7 +117,6 @@ async def test_a_key_is_refused_wherever_a_route_is_not_open_to_it(
         ("POST", "/forecast-models/downloads"),
         ("POST", "/alarms"),
         ("DELETE", "/alarms/example"),
-        ("POST", "/dojo/datasets/csv"),
         ("PATCH", "/dojo/datasets/example"),
         ("POST", "/dojo/datasets/example/labels"),
         ("POST", "/dojo/runs/example/promote"),

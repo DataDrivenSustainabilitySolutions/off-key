@@ -989,9 +989,8 @@ async def get_test(api: Api, args: TestRef):
         report = await api.get(f"{path}/report")
         if report["labels_hidden"]:
             answer["note_on_labels"] = (
-                "This copy belongs to a test suite: where its faults lie is "
-                "kept from keys, so its labels and which alarms were false "
-                "are left out. get_study reports the suite as a whole."
+                "Labels of this dataset are hidden from agent keys, so its "
+                "labels and which alarms were false are left out."
             )
         metrics = answer["metrics"] = _results_are(
             _renamed(report["metrics"], {"alarm_count": ALARMING})
@@ -1001,7 +1000,7 @@ async def get_test(api: Api, args: TestRef):
             answer["note"] = _unscored(run)
         elif run.get("alarm_count"):
             answer["alarms"] = _alarms(report["alarms"])
-            if not metrics.get("labels_total"):
+            if not metrics.get("labels_total") and not report["labels_hidden"]:
                 answer["note"] = (
                     "The dataset has no labels, so false_alarms counts every "
                     "separate alarm. alarming_results counts the results above "
@@ -1373,7 +1372,13 @@ async def get_dataset(api: Api, args: DatasetRef):
         page = await api.get("/v1/dojo/datasets", {"limit": 100})
         keys = ("id", "name", "description", "start_at", "end_at")
         return {
-            "datasets": [{key: item[key] for key in keys} for item in page["items"]]
+            "datasets": [
+                {
+                    **{key: item[key] for key in keys},
+                    "labels_hidden": bool(item.get("labels_hidden", False)),
+                }
+                for item in page["items"]
+            ]
         }
     path = f"/v1/dojo/datasets/{_segment(args.dataset_id)}"
     dataset = await api.get(path)
@@ -1382,6 +1387,7 @@ async def get_dataset(api: Api, args: DatasetRef):
     return {
         "id": dataset["id"],
         "name": dataset["name"],
+        "labels_hidden": dataset.get("labels_hidden", False),
         "series": [
             {key: item[key] for key in ("name", "unit", "start_at", "end_at")}
             for item in dataset["series"]

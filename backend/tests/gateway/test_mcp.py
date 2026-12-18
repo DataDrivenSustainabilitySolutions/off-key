@@ -1490,9 +1490,9 @@ async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     assert stores.datasets.points.await_args.args[:2] == ("d1", "s1")
     assert unknown.is_error and "motor temperature" in said(unknown)
     assert profile["count"] == 500 and profile["autocorrelation"] == []
-    assert stores.datasets.profile.await_args.args == ("d1", "s1")
+    assert stores.datasets.profile.await_args.args == ("d1", "s1", key)
     assert whole["series"][0]["values"] is None and whole["pairs"] == []
-    assert stores.datasets.profile_dataset.await_args.args == ("d1",)
+    assert stores.datasets.profile_dataset.await_args.args == ("d1", key)
     assert by_rule == intervals
     assert [item["rule"] for item in by_rule["items"]] == ["`motor temperature` > 80"]
     assert both.is_error
@@ -1700,12 +1700,13 @@ async def test_an_agent_runs_and_compares_studies_over_a_suite(
     assert studied["datasets"][0]["detected"] == "1 of 1"
     comparison = compared["comparison"]
     assert (comparison["wins"], comparison["p_value"]) == (6, 0.03125)
-    suite_id, query = stores.suites.compare_studies.await_args.args
-    assert (suite_id, query.baseline, query.challenger, query.metric) == (
+    suite_id, query, caller = stores.suites.compare_studies.await_args.args
+    assert (suite_id, query.baseline, query.challenger, query.metric, caller) == (
         "su1",
         "st2",
         "st1",
         "vus_pr",
+        key,
     )
 
 

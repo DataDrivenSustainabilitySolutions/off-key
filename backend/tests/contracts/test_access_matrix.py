@@ -150,6 +150,7 @@ GATEWAY_ACCESS = {
         "POST /v1/dojo/datasets/{dataset_id}/faults",
         "DELETE /v1/dojo/datasets/{dataset_id}",
         "GET /v1/dojo/datasets/{dataset_id}",
+        "GET /v1/dojo/datasets/{dataset_id}/csv",
         "PATCH /v1/dojo/datasets/{dataset_id}",
         "GET /v1/dojo/datasets/{dataset_id}/series/{series_id}/points",
         "GET /v1/dojo/datasets/{dataset_id}/profile",
@@ -257,9 +258,11 @@ GATEWAY_AGENT_ACCESS = {
         "DELETE /v1/dojo/investigations/{investigation_id}",
         "POST /v1/dojo/deletions",
         "GET /v1/dojo/datasets",
+        "POST /v1/dojo/datasets/csv",
         "POST /v1/dojo/datasets/history",
         "POST /v1/dojo/datasets/{dataset_id}/faults",
         "GET /v1/dojo/datasets/{dataset_id}",
+        "GET /v1/dojo/datasets/{dataset_id}/csv",
         "DELETE /v1/dojo/datasets/{dataset_id}",
         "GET /v1/dojo/datasets/{dataset_id}/series/{series_id}/points",
         "GET /v1/dojo/datasets/{dataset_id}/profile",
@@ -421,6 +424,7 @@ def test_a_key_changes_nothing_it_did_not_make():
     }
     assert writes == {
         "POST /v1/alarms/query",
+        "POST /v1/dojo/datasets/csv",
         "POST /v1/dojo/datasets/history",
         "POST /v1/dojo/datasets/{dataset_id}/faults",
         "POST /v1/dojo/datasets/{dataset_id}/pending-labels",

@@ -76,6 +76,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # the response, which answered a write before it was committed and let a read
 # sent right after it see the old state.
 RequestSession = Depends(get_db_async, scope="function")
+# Streaming responses read from the database after the route function returns,
+# so they explicitly use request scope and close once the stream finishes.
+StreamingSession = Depends(get_db_async, scope="request")
 
 
 def get_radar_orchestration_service(
@@ -204,6 +207,12 @@ def get_pipeline_proposals(
 
 
 def get_dojo_datasets(session: AsyncSession = RequestSession) -> DojoDatasets:
+    return DojoDatasets(session)
+
+
+def get_dojo_datasets_streaming(
+    session: AsyncSession = StreamingSession,
+) -> DojoDatasets:
     return DojoDatasets(session)
 
 

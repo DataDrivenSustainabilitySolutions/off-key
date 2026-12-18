@@ -22,9 +22,13 @@ A dataset is frozen: retention and catalogue edits never change it.
 | A file | **Upload CSV**. A **Label column** of 0 and 1 marks known anomalies. |
 | Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Dojo** on any Source or Details page does the same. |
 
+Open any dataset and choose **Export CSV** to download its series (and a 0/1 label column when labels are present) for local replay or moving recordings between stacks.
+
 ## Labels
 
 A label marks a known problem. Open a dataset, choose **Mark in the chart** and drag across the problem, or type the window, then **Add label**. Labels may touch but not overlap.
+
+Choose **Hide labels from agents** on a dataset (or check **Hide labels from agent keys** when importing) to hold out its labels and label-scored metrics from agent keys while keeping full access for members.
 
 For a dataset copied from recorded readings, **Recorded alarms** lists the alarms live monitors raised in its time span. **Add as label** keeps one as it is.
 

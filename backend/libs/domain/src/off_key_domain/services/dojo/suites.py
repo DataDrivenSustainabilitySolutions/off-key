@@ -76,7 +76,7 @@ from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationEr
 from . import protocol as fault_protocol
 from .datasets import DojoDatasets
 from .faults import noise_sigma
-from .labels import dataset_labels, dataset_series, labels_hidden
+from .labels import all_labels_hidden, dataset_labels, dataset_series, labels_hidden
 from .metrics import DojoMetrics, unusual_side
 from .owners import evidence_runs, made_by
 from .runs import ACTIVE, DojoRuns, compile_design, request_cancel
@@ -131,21 +131,20 @@ class DojoSuites:
             for position, dataset_id in enumerate(request.dataset_ids)
         )
         await self.session.commit()
-        return await self.get_suite(row.id)
+        return await self.get_suite(row.id, caller=created_by_agent)
 
-    async def create_fault_suite(
+    async def _fault_suite_targets(
         self,
         request: FaultSuiteCreate,
-        *,
-        created_by: int | None,
-        created_by_agent: Agent | None = None,
-    ) -> SuiteView:
-        """Copies of one dataset with faults written in at random places drawn
-        from ``seed``, gathered into a suite. The source's own labels stay in
-        every copy, and no fault overlaps them or another fault."""
-        await require_application_writes(self.session)
+        created_by_agent: Agent | None,
+    ):
         datasets = DojoDatasets(self.session)
         source = await datasets.get(request.dataset_id)
+        if created_by_agent is not None and source.labels_hidden:
+            raise ForbiddenError(
+                "Cannot create a fault suite from a dataset whose labels are hidden "
+                "from agent keys"
+            )
         unknown = sorted(set(request.series) - {item.name for item in source.series})
         if unknown:
             raise ValidationError(
@@ -158,6 +157,22 @@ class DojoSuites:
         ]
         if not targets or source.start_at is None or source.end_at is None:
             raise ValidationError("The dataset holds no values to write faults into")
+        return datasets, source, targets
+
+    async def create_fault_suite(
+        self,
+        request: FaultSuiteCreate,
+        *,
+        created_by: int | None,
+        created_by_agent: Agent | None = None,
+    ) -> SuiteView:
+        """Copies of one dataset with faults written in at random places drawn
+        from ``seed``, gathered into a suite. The source's own labels stay in
+        every copy, and no fault overlaps them or another fault."""
+        await require_application_writes(self.session)
+        datasets, source, targets = await self._fault_suite_targets(
+            request, created_by_agent
+        )
         if request.protocol is not None:
             return await self._protocol_suite(
                 request,
@@ -492,11 +507,13 @@ class DojoSuites:
             next_offset=query.offset + query.limit if len(rows) > query.limit else None,
         )
 
-    async def get_suite(self, suite_id: str) -> SuiteView:
+    async def get_suite(
+        self, suite_id: str, caller: User | Agent | None = None
+    ) -> SuiteView:
         row = await self._suite(suite_id)
         datasets = await self._datasets(suite_id)
         dataset_ids = [item.id for item in datasets]
-        labels = await self._labels(dataset_ids)
+        labels = await self._labels(dataset_ids, caller=caller)
         names = await self._series_names(dataset_ids)
         studies = (
             await self.session.scalars(
@@ -508,7 +525,9 @@ class DojoSuites:
         ).all()
         # The overview ranks what has finished, so it works out the scores
         # a study has not been read for yet, for a few seconds at most.
-        summaries = await self._summaries(studies, len(datasets), calculate=True)
+        summaries = await self._summaries(
+            studies, len(datasets), calculate=True, caller=caller
+        )
         total = await self.session.scalar(
             select(func.count()).where(DojoStudy.suite_id == suite_id)
         )
@@ -542,7 +561,7 @@ class DojoSuites:
         if change.description is not None:
             row.description = change.description.strip()
         await self.session.commit()
-        return await self.get_suite(suite_id)
+        return await self.get_suite(suite_id, caller=caller)
 
     async def review_suite(self, suite_id: str, *, reviewed_by: int) -> SuiteView:
         """A member vouches for a suite a key made."""
@@ -587,7 +606,7 @@ class DojoSuites:
             request, created_by=created_by, created_by_agent=created_by_agent
         )
         await self.session.commit()
-        return await self.get_study(study.id)
+        return await self.get_study(study.id, caller=created_by_agent)
 
     async def queue_study(
         self,
@@ -679,7 +698,9 @@ class DojoSuites:
         )
         summaries = []
         for row in page:
-            summaries.extend(await self._summaries([row], sizes.get(row.suite_id, 0)))
+            summaries.extend(
+                await self._summaries([row], sizes.get(row.suite_id, 0), caller=caller)
+            )
         return StudyListPage(
             items=summaries,
             next_offset=query.offset + query.limit if len(rows) > query.limit else None,
@@ -697,20 +718,27 @@ class DojoSuites:
         key reading a test suite's study gets the metrics without labels."""
         study = await self._study(study_id)
         runs = await self._runs([study.id])
-        labels = await self._labels(list({run.dataset_id for run in runs}))
+        dataset_ids = list({run.dataset_id for run in runs})
+        labels = await self._labels(dataset_ids, caller=caller)
         found = await self._metrics(runs, labels, calculate=calculate)
         size = len(await self._datasets(study.suite_id))
         names = await self._dataset_names([run.dataset_id for run in runs])
-        report = await self._protocol_report(runs, labels, found)
-        hidden = {
-            row.id
-            for row in await self.session.scalars(
-                select(DojoDataset).where(
-                    DojoDataset.id.in_({run.dataset_id for run in runs})
-                )
+        dataset_rows = (
+            list(
+                (
+                    await self.session.scalars(
+                        select(DojoDataset).where(DojoDataset.id.in_(dataset_ids))
+                    )
+                ).all()
             )
-            if labels_hidden(row, caller)
-        }
+            if dataset_ids
+            else []
+        )
+        all_hidden = {row.id for row in dataset_rows if all_labels_hidden(row, caller)}
+        report = (
+            None if all_hidden else await self._protocol_report(runs, labels, found)
+        )
+        hidden = {row.id for row in dataset_rows if labels_hidden(row, caller)}
         for run in runs:
             if run.dataset_id in hidden and (metrics := found[run.id]) is not None:
                 found[run.id] = metrics.model_copy(update={"labels": []})
@@ -885,7 +913,10 @@ class DojoSuites:
         return [index in hit for index in range(1, len(spans) + 1)]
 
     async def compare_studies(
-        self, suite_id: str, query: StudyComparisonQuery
+        self,
+        suite_id: str,
+        query: StudyComparisonQuery,
+        caller: User | Agent | None = None,
     ) -> StudyComparison:
         """Two studies of the suite, dataset by dataset, with a paired test."""
         await self._suite(suite_id)
@@ -901,7 +932,7 @@ class DojoSuites:
             )
         datasets = await self._datasets(suite_id)
         runs = await self._runs([item.id for item in studies])
-        labels = await self._labels([item.id for item in datasets])
+        labels = await self._labels([item.id for item in datasets], caller=caller)
         found = await self._metrics(runs, labels, calculate=True)
         values: dict[str, dict[str, float | None]] = defaultdict(dict)
         for run in runs:
@@ -958,7 +989,7 @@ class DojoSuites:
         for run in runs:
             request_cancel(run, now)
         await self.session.commit()
-        return await self.get_study(study.id)
+        return await self.get_study(study.id, caller=caller)
 
     async def remove_study(
         self, study_id: str, caller: User | Agent | None = None
@@ -1032,10 +1063,17 @@ class DojoSuites:
             )
 
     async def _summaries(
-        self, studies: Sequence[DojoStudy], size: int, *, calculate: bool = False
+        self,
+        studies: Sequence[DojoStudy],
+        size: int,
+        *,
+        calculate: bool = False,
+        caller: User | Agent | None = None,
     ) -> list[StudySummary]:
         runs = await self._runs([study.id for study in studies])
-        labels = await self._labels(list({run.dataset_id for run in runs}))
+        labels = await self._labels(
+            list({run.dataset_id for run in runs}), caller=caller
+        )
         found = await self._metrics(runs, labels, calculate=calculate)
         by_study: dict[str, list[DojoRun]] = defaultdict(list)
         for run in runs:
@@ -1065,14 +1103,28 @@ class DojoSuites:
             ).all()
         )
 
-    async def _labels(self, dataset_ids: Sequence[str]) -> dict[str, list[DojoLabel]]:
+    async def _labels(
+        self,
+        dataset_ids: Sequence[str],
+        caller: User | Agent | None = None,
+    ) -> dict[str, list[DojoLabel]]:
         found: dict[str, list[DojoLabel]] = defaultdict(list)
         if not dataset_ids:
             return found
+        visible = list(dataset_ids)
+        if isinstance(caller, Agent):
+            rows = (
+                await self.session.scalars(
+                    select(DojoDataset).where(DojoDataset.id.in_(visible))
+                )
+            ).all()
+            visible = [row.id for row in rows if not all_labels_hidden(row, caller)]
+            if not visible:
+                return found
         for label in (
             await self.session.scalars(
                 select(DojoLabel)
-                .where(DojoLabel.dataset_id.in_(dataset_ids))
+                .where(DojoLabel.dataset_id.in_(visible))
                 .order_by(DojoLabel.start_at, DojoLabel.id)
             )
         ).all():

@@ -51,12 +51,13 @@ export function CsvImportDialog({ open, onOpenChange, onCreated }: {
   const [valueColumn, setValueColumn] = useState("value");
   const [delimiter, setDelimiter] = useState<"" | Delimiter>("");
   const [labelColumn, setLabelColumn] = useState("");
+  const [hideLabels, setHideLabels] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestId] = useState(requestIds);
   const tooLarge = !!file && file.size > DOJO_LIMITS.uploadBytes;
   const reset = (next: boolean) => {
-    if (!next) { setFile(null); setName(""); setError(""); requestId.forget(); }
+    if (!next) { setFile(null); setName(""); setHideLabels(false); setError(""); requestId.forget(); }
     onOpenChange(next);
   };
   const submit = async () => {
@@ -68,6 +69,7 @@ export function CsvImportDialog({ open, onOpenChange, onCreated }: {
       ...(layout === "long" ? { series_column: seriesColumn.trim(), value_column: valueColumn.trim() } : {}),
       ...(delimiter ? { delimiter } : {}),
       ...(layout === "wide" && labelColumn.trim() ? { label_column: labelColumn.trim() } : {}),
+      ...(hideLabels ? { hide_labels: true } : {}),
     };
     try {
       const dataset = await dojoApi.importCsv(file, {
@@ -121,6 +123,9 @@ export function CsvImportDialog({ open, onOpenChange, onCreated }: {
       <label className="dj-field">Value column<input required value={valueColumn} disabled={busy}
         onChange={event => setValueColumn(event.target.value)} /></label>
     </div>}
+    <label className="dj-check"><input type="checkbox" checked={hideLabels} disabled={busy}
+      onChange={event => setHideLabels(event.target.checked)} />
+      Hide labels from agent keys</label>
     <p className="dj-help">Timestamps are ISO 8601 or Unix seconds or milliseconds; a time without a zone is read as UTC.</p>
   </ImportDialog>;
 }
@@ -176,6 +181,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
   const [windowId, setWindowId] = useState<WindowId>("all");
   const [start, setStart] = useState(() => toLocalInput(Date.now() - 7 * DAY_MS));
   const [end, setEnd] = useState(() => toLocalInput(Date.now()));
+  const [hideLabels, setHideLabels] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selected = chosen ?? new Set(numeric.map(item => item.id));
@@ -184,7 +190,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
   const windowValid = !custom || (!!startAt && !!endAt && endAt > startAt);
   const [requestId] = useState(requestIds);
   const close = (next: boolean) => {
-    if (!next) { setPickedSource(null); setChosen(null); setName(""); setError(""); setWindowId("all"); requestId.forget(); }
+    if (!next) { setPickedSource(null); setChosen(null); setName(""); setHideLabels(false); setError(""); setWindowId("all"); requestId.forget(); }
     onOpenChange(next);
   };
   /** The window to copy, measured when the copy starts so "now" is current. */
@@ -203,6 +209,7 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
     const form = {
       name: (name.trim() || activeScope || "Recorded readings").slice(0, 120),
       reading_ids: numeric.filter(item => selected.has(item.id)).map(item => item.id),
+      ...(hideLabels ? { hide_labels: true } : {}),
     };
     try {
       const dataset = await dojoApi.importHistory({
@@ -259,5 +266,8 @@ export function HistoryImportDialog({ open, onOpenChange, onCreated, scope, read
       ? "From the first value still stored up to now. Retention decides how far back that reaches."
       : "Ends now."} A dataset holds at most {DOJO_LIMITS.points.toLocaleString(LOCALE)} values; choose a shorter window if the
       copy is refused.</p>}
+    <label className="dj-check"><input type="checkbox" checked={hideLabels} disabled={busy}
+      onChange={event => setHideLabels(event.target.checked)} />
+      Hide labels from agent keys</label>
   </ImportDialog>;
 }

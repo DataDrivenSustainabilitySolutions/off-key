@@ -27,7 +27,7 @@ vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { catalog: vi.fn(), l
 const T0 = "2024-01-01T00:00:00Z";
 const datasets: DatasetSummary[] = ["Pump A", "Pump B"].map((name, index) => ({
   id: `d${index}`, name, description: "", origin: "csv", point_count: 1000, series_count: 1,
-  start_at: T0, end_at: T0, created_by: 1, created_at: T0,
+  start_at: T0, end_at: T0, created_by: 1, labels_hidden: false, created_at: T0,
 }));
 const own: DatasetSummary = { ...datasets[0]!, id: "d5", name: "Boiler", origin: "history" };
 const totals = (vus: number): StudyTotals => ({ runs_scored: 2, labels_scored: 2, labels_detected: 2, detection_rate: 1,

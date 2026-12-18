@@ -34,10 +34,25 @@ from ...repositories.anomaly_filters import AnomalyFilters
 LONE_ALARM = timedelta(seconds=1)
 
 
+def dataset_hides_labels(dataset: DojoDataset) -> bool:
+    """Whether this dataset withholds labels from agent keys."""
+    source = dataset.source or {}
+    protocol = source.get("protocol") or {}
+    return bool(source.get("labels_hidden")) or protocol.get("purpose") == "test"
+
+
+def all_labels_hidden(dataset: DojoDataset, caller: User | Agent | None) -> bool:
+    """Whether every label (and label-derived metric) of this dataset stays
+    hidden from ``caller``."""
+    return isinstance(caller, Agent) and bool(
+        (dataset.source or {}).get("labels_hidden")
+    )
+
+
 def labels_hidden(dataset: DojoDataset, caller: User | Agent | None) -> bool:
-    """A test suite's copy keeps where its faults lie from keys."""
-    protocol = (dataset.source or {}).get("protocol") or {}
-    return isinstance(caller, Agent) and protocol.get("purpose") == "test"
+    """Whether ``caller`` may not read this dataset's hidden labels: either
+    the whole dataset is marked holdout, or it is a protocol test-suite copy."""
+    return isinstance(caller, Agent) and dataset_hides_labels(dataset)
 
 
 def injected(dataset: DojoDataset) -> set[str]:
@@ -145,15 +160,20 @@ class DojoLabels:
         self.session = session
 
     async def suggestions(
-        self, dataset_id: str, query: LabelSuggestionQuery
+        self,
+        dataset_id: str,
+        query: LabelSuggestionQuery,
+        caller: User | Agent | None = None,
     ) -> LabelSuggestionList:
         """Alarms live monitors recorded on the dataset's readings, as episodes.
 
         Only series copied from recorded readings have a reading to look up;
-        an upload has none.
+        an upload has none. Returns none to agent keys when labels are hidden.
         """
         dataset = await dataset_row(self.session, dataset_id)
         none = LabelSuggestionList(items=[], truncated=False)
+        if all_labels_hidden(dataset, caller):
+            return none
         reading_ids = list(
             (
                 await self.session.scalars(
@@ -201,6 +221,8 @@ class DojoLabels:
         self, dataset_id: str, caller: User | Agent | None = None
     ) -> LabelList:
         dataset = await dataset_row(self.session, dataset_id)
+        if all_labels_hidden(dataset, caller):
+            return LabelList(items=[])
         rows = await dataset_labels(self.session, dataset_id)
         if labels_hidden(dataset, caller):
             faults = injected(dataset)

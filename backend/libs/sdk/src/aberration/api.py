@@ -657,6 +657,8 @@ class Constraint(TypedDict):
 class DatasetChange(TypedDict):
     name: NotRequired[str | None]
     description: NotRequired[str | None]
+    # Hide or show this dataset's labels for agent keys.
+    labels_hidden: NotRequired[bool | None]
 
 
 class DatasetFromHistory(TypedDict):
@@ -668,6 +670,8 @@ class DatasetFromHistory(TypedDict):
     # Omit to copy everything stored, from the first recorded value.
     start: NotRequired[str | None]
     end: str
+    # Hide this dataset's labels from agent keys (members only).
+    hide_labels: NotRequired[bool]
     # Send the same id again to retry a request whose answer was lost: the dataset it
     # made is returned instead of a second copy.
     request_id: NotRequired[str | None]
@@ -732,6 +736,8 @@ class DatasetSummary(TypedDict):
     created_by: int | None
     # The agent whose key made the dataset, by name.
     created_by_agent: NotRequired[str | None]
+    # True when the dataset hides its labels from agent keys.
+    labels_hidden: bool
     created_at: str
 
 
@@ -747,6 +753,8 @@ class DatasetView(TypedDict):
     created_by: int | None
     # The agent whose key made the dataset, by name.
     created_by_agent: NotRequired[str | None]
+    # True when the dataset hides its labels from agent keys.
+    labels_hidden: bool
     created_at: str
     # Provenance: the uploaded file and layout, or the copied readings and time window.
     # A copy with faults adds `copied_from` and `faults`.
@@ -5495,6 +5503,7 @@ class Operations:
         value_column: str | None = None,
         delimiter: Literal[",", ";", "\t", "|"] | None = None,
         label_column: str | None = None,
+        hide_labels: bool | None = None,
         request_id: str | None = None,
     ) -> DatasetView:
         """Create a dataset from a CSV sent as the request body.
@@ -5505,9 +5514,11 @@ class Operations:
         `value` columns. Timestamps are ISO 8601 or Unix epoch seconds or
         milliseconds; without a zone they are UTC. The delimiter (`,` `;` tab `|`)
         is detected from the header, and with `;` or tab a decimal comma is
-        accepted. Empty cells are skipped. Limits: 64 series, 5,000,000 values.
+        accepted. Empty cells are skipped. Pass `hide_labels=true` (members only)
+        to keep the dataset's labels hidden from agent keys. Limits: 64 series,
+        5,000,000 values.
 
-        `POST /v1/dojo/datasets/csv` · members only, not agent keys
+        `POST /v1/dojo/datasets/csv` · agent keys: any
         """
         return self._call(
             "POST",
@@ -5522,6 +5533,7 @@ class Operations:
                 "value_column": value_column,
                 "delimiter": delimiter,
                 "label_column": label_column,
+                "hide_labels": hide_labels,
                 "request_id": request_id,
             },
             body=body,
@@ -5557,15 +5569,17 @@ class Operations:
         )
 
     def get_dojo_dataset(self, dataset_id: str) -> DatasetView:
-        """One dataset with its series, their units and time spans. A copy made
-        by a test suite keeps where its faults lie from keys.
+        """One dataset with its series, their units and time spans. A dataset with
+        hidden labels or a copy made by a test suite keeps where its faults lie
+        from keys.
 
         `GET /v1/dojo/datasets/{dataset_id}` · agent keys: any
         """
         return self._call("GET", f"/v1/dojo/datasets/{_segment(dataset_id)}")
 
     def change_dojo_dataset(self, dataset_id: str, body: DatasetChange) -> DatasetView:
-        """Rename a dataset or change its description.
+        """Rename a dataset, change its description, or toggle whether its labels
+        are hidden from agent keys.
 
         `PATCH /v1/dojo/datasets/{dataset_id}` · members only, not agent keys
         """
@@ -5583,6 +5597,24 @@ class Operations:
         `DELETE /v1/dojo/datasets/{dataset_id}` · agent keys: any
         """
         return self._call("DELETE", f"/v1/dojo/datasets/{_segment(dataset_id)}")
+
+    def export_dojo_dataset_csv(
+        self, dataset_id: str, *, include_labels: bool | None = None
+    ) -> str:
+        """Stream a dataset as wide CSV (`timestamp` and one column per series).
+
+        The output can be replayed locally with `off_key_radar.dojo.local` or
+        re-imported with `POST /v1/dojo/datasets/csv`. Pass `include_labels=true`
+        to append a `0`/`1` label column; agent keys are refused when the
+        dataset's labels are hidden.
+
+        `GET /v1/dojo/datasets/{dataset_id}/csv` · agent keys: any
+        """
+        return self._call(
+            "GET",
+            f"/v1/dojo/datasets/{_segment(dataset_id)}/csv",
+            query={"include_labels": include_labels},
+        )
 
     def delete_dojo_items(self, body: DojoDeletion) -> DojoDeletionResult:
         """Delete several suites, studies and datasets at once. This cannot be undone.
@@ -5639,8 +5671,8 @@ class Operations:
 
     def list_dojo_labels(self, dataset_id: str) -> LabelList:
         """The dataset's labels, each a time interval with a known problem,
-        ordered by start. A copy made by a test suite keeps the labels of its
-        faults from keys.
+        ordered by start. A dataset with hidden labels or a copy made by a test
+        suite keeps hidden labels from keys.
 
         `GET /v1/dojo/datasets/{dataset_id}/labels` · agent keys: any
         """

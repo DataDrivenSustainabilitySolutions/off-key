@@ -1,12 +1,16 @@
 """Dojo datasets: CSV parsing, frozen copies of history, and admin-only routes."""
 
 import asyncio
+import csv
+import io
 import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
+from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.db.models import (
+    Agent,
     DojoDataset,
     DojoPoint,
     SystemCollectionConfiguration,
@@ -38,6 +42,8 @@ from off_key_domain.services.dojo.csv_import import (
     read_points,
 )
 from off_key_domain.services.dojo.datasets import DojoDatasets
+from off_key_radar.dojo.local import replay_csv
+from off_key_radar.dojo.worker import DojoWorker, WorkerOptions
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import MetaData, func, select, text
 
@@ -46,6 +52,7 @@ from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app
 from tests.support.http import asgi_client
 from tests.support.membership import PASSWORD, bootstrap
+from tests.support.pipelines import chained, quick
 from tests.support.system_document import document
 from tests.support.tokens import access_token
 
@@ -653,3 +660,574 @@ async def test_a_request_id_names_one_kind_of_import(dojo_database):
                 ),
                 created_by=None,
             )
+
+
+async def _collect(chunks) -> str:
+    return "".join([chunk async for chunk in chunks])
+
+
+async def _create_agent_key(sessions, name: str = "Harness") -> tuple[Agent, str]:
+    raw = new_agent_key()
+    async with sessions() as session:
+        agent = Agent(name=name, key_hash=agent_key_digest(raw), key_hint=raw[-4:])
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        return agent, raw
+
+
+@pytest.mark.asyncio
+async def test_csv_export_streams_wide_csv_round_trips_and_replays_locally(
+    dojo_database, monkeypatch
+):
+    monkeypatch.setattr(dataset_module, "EXPORT_BATCH", 2)
+    monkeypatch.setattr(dataset_module, "EXPORT_CHUNK_ROWS", 2)
+    source_rows = "\n".join(
+        f"{(T0 + timedelta(minutes=i)).isoformat()},{10 + i},"
+        f"{'' if i % 2 else 100 + i},{20 + (i % 3)},{int(2 <= i <= 3)}"
+        for i in range(6)
+    )
+    async with dojo_database() as session:
+        created = await DojoDatasets(session).import_csv(
+            f"time,voltage,current,temperature,anomaly\n{source_rows}\n".encode(),
+            CsvImportQuery(name="Pump sample", label_column="anomaly"),
+            created_by=None,
+        )
+
+    async with dojo_database() as session:
+        filename, stream = await DojoDatasets(session).export_csv(
+            created.id, include_labels=False
+        )
+        plain_csv = await _collect(stream)
+    assert filename == f"dataset-{created.id}.csv"
+    plain_rows = list(csv.reader(io.StringIO(plain_csv)))
+    assert plain_rows[0] == ["timestamp", "voltage", "current", "temperature"]
+    assert len(plain_rows) == 7
+    assert plain_rows[1][1:] == ["10.0", "100.0", "20.0"]
+    assert plain_rows[2][1:] == ["11.0", "", "21.0"]
+
+    async with dojo_database() as session:
+        _, labelled_stream = await DojoDatasets(session).export_csv(
+            created.id, include_labels=True
+        )
+        labelled_csv = await _collect(labelled_stream)
+    labelled_rows = list(csv.reader(io.StringIO(labelled_csv)))
+    assert labelled_rows[0] == [
+        "timestamp",
+        "voltage",
+        "current",
+        "temperature",
+        "label",
+    ]
+    assert [row[-1] for row in labelled_rows[1:]] == ["0", "0", "1", "1", "0", "0"]
+
+    # Round-trip back into Dojo CSV import and directly into off_key_radar.dojo.local.
+    async with dojo_database() as session:
+        reimported = await DojoDatasets(session).import_csv(
+            labelled_csv.encode(),
+            CsvImportQuery(name="Round trip", label_column="label"),
+            created_by=None,
+        )
+    assert reimported.point_count == created.point_count
+    assert [item.name for item in reimported.series] == [
+        "voltage",
+        "current",
+        "temperature",
+    ]
+    local_run = replay_csv(quick(), io.StringIO(labelled_csv))
+    assert local_run.points == created.point_count
+    assert local_run.results > 0
+
+    # Avoid column collision when series are already named "label" or "anomaly".
+    async with dojo_database() as session:
+        colliding = await DojoDatasets(session).import_csv(
+            b"time,label,anomaly,flag\n2026-03-01T00:00:00Z,5,6,1\n",
+            CsvImportQuery(name="Collision", label_column="flag"),
+            created_by=None,
+        )
+        _, colliding_stream = await DojoDatasets(session).export_csv(
+            colliding.id, include_labels=True
+        )
+        colliding_rows = list(csv.reader(io.StringIO(await _collect(colliding_stream))))
+    assert colliding_rows[0] == ["timestamp", "label", "anomaly", "_label"]
+    assert colliding_rows[1][1:] == ["5.0", "6.0", "1"]
+
+
+@pytest.mark.asyncio
+async def test_agent_uploads_exports_and_deletes_csv_but_cannot_hide_labels(
+    dojo_database,
+):
+    await admin_id(dojo_database)
+    agent, raw_key = await _create_agent_key(dojo_database, "ExternalHarness")
+    agent_headers = {"Authorization": f"Bearer {raw_key}"}
+
+    async with asgi_client(dojo_app(dojo_database)) as client:
+        denied_hidden = await client.post(
+            "/v1/dojo/datasets/csv",
+            params={"name": "Nope", "hide_labels": "true"},
+            content=b"time,a\n2026-03-01T00:00:00Z,1\n",
+            headers={**agent_headers, "Content-Type": "text/csv"},
+        )
+        assert denied_hidden.status_code == 403
+
+        uploaded = await client.post(
+            "/v1/dojo/datasets/csv",
+            params={"name": "Agent upload", "filename": "agent.csv"},
+            content=(
+                b"time,voltage,current\n"
+                b"2026-03-01T00:00:00Z,230.0,4.5\n"
+                b"2026-03-01T00:01:00Z,231.0,4.6\n"
+            ),
+            headers={**agent_headers, "Content-Type": "text/csv"},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        created = uploaded.json()
+        assert created["created_by"] is None
+        assert created["created_by_agent"] == agent.name
+        assert created["labels_hidden"] is False
+
+        mine = await client.get(
+            "/v1/dojo/datasets", params={"mine": "true"}, headers=agent_headers
+        )
+        assert mine.status_code == 200
+        assert [item["id"] for item in mine.json()["items"]] == [created["id"]]
+
+        exported = await client.get(
+            f"/v1/dojo/datasets/{created['id']}/csv", headers=agent_headers
+        )
+        assert exported.status_code == 200
+        assert exported.headers["content-type"].startswith("text/csv")
+        assert f"dataset-{created['id']}.csv" in exported.headers["content-disposition"]
+        rows = list(csv.reader(io.StringIO(exported.text)))
+        assert rows[0] == ["timestamp", "voltage", "current"]
+        assert len(rows) == 3
+
+        missing = await client.get(
+            "/v1/dojo/datasets/does-not-exist/csv", headers=agent_headers
+        )
+        assert missing.status_code == 404
+
+        deleted = await client.delete(
+            f"/v1/dojo/datasets/{created['id']}", headers=agent_headers
+        )
+        assert deleted.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
+    member_database, monkeypatch
+):
+    set_auth_env(monkeypatch)
+    engine, sessions = member_database
+    async with engine.begin() as connection:
+        await connection.run_sync(create_dojo_tables)
+    admin = await bootstrap(sessions)
+    async with sessions() as session:
+        admin_user = await session.get(User, admin)
+        assert admin_user is not None
+    _, raw_key = await _create_agent_key(sessions, "EvalAgent")
+    member_headers = {"Authorization": f"Bearer {access_token(admin_user)}"}
+    agent_headers = {"Authorization": f"Bearer {raw_key}"}
+
+    # Build a 60-point labelled dataset (warm-up is 25 points) with a spike at 45..49.
+    csv_lines = ["time,voltage,current,temperature,anomaly"]
+    for i in range(60):
+        spike = 40.0 if 45 <= i <= 49 else 0.0
+        csv_lines.append(
+            f"{(T0 + timedelta(minutes=i)).isoformat()},"
+            f"{230.0 + (i % 3) + spike},{5.0 + (i % 2) + spike / 4},"
+            f"{30.0 + (i % 4) + spike / 5},{int(45 <= i <= 49)}"
+        )
+    body = ("\n".join(csv_lines) + "\n").encode()
+    design = chained(slots=("voltage", "current", "temperature")).model_dump(
+        mode="json"
+    )
+
+    async with asgi_client(dojo_app(sessions)) as client:
+        created = await client.post(
+            "/v1/dojo/datasets/csv",
+            params={
+                "name": "Holdout pump",
+                "label_column": "anomaly",
+                "hide_labels": "true",
+            },
+            content=body,
+            headers={**member_headers, "Content-Type": "text/csv"},
+        )
+        assert created.status_code == 201, created.text
+        dataset = created.json()
+        dataset_id = dataset["id"]
+        assert dataset["labels_hidden"] is True
+        series_by_name = {item["name"]: item["id"] for item in dataset["series"]}
+
+        # Also check member toggling via PATCH works both ways.
+        unhidden = await client.patch(
+            f"/v1/dojo/datasets/{dataset_id}",
+            json={"labels_hidden": False},
+            headers=member_headers,
+        )
+        assert unhidden.status_code == 200 and unhidden.json()["labels_hidden"] is False
+        rehidden = await client.patch(
+            f"/v1/dojo/datasets/{dataset_id}",
+            json={"labels_hidden": True},
+            headers=member_headers,
+        )
+        assert rehidden.status_code == 200 and rehidden.json()["labels_hidden"] is True
+
+        # Add a pending label as member so pending-labels listing is also tested.
+        pending = await client.post(
+            f"/v1/dojo/datasets/{dataset_id}/pending-labels",
+            json={
+                "labels": [
+                    {
+                        "start_at": (T0 + timedelta(minutes=5)).isoformat(),
+                        "end_at": (T0 + timedelta(minutes=6)).isoformat(),
+                        "note": "Check me",
+                    }
+                ],
+                "rule": "manual",
+            },
+            headers=member_headers,
+        )
+        assert pending.status_code == 201, pending.text
+
+        # Queue a direct run with calibration comparison, a suite, two studies,
+        # and an experiment.
+        run_resp = await client.post(
+            "/v1/dojo/runs",
+            json={
+                "dataset_id": dataset_id,
+                "name": "Direct run",
+                "definition": design,
+                "bindings": series_by_name,
+                "compare_calibration": True,
+            },
+            headers=member_headers,
+        )
+        assert run_resp.status_code == 201, run_resp.text
+        run_id = run_resp.json()["id"]
+
+        suite_resp = await client.post(
+            "/v1/dojo/suites",
+            json={"name": "Holdout suite", "dataset_ids": [dataset_id]},
+            headers=member_headers,
+        )
+        assert suite_resp.status_code == 201, suite_resp.text
+        suite_id = suite_resp.json()["id"]
+
+        study_a = (
+            await client.post(
+                "/v1/dojo/studies",
+                json={
+                    "suite_id": suite_id,
+                    "name": "Study A",
+                    "definition": design,
+                    "bindings": {name: name for name in series_by_name},
+                },
+                headers=member_headers,
+            )
+        ).json()["id"]
+        study_b = (
+            await client.post(
+                "/v1/dojo/studies",
+                json={
+                    "suite_id": suite_id,
+                    "name": "Study B",
+                    "definition": design,
+                    "bindings": {name: name for name in series_by_name},
+                },
+                headers=member_headers,
+            )
+        ).json()["id"]
+
+        exp_resp = await client.post(
+            "/v1/dojo/experiments",
+            json={
+                "name": "Holdout exp",
+                "suite_ids": [suite_id],
+                "designs": [
+                    {
+                        "name": "Quick",
+                        "definition": design,
+                        "bindings": {name: name for name in series_by_name},
+                    }
+                ],
+                "grid": {},
+            },
+            headers=member_headers,
+        )
+        assert exp_resp.status_code == 201, exp_resp.text
+        exp_id = exp_resp.json()["id"]
+
+        # Replay all queued runs with the real DojoWorker.
+        worker = DojoWorker(engine, WorkerOptions(worker_id="holdout-worker"))
+        while await worker.run_once():
+            pass
+
+        # --- Member sees full ground-truth labels and scored metrics ---
+        assert (
+            len(
+                (
+                    await client.get(
+                        f"/v1/dojo/datasets/{dataset_id}/labels", headers=member_headers
+                    )
+                ).json()["items"]
+            )
+            == 1
+        )
+        assert (
+            len(
+                (
+                    await client.get(
+                        f"/v1/dojo/datasets/{dataset_id}/pending-labels",
+                        headers=member_headers,
+                    )
+                ).json()["items"]
+            )
+            == 1
+        )
+        member_profile = (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/profile", headers=member_headers
+            )
+        ).json()
+        assert member_profile["labels"]["count"] == 1
+        member_csv = await client.get(
+            f"/v1/dojo/datasets/{dataset_id}/csv",
+            params={"include_labels": "true"},
+            headers=member_headers,
+        )
+        assert member_csv.status_code == 200
+        assert "1" in [
+            row[-1] for row in list(csv.reader(io.StringIO(member_csv.text)))[1:]
+        ]
+        member_metrics = (
+            await client.get(f"/v1/dojo/runs/{run_id}/metrics", headers=member_headers)
+        ).json()
+        assert member_metrics["labels_total"] == 1
+        assert member_metrics["labels_scored"] == 1
+        assert len(member_metrics["labels"]) == 1
+        assert member_metrics["scores"] is not None
+        member_report = (
+            await client.get(f"/v1/dojo/runs/{run_id}/report", headers=member_headers)
+        ).json()
+        assert member_report["labels_hidden"] is False
+        assert member_report["metrics"]["labels_scored"] == 1
+        member_cal = (
+            await client.get(
+                f"/v1/dojo/runs/{run_id}/calibration", headers=member_headers
+            )
+        ).json()
+        assert member_cal["labels_total"] == 1
+        member_suite = (
+            await client.get(f"/v1/dojo/suites/{suite_id}", headers=member_headers)
+        ).json()
+        assert member_suite["items"][0]["labels"] == 1
+        member_study = (
+            await client.get(f"/v1/dojo/studies/{study_a}", headers=member_headers)
+        ).json()
+        assert member_study["totals"]["labels_scored"] == 1
+        member_table = (
+            await client.get(
+                f"/v1/dojo/experiments/{exp_id}/table",
+                params={"metric": "detection_rate"},
+                headers=member_headers,
+            )
+        ).json()
+        assert member_table["cells"][0]["value"]["mean"] is not None
+
+        # --- Agent cannot read labels, pending labels, metrics, or oracles ---
+        agent_ds = (
+            await client.get(f"/v1/dojo/datasets/{dataset_id}", headers=agent_headers)
+        ).json()
+        assert agent_ds["labels_hidden"] is True
+        assert (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/labels", headers=agent_headers
+            )
+        ).json()["items"] == []
+        assert (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/label-suggestions",
+                headers=agent_headers,
+            )
+        ).json()["items"] == []
+        assert (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/pending-labels", headers=agent_headers
+            )
+        ).json()["items"] == []
+        agent_profile = (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/profile", headers=agent_headers
+            )
+        ).json()
+        assert agent_profile["labels"] is None
+        agent_series_profile = await client.get(
+            f"/v1/dojo/datasets/{dataset_id}/series/{series_by_name['voltage']}/profile",
+            headers=agent_headers,
+        )
+        assert agent_series_profile.status_code == 200
+
+        # Values-only CSV export succeeds for agents; labelled CSV export is 403.
+        agent_plain_csv = await client.get(
+            f"/v1/dojo/datasets/{dataset_id}/csv", headers=agent_headers
+        )
+        assert agent_plain_csv.status_code == 200
+        assert "label" not in agent_plain_csv.text.splitlines()[0]
+        agent_labelled_csv = await client.get(
+            f"/v1/dojo/datasets/{dataset_id}/csv",
+            params={"include_labels": "true"},
+            headers=agent_headers,
+        )
+        assert agent_labelled_csv.status_code == 403
+
+        # Overlap-oracle mutations are refused for agents on holdout datasets.
+        assert (
+            await client.post(
+                f"/v1/dojo/datasets/{dataset_id}/faults",
+                json={
+                    "name": "Probe",
+                    "faults": [
+                        {
+                            "kind": "step",
+                            "series_id": series_by_name["voltage"],
+                            "start_at": (T0 + timedelta(minutes=29)).isoformat(),
+                            "end_at": (T0 + timedelta(minutes=31)).isoformat(),
+                            "size": 5.0,
+                        }
+                    ],
+                },
+                headers=agent_headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.post(
+                "/v1/dojo/suites/faults",
+                json={"name": "Probe suite", "dataset_id": dataset_id},
+                headers=agent_headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.post(
+                f"/v1/dojo/datasets/{dataset_id}/pending-labels",
+                json={
+                    "labels": [
+                        {
+                            "start_at": (T0 + timedelta(minutes=29)).isoformat(),
+                            "end_at": (T0 + timedelta(minutes=31)).isoformat(),
+                            "note": "Probe",
+                        }
+                    ],
+                    "rule": "probe",
+                },
+                headers=agent_headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.post(
+                f"/v1/dojo/datasets/{dataset_id}/pending-labels/by-rule",
+                json={"condition": "voltage > 250", "note": "Probe"},
+                headers=agent_headers,
+            )
+        ).status_code == 403
+
+        # Label-derived metrics are hidden across runs, reports, calibration,
+        # comparison, suites, studies, and experiments.
+        agent_metrics = (
+            await client.get(f"/v1/dojo/runs/{run_id}/metrics", headers=agent_headers)
+        ).json()
+        assert agent_metrics["labels_total"] == 0
+        assert agent_metrics["labels_scored"] == 0
+        assert agent_metrics["labels"] == []
+        assert agent_metrics["scores"]["labelled_results"] == 0
+        assert agent_metrics["scores"]["pr_auc"] is None
+        assert agent_metrics["scores"]["auroc"] is None
+        assert agent_metrics["scores"]["vus_pr"] is None
+        assert agent_metrics["scores"]["top1_hit"] is None
+        assert agent_metrics["diagnostics"] is not None
+
+        agent_report = (
+            await client.get(f"/v1/dojo/runs/{run_id}/report", headers=agent_headers)
+        ).json()
+        assert agent_report["labels_hidden"] is True
+        assert agent_report["metrics"]["labels_scored"] == 0
+        assert agent_report["metrics"]["labels"] == []
+        assert all(
+            item["false_alarm"] is None for item in agent_report["alarms"]["listed"]
+        )
+
+        agent_cal = (
+            await client.get(
+                f"/v1/dojo/runs/{run_id}/calibration", headers=agent_headers
+            )
+        ).json()
+        assert agent_cal["labels_total"] == 0
+        assert all(method["labels_scored"] == 0 for method in agent_cal["methods"])
+
+        agent_cmp = (
+            await client.get(
+                f"/v1/dojo/datasets/{dataset_id}/comparison",
+                params={"run_ids": run_id},
+                headers=agent_headers,
+            )
+        ).json()
+        assert agent_cmp["labels"] == []
+        assert agent_cmp["runs"][0]["labels_scored"] == 0
+
+        agent_suite = (
+            await client.get(f"/v1/dojo/suites/{suite_id}", headers=agent_headers)
+        ).json()
+        assert agent_suite["items"][0]["labels"] == 0
+        assert all(
+            item["totals"]["labels_scored"] == 0 for item in agent_suite["leaderboard"]
+        )
+        assert all(
+            item["totals"]["vus_pr"] is None for item in agent_suite["leaderboard"]
+        )
+
+        agent_study = (
+            await client.get(f"/v1/dojo/studies/{study_a}", headers=agent_headers)
+        ).json()
+        assert agent_study["totals"]["labels_scored"] == 0
+        assert agent_study["totals"]["vus_pr"] is None
+        assert agent_study["items"][0]["metrics"]["labels"] == []
+
+        agent_study_cmp = (
+            await client.get(
+                f"/v1/dojo/suites/{suite_id}/comparison",
+                params={"baseline": study_a, "challenger": study_b},
+                headers=agent_headers,
+            )
+        ).json()
+        assert agent_study_cmp["compared"] == 0
+
+        agent_table = (
+            await client.get(
+                f"/v1/dojo/experiments/{exp_id}/table",
+                params={"metric": "detection_rate"},
+                headers=agent_headers,
+            )
+        ).json()
+        assert agent_table["cells"][0]["value"]["mean"] is None
+
+        agent_front_resp = await client.get(
+            f"/v1/dojo/experiments/{exp_id}/front",
+            params=[
+                ("objective", "scores.vus_pr:max"),
+                ("objective", "false_alarms_per_day:min"),
+            ],
+            headers=agent_headers,
+        )
+        assert agent_front_resp.status_code == 200, agent_front_resp.text
+        agent_front = agent_front_resp.json()
+        assert agent_front["points"][0]["values"][0]["mean"] is None
+
+        agent_export = (
+            await client.get(
+                f"/v1/dojo/experiments/{exp_id}/export",
+                headers=agent_headers,
+            )
+        ).json()
+        assert agent_export["runs"][0]["metrics"]["detection_rate"] is None
+        assert agent_export["runs"][0]["metrics"]["scores.vus_pr"] is None

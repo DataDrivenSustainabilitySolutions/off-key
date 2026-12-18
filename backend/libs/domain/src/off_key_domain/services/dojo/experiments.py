@@ -377,7 +377,10 @@ class DojoExperiments:
         )
 
     async def table(
-        self, experiment_id: str, query: ExperimentTableQuery
+        self,
+        experiment_id: str,
+        query: ExperimentTableQuery,
+        caller: User | Agent | None = None,
     ) -> ExperimentTable:
         """One metric for every arm on every suite, and each arm against the
         baseline. Reading it calculates missing metrics for a few seconds."""
@@ -388,7 +391,7 @@ class DojoExperiments:
         if baseline not in arms:
             raise ValidationError(f"No arm {baseline!r}")
         cells = await self._cells(row)
-        runs, found = await self._measured(cells)
+        runs, found = await self._measured(cells, caller=caller)
         # Each run's value, by its cell's arm, suite and repeat.
         values: dict[tuple[str, str, str], dict[str, float | None]] = defaultdict(dict)
         pending: Counter[tuple[str, str]] = Counter()
@@ -454,7 +457,10 @@ class DojoExperiments:
         )
 
     async def front(
-        self, experiment_id: str, query: ExperimentFrontQuery
+        self,
+        experiment_id: str,
+        query: ExperimentFrontQuery,
+        caller: User | Agent | None = None,
     ) -> ExperimentFront:
         """The arms over several metrics at once: which keep every constraint,
         and in what order they leave the front. Values are over every suite."""
@@ -465,7 +471,7 @@ class DojoExperiments:
         row = await self._experiment(experiment_id)
         arms = [item["name"] for item in row.config["arms"]]
         cells = await self._cells(row)
-        runs, found = await self._measured(cells)
+        runs, found = await self._measured(cells, caller=caller)
 
         def spreads(path: str) -> dict[str, Spread]:
             means = _study_means(cells, runs, found, path)
@@ -529,11 +535,13 @@ class DojoExperiments:
             metrics=METRICS,
         )
 
-    async def export(self, experiment_id: str) -> ExperimentExport:
+    async def export(
+        self, experiment_id: str, caller: User | Agent | None = None
+    ) -> ExperimentExport:
         """Every run with all its numbers and what pins it down."""
         row = await self._experiment(experiment_id)
         cells = await self._cells(row)
-        runs, found = await self._measured(cells)
+        runs, found = await self._measured(cells, caller=caller)
         arms = {item["name"]: item for item in row.config["arms"]}
         datasets = {
             item.id: item
@@ -644,10 +652,16 @@ class DojoExperiments:
             p_value=wilcoxon(deltas),
         )
 
-    async def _measured(self, cells: Sequence[ExperimentCell]):
+    async def _measured(
+        self,
+        cells: Sequence[ExperimentCell],
+        caller: User | Agent | None = None,
+    ):
         study_ids = [cell.study_id for cell in cells if cell.study_id]
         runs = await self.suites._runs(study_ids)
-        labels = await self.suites._labels(list({run.dataset_id for run in runs}))
+        labels = await self.suites._labels(
+            list({run.dataset_id for run in runs}), caller=caller
+        )
         found = await self.suites._metrics(runs, labels, calculate=True)
         return runs, found
 

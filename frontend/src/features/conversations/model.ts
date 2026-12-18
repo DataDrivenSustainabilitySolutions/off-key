@@ -10,8 +10,11 @@ export type Part = MessageView["parts"][number];
 type Responder = Pick<ConversationSummary, "responder" | "agent_name" | "state" | "problem">;
 
 /** How soon to look for a reply: quickly while one is due, slowly otherwise. */
-export const pollDelay = (conversation: Pick<ConversationSummary, "state">) =>
-  conversation.state === "waiting" || conversation.state === "working" ? 1500 : 8000;
+export function pollDelay(conversation: Pick<ConversationSummary, "state" | "responder">) {
+  if (conversation.state === "working") return 1500;
+  if (conversation.state === "waiting") return conversation.responder === "assistant" ? 1500 : 4000;
+  return 8000;
+}
 
 /** The member waits for a reply and cannot write until the assistant has answered. */
 export const isAnswering = (conversation: Pick<ConversationSummary, "state" | "responder">) =>

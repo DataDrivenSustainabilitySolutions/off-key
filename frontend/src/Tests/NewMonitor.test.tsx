@@ -144,8 +144,26 @@ describe("New monitor", () => {
     const handoff = await screen.findByRole("region", { name: "Proposal" });
     expect(await within(handoff).findByRole("heading", { name: "Boiler supply drift" })).toBeTruthy();
     expect(within(handoff).getByRole("link", { name: /Review and start/ }).getAttribute("href")).toBe("/?create=monitoring&proposal=p1");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Also the return" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Which reading?" })).getByRole("button", { name: "Supply" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("c1", { parts: [{ type: "text", text: "Supply" }] }));
+    // A tapped answer leaves what the member was writing.
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe("Also the return");
+  });
+
+  it("answers only the newest question, and sends nothing before the conversation is read", async () => {
+    let release: (value: ConversationView) => void = () => undefined;
+    api.read.mockImplementationOnce(() => new Promise<ConversationView>(resolve => { release = resolve; }));
+    visit("/new/c1");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Hello" } });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    const later = conversation();
+    later.messages.push(message(3, "agent", [{ type: "text", text: "Anything else?" }]));
+    release(later);
+    const old = await screen.findByRole("group", { name: "Which reading?" });
+    expect(within(old).getAllByRole("button").every(button => (button as HTMLButtonElement).disabled)).toBe(true);
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(api.create).not.toHaveBeenCalled();
   });
 
   it("waits while the assistant answers and says when it stopped", async () => {

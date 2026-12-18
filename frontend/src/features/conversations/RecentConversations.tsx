@@ -29,12 +29,20 @@ export function RecentConversations({ onNavigate }: { onNavigate?: () => void })
       controller.abort();
       controller = new AbortController();
       const signal = controller.signal;
-      void conversationsApi.list(signal).then(found => { if (!signal.aborted) setItems(found); }, () => undefined);
+      void conversationsApi.list(signal).then(found => { if (!signal.aborted) setItems(Array.isArray(found) ? found : []); }, () => undefined);
     };
     read();
     const stop = onConversationsChanged(read);
     return () => { stop(); controller.abort(); };
   }, [allowed]);
+  const busy = !!items?.some(item => item.state === "waiting" || item.state === "working");
+  useEffect(() => {
+    if (!allowed || !busy) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => void conversationsApi.list(controller.signal)
+      .then(found => { if (!controller.signal.aborted) setItems(Array.isArray(found) ? found : []); }, () => undefined), 20_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [allowed, busy]);
   if (!allowed || !items?.length) return null;
   return <section className="app-sidebar-category" aria-labelledby={heading}>
     <div className="app-sidebar-heading-row"><h2 id={heading} className="app-sidebar-heading">Recent designs</h2></div>

@@ -52,24 +52,37 @@ function useConversation(id?: string) {
     return () => controller.abort();
   }, [id]);
   const [tick, setTick] = useState(0);
+  // A change made here, such as a message sent, outdates any read already under way.
+  const [revision, setRevision] = useState(0);
+  const [lost, setLost] = useState<{ id: string; error: string }>();
   const after = conversation ? lastId(conversation.messages) : undefined;
   const status = conversation?.state;
+  const responder = conversation?.responder;
+  const stopped = !!lost && lost.id === id;
   useEffect(() => {
-    if (!id || !status) return;
+    if (!id || !status || !responder || stopped) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void conversationsApi.read(id, after, controller.signal).then(newer => {
+        if (controller.signal.aborted) return;
         setState(previous => previous?.id === id && previous.conversation ? {
           id, conversation: { ...newer, messages: withNewer(previous.conversation.messages, newer.messages) },
         } : previous);
         if (newer.state !== status) conversationsChanged();
-      }, () => undefined).finally(() => { if (!controller.signal.aborted) setTick(value => value + 1); });
-    }, pollDelay({ state: status }));
+        setTick(value => value + 1);
+      }, reason => { if (!controller.signal.aborted) setLost({ id, error: getErrorMessage(reason) }); });
+    }, pollDelay({ state: status, responder }));
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [id, after, status, tick]);
-  const update = (change: (conversation: ConversationView) => ConversationView) =>
-    setState(previous => previous && previous.id === id && previous.conversation ? { id: previous.id, conversation: change(previous.conversation) } : previous);
-  return { conversation, error: current?.error, loading: !!id && !current, update };
+  }, [id, after, status, responder, tick, revision, stopped]);
+  const update = (change: (conversation: ConversationView) => ConversationView) => {
+    setRevision(value => value + 1);
+    setState(previous => previous && previous.id === id && previous.conversation
+      ? { id: previous.id, conversation: change(previous.conversation) } : previous);
+  };
+  return {
+    conversation, error: current?.error, loading: !!id && !current, update,
+    lost: lost && lost.id === id ? lost.error : undefined,
+  };
 }
 
 function Message({ message, ...rest }: { message: MessageView } & Omit<Parameters<typeof MessageParts>[0], "message">) {
@@ -86,7 +99,7 @@ export function NewMonitor() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const { assistant, agents } = useResponders();
-  const { conversation, error, loading, update } = useConversation(conversationId);
+  const { conversation, error, loading, update, lost } = useConversation(conversationId);
   const [picked, setPicked] = useState<Choice>();
   const [connecting, setConnecting] = useState(false);
   const [text, setText] = useState("");
@@ -111,7 +124,8 @@ export function NewMonitor() {
   }, [messages, shown]);
   const test = useMemo(() => latestTest(messages)?.part, [messages]);
   const answering = !!conversation && isAnswering(conversation);
-  const canWrite = !!choice && !answering && !sending;
+  // On a conversation's own page, nothing is sent until it has been read.
+  const canWrite = !!choice && !answering && !sending && (!conversationId || !!conversation);
   const status = conversation && stateLine(conversation);
   const count = messages.length;
   useEffect(() => { list.current?.lastElementChild?.scrollIntoView?.({ block: "end" }); }, [count, status]);
@@ -131,7 +145,7 @@ export function NewMonitor() {
     } catch (reason) { setSendError(getErrorMessage(reason)); }
   };
 
-  const send = async (said: string) => {
+  const send = async (said: string, fromField = true) => {
     const words = said.trim();
     if (!words || !choice || !canWrite) return;
     setSending(true);
@@ -144,12 +158,12 @@ export function NewMonitor() {
           ...(choice.responder === "assistant" ? { responder: "assistant" } : { responder: "agent", agent_id: choice.agentId }),
         });
         conversationsChanged();
-        setText("");
+        if (fromField) setText("");
         navigate(`/new/${encodeURIComponent(created.id)}`, { replace: true });
       } else {
         const posted = await conversationsApi.post(conversation.id, message);
         update(previous => ({ ...previous, state: "waiting", problem: null, messages: withNewer(previous.messages, [posted]) }));
-        setText("");
+        if (fromField) setText("");
       }
     } catch (reason) {
       setSendError(getErrorMessage(reason));
@@ -185,11 +199,12 @@ export function NewMonitor() {
             <button type="button" className="nm-choice" onClick={() => { setText(starter); field.current?.focus(); }}>{starter}</button>
           </li>)}</ul>
         </div>
-        : <ol ref={list} className="nm-messages" aria-label="Messages">
-          {messages.map(message => <Message key={message.id} message={message} designMessage={design?.message}
-            canChoose={canWrite} onChoose={option => void send(option)}
+        : <ol ref={list} className="nm-messages" aria-label="Messages" role="log">
+          {messages.map((message, index) => <Message key={message.id} message={message} designMessage={design?.message}
+            canChoose={canWrite && index === messages.length - 1} onChoose={option => void send(option, false)}
             onShowDesign={found => { setShown(found.id); setPane("canvas"); }} />)}
         </ol>}
+      {lost && <p className="nm-status nm-status-failed" role="alert">New messages could not be read: {lost} Reload the page to try again.</p>}
       {status && <p className={conversation?.state === "failed" ? "nm-status nm-status-failed" : "nm-status"}
         role="status">{status}</p>}
       <form className="nm-composer" onSubmit={submit} aria-label="Write to the agent">

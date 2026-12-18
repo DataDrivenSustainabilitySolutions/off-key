@@ -18,6 +18,7 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.dojo import (
+    MAX_DATASET_SERIES,
     CsvImportQuery,
     DatasetChange,
     DatasetFromHistory,
@@ -37,6 +38,7 @@ from off_key_domain.errors import (
 from off_key_domain.services.accounts.members import MemberService
 from off_key_domain.services.dojo import datasets as dataset_module
 from off_key_domain.services.dojo.csv_import import (
+    LabelRuns,
     detect_delimiter,
     parse_timestamp,
     read_points,
@@ -91,6 +93,26 @@ def test_wide_csv_reads_one_series_per_column_and_skips_empty_cells():
         ("humidity", T0, 40.0),
         ("humidity", T0 + timedelta(minutes=1), 41.0),
     ]
+
+
+def test_a_full_width_labelled_csv_reads_every_series_and_its_labels():
+    names = [f"s{index}" for index in range(MAX_DATASET_SERIES)]
+    labels = LabelRuns()
+    declared, rows = read_points(
+        (
+            f"time,{','.join(names)},label\n"
+            f"2026-03-01T00:00:00Z,{','.join(['1'] * len(names))},1\n"
+        ).encode(),
+        CsvImportQuery(name="test", label_column="label"),
+        labels,
+    )
+    assert declared == names
+    assert len(list(rows)) == MAX_DATASET_SERIES
+
+
+def test_the_export_label_header_never_repeats_a_series_name():
+    taken = ["label", "anomaly", "_label", "label_4", "label_5"]
+    assert dataset_module._label_column_name(taken) == "label_6"
 
 
 def test_long_csv_names_series_where_they_appear():
@@ -539,7 +561,7 @@ def test_csv_record_budget_precedes_field_expansion(delimiter, position):
 
 
 def test_csv_bounds_unused_long_columns_and_handles_quoted_multiline_records():
-    with pytest.raises(ValidationError, match="65 columns"):
+    with pytest.raises(ValidationError, match="66 columns"):
         points("series,timestamp,value\na,1,2" + "," * 70, layout="long")
     declared, rows = points('time,"sensor,one"\n"2026-03-01\n",2\n')
     assert declared == ["sensor,one"]

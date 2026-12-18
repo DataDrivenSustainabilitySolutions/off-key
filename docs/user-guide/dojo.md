@@ -19,7 +19,7 @@ A dataset is frozen: retention and catalogue edits never change it.
 | Source | How |
 | --- | --- |
 | A file | **Upload CSV**. A **Label column** of 0 and 1 marks known anomalies. |
-| Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Dojo** on any Source or Details page does the same. |
+| Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Designs** on any Source or Details page does the same. |
 
 Open any dataset and choose **Export CSV** to download its series (and a 0/1 label column when labels are present) for local replay or moving recordings between stacks.
 

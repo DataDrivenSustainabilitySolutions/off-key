@@ -266,7 +266,7 @@ describe("<Details />", () => {
     render(<CatalogueContext.Provider value={value}>
       <MemoryRouter initialEntries={["/details/station"]}><Routes>
         <Route path="/details/:deviceId" element={<Details />} />
-        <Route path="/designs" element={<p>Dojo dataset</p>} />
+        <Route path="/designs" element={<p>Designs dataset</p>} />
       </Routes></MemoryRouter>
     </CatalogueContext.Provider>);
     fireEvent.click(await screen.findByRole("button", { name: "Copy to Designs" }));
@@ -276,7 +276,7 @@ describe("<Details />", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(dojoApi.importHistory).toHaveBeenCalledWith(expect.objectContaining({
       name: "Room station", reading_ids: ["temperature"] })));
-    expect(await screen.findByText("Dojo dataset")).toBeTruthy();
+    expect(await screen.findByText("Designs dataset")).toBeTruthy();
   });
 
   it("shows a broker's readings without a device, named one by one", async () => {

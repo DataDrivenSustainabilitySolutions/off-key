@@ -74,7 +74,7 @@ A faint number beside a name counts the alarms of the last 24 hours. Devices, to
 | Permission | Allows |
 | --- | --- |
 | Manage sources | Catalogue, brokers, recording and live views. |
-| Manage monitors | Designs, templates, monitors and proposals. |
+| Manage monitors | Pipelines, templates, monitors and proposals. |
 | Manage alarms | Recording and deleting alarms. |
 | Use Designs | Datasets, labels, runs and experiments in the Dojo. |
 | Manage members | Invitations, roles, access and agent keys. |

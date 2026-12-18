@@ -108,7 +108,7 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
   };
 
   const chosen = chosenExperiments.length + chosenDatasets.length;
-  return <section className="dj-page" aria-label="Design datasets">
+  return <section className="dj-page" aria-label="Designs datasets">
     <header className="dj-header">
       <div><h1>Designs</h1>
         <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p></div>

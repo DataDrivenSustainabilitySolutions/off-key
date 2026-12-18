@@ -49,14 +49,14 @@
   },
   {
     "name": "product_composer",
-    "file": "product-composer-v2.webp",
+    "file": "product-composer-v3.webp",
     "type": "image/webp",
-    "sha256": "c57bd4fa1b2201f9af7c83081727a090bed61441e994f744161c2a1a9ce35abb"
+    "sha256": "4adb0ebd9320379a48efa8d69b25e75e3c334d13eedb90afd56001ec694f89b5"
   },
   {
     "name": "product_evidence",
-    "file": "product-evidence-v3.webp",
+    "file": "product-evidence-v4.webp",
     "type": "image/webp",
-    "sha256": "1e8fc712421cd5870c3a65a0493112d967ee30d6dcaf49bf63ccbaa77704605c"
+    "sha256": "a63de59156653af3e78fdfdb993f63202e89773dca5444843b4d862f8ea3c5e6"
   }
 ]

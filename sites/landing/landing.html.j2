@@ -546,22 +546,22 @@
         <h2 id="platform-title">Aberration gives AI agents the tools to build, test and run anomaly detectors.</h2>
         <p>Connect your agent to Aberration through {{ guide('MCP', '/reference/backend-api/#mcp-server-for-agents') }}. Tell it what to watch for, from rising API response times to a drop in coolant flow.</p>
       </div>
-      {{ product('evidence', 'Reporting', 'product-evidence-v3.webp',
-          'An example pressure trace with a sharp spike and a slower rise. The evidence behind each alarm appears below the trace.',
+      {{ product('evidence', 'Reporting', 'product-evidence-v4.webp',
+          'Three hours of an example outlet pressure trace that rises and falls with pump speed and demand. Below it, the evidence builds over several minutes and crosses the alarm threshold once, at a moment when the pressure itself looks normal.',
           'Cooling circuit · Outlet pressure') }}
       <div class="text" id="monitoring">
-        <h3>A spike or a blockage?</h3>
-        <p>In this example, the sharpest rise in pressure lasts only seconds. A smaller rise 25 minutes later signals a developing blockage. Flow drops and the coolant warms as pressure builds.</p>
-        <p>Your agent can study how these three readings normally move together, then build a monitor that detects when that relationship changes.</p>
+        <h3>A blockage the trace hides</h3>
+        <p>In this example, outlet pressure swings with pump speed and demand all evening. Shortly after 20:00, a strainer starts to clog. Flow falls slightly while pressure holds steady, so the pressure trace alone looks normal.</p>
+        <p>Your agent can study how these readings normally move together, then build a monitor that detects when that relationship changes.</p>
       </div>
       <div class="text" id="dojo">
         <h3>Testing against past readings</h3>
         <p>In the {{ guide('Dojo', '/user-guide/dojo/') }}, your agent can replay the same readings through different designs. How early would each one have caught the blockage? How many false alarms would it have raised?</p>
         <p>Your agent can also simulate faults on a copy of your data to test for events you’ve never seen.</p>
       </div>
-      {{ product('composer', 'Visual composer', 'product-composer-v2.webp',
-          'A cooling circuit design that sends pressure, flow and temperature readings to two detectors in parallel.',
-          'Visual composer · Two detectors in parallel') }}
+      {{ product('composer', 'Visual composer', 'product-composer-v3.webp',
+          'A cooling circuit design. A pump-running gate feeds four parallel branches: hydraulic and thermal features, pressure–flow coupling, pressure with its daily cycle removed, and pump and flow steps. Each branch has its own detector, and all four feed one calibration and alarm policy.',
+          'Visual composer · Four detectors in parallel') }}
       <div class="text">
         <h3>You decide what goes live</h3>
         <p>Review your agent’s proposal and test results. You can edit any step in the visual composer or let your agent run the monitor on live data with alerts turned off.</p>

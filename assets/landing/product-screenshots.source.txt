@@ -1,7 +1,6 @@
-Product screenshots captured 2026-11-16; catalogue counts captured 2026-11-11.
+Product screenshots captured 2026-12-18.
 
-Source: the real frontend at main (5184184) with this change's reading-chart
-heading fix, served by Vite.
+Source: the real frontend at main (14bebfd), served by Vite.
 Captured at a 1280 x 720 viewport with device scale factor 2 (2560 x 1440),
 dark theme. No UI markup, application styles or screenshot pixels were
 altered. Browser captures were converted to WebP (composer quality 92,
@@ -12,32 +11,35 @@ from local fixtures; the component catalogue and design validation came from
 the repository's own pipeline_catalog(True) and validate_pipeline, so the
 composer shows what the real backend would return for this design.
 
-product-composer-v2.webp:
+product-composer-v3.webp:
 The actual Monitoring visual composer, opened on a saved "Cooling circuit"
-template with all three readings bound. Three inputs feed standard scaling,
-parallel PyOD Isolation Forest / Local Outlier Factor detectors, fixed-split
-calibration of the stronger detector, the conformal alarm policy (restarted
-power-betting e-process, threshold 100) and evidence. validate_pipeline
-accepts the design ("Complete"). The view is fitted to the graph and the
-catalogue tree is expanded to the three readings.
+template with all five readings bound and the sidebar collapsed. Aligned
+inputs pass a "Pump running" gate (pump > 900 rpm) and split into four
+parallel branches: hydraulic readings (despike, pressure above the pump
+curve) and thermal readings (temperature lift, its rolling spread) merged
+into an Isolation Forest; pressure-flow rolling correlation with lags into
+PyOD PCA; deseasoned pressure with lags into k-nearest neighbours; and pump
+and flow steps into HBOS. All four feed fixed-split calibration, the
+conformal alarm policy (restarted power-betting e-process, threshold 100)
+and evidence. validate_pipeline accepts the design with no issues
+("Complete"). The view is fitted to the graph.
 
-product-evidence-v3.webp:
+product-evidence-v4.webp:
 The actual Reporting reading-detail view for the cooling circuit, filtered
 to the Pressure chart, with automatic averaging switched off and scrolled to
-the chart. Illustrative cooling-circuit pressure, flow and temperature:
-one hour of observations at 10-second intervals after a separate 24-minute
-reference window, measurement noise, 12-minute operating cycles, a brief
-pressure transient at about 20:00 and a gradually developing restriction
-(pressure up, flow down, temperature up) peaking at about 20:25, followed by
-recovery. No live systems or customer telemetry were accessed.
-The evidence is computed, not drawn: a cycle-invariant score (squared
-standardised residuals of pressure and temperature given flow, fitted on the
-reference window) ranked against the reference window as conformal
-p-values, with a power-betting e-process (epsilon 0.5) that restarts after
-each alarm at threshold 100. The transient raises one alarm at its peak;
-the restriction builds evidence over several minutes and raises three
-alarms near its peak; nothing else crosses the threshold.
-It is not a runtime benchmark or a claim about detection accuracy.
+the chart. Illustrative cooling-circuit readings: three hours at 10-second
+intervals after a separate 90-minute reference window. Pump speed steps
+between five levels, demand varies in two overlapping cycles with a slow
+random component, and pressure follows the pump and system curves with
+measurement noise. From about 20:10 to 20:30 a restriction develops and
+clears: flow falls by about 1 % while pressure holds, so the pressure trace
+shows nothing unusual. No live systems or customer telemetry were accessed.
+The evidence is computed, not drawn: the squared standardised residual of
+pressure given flow squared and pump speed squared, fitted on the reference
+window, ranked against the reference window as conformal p-values, with a
+power-betting e-process (epsilon 0.5) that restarts after each alarm at
+threshold 100. It crosses the threshold once, at about 20:24; nothing else
+does. It is not a runtime benchmark or a claim about detection accuracy.
 The composer configuration and Reporting telemetry are separate examples.
 
 Current landing page counts verified 2026-12-12

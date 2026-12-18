@@ -18,7 +18,7 @@ import { STUDY_METRICS, describePValue, formatScore, studyProgress, type StudyMe
 import { LOCALE } from "@/lib/locale";
 
 const POLL_MS = 5000;
-const ORIGIN = { csv: "CSV upload", history: "Recorded readings", benchmark: "Public series" } as const;
+const ORIGIN = { csv: "CSV upload", history: "Recorded readings" } as const;
 
 export type SuiteTab = "studies" | "datasets";
 
@@ -37,7 +37,7 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
   const [comparing, setComparing] = useState<[string, string] | null>(null);
   const [confirm, confirmation] = useConfirm();
   const opened = study ? [...suite?.leaderboard ?? [], ...suite?.unfinished ?? []].find(item => item.id === study) : undefined;
-  useDetailDocumentTitle(opened ? opened.name || "Untitled study" : suite?.name ?? "Benchmark suite", "Dojo");
+  useDetailDocumentTitle(opened ? opened.name || "Untitled study" : suite?.name ?? "Suite", "Dojo");
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const view = await dojoApi.suite(id, signal);
@@ -65,7 +65,7 @@ export function SuitePage({ id, study, tab, listHref, datasetHref, onStudy, onTa
     try { await dojoApi.deleteSuite(id); onDeleted(); }
     catch (reason) { setActionError(getErrorMessage(reason)); }
   };
-  const back = [{ label: "Dojo", onClick: () => navigate("/dojo") }, { label: "Benchmarks", onClick: () => navigate(listHref) }];
+  const back = [{ label: "Dojo", onClick: () => navigate("/dojo") }, { label: "Suites", onClick: () => navigate(listHref) }];
 
   if (!suite) return <section className="dj-page">
     <Breadcrumb steps={back} current="Suite" />

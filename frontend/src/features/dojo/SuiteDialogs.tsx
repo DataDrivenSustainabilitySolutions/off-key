@@ -39,7 +39,7 @@ export function SuiteCreateDialog({ open, datasets, onOpenChange, onCreated }: {
   return <Dialog.Root open={open} onOpenChange={next => { if (!busy) close(next); }}>
     <Dialog.Portal><Dialog.Overlay className="ex-dialog-overlay" />
       <Dialog.Content className="ex-dialog dj-dialog">
-        <Dialog.Title>New benchmark suite</Dialog.Title>
+        <Dialog.Title>New suite</Dialog.Title>
         <Dialog.Description className="dj-help">A suite is a fixed set of labelled datasets. Every study runs one design over
           all of them, so studies of the same suite can be ranked and compared fairly. Its datasets cannot change later.</Dialog.Description>
         <form onSubmit={event => { event.preventDefault(); if (name.trim() && chosen.length && !busy) void submit(); }}>

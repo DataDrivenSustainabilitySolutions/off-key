@@ -26,7 +26,7 @@ export function DojoWorkspace() {
   const experimentId = params.get("experiment");
   const investigationId = params.get("investigation");
   const requested = params.get("view");
-  const view: DojoView = requested === "benchmarks" || requested === "experiments" || requested === "investigations" ? requested : "datasets";
+  const view: DojoView = requested === "suites" || requested === "experiments" || requested === "investigations" ? requested : "datasets";
   const [runError, setRunError] = useState<{ run: string; message: string }>();
   // A link to one run, such as a proposal's test, names only the run: its dataset is read first.
   useEffect(() => {
@@ -38,8 +38,9 @@ export function DojoWorkspace() {
     );
     return () => controller.abort();
   }, [allowed, runId, datasetId, setParams]);
-  useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : suiteId ? "Benchmark suite" : experimentId ? "Experiment"
-    : investigationId ? "Investigation" : "Datasets", "Dojo");
+  const listTitle = view === "suites" ? "Suites" : view === "experiments" ? "Experiments" : view === "investigations" ? "Investigations" : "Datasets";
+  useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : suiteId ? "Suite" : experimentId ? "Experiment"
+    : investigationId ? "Investigation" : listTitle, "Dojo");
   const href = (next: Record<string, string | null>) => {
     const url = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
@@ -51,7 +52,7 @@ export function DojoWorkspace() {
   const open = (dataset: DatasetView) => navigate(href({ dataset: dataset.id, tab: null, run: null }));
   // A dataset opened from a suite leaves the suite: its link leads back to the list.
   const datasetHref = (id: string) => href({ dataset: id, suite: null, study: null, tab: null, run: null });
-  const benchmarksHref = href({ view: "benchmarks", dataset: null, suite: null, study: null, tab: null, run: null });
+  const suitesHref = href({ view: "suites", dataset: null, suite: null, study: null, tab: null, run: null });
   const experimentsHref = href({ view: "experiments", experiment: null, dataset: null, suite: null, study: null, tab: null, run: null });
   const investigationsHref = href({ view: "investigations", investigation: null, experiment: null, dataset: null, suite: null, study: null,
     tab: null, run: null });
@@ -63,18 +64,18 @@ export function DojoWorkspace() {
         ? <div className="dj-empty"><h2>The run could not be opened</h2><p>{runError.message}</p></div>
         : <p className="dj-help" role="status">Opening the run…</p>
       : datasetId ? <DatasetDetail key={datasetId} id={datasetId} tab={datasetTab(params.get("tab"))} run={runId ?? undefined}
-        listHref={next => href({ view: next === "datasets" ? null : next, dataset: null, tab: null, run: null })}
+        listHref={href({ view: null, dataset: null, tab: null, run: null })}
         onTab={(tab: DatasetTab) => setParams(previous => { const next = new URLSearchParams(previous); next.set("tab", tab); return next; },
           { replace: true })}
         onDeleted={() => navigate(href({ dataset: null, tab: null, run: null }), { replace: true })} />
-      : suiteId ? <SuitePage key={suiteId} id={suiteId} study={params.get("study") ?? undefined} listHref={benchmarksHref}
+      : suiteId ? <SuitePage key={suiteId} id={suiteId} study={params.get("study") ?? undefined} listHref={suitesHref}
         tab={params.get("tab") === "datasets" ? "datasets" : "studies"}
         onTab={tab => setParams(previous => { const next = new URLSearchParams(previous);
           if (tab === "datasets") next.set("tab", tab); else next.delete("tab"); return next; }, { replace: true })}
         datasetHref={datasetHref}
         onStudy={study => setParams(previous => { const next = new URLSearchParams(previous);
           if (study) next.set("study", study); else next.delete("study"); return next; })}
-        onDeleted={() => navigate(benchmarksHref, { replace: true })} />
+        onDeleted={() => navigate(suitesHref, { replace: true })} />
       : investigationId ? <InvestigationPage key={investigationId} id={investigationId} listHref={investigationsHref}
         onDeleted={() => navigate(investigationsHref, { replace: true })} />
       : experimentId ? <ExperimentPage key={experimentId} id={experimentId} listHref={experimentsHref}

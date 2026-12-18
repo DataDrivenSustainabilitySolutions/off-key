@@ -31,7 +31,7 @@ At its edges the platform owns four contracts:
 
 | Contract | What the platform fixes | Why |
 | --- | --- | --- |
-| Data in | Datasets are frozen, read-only copies of recorded readings, uploads or public benchmarks, with labels and planted faults | Two runs on one dataset are comparable, and a finding names the data it holds on |
+| Data in | Datasets are frozen, read-only copies of recorded readings or uploads, with labels and planted faults | Two runs on one dataset are comparable, and a finding names the data it holds on |
 | Steps | A detector, transform, measurement or learning policy learns, scores and exposes its state the way RADAR runs it: seeded, deterministic, within resource limits and checkpointable | What wins in the Dojo can run live without being rewritten |
 | Results | One results shape: a value per observation (score, boundary, alarm, learned or withheld) and metrics per labelled window, and a finding a member can review in the web app | The web app draws any experiment, so a member can see and judge it without reading code or logs |
 | Evaluation | Not the protocol, only its integrity: data the proposer never reads, a protocol committed before the results, and a log of every attempt | A claim that one design is better survives chance and tuning on the test data |
@@ -126,9 +126,8 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
 - **Runs** replay one design over one dataset through the same alignment,
   learning and scoring as a live monitor (`off_key_radar/dojo/replay.py`),
   optionally trying every calibration method on the same scores.
-- **Data**: copies of recorded readings (`POST /v1/dojo/datasets/history`),
-  CSV uploads and UCR benchmark series, all frozen; labels by hand, from
-  recorded alarms or by rule.
+- **Data**: copies of recorded readings (`POST /v1/dojo/datasets/history`)
+  and CSV uploads, all frozen; labels by hand, from recorded alarms or by rule.
 - **Faults**: steps, drifts, gain errors, rising noise, spikes or spike trains,
   frozen values, gaps and impossible values, sized in the series' short-term
   noise, each written as a label; fault suites by seed or by the screening and
@@ -213,9 +212,8 @@ In the order they are planned:
    labels, and a written objective per member that protocols can read.
 4. **Experiments in the web app**: starting one there, not only through agents
    and the API.
-5. **MCP gaps**: calibration comparison, study comparison, run cancel and
-   benchmark import as tools, and dataset export to move recordings between
-   stacks.
+5. **MCP gaps**: calibration comparison and run cancel as tools, CSV upload
+   for agents, and dataset export to move recordings between stacks.
 
 When one of these lands, move it into the list above and say how it keeps the
 four contracts.

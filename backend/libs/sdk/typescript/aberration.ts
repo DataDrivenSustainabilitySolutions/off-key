@@ -227,49 +227,6 @@ export type BatchTrainingState = {
   frozen: boolean;
 };
 
-export type BenchmarkCollectionView = {
-  id: string;
-  name: string;
-  description: string;
-  authors: string;
-  citation: string;
-  url: string;
-  license: string;
-  series_count: number;
-  domains: Array<string>;
-};
-
-export type BenchmarkImport = {
-  series_ids: Array<string>;
-};
-
-export type BenchmarkImportResult = {
-  items: Array<DatasetSummary>;
-  imported: number;
-};
-
-export type BenchmarkListPage = {
-  collections: Array<BenchmarkCollectionView>;
-  items: Array<BenchmarkSeriesView>;
-  total: number;
-  next_offset?: number | null;
-};
-
-export type BenchmarkSeriesView = {
-  id: string;
-  collection: string;
-  number: number;
-  name: string;
-  domain: string;
-  variant: "original" | "distorted" | "noise";
-  points: number;
-  train_points: number;
-  anomaly_first: number;
-  anomaly_last: number;
-  train_holds_anomaly: boolean;
-  dataset_id?: string | null;
-};
-
 export type BrokerReconnect = {
   broker_id: string;
 };
@@ -497,7 +454,7 @@ export type DatasetSummary = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
@@ -511,7 +468,7 @@ export type DatasetView = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
@@ -2648,7 +2605,7 @@ export type SuiteCreate = {
 export type SuiteDataset = {
   dataset_id: string;
   name: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   series_names: Array<string>;
   point_count: number;
   labels: number;
@@ -4178,36 +4135,6 @@ export class Client {
   }
 
   /**
-   * Series of public benchmark collections the Dojo can import.
-   *
-   * Today this is the UCR Time Series Anomaly Archive: 250 univariate series,
-   * each with one labelled anomaly after an anomaly-free training part.
-   * `text` matches every word against the number, name, domain and variant;
-   * `dataset_id` names the dataset a series was imported as. Cite the
-   * collection's `citation` when you report results.
-   *
-   * `GET /v1/dojo/benchmarks` · agent keys: any
-   */
-  list_dojo_benchmarks(query: { text?: string; domain?: string | null; variant?: "original" | "distorted" | "noise" | null; limit?: number; offset?: number } = {}): Promise<BenchmarkListPage> {
-    return this.call("GET", `/v1/dojo/benchmarks`, { query });
-  }
-
-  /**
-   * Import benchmark series, each as a dataset with its anomaly as a label.
-   *
-   * The file is downloaded from the collection's pinned mirror and checked
-   * against its recorded SHA-256. Value i is stored at 2021-01-01T00:00:00Z
-   * plus i seconds. The dataset's `source` keeps the series, the training
-   * part (`train_points`, `train_end_at`) and the citation. A series imported
-   * before returns its existing dataset.
-   *
-   * `POST /v1/dojo/benchmarks/import` · agent keys: any
-   */
-  import_dojo_benchmarks(body: BenchmarkImport): Promise<BenchmarkImportResult> {
-    return this.call("POST", `/v1/dojo/benchmarks/import`, { body });
-  }
-
-  /**
    * Copy a dataset with faults written in, to test what a design catches.
    *
    * Each fault is a step, a drift, a frozen value or a gap on one series
@@ -4623,7 +4550,7 @@ export class Client {
   }
 
   /**
-   * Benchmark suites, newest first. `mine=true` keeps the caller's own.
+   * Suites, newest first. `mine=true` keeps the caller's own.
    *
    * `GET /v1/dojo/suites` · agent keys: any
    */
@@ -4632,7 +4559,7 @@ export class Client {
   }
 
   /**
-   * Fix up to 50 labelled datasets as a benchmark suite.
+   * Fix up to 100 labelled datasets as a suite.
    *
    * A suite's datasets never change, so its studies stay comparable; to
    * change the list, create a new suite with `derived_from`. A dataset in a

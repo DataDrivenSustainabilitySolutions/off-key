@@ -380,64 +380,6 @@ class BatchTrainingState(TypedDict):
     frozen: bool
 
 
-class BenchmarkCollectionView(TypedDict):
-    id: str
-    name: str
-    description: str
-    authors: str
-    # Cite this when you report results.
-    citation: str
-    url: str
-    license: str
-    series_count: int
-    domains: list[str]
-
-
-class BenchmarkImport(TypedDict):
-    """Import benchmark series, each as a dataset with its anomaly as a label."""
-
-    series_ids: list[str]
-
-
-class BenchmarkImportResult(TypedDict):
-    # One dataset per series, in the order asked. A series imported before keeps its
-    # dataset; it is not imported twice.
-    items: list[DatasetSummary]
-    # How many of them are new.
-    imported: int
-
-
-class BenchmarkListPage(TypedDict):
-    collections: list[BenchmarkCollectionView]
-    items: list[BenchmarkSeriesView]
-    # Series that match, on every page.
-    total: int
-    next_offset: NotRequired[int | None]
-
-
-class BenchmarkSeriesView(TypedDict):
-    # Pass it to the import, for example 'ucr-112'.
-    id: str
-    collection: str
-    number: int
-    name: str
-    domain: str
-    # 'original', or a 'distorted' or 'noise' copy the archive made harder on purpose.
-    variant: Literal["original", "distorted", "noise"]
-    points: int
-    # The first values, meant for training: free of anomalies.
-    train_points: int
-    # Position of the first anomalous value.
-    anomaly_first: int
-    # Position of the last anomalous value.
-    anomaly_last: int
-    # The archive's training part reaches into the anomaly, a known flaw of a single
-    # series: train on the values before it instead.
-    train_holds_anomaly: bool
-    # The dataset it was imported as, if it was.
-    dataset_id: NotRequired[str | None]
-
-
 class BrokerReconnect(TypedDict):
     broker_id: str
 
@@ -782,7 +724,7 @@ class DatasetSummary(TypedDict):
     id: str
     name: str
     description: str
-    origin: Literal["csv", "history", "benchmark"]
+    origin: Literal["csv", "history"]
     point_count: int
     series_count: int
     start_at: str | None
@@ -797,7 +739,7 @@ class DatasetView(TypedDict):
     id: str
     name: str
     description: str
-    origin: Literal["csv", "history", "benchmark"]
+    origin: Literal["csv", "history"]
     point_count: int
     series_count: int
     start_at: str | None
@@ -3254,7 +3196,7 @@ class RunAlignment(TypedDict):
     ``replay_order="delivery"`` replays recorded history in the exact committed
     ``log_seq`` order using server receipt timestamps as the monitor clock,
     reproducing live incidents faithfully. ``"event_time"`` (the default) orders
-    points by event timestamp for offline evaluation and CSV/benchmark datasets.
+    points by event timestamp for offline evaluation and CSV datasets.
     """
 
     hold_intervals: NotRequired[float]
@@ -4009,7 +3951,7 @@ class SuiteChange(TypedDict):
 
 
 class SuiteCreate(TypedDict):
-    """Fix labelled datasets as a benchmark suite to test designs on.
+    """Fix labelled datasets as a suite to test designs on.
 
     The datasets never change, so every study of the suite is comparable. A
     suite a key makes waits for a member's review before its leaderboard
@@ -4026,7 +3968,7 @@ class SuiteCreate(TypedDict):
 class SuiteDataset(TypedDict):
     dataset_id: str
     name: str
-    origin: Literal["csv", "history", "benchmark"]
+    origin: Literal["csv", "history"]
     series_names: list[str]
     point_count: int
     # Labels of the dataset now.
@@ -5598,50 +5540,6 @@ class Operations:
         """
         return self._call("POST", "/v1/dojo/datasets/history", body=body)
 
-    def list_dojo_benchmarks(
-        self,
-        *,
-        text: str | None = None,
-        domain: str | None = None,
-        variant: Literal["original", "distorted", "noise"] | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-    ) -> BenchmarkListPage:
-        """Series of public benchmark collections the Dojo can import.
-
-        Today this is the UCR Time Series Anomaly Archive: 250 univariate series,
-        each with one labelled anomaly after an anomaly-free training part.
-        `text` matches every word against the number, name, domain and variant;
-        `dataset_id` names the dataset a series was imported as. Cite the
-        collection's `citation` when you report results.
-
-        `GET /v1/dojo/benchmarks` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/benchmarks",
-            query={
-                "text": text,
-                "domain": domain,
-                "variant": variant,
-                "limit": limit,
-                "offset": offset,
-            },
-        )
-
-    def import_dojo_benchmarks(self, body: BenchmarkImport) -> BenchmarkImportResult:
-        """Import benchmark series, each as a dataset with its anomaly as a label.
-
-        The file is downloaded from the collection's pinned mirror and checked
-        against its recorded SHA-256. Value i is stored at 2021-01-01T00:00:00Z
-        plus i seconds. The dataset's `source` keeps the series, the training
-        part (`train_points`, `train_end_at`) and the citation. A series imported
-        before returns its existing dataset.
-
-        `POST /v1/dojo/benchmarks/import` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/benchmarks/import", body=body)
-
     def inject_dojo_faults(
         self, dataset_id: str, body: DatasetWithFaults
     ) -> DatasetView:
@@ -6115,7 +6013,7 @@ class Operations:
         offset: int | None = None,
         mine: bool | None = None,
     ) -> SuiteListPage:
-        """Benchmark suites, newest first. `mine=true` keeps the caller's own.
+        """Suites, newest first. `mine=true` keeps the caller's own.
 
         `GET /v1/dojo/suites` · agent keys: any
         """
@@ -6126,7 +6024,7 @@ class Operations:
         )
 
     def create_dojo_suite(self, body: SuiteCreate) -> SuiteView:
-        """Fix up to 50 labelled datasets as a benchmark suite.
+        """Fix up to 100 labelled datasets as a suite.
 
         A suite's datasets never change, so its studies stay comparable; to
         change the list, create a new suite with `derived_from`. A dataset in a

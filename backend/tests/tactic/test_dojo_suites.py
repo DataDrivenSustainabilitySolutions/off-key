@@ -147,7 +147,7 @@ async def test_a_suites_datasets_never_change(sessions):
             await suites.create_suite(
                 SuiteCreate(name="Missing", dataset_ids=["nope"]), created_by=creator
             )
-        with pytest.raises(ConflictError, match="benchmark suite 'Renamed'"):
+        with pytest.raises(ConflictError, match="suite 'Renamed'"):
             await DojoDatasets(session).remove(view.id)
     assert (renamed.name, renamed.description, renamed.datasets) == (
         "Renamed",

@@ -1,6 +1,6 @@
 import { apiClient, apiUtils } from "@/lib/api-client";
 import type {
-  BenchmarkImport, BenchmarkImportResult, BenchmarkListPage, BenchmarkListQuery, Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, EntryCreate, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, InvestigationCreate, InvestigationListPage, InvestigationListQuery, InvestigationView, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
+  Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, EntryCreate, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, FaultSuiteCreate, InvestigationCreate, InvestigationListPage, InvestigationListQuery, InvestigationView, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView, StudyComparison, StudyComparisonQuery, StudyCreate, StudyListPage, StudyListQuery, StudyView, SuiteCreate, SuiteListPage, SuiteListQuery, SuiteView,
 } from "@/types/dojo.generated";
 
 const base = "/v1/dojo";
@@ -24,11 +24,6 @@ export const dojoApi = {
     });
     return response.data;
   },
-  benchmarks: (query: BenchmarkListQuery = {}, signal?: AbortSignal) =>
-    apiUtils.get<BenchmarkListPage>(`${base}/benchmarks`, { signal, params: query }),
-  // The server downloads every series from the collection's mirror before it answers.
-  importBenchmarks: (request: BenchmarkImport) =>
-    apiUtils.post<BenchmarkImportResult>(`${base}/benchmarks/import`, request, { timeout: UPLOAD_TIMEOUT_MS }),
   importHistory: (request: DatasetFromHistory) =>
     apiUtils.post<DatasetView>(`${base}/datasets/history`, request, { timeout: UPLOAD_TIMEOUT_MS }),
   changeDataset: (id: string, change: DatasetChange) => apiUtils.patch<DatasetView>(dataset(id), change),

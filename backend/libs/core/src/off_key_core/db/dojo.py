@@ -39,8 +39,7 @@ class DojoDataset(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # 'csv' for an upload, 'history' for a copy of recorded readings,
-    # 'benchmark' for a series of a public benchmark collection.
+    # 'csv' for an upload, 'history' for a copy of recorded readings.
     origin: Mapped[str] = mapped_column(Text, nullable=False)
     # Where the points came from: file name and layout, or readings and window.
     source: Mapped[Any] = mapped_column(document(), nullable=False, default=dict)
@@ -65,9 +64,7 @@ class DojoDataset(Base):
     # The client's id for the import that made it, so a retry finds it.
     request_id: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     __table_args__ = (
-        CheckConstraint(
-            "origin IN ('csv', 'history', 'benchmark')", name="ck_dojo_dataset_origin"
-        ),
+        CheckConstraint("origin IN ('csv', 'history')", name="ck_dojo_dataset_origin"),
     )
 
 
@@ -108,7 +105,7 @@ class DojoPoint(Base):
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     value: Mapped[float] = mapped_column(Float, nullable=False)
     # Committed telemetry log position and server receipt time when copied from
-    # recorded history; NULL for CSV/benchmark imports.
+    # recorded history; NULL for CSV imports.
     log_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     received_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -192,7 +189,7 @@ class DojoPendingLabel(Base):
 
 
 class DojoSuite(Base):
-    """A benchmark suite: labelled datasets fixed to test designs on, again
+    """A suite: labelled datasets fixed to test designs on, again
     and again. Its datasets never change, so its studies stay comparable; a
     changed list is a new suite derived from it. A suite a key made counts as
     reviewed once a member says so.

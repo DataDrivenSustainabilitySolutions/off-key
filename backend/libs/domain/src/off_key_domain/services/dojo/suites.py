@@ -1,11 +1,10 @@
-"""Benchmark suites and studies: test designs on many labelled datasets.
+"""Suites and studies: test designs on many labelled datasets.
 
-A benchmark suite fixes labelled datasets to test designs on, again and
-again, in the sense of OpenML's benchmark suites: its datasets never change,
-so its studies stay comparable. A study replays one design over every
-dataset of a suite, one ordinary run each, and adds up their metrics. The
-suite ranks its complete studies, and two studies compare dataset by dataset
-with a Wilcoxon signed-rank test (Demšar 2006).
+A suite fixes labelled datasets to test designs on, again and again: its
+datasets never change, so its studies stay comparable. A study replays one
+design over every dataset of a suite, one ordinary run each, and adds up their
+metrics. The suite ranks its complete studies, and two studies compare dataset
+by dataset with a Wilcoxon signed-rank test (Demšar 2006).
 
 A suite a key made waits for a member's review: an agent should not be the
 only judge of the test it is scored on.

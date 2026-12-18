@@ -115,53 +115,52 @@ async def test_initial_catalogue_records_exactly_the_selected_readings(monkeypat
     assert request.policy.mode == "sample" and request.policy.interval_seconds == 5
 
 
-def dojo(monkeypatch, *, suite_id, studied):
+def dojo(monkeypatch, *, dataset_id, ran):
+    scalars_side = [dataset_id, 1] if dataset_id is None else [dataset_id, 1, "ser0"]
     session = Mock(
-        scalar=AsyncMock(side_effect=[suite_id, 1]),
-        scalars=AsyncMock(return_value=Mock(all=Mock(return_value=studied))),
+        scalar=AsyncMock(side_effect=scalars_side),
+        scalars=AsyncMock(return_value=Mock(all=Mock(return_value=ran))),
     )
-    benchmarks = Mock(
-        import_series=AsyncMock(
-            return_value=SimpleNamespace(
-                items=[SimpleNamespace(id=f"d{index}") for index in range(6)]
-            )
+    datasets = Mock(
+        import_values=AsyncMock(
+            return_value=SimpleNamespace(id="d1", series=[SimpleNamespace(id="ser1")])
         )
     )
-    suites = Mock(
-        create_suite=AsyncMock(return_value=SimpleNamespace(id="s1")),
-        create_study=AsyncMock(),
-    )
-    monkeypatch.setattr(setup, "DojoBenchmarks", lambda _: benchmarks)
-    monkeypatch.setattr(setup, "DojoSuites", lambda _: suites)
-    return session, benchmarks, suites
+    runs = Mock(create=AsyncMock())
+    monkeypatch.setattr(setup, "DojoDatasets", lambda _: datasets)
+    monkeypatch.setattr(setup, "DojoRuns", lambda _: runs)
+    return session, datasets, runs
 
 
-async def test_the_dojo_gets_a_ucr_suite_and_a_study_of_each_starter(monkeypatch):
-    session, benchmarks, suites = dojo(monkeypatch, suite_id=None, studied=[])
-    assert await setup.seed_dojo(session) == "2 studies started"
-    request = benchmarks.import_series.await_args.args[0]
-    assert request.series_ids == list(setup.DEMO_SERIES)
-    suite = suites.create_suite.await_args.args[0]
-    assert suite.name == setup.DEMO_SUITE and len(suite.dataset_ids) == 6
-    assert suites.create_suite.await_args.kwargs == {"created_by": 1}
-    studies = [call.args[0] for call in suites.create_study.await_args_list]
-    assert [study.name for study in studies] == ["Static baseline", "Adaptive stream"]
-    assert {study.suite_id for study in studies} == {"s1"}
+async def test_the_dojo_gets_a_sample_telemetry_dataset_and_starter_runs(monkeypatch):
+    session, datasets, runs = dojo(monkeypatch, dataset_id=None, ran=[])
+    assert await setup.seed_dojo(session) == "2 runs started"
+    args = datasets.import_values.await_args.args
+    kwargs = datasets.import_values.await_args.kwargs
+    assert args[0] == setup.DEMO_DATASET
+    assert args[2] == "csv"
+    assert len(args[4]["value"]) == setup.DEMO_POINTS
+    assert kwargs["created_by"] == 1
+    assert len(kwargs["labels"]) == 1
+    created = [call.args[0] for call in runs.create.await_args_list]
+    assert [run.name for run in created] == ["Static baseline", "Adaptive stream"]
+    assert {run.dataset_id for run in created} == {"d1"}
+    assert [run.bindings for run in created] == [{"value": "ser1"}, {"value": "ser1"}]
 
 
-async def test_a_seeded_dojo_is_kept_and_only_a_missing_study_is_started(
+async def test_a_seeded_dojo_is_kept_and_only_a_missing_run_is_started(
     monkeypatch,
 ):
-    session, benchmarks, suites = dojo(
-        monkeypatch, suite_id="s0", studied=["Static baseline"]
+    session, datasets, runs = dojo(
+        monkeypatch, dataset_id="d0", ran=["Static baseline"]
     )
-    assert await setup.seed_dojo(session) == "1 study started"
-    benchmarks.import_series.assert_not_awaited()
-    suites.create_suite.assert_not_awaited()
-    [call] = suites.create_study.await_args_list
-    assert (call.args[0].suite_id, call.args[0].name) == ("s0", "Adaptive stream")
-    session, _, suites = dojo(
-        monkeypatch, suite_id="s0", studied=["Static baseline", "Adaptive stream"]
+    assert await setup.seed_dojo(session) == "1 run started"
+    datasets.import_values.assert_not_awaited()
+    [call] = runs.create.await_args_list
+    assert (call.args[0].dataset_id, call.args[0].name) == ("d0", "Adaptive stream")
+    assert call.args[0].bindings == {"value": "ser0"}
+    session, _, runs = dojo(
+        monkeypatch, dataset_id="d0", ran=["Static baseline", "Adaptive stream"]
     )
     assert await setup.seed_dojo(session) == "kept"
-    suites.create_study.assert_not_awaited()
+    runs.create.assert_not_awaited()

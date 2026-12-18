@@ -845,7 +845,7 @@ async def test_design(api: Api, args: Test):
 
 def _bound(dataset: Mapping[str, Any]) -> dict[str, str]:
     """A dataset's series by the reading they were copied from and by name, so
-    a test binds an uploaded or benchmark series too."""
+    a test binds an uploaded CSV series too."""
     named = {item["name"]: item["id"] for item in dataset["series"]}
     return named | {
         item["reading_id"]: item["id"]
@@ -1520,7 +1520,7 @@ def _study(item: Mapping[str, Any]) -> dict[str, Any]:
 
 @tool(SuiteRef)
 async def get_suite(api: Api, args: SuiteRef):
-    """Without an id, the benchmark suites: fixed sets of labelled datasets.
+    """Without an id, the Dojo's suites: fixed sets of labelled datasets.
     With one, its datasets and studies, the complete ones ranked."""
     if args.suite_id is None:
         page = await api.get("/v1/dojo/suites", {"limit": 100})

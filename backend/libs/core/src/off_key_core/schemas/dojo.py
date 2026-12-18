@@ -36,15 +36,11 @@ MAX_FAULTS = 20
 MAX_FAULT_COPIES = 20
 # A protocol suite writes at most this many values across its copies.
 MAX_PROTOCOL_POINTS = 20_000_000
-# Benchmark series one import may add; each becomes a dataset of its own.
-MAX_BENCHMARK_IMPORT = 20
-MAX_BENCHMARK_PAGE = 250
-# A benchmark suite holds at most this many datasets; a study runs on each.
+# A suite holds at most this many datasets; a study runs on each.
 MAX_SUITE_DATASETS = 100
 # A suite's view lists at most this many studies, the newest.
 MAX_SUITE_STUDIES = 100
-DatasetOrigin = Literal["csv", "history", "benchmark"]
-BenchmarkVariant = Literal["original", "distorted", "noise"]
+DatasetOrigin = Literal["csv", "history"]
 RunStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 CsvLayout = Literal["wide", "long"]
 LabelOutcomeKind = Literal["detected", "missed", "unscored"]
@@ -332,84 +328,6 @@ class DatasetWithFaults(DojoModel):
         return self
 
 
-class BenchmarkCollectionView(DojoModel):
-    id: str
-    name: str
-    description: str
-    authors: str
-    citation: str = Field(description="Cite this when you report results.")
-    url: str
-    license: str
-    series_count: int
-    domains: list[str]
-
-
-class BenchmarkSeriesView(DojoModel):
-    id: str = Field(description="Pass it to the import, for example 'ucr-112'.")
-    collection: str
-    number: int
-    name: str
-    domain: str
-    variant: BenchmarkVariant = Field(
-        description="'original', or a 'distorted' or 'noise' copy the archive "
-        "made harder on purpose."
-    )
-    points: int
-    train_points: int = Field(
-        description="The first values, meant for training: free of anomalies."
-    )
-    anomaly_first: int = Field(description="Position of the first anomalous value.")
-    anomaly_last: int = Field(description="Position of the last anomalous value.")
-    train_holds_anomaly: bool = Field(
-        default=False,
-        description="The archive's training part reaches into the anomaly, a "
-        "known flaw of a single series: train on the values before it instead.",
-    )
-    dataset_id: str | None = Field(
-        default=None, description="The dataset it was imported as, if it was."
-    )
-
-
-class BenchmarkListQuery(DojoModel):
-    text: str = Field(
-        default="",
-        max_length=200,
-        description="Words that must all appear in the number, name, domain or "
-        "variant, for example 'ecg 120' or 'power'.",
-    )
-    domain: str | None = Field(default=None, max_length=60)
-    variant: BenchmarkVariant | None = None
-    limit: int = Field(default=50, ge=1, le=MAX_BENCHMARK_PAGE)
-    offset: int = Field(default=0, ge=0)
-
-
-class BenchmarkListPage(DojoModel):
-    collections: list[BenchmarkCollectionView]
-    items: list[BenchmarkSeriesView] = Field(max_length=MAX_BENCHMARK_PAGE)
-    total: int = Field(description="Series that match, on every page.")
-    next_offset: int | None = None
-
-
-class BenchmarkImport(DojoModel):
-    """Import benchmark series, each as a dataset with its anomaly as a label."""
-
-    series_ids: list[str] = Field(min_length=1, max_length=MAX_BENCHMARK_IMPORT)
-
-    @model_validator(mode="after")
-    def unique(self):
-        if len(set(self.series_ids)) != len(self.series_ids):
-            raise ValueError("Each series may appear only once")
-        return self
-
-
-class BenchmarkImportResult(DojoModel):
-    items: list[DatasetSummary] = Field(
-        description="One dataset per series, in the order asked. A series "
-        "imported before keeps its dataset; it is not imported twice."
-    )
-    imported: int = Field(description="How many of them are new.")
-
-
 class DatasetChange(DojoModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
@@ -565,7 +483,7 @@ class RunAlignment(DojoModel):
     ``replay_order="delivery"`` replays recorded history in the exact committed
     ``log_seq`` order using server receipt timestamps as the monitor clock,
     reproducing live incidents faithfully. ``"event_time"`` (the default) orders
-    points by event timestamp for offline evaluation and CSV/benchmark datasets.
+    points by event timestamp for offline evaluation and CSV datasets.
     """
 
     hold_intervals: float = Field(default=3.0, ge=1, le=1000)
@@ -1391,7 +1309,7 @@ class Comparison(DojoModel):
 
 
 class SuiteCreate(DojoModel):
-    """Fix labelled datasets as a benchmark suite to test designs on.
+    """Fix labelled datasets as a suite to test designs on.
 
     The datasets never change, so every study of the suite is comparable. A
     suite a key makes waits for a member's review before its leaderboard

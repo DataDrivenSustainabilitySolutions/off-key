@@ -280,14 +280,14 @@ describe("dedicated Sources configuration", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Check connections" }));
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(await within(overview).findByRole("button", { name: /^Reachable · Checked at/ })).toBeTruthy();
-    // A failed check stays single-line with a concise status button that opens the full reason in a tooltip.
+    expect(await within(overview).findByRole("button", { name: /^Not recorded · Reachable · Checked at/ })).toBeTruthy();
+    // A failed check turns the leading circle red and opens the full reason in a tooltip.
     const failedTrigger = await within(overview).findByRole("button",
       { name: /^Unreachable: Nothing accepts connections on this host and port\. · Unreachable · Checked at/ });
-    expect(failedTrigger.textContent).toBe("Unreachable");
+    expect(failedTrigger.querySelector(".source-dot")?.getAttribute("data-tone")).toBe("anomaly");
     fireEvent.click(failedTrigger);
     expect((await screen.findByRole("tooltip")).textContent).toContain("Nothing accepts connections on this host and port.");
-    expect(within(overview).getByText("Recording")).toBeTruthy();
+    expect(within(overview).getByRole("button", { name: "Recording" })).toBeTruthy();
     expect(within(overview).getByText("Used broker").closest(".source-broker")?.className).toContain("source-broker--positive");
     expect(within(overview).getByText("Workshop broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
     expect(within(overview).getByText("Old broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
@@ -310,9 +310,9 @@ describe("dedicated Sources configuration", () => {
     });
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText("Unreachable")).toBeTruthy();
+    expect(within(overview).getByRole("button", { name: `Unreachable: ${message}` })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check connections" }));
-    // The recording's own reason stays on the status trigger, with the check's outcome after it.
+    // The recording's own reason stays on the leading status dot, with the check's outcome after it.
     expect(await within(overview).findByRole("button", { name: `Unreachable: ${message} · Reachable · Checked at ${formatTimeOfDay(now)}` })).toBeTruthy();
     // A broker still retrying reports its own state and is not checked.
     expect(vi.mocked(apiUtils.post).mock.calls.map(([, body]) => body)).toEqual([{ broker_id: "broker" }]);
@@ -350,7 +350,7 @@ describe("dedicated Sources configuration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check connections" }));
     const timeoutTrigger = await within(overview).findByRole("button",
       { name: /^No response: The broker did not answer within 15 seconds\. · No response · Checked at/ });
-    expect(timeoutTrigger.textContent).toBe("No response");
+    expect(timeoutTrigger.querySelector(".source-dot")?.getAttribute("data-tone")).toBe("problem");
     fireEvent.click(timeoutTrigger);
     expect((await screen.findByRole("tooltip")).textContent).toContain("The broker did not answer within 15 seconds.");
     expect(within(overview).getByRole("button", { name: "Record Workshop broker" })).toBeTruthy();
@@ -402,7 +402,8 @@ describe("dedicated Sources configuration", () => {
 
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText("Recording")).toBeTruthy();
+    expect(within(overview).getByRole("button", { name: "Recording" })).toBeTruthy();
+    expect(within(overview).getByText("1/1 reading")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check connections" })).toBeNull();
 
     await act(() => router.navigate("/sources?broker=edge-push"));

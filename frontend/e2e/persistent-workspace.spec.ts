@@ -297,7 +297,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await page.reload();
     const sidebar = page.getByRole("navigation", { name: "Catalogue", exact: true });
     const search = sidebar.getByRole("searchbox", { name: "Search catalogue", exact: true });
-    const toggle = sidebar.getByRole("button", { name: "Active only", exact: true });
+    const toggle = sidebar.getByRole("button", { name: "Only readings with data", exact: true });
     const collapseAll = sidebar.getByRole("button", { name: "Collapse all", exact: true });
     const active = sidebar.getByRole("button", { name: "North value 01, preview", exact: true });
     const quiet = sidebar.getByRole("button", { name: "North value 02, preview", exact: true });
@@ -324,7 +324,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => {
       const entry = Object.entries(localStorage).find(([key]) => key.startsWith("aberration:explorer:v1:"));
-      return entry ? (JSON.parse(entry[1]) as { onlineOnly?: boolean }).onlineOnly : false;
+      return entry ? (JSON.parse(entry[1]) as { reportedOnly?: boolean }).reportedOnly : false;
     })).toBe(true);
     await page.reload();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -335,21 +335,15 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await expect(quiet).toHaveCount(0);
     for (const appearance of ["Light", "Dark"] as const) {
       await setAppearance(page, appearance);
-      await sidebar.screenshot({ path: testInfo.outputPath("online-topics-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
+      await sidebar.screenshot({ path: testInfo.outputPath("reported-topics-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
     }
     await toggle.click();
     await expect(quiet).toBeVisible();
     await toggle.click();
     clearInterval(publishTimer); publishTimer = undefined;
-    await expect(sidebar.getByText("No recently active topics.", { exact: true })).toBeVisible({ timeout: 150_000 });
-    const showAll = sidebar.getByRole("button", { name: "Show all topics", exact: true });
-    await expect(showAll).toHaveCSS("text-decoration-line", "underline");
-    await sidebar.locator(".ex-list-empty").screenshot({ path: testInfo.outputPath("no-active-topics.png") });
-    await showAll.focus(); await showAll.press("Enter");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(quiet).toBeVisible();
-    await toggle.click();
-    await expect(sidebar.getByText("No recently active topics.", { exact: true })).toBeVisible();
+    await expect(active.locator(".source-dot")).not.toHaveAttribute("data-filled", { timeout: 150_000 });
+    await expect(active).toBeVisible();
+    await expect(quiet).toHaveCount(0);
     await publisher.publishAsync(fixture.streams[0]!.topic, "24", { qos: 1 });
     await expect(active.locator(".source-dot")).toHaveAttribute("data-filled", "true");
     await page.setViewportSize({ width: 320, height: 844 });

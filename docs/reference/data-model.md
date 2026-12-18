@@ -62,14 +62,14 @@ The tables behind the API: entities, relationships and time-series storage.
 
 | Entity | Primary key | Purpose |
 | --- | --- | --- |
-| `dojo_datasets` | `id` | A frozen dataset: name, origin (`csv`, `history` or `benchmark`), provenance, size and time span |
+| `dojo_datasets` | `id` | A frozen dataset: name, origin (`csv` or `history`), provenance, size and time span |
 | `dojo_dataset_series` | `id` | One named series of a dataset, with its unit and, for copies, the catalogue reading it came from |
 | `dojo_dataset_points` | `(series_id, timestamp)` | The values; independent of `telemetry`, so retention never removes them |
 | `dojo_dataset_labels` | `id` | A known problem on a dataset: an interval with a note; labels of one dataset never overlap. One added from a proposed label keeps its `rule` and `suggested_by_agent` |
 | `dojo_pending_labels` | `id` | A label a member or an agent proposed, by a condition over the series or as an interval, with the `rule` that found it; waits for a member to add or dismiss it and scores no run |
 | `dojo_runs` | `id` | One design replayed over one dataset: the bound configuration, status, progress, worker heartbeat and counts |
 | `dojo_run_results` | `(run_id, sequence)` | One detector result of a run: time, phase, score, threshold and alarm; for a run that compares calibration methods, `method_alarms` has one bit per method that would have alarmed |
-| `dojo_suites` | `id` | A benchmark suite: a fixed list of datasets that studies are run over, with who made it, the suite it was derived from and, for one an agent's key made, the member who reviewed it |
+| `dojo_suites` | `id` | A suite: a fixed list of datasets that studies are run over, with who made it, the suite it was derived from and, for one an agent's key made, the member who reviewed it |
 | `dojo_suite_datasets` | `(suite_id, dataset_id)` | One dataset of a suite and its position; a suite's datasets never change |
 | `dojo_experiments` | `id` | Designs × setting values × suites, as studies: its name, its arms, grid, repeat keys and the study of every cell; its studies carry its `experiment_id` |
 | `dojo_investigations` | `id` | A question answered with evidence: the question, its context and who opened it; an agent's keeps its name and id like a dataset |

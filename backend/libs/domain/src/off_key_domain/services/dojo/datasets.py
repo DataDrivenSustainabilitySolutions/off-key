@@ -209,7 +209,7 @@ class DojoDatasets:
         if suites:
             # A suite's datasets never change, so its studies stay comparable.
             raise ConflictError(
-                "The dataset belongs to the benchmark suite "
+                "The dataset belongs to the suite "
                 f"{', '.join(map(repr, suites[:3]))}; delete the suite first"
             )
         # Points and results carry no foreign key, so they go first; the

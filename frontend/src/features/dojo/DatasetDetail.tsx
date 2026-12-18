@@ -11,7 +11,6 @@ import { getErrorMessage } from "@/lib/errors";
 import { loadOffsetPages } from "@/lib/offset-pages";
 import type { DatasetView, LabelView, RunSummary } from "@/types/dojo.generated";
 import { dojoApi } from "./api";
-import type { DojoView } from "./DatasetList";
 import { LabelsPanel } from "./LabelsPanel";
 import { RunsPanel } from "./RunsPanel";
 import { FaultSuiteDialog } from "./SuiteDialogs";
@@ -19,12 +18,11 @@ import { DATASET_TABS as TABS, formatShortSpan, injectedFaults, isActive, type D
 import { LOCALE } from "@/lib/locale";
 
 const RUN_POLL_MS = 3000;
-const ORIGIN = { csv: "CSV upload", history: "Recorded readings", benchmark: "Public series" } as const;
+const ORIGIN = { csv: "CSV upload", history: "Recorded readings" } as const;
 
 export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   id: string; tab: DatasetTab; onTab: (tab: DatasetTab) => void; onDeleted: () => void;
-  /** The front page's view the dataset belongs to: public series sit under Benchmarks. */
-  listHref: (view: DojoView) => string;
+  listHref: string;
   /** A run to pick out among the runs, such as the test a proposal was handed in with. */
   run?: string;
 }) {
@@ -90,14 +88,13 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
       : <p className="dj-loading" role="status">Loading dataset…</p>}
   </section>;
   const faults = injectedFaults(dataset.source);
-  const view: DojoView = dataset.origin === "benchmark" ? "benchmarks" : "datasets";
   const meta = [ORIGIN[dataset.origin], `${dataset.point_count.toLocaleString(LOCALE)} values`,
     ...(dataset.series.length > 1 ? [`${dataset.series.length} series`] : []),
-    ...(dataset.origin === "benchmark" ? [] : [formatShortSpan(dataset.start_at, dataset.end_at)]),
+    formatShortSpan(dataset.start_at, dataset.end_at),
     ...(faults ? [`injected faults ${faults}`] : [])];
   return <section className="dj-page dj-detail" aria-label={`Dataset ${dataset.name}`}>
     <Breadcrumb steps={[{ label: "Dojo", onClick: () => navigate("/dojo") },
-      { label: view === "benchmarks" ? "Benchmarks" : "Datasets", onClick: () => navigate(listHref(view)) }]} current={dataset.name} />
+      { label: "Datasets", onClick: () => navigate(listHref) }]} current={dataset.name} />
     <div className="dj-detail-header">
       <div><h1><InlineName value={dataset.name} onSave={rename} editable={editable} ariaLabel="Rename dataset" /></h1>
         <p className="dj-meta">{dataset.description && <>{dataset.description}<br /></>}{meta.join(" · ")}</p></div>

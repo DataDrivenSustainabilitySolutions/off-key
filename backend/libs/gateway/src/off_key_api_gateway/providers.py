@@ -42,7 +42,6 @@ from off_key_domain.services.data import (
     FavoriteService,
 )
 from off_key_domain.services.data.alarm_actions import AlarmActions
-from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.deletions import DojoDeletions
 from off_key_domain.services.dojo.experiments import DojoExperiments
@@ -206,10 +205,6 @@ def get_pipeline_proposals(
 
 def get_dojo_datasets(session: AsyncSession = RequestSession) -> DojoDatasets:
     return DojoDatasets(session)
-
-
-def get_dojo_benchmarks(session: AsyncSession = RequestSession) -> DojoBenchmarks:
-    return DojoBenchmarks(session)
 
 
 def get_dojo_runs(session: AsyncSession = RequestSession) -> DojoRuns:

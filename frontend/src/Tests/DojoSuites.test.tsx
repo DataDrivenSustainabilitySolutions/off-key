@@ -26,7 +26,7 @@ vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { catalog: vi.fn(), l
 
 const T0 = "2024-01-01T00:00:00Z";
 const datasets: DatasetSummary[] = ["Pump A", "Pump B"].map((name, index) => ({
-  id: `d${index}`, name, description: "", origin: "benchmark", point_count: 1000, series_count: 1,
+  id: `d${index}`, name, description: "", origin: "csv", point_count: 1000, series_count: 1,
   start_at: T0, end_at: T0, created_by: 1, created_at: T0,
 }));
 const own: DatasetSummary = { ...datasets[0]!, id: "d5", name: "Boiler", origin: "history" };
@@ -39,7 +39,7 @@ const study = (id: string, name: string, vus: number, complete = true): StudySum
 const suite: SuiteView = {
   id: "s1", name: "Pumps", description: "Two pumps", derived_from: null, datasets: 2, studies: 3, created_by: null,
   created_by_agent: "Night", reviewed: false, created_at: T0,
-  items: datasets.map(item => ({ dataset_id: item.id, name: item.name, origin: "benchmark", series_names: ["value"],
+  items: datasets.map(item => ({ dataset_id: item.id, name: item.name, origin: "csv", series_names: ["value"],
     point_count: 1000, labels: 1 })),
   leaderboard: [study("st1", "Forest", 0.6), study("st2", "Baseline", 0.3)],
   unfinished: [study("st3", "Pending", 0.1, false)],
@@ -65,50 +65,47 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("Dojo benchmark suites", () => {
-  it("keeps benchmarks apart from your own datasets and says when an agent's suite waits for review", async () => {
+describe("Dojo suites", () => {
+  it("lists all datasets together and shows suites in their own view with agent review status", async () => {
     vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [...datasets, own], next_offset: null });
     mount("/dojo");
     const mine = await screen.findByRole("table", { name: "Datasets" });
-    expect(within(mine).getAllByRole("link").map(link => link.textContent)).toEqual(["Boiler"]);
-    expect(screen.queryByRole("table", { name: "Benchmark suites" })).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: /Benchmarks/ }));
-    const table = await screen.findByRole("table", { name: "Benchmark suites" });
-    expect(within(table).getByRole("link", { name: "Pumps" }).getAttribute("href")).toBe("/dojo?view=benchmarks&suite=s1");
+    expect(within(mine).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump A", "Pump B", "Boiler"]);
+    expect(screen.queryByRole("table", { name: "Suites" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Benchmarks/ })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: /Suites/ }));
+    const table = await screen.findByRole("table", { name: "Suites" });
+    expect(within(table).getByRole("link", { name: "Pumps" }).getAttribute("href")).toBe("/dojo?view=suites&suite=s1");
     expect(within(table).getByText("By agent Night, not yet reviewed")).toBeTruthy();
-    const series = screen.getByRole("table", { name: "Public series" });
-    expect(within(series).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump A", "Pump B"]);
+    expect(screen.queryByRole("button", { name: "Add public series" })).toBeNull();
   });
 
   it("orders a list by the header pressed, largest first for numbers", async () => {
     vi.mocked(dojoApi.datasets).mockResolvedValue({ items: datasets.map((item, index) => ({ ...item, point_count: 10 + index * 5 })), next_offset: null });
-    mount("/dojo?view=benchmarks");
-    const series = await screen.findByRole("table", { name: "Public series" });
-    fireEvent.click(within(series).getByRole("button", { name: "Values" }));
-    expect(within(series).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump B", "Pump A"]);
-    fireEvent.click(within(series).getByRole("button", { name: "Values" }));
-    expect(within(series).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump A", "Pump B"]);
+    mount("/dojo");
+    const table = await screen.findByRole("table", { name: "Datasets" });
+    fireEvent.click(within(table).getByRole("button", { name: "Values" }));
+    expect(within(table).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump B", "Pump A"]);
+    fireEvent.click(within(table).getByRole("button", { name: "Values" }));
+    expect(within(table).getAllByRole("link").map(link => link.textContent)).toEqual(["Pump A", "Pump B"]);
   });
 
-  it("takes the selected suites and datasets off the list at once and brings back what was refused", async () => {
+  it("takes selected datasets off the list at once and brings back what was refused", async () => {
     let answer!: (result: { deleted: number; refused: { kind: "suite" | "study" | "dataset"; id: string; reason: string }[] }) => void;
     vi.mocked(dojoApi.deleteItems).mockReturnValue(new Promise(resolve => { answer = resolve; }));
-    mount("/dojo?view=benchmarks");
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Pumps" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all public series" }));
+    mount("/dojo");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all datasets" }));
     const bar = screen.getByRole("region", { name: "Selection" });
-    expect(within(bar).getByText("3 selected")).toBeTruthy();
+    expect(within(bar).getByText("2 selected")).toBeTruthy();
     fireEvent.click(within(bar).getByRole("button", { name: "Delete selected" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(dojoApi.deleteItems).toHaveBeenCalledWith({ suite_ids: ["s1"], dataset_ids: ["d0", "d1"] }));
+    await waitFor(() => expect(dojoApi.deleteItems).toHaveBeenCalledWith({ suite_ids: [], dataset_ids: ["d0", "d1"] }));
     expect(dojoApi.deleteItems).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("link", { name: "Pumps" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Pump A" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Pump B" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
-    vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
     vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [datasets[1]!], next_offset: null });
-    answer({ deleted: 2, refused: [{ kind: "dataset", id: "d1", reason: "Pump B is in a suite." }] });
+    answer({ deleted: 1, refused: [{ kind: "dataset", id: "d1", reason: "Pump B is in a suite." }] });
     expect(await screen.findByText(/1 could not be deleted\. Pump B: Pump B is in a suite\./)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Pump B" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Pump A" })).toBeNull();
@@ -116,8 +113,8 @@ describe("Dojo benchmark suites", () => {
 
   it("puts every selected dataset back when the delete request fails", async () => {
     vi.mocked(dojoApi.deleteItems).mockRejectedValue(new Error("The server is not reachable."));
-    mount("/dojo?view=benchmarks");
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all public series" }));
+    mount("/dojo");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all datasets" }));
     fireEvent.click(within(screen.getByRole("region", { name: "Selection" })).getByRole("button", { name: "Delete selected" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     expect(await screen.findByText("The server is not reachable.")).toBeTruthy();
@@ -127,7 +124,7 @@ describe("Dojo benchmark suites", () => {
 
   it("creates a suite from chosen datasets in the order they were chosen", async () => {
     vi.mocked(dojoApi.createSuite).mockResolvedValue({ ...suite, id: "s2" });
-    const router = mount("/dojo?view=benchmarks");
+    const router = mount("/dojo?view=suites");
     fireEvent.click(await screen.findByRole("button", { name: "New suite" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Both pumps" } });
@@ -136,7 +133,7 @@ describe("Dojo benchmark suites", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create suite" }));
     await waitFor(() => expect(dojoApi.createSuite).toHaveBeenCalledWith(
       { name: "Both pumps", description: "", dataset_ids: ["d1", "d0"] }));
-    await waitFor(() => expect(router.state.location.search).toBe("?view=benchmarks&suite=s2"));
+    await waitFor(() => expect(router.state.location.search).toBe("?view=suites&suite=s2"));
   });
 
   it("ranks complete studies above unfinished ones in one list and compares the two picked", async () => {

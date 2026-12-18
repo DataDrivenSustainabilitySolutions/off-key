@@ -36,57 +36,6 @@ export type Autocorrelation = {
   seasons?: Array<Season>;
 };
 
-export type BenchmarkCollectionView = {
-  id: string;
-  name: string;
-  description: string;
-  authors: string;
-  citation: string;
-  url: string;
-  license: string;
-  series_count: number;
-  domains: Array<string>;
-};
-
-export type BenchmarkImport = {
-  series_ids: Array<string>;
-};
-
-export type BenchmarkImportResult = {
-  items: Array<DatasetSummary>;
-  imported: number;
-};
-
-export type BenchmarkListPage = {
-  collections: Array<BenchmarkCollectionView>;
-  items: Array<BenchmarkSeriesView>;
-  total: number;
-  next_offset?: number | null;
-};
-
-export type BenchmarkListQuery = {
-  text?: string;
-  domain?: string | null;
-  variant?: "original" | "distorted" | "noise" | null;
-  limit?: number;
-  offset?: number;
-};
-
-export type BenchmarkSeriesView = {
-  id: string;
-  collection: string;
-  number: number;
-  name: string;
-  domain: string;
-  variant: "original" | "distorted" | "noise";
-  points: number;
-  train_points: number;
-  anomaly_first: number;
-  anomaly_last: number;
-  train_holds_anomaly?: boolean;
-  dataset_id?: string | null;
-};
-
 export type CleanScores = {
   unusual: "high" | "low";
   count: number;
@@ -192,7 +141,7 @@ export type DatasetSummary = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
@@ -206,7 +155,7 @@ export type DatasetView = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
@@ -1180,7 +1129,7 @@ export type SuiteCreate = {
 export type SuiteDataset = {
   dataset_id: string;
   name: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   series_names: Array<string>;
   point_count: number;
   labels: number;
@@ -1238,4 +1187,4 @@ export type TableCell = {
   pending: number;
 };
 
-export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, benchmarkImport: 20, comparedRuns: 6, suiteDatasets: 100, frontMetrics: 6 } as const;
+export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, comparedRuns: 6, suiteDatasets: 100, frontMetrics: 6 } as const;

@@ -9,7 +9,7 @@ A run replays a dataset in time order through the same alignment, learning and s
 | View | Holds |
 | --- | --- |
 | **Datasets** | Your own data: uploads and copies of recorded readings. |
-| **Benchmarks** | Suites of labelled datasets, and the public series imported for them. |
+| **Suites** | Fixed collections of labelled datasets and their studies. |
 | **Experiments** | Several designs over several suites, with settings varied and repeated. |
 | **Investigations** | Questions, and the record of how they were answered. |
 
@@ -21,7 +21,6 @@ A dataset is frozen: retention and catalogue edits never change it.
 | --- | --- |
 | A file | **Upload CSV**. A **Label column** of 0 and 1 marks known anomalies. |
 | Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Dojo** on any Source or Details page does the same. |
-| A public benchmark | **Add public series** imports up to 20 series of the UCR Time Series Anomaly Archive, each with its labelled anomaly. |
 
 ## Labels
 
@@ -55,11 +54,11 @@ For a dataset copied from recorded readings, **Recorded alarms** lists the alarm
 
 ## Suites and studies
 
-A suite gathers up to 50 labelled datasets and never changes, so its results stay comparable. A study runs one design over every dataset of a suite.
+A suite gathers up to 100 labelled datasets and never changes, so its results stay comparable. A study runs one design over every dataset of a suite.
 
 | Step | Detail |
 | --- | --- |
-| **New suite** | Under **Benchmarks**. A suite an agent made says **Not yet reviewed** until a member chooses **Mark reviewed**. |
+| **New suite** | Under **Suites**. A suite an agent made says **Not yet reviewed** until a member chooses **Mark reviewed**. |
 | **New study** | On the suite's page. Each input reads the series you choose, or the one named like it. |
 | **Studies** | Ranked by VUS-PR, then PR-AUC, then detection rate, averaged over the datasets. |
 | **Compare** | Pairs two studies dataset by dataset and gives a Wilcoxon signed-rank p-value. A small one means the difference is unlikely to be chance on these datasets. |

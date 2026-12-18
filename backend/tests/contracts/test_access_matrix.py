@@ -144,8 +144,6 @@ GATEWAY_ACCESS = {
         "POST /v1/ingest/otlp",
     },
     "use_dojo": {
-        "GET /v1/dojo/benchmarks",
-        "POST /v1/dojo/benchmarks/import",
         "GET /v1/dojo/datasets",
         "POST /v1/dojo/datasets/csv",
         "POST /v1/dojo/datasets/history",
@@ -258,8 +256,6 @@ GATEWAY_AGENT_ACCESS = {
         "POST /v1/dojo/investigations/{investigation_id}/entries",
         "DELETE /v1/dojo/investigations/{investigation_id}",
         "POST /v1/dojo/deletions",
-        "GET /v1/dojo/benchmarks",
-        "POST /v1/dojo/benchmarks/import",
         "GET /v1/dojo/datasets",
         "POST /v1/dojo/datasets/history",
         "POST /v1/dojo/datasets/{dataset_id}/faults",
@@ -407,11 +403,10 @@ def test_a_key_reaches_only_the_listed_gateway_routes():
 
 def test_a_key_changes_nothing_it_did_not_make():
     """Beyond reads, a key validates, edits what it holds, tests, proposes
-        designs and labels, withdraws its own proposal and, where it may, starts.
-        Its labels wait for a member's review, and it replaces only its own; a
-        benchmark import labels only what the collection itself labelled. It cancels and
-        deletes only its own tests and its own withdrawn or declined proposals,
-        which the services check (test_dojo_agent_cleanup). Its benchmark suites
+    designs and labels, withdraws its own proposal and, where it may, starts.
+    Its labels wait for a member's review, and it replaces only its own. It
+    cancels and deletes only its own tests and its own withdrawn or declined
+    proposals, which the services check (test_dojo_agent_cleanup). Its suites
     wait for a member's review, and it deletes only its own suites, studies and
     experiments,
     one at a time or in one deletion. It adds to any investigation but concludes
@@ -426,7 +421,6 @@ def test_a_key_changes_nothing_it_did_not_make():
     }
     assert writes == {
         "POST /v1/alarms/query",
-        "POST /v1/dojo/benchmarks/import",
         "POST /v1/dojo/datasets/history",
         "POST /v1/dojo/datasets/{dataset_id}/faults",
         "POST /v1/dojo/datasets/{dataset_id}/pending-labels",

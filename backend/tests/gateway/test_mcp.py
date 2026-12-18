@@ -1890,12 +1890,12 @@ async def test_an_agent_deletes_its_study_and_suite(gateway, key, stores, no_pau
 
 @pytest.mark.asyncio
 async def test_a_design_is_tested_on_an_uploaded_series_by_name(gateway, key, stores):
-    """A benchmark or CSV series was copied from no reading, so it binds by name."""
+    """An uploaded CSV series was copied from no reading, so it binds by name."""
     stores.datasets.get.return_value = {
         "id": "d1",
-        "name": "UCR 001",
+        "name": "Uploaded CSV",
         "description": "",
-        "origin": "benchmark",
+        "origin": "csv",
         "point_count": 100,
         "series_count": 1,
         "start_at": THEN,

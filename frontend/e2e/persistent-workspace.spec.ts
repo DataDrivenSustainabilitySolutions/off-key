@@ -18,7 +18,7 @@ async function createFixture(page: Page, count = 40) {
     return await response.json() as SystemSnapshot;
   };
   // Search matches IDs too, so keep digits out of them: a hex ID containing "30"
-  // would make every extra broker match the "Root navigation broker 30" search.
+  // would make every extra broker match the "Root navigation broker 30 <run>" search.
   const run = randomUUID().slice(0, 8).replace(/\d/g, digit => "ghijklmnop"[Number(digit)]!);
   const broker = "nav-broker-" + run;
   const north = "nav-north-" + run, south = "nav-south-" + run;
@@ -58,7 +58,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
   try {
     const snapshot = await fixture.read();
     const extraBrokers = Array.from({ length: 30 }, (_, index) => ({ ...snapshot.document.brokers.find(item => item.id === fixture.broker)!,
-      id: fixture.broker + "-extra-" + index, label: "Root navigation broker " + String(index + 1).padStart(2, "0") }));
+      id: fixture.broker + "-extra-" + index, label: "Root navigation broker " + String(index + 1).padStart(2, "0") + " " + fixture.broker.slice(-8) }));
     const collection = { id: fixture.broker + "-collection", label: "North site", member_ids: [fixture.broker, fixture.north, fixture.streams[0]!.id] };
     for (const id of [collection.id, ...extraBrokers.map(broker => broker.id)]) fixture.ownedIds.add(id);
     snapshot.document.brokers.push(...extraBrokers);
@@ -73,7 +73,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const brokerRow = tree.getByRole("button", { name: "Navigation broker " + run + ", open", exact: true });
     const northRow = tree.getByRole("button", { name: "North room " + run + ", open", exact: true });
     // The extra brokers have no children, so their row action is preview.
-    const emptyBroker = tree.getByRole("button", { name: "Root navigation broker 01, preview", exact: true });
+    const emptyBroker = tree.getByRole("button", { name: "Root navigation broker 01 " + run + ", preview", exact: true });
     await expect(emptyBroker).toBeVisible();
     // Sources owns the catalogue and adding to it.
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -112,7 +112,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     await collapseAll.click();
     await expect(northRow).toHaveCount(0);
     await expect(brokerRow).toHaveAttribute("aria-expanded", "false");
-    await search.fill("Root navigation broker 30");
+    await search.fill("Root navigation broker 30 " + run);
     await expect(tree.getByText("1 match", { exact: true })).toBeVisible();
     await search.press("Escape");
     await expect(search).toHaveValue("");

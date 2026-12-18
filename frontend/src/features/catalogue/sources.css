@@ -11,6 +11,7 @@ button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-
 .ex-main-content .source-broker-open { min-width: 0; max-width: 100%; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-main-content .source-broker-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .ex-main-content .source-broker .source-broker-meta { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ex-main-content .source-broker--positive .source-broker-meta { color: color-mix(in srgb, hsl(var(--foreground)) 55%, hsl(var(--muted-foreground))); }
 .source-broker-status { position: relative; z-index: 1; flex-shrink: 0; display: flex; align-items: center; gap: 12px; }
 .source-broker-actions { display: flex; align-items: center; gap: 8px; }
 .ex-main-content .source-broker-actions > button { min-width: 72px; }

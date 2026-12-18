@@ -1,21 +1,22 @@
-"""Experiments: designs × grid values × suites as studies, read as one table."""
+"""Experiments: designs × grid values × datasets as runs, read as one table."""
 
 import csv
 import io
 
 import pytest
 import pytest_asyncio
-from off_key_core.db.models import DojoRun, DojoStudy
+from off_key_core.db.models import DojoExperiment, DojoRun
 from off_key_core.models.dojo_runs import ENGINE_KEY
 from off_key_core.schemas.dojo import (
+    DojoDeletion,
     ExperimentCreate,
     ExperimentDesign,
     ExperimentFrontQuery,
     ExperimentListQuery,
     ExperimentTableQuery,
-    SuiteCreate,
 )
 from off_key_domain.errors import ConflictError, ValidationError
+from off_key_domain.services.dojo.deletions import DojoDeletions
 from off_key_domain.services.dojo.experiments import (
     METRICS,
     DojoExperiments,
@@ -23,7 +24,6 @@ from off_key_domain.services.dojo.experiments import (
     arm_name,
     export_csv,
 )
-from off_key_domain.services.dojo.suites import DojoSuites
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import select
 
@@ -42,24 +42,19 @@ async def sessions(member_database, monkeypatch):
     return engine, factory
 
 
-async def suite_of(factory, creator, name, peaks):
-    views = [
+async def datasets_of(factory, creator, name, peaks):
+    return [
         await labelled(factory, creator, f"{name} {index}", peak)
         for index, peak in enumerate(peaks)
     ]
-    async with factory() as session:
-        return await DojoSuites(session).create_suite(
-            SuiteCreate(name=name, dataset_ids=[view.id for view in views]),
-            created_by=creator,
-        )
 
 
-def request(suite_ids, **changes):
+def request(dataset_ids, **changes):
     return ExperimentCreate.model_validate(
         {
             "name": "Seeds and windows",
             "designs": [ExperimentDesign(name="mahalanobis", definition=one_input())],
-            "suite_ids": suite_ids,
+            "dataset_ids": dataset_ids,
             "grid": {
                 "nodes.detector.params.window_size": [5, 10],
                 "settings.seed": [1, 2],
@@ -75,8 +70,7 @@ async def runs_of(factory, experiment_id):
         return (
             await session.scalars(
                 select(DojoRun)
-                .join(DojoStudy, DojoStudy.id == DojoRun.study_id)
-                .where(DojoStudy.experiment_id == experiment_id)
+                .where(DojoRun.experiment_id == experiment_id)
                 .order_by(DojoRun.created_at, DojoRun.id)
             )
         ).all()
@@ -96,20 +90,21 @@ def test_a_grid_key_is_a_path_into_the_design():
 
 def test_an_experiment_is_checked_before_anything_is_queued():
     with pytest.raises(SchemaError, match="no design path"):
-        request(["s"], grid={"detector.window_size": [1]})
+        request(["d1"], grid={"detector.window_size": [1]})
     with pytest.raises(SchemaError, match="outside the grid"):
-        request(["s"], repeat_over=["settings.seed", "settings.other"])
+        request(["d1"], repeat_over=["settings.seed", "settings.other"])
     with pytest.raises(SchemaError, match="its own name"):
         request(
-            ["s"],
+            ["d1"],
             designs=[
                 ExperimentDesign(name="a", definition=one_input()),
                 ExperimentDesign(name="a", definition=one_input()),
             ],
         )
-    with pytest.raises(SchemaError, match="at most 200 fit"):
+    with pytest.raises(SchemaError, match="at most 500 fit"):
         request(
-            ["s"], grid={"settings.seed": list(range(20)), "settings.x": [*range(11)]}
+            ["d1", "d2"],
+            grid={"settings.seed": list(range(20)), "settings.x": list(range(13))},
         )
 
 
@@ -141,21 +136,21 @@ def test_an_arm_is_named_the_way_a_reader_says_its_settings():
 
 
 @pytest.mark.asyncio
-async def test_an_experiment_queues_a_study_per_arm_repeat_and_suite(sessions):
+async def test_an_experiment_queues_a_run_per_arm_repeat_and_dataset(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    first = await suite_of(factory, creator, "First", [30, 50])
-    second = await suite_of(factory, creator, "Second", [70])
+    datasets = await datasets_of(factory, creator, "Pump", [30, 50, 70])
     async with factory() as session:
         view = await DojoExperiments(session).create(
-            request([first.id, second.id]), created_by=creator
+            request([item.id for item in datasets]), created_by=creator
         )
     # Two windows make two arms; two seeds are repeats of each.
     assert [arm.name for arm in view.arm_list] == [
         "mahalanobis · window_size=5",
         "mahalanobis · window_size=10",
     ]
-    assert (view.arms, view.suites, view.studies) == (2, 2, 8)
+    assert (view.arms, view.datasets) == (2, 3)
+    assert len(view.cells) == 12
     assert view.runs == {"queued": 12} and not view.complete
     runs = await runs_of(factory, view.id)
     designs = {
@@ -179,15 +174,15 @@ async def test_an_experiment_queues_a_study_per_arm_repeat_and_suite(sessions):
 async def test_the_table_reads_any_metric_and_pairs_arms_with_the_baseline(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "Four", [30, 40, 50, 60])
+    datasets = await datasets_of(factory, creator, "Four", [30, 40, 50, 60])
     async with factory() as session:
         view = await DojoExperiments(session).create(
-            request([suite.id]), created_by=creator
+            request([item.id for item in datasets]), created_by=creator
         )
-    by_study = {cell.study_id: cell for cell in view.cells}
-    peaks = {item.dataset_id: 30 + 10 * index for index, item in enumerate(suite.items)}
+    by_run = {cell.run_id: cell for cell in view.cells}
+    peaks = {item.id: 30 + 10 * index for index, item in enumerate(datasets)}
     for run in await runs_of(factory, view.id):
-        good = by_study[run.study_id].arm.endswith("=10")
+        good = by_run[run.id].arm.endswith("=10")
         await finish(factory, run.id, peak_at=peaks[run.dataset_id] if good else 100)
     async with factory() as session:
         experiments = DojoExperiments(session)
@@ -203,12 +198,14 @@ async def test_the_table_reads_any_metric_and_pairs_arms_with_the_baseline(sessi
         export = await experiments.export(view.id)
     assert table.complete and table.metric == "scores.vus_pr"
     assert table.baseline == view.arm_list[0].name
+    assert len(table.datasets) == 4
+    assert all(cell.value.repeats == 2 for cell in table.cells)
     poor, good = (
-        next(cell for cell in table.cells if cell.arm == arm.name)
+        next(cell for cell in table.overall if cell.arm == arm.name)
         for arm in view.arm_list
     )
-    # Two seeds per arm, each a study's mean over its four datasets.
-    assert (good.value.repeats, poor.value.repeats) == (2, 2)
+    # Four datasets × two seeds per arm overall.
+    assert (good.value.repeats, poor.value.repeats) == (8, 8)
     assert good.value.mean > poor.value.mean
     comparison = table.comparisons[0]
     assert comparison.arm == good.arm
@@ -234,10 +231,10 @@ async def test_the_table_reads_any_metric_and_pairs_arms_with_the_baseline(sessi
 async def test_the_export_names_the_engine_that_replayed_each_run(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "One", [30])
+    datasets = await datasets_of(factory, creator, "One", [30])
     async with factory() as session:
         view = await DojoExperiments(session).create(
-            request([suite.id], grid={}, repeat_over=[]), created_by=creator
+            request([datasets[0].id], grid={}, repeat_over=[]), created_by=creator
         )
     (run,) = await runs_of(factory, view.id)
     await finish(factory, run.id, peak_at=30)
@@ -259,45 +256,48 @@ async def test_an_experiment_takes_one_place_in_the_queue(sessions, monkeypatch)
     monkeypatch.setattr(runs_module, "MAX_ACTIVE_RUNS", 2)
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "Two", [30, 50])
+    datasets = await datasets_of(factory, creator, "Two", [30, 50])
+    ids = [item.id for item in datasets]
     async with factory() as session:
         experiments = DojoExperiments(session)
-        await experiments.create(request([suite.id]), created_by=creator)
-        # Eight runs over four studies, one place: a second experiment fits.
-        await experiments.create(request([suite.id]), created_by=creator)
+        await experiments.create(request(ids), created_by=creator)
+        # Eight runs in one experiment, one place: a second experiment fits.
+        await experiments.create(request(ids), created_by=creator)
         with pytest.raises(ConflictError, match="At most 2"):
-            await experiments.create(request([suite.id]), created_by=creator)
+            await experiments.create(request(ids), created_by=creator)
 
 
 @pytest.mark.asyncio
 async def test_a_bad_setting_queues_nothing(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "One", [30])
+    datasets = await datasets_of(factory, creator, "One", [30])
     async with factory() as session:
         with pytest.raises(ValidationError):
             await DojoExperiments(session).create(
                 request(
-                    [suite.id],
+                    [datasets[0].id],
                     grid={"settings.training_window_size": [20, -1]},
                     repeat_over=[],
                 ),
                 created_by=creator,
             )
     async with factory() as session:
-        assert (await session.scalars(select(DojoStudy))).all() == []
+        assert (await session.scalars(select(DojoRun))).all() == []
+        assert (await session.scalars(select(DojoExperiment))).all() == []
 
 
 @pytest.mark.asyncio
 async def test_a_key_cancels_and_deletes_only_its_own_experiment(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "Two", [30, 50])
+    datasets = await datasets_of(factory, creator, "Two", [30, 50])
+    ids = [item.id for item in datasets]
     agent = await agent_named(factory, "Researcher")
     other = await agent_named(factory, "Other")
     async with factory() as session:
         view = await DojoExperiments(session).create(
-            request([suite.id]), created_by=None, created_by_agent=agent
+            request(ids), created_by=None, created_by_agent=agent
         )
     assert view.created_by_agent == "Researcher"
     async with factory() as session:
@@ -309,7 +309,7 @@ async def test_a_key_cancels_and_deletes_only_its_own_experiment(sessions):
     async with factory() as session:
         await DojoExperiments(session).remove(view.id, agent)
     async with factory() as session:
-        assert (await session.scalars(select(DojoStudy))).all() == []
+        assert (await session.scalars(select(DojoExperiment))).all() == []
         assert (await session.scalars(select(DojoRun))).all() == []
 
 
@@ -341,17 +341,21 @@ def test_a_front_names_metrics_with_their_direction():
 async def test_the_front_keeps_to_constraints_and_ranks_the_rest(sessions):
     _, factory = sessions
     creator = await bootstrap(factory)
-    suite = await suite_of(factory, creator, "Two", [30, 60])
+    datasets = await datasets_of(factory, creator, "Two", [30, 60])
     async with factory() as session:
         view = await DojoExperiments(session).create(
-            request([suite.id], repeat_over=[], grid={"settings.seed": [1, 2, 3]}),
+            request(
+                [item.id for item in datasets],
+                repeat_over=[],
+                grid={"settings.seed": [1, 2, 3]},
+            ),
             created_by=creator,
         )
     arms = [arm.name for arm in view.arm_list]
-    by_study = {cell.study_id: cell for cell in view.cells}
-    peaks = {item.dataset_id: 30 + 30 * index for index, item in enumerate(suite.items)}
+    by_run = {cell.run_id: cell for cell in view.cells}
+    peaks = {item.id: 30 + 30 * index for index, item in enumerate(datasets)}
     for run in await runs_of(factory, view.id):
-        arm = by_study[run.study_id].arm
+        arm = by_run[run.id].arm
         # The first arm finds the labels, the second alarms away from them,
         # the third finds them too but replays slower.
         peak = 100 if arm == arms[1] else peaks[run.dataset_id]
@@ -371,3 +375,35 @@ async def test_the_front_keeps_to_constraints_and_ranks_the_rest(sessions):
     assert set(front.front) == {arms[0], arms[2]}
     assert all(points[arm].rank == 1 for arm in front.front)
     assert front.complete and len(points[arms[0]].values) == 2
+
+
+@pytest.mark.asyncio
+async def test_bulk_deletion_removes_experiments_then_datasets_and_reports_refusals(
+    sessions,
+):
+    _, factory = sessions
+    creator = await bootstrap(factory)
+    datasets = await datasets_of(factory, creator, "Bulk", [30])
+    agent = await agent_named(factory, "Researcher")
+    async with factory() as session:
+        view = await DojoExperiments(session).create(
+            request([datasets[0].id], grid={}, repeat_over=[]),
+            created_by=None,
+            created_by_agent=agent,
+        )
+        await DojoExperiments(session).cancel(view.id, agent)
+    # Agent may delete its own experiment, but not the member's dataset.
+    async with factory() as session:
+        result = await DojoDeletions(session).remove(
+            DojoDeletion(experiment_ids=[view.id], dataset_ids=[datasets[0].id]),
+            caller=agent,
+        )
+    assert result.deleted == 1
+    assert len(result.refused) == 1
+    assert (result.refused[0].kind, result.refused[0].id) == ("dataset", datasets[0].id)
+    # Member deletes the remaining dataset.
+    async with factory() as session:
+        cleaned = await DojoDeletions(session).remove(
+            DojoDeletion(dataset_ids=[datasets[0].id])
+        )
+    assert cleaned.deleted == 1 and cleaned.refused == []

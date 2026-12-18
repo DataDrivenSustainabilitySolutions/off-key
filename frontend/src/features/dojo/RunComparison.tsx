@@ -10,8 +10,7 @@ import { dojoApi } from "./api";
 import { datasetChartOption } from "./dojo-chart";
 import { useRunAlarms, useSeriesPoints } from "./hooks";
 import { MethodsPanel } from "./MethodsPanel";
-import { formatScore } from "./suites";
-import { formatDuration, formatInstant, formatPerDay, formatRate, runName } from "./model";
+import { formatDuration, formatInstant, formatPerDay, formatRate, formatScore, runName } from "./model";
 import { getLocalTimeZone, LOCALE } from "@/lib/locale";
 
 const timeZone = getLocalTimeZone();

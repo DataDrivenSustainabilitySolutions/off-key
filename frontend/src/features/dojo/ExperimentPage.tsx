@@ -9,15 +9,14 @@ import { usePollingLoop } from "@/hooks/use-polling";
 import { getErrorMessage } from "@/lib/errors";
 import type { ExperimentTable, ExperimentView } from "@/types/dojo.generated";
 import { dojoApi } from "./api";
-import { experimentProgress, formatDelta, formatSpread } from "./experiments";
+import { describePValue, experimentProgress, formatDelta, formatSpread } from "./experiments";
 import { formatShortDate } from "./model";
-import { describePValue } from "./suites";
 import { ExperimentTradeOffs } from "./ExperimentTradeOffs";
 
 const POLL_MS = 5000;
 
 /**
- * One experiment as a table: arms as rows, suites as columns, any metric of a run in each cell,
+ * One experiment as a table: arms as rows, datasets as columns, any metric of a run in each cell,
  * and every arm against a baseline. Members read, export, cancel and delete it here; agents and
  * the API start one.
  */
@@ -52,7 +51,7 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
   };
   const remove = async () => {
     if (!experiment || !await confirm({ title: `Delete ${experiment.name}?`,
-      description: "Its studies, runs and results go with it; its suites and datasets stay. This cannot be undone.",
+      description: "Its runs and results go with it; its datasets stay. This cannot be undone.",
       confirmLabel: "Delete experiment", destructive: true })) return;
     try { await dojoApi.deleteExperiment(id); onDeleted(); }
     catch (reason) { setActionError(getErrorMessage(reason)); }
@@ -72,14 +71,15 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
       : <p className="dj-loading" role="status">Loading experiment…</p>}
   </section>;
   const running = (experiment.runs.queued ?? 0) + (experiment.runs.running ?? 0) > 0;
+  const totalRuns = experiment.cells.length;
   const meta = [`${experiment.arms} ${experiment.arms === 1 ? "arm" : "arms"}`,
-    `${experiment.suites} ${experiment.suites === 1 ? "suite" : "suites"}`,
-    `${experiment.studies} ${experiment.studies === 1 ? "study" : "studies"}`,
+    `${experiment.datasets} ${experiment.datasets === 1 ? "dataset" : "datasets"}`,
+    `${totalRuns} ${totalRuns === 1 ? "run" : "runs"}`,
     experiment.created_by_agent ? `made by agent ${experiment.created_by_agent}` : "made by a member",
     `created ${formatShortDate(experiment.created_at)}`];
   const repeats = experiment.repeat_over.length ? `Repeats over ${experiment.repeat_over.join(", ")}: each cell shows the mean ± standard deviation.` : "";
-  const cell = (arm: string, suiteId: string, cells: ExperimentTable["cells"]) => {
-    const found = cells.find(item => item.arm === arm && item.suite_id === suiteId);
+  const cell = (arm: string, datasetId: string, cells: ExperimentTable["cells"]) => {
+    const found = cells.find(item => item.arm === arm && item.dataset_id === datasetId);
     if (!found) return "–";
     return <>{formatSpread(found.value)}{found.pending > 0 && <small>{found.pending} pending</small>}</>;
   };
@@ -110,11 +110,11 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
     {repeats && <p className="dj-help">{repeats}</p>}
     <div className="dj-table-scroll"><table className="dj-table" aria-label="Experiment results">
       <thead><tr><th scope="col">Arm</th>
-        {table.suites.map(item => <th key={item.id} scope="col" className="dj-num">{item.name}</th>)}
-        <th scope="col" className="dj-num">All suites</th></tr></thead>
+        {table.datasets.map(item => <th key={item.id} scope="col" className="dj-num">{item.name}</th>)}
+        <th scope="col" className="dj-num">All datasets</th></tr></thead>
       <tbody>{table.arms.map(arm => <tr key={arm} className={arm === table.baseline ? "dj-row-chosen" : undefined}>
         <th scope="row" className="dj-name">{arm}{arm === table.baseline && <small>baseline</small>}</th>
-        {table.suites.map(item => <td key={item.id} className="dj-num">{cell(arm, item.id, table.cells)}</td>)}
+        {table.datasets.map(item => <td key={item.id} className="dj-num">{cell(arm, item.id, table.cells)}</td>)}
         <td className="dj-num">{cell(arm, "", table.overall)}</td>
       </tr>)}</tbody>
     </table></div>

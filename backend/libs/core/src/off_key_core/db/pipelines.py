@@ -73,7 +73,7 @@ class PipelineBlock(Base):
     author: Mapped[str | None] = mapped_column(Text, nullable=True)
     author_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    study_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

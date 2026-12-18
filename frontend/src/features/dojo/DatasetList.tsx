@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
 import { usePollingLoop } from "@/hooks/use-polling";
 import { getErrorMessage } from "@/lib/errors";
-import type { DatasetSummary, DatasetView, ExperimentSummary, InvestigationSummary, SuiteSummary } from "@/types/dojo.generated";
+import type { DatasetSummary, DatasetView, ExperimentSummary, InvestigationSummary } from "@/types/dojo.generated";
 import type { SystemDocument } from "@/types/system";
 import { dojoApi } from "./api";
 import { experimentProgress } from "./experiments";
@@ -15,18 +15,17 @@ import { CsvImportDialog, HistoryImportDialog } from "./DatasetImport";
 import { useBulkDelete, useSelection } from "./listing";
 import { ListTable, type ListColumn } from "./ListTable";
 import { formatInstant, formatShortDate, formatShortSpan, formatSpan } from "./model";
-import { SuiteCreateDialog } from "./SuiteDialogs";
 import { InvestigationDialog } from "./InvestigationDialog";
 import { LOCALE } from "@/lib/locale";
 
 const ORIGIN = { csv: "CSV upload", history: "Recorded readings" } as const;
 
 /**
- * The Dojo's front page shows your datasets, suites of datasets, experiments run over them,
+ * The Dojo's front page shows datasets, experiments run over them,
  * and investigations that cite them.
  */
-export type DojoView = "datasets" | "suites" | "experiments" | "investigations";
-const MODES: { id: DojoView; label: string }[] = [{ id: "datasets", label: "Datasets" }, { id: "suites", label: "Suites" },
+export type DojoView = "datasets" | "experiments" | "investigations";
+const MODES: { id: DojoView; label: string }[] = [{ id: "datasets", label: "Datasets" },
   { id: "experiments", label: "Experiments" }, { id: "investigations", label: "Investigations" }];
 
 const plural = (count: number, one: string, many: string) => count === 1 ? one : many;
@@ -40,16 +39,10 @@ const DATASET_COLUMNS: ListColumn<DatasetSummary>[] = [values,
   { id: "span", label: "Time span", sort: row => row.start_at ?? "",
     cell: row => <span title={formatSpan(row.start_at, row.end_at)}>{formatShortSpan(row.start_at, row.end_at)}</span> },
   created()];
-const SUITE_COLUMNS: ListColumn<SuiteSummary>[] = [
-  { id: "datasets", label: "Datasets", numeric: true, sort: row => row.datasets, cell: row => row.datasets,
-    unit: row => plural(row.datasets, "dataset", "datasets") },
-  { id: "studies", label: "Studies", numeric: true, sort: row => row.studies, cell: row => row.studies,
-    unit: row => plural(row.studies, "study", "studies") },
-  created()];
 const EXPERIMENT_COLUMNS: ListColumn<ExperimentSummary>[] = [
   { id: "arms", label: "Arms", numeric: true, sort: row => row.arms, cell: row => row.arms, unit: row => plural(row.arms, "arm", "arms") },
-  { id: "suites", label: "Suites", numeric: true, sort: row => row.suites, cell: row => row.suites,
-    unit: row => plural(row.suites, "suite", "suites") },
+  { id: "datasets", label: "Datasets", numeric: true, sort: row => row.datasets, cell: row => row.datasets,
+    unit: row => plural(row.datasets, "dataset", "datasets") },
   created()];
 const INVESTIGATION_COLUMNS: ListColumn<InvestigationSummary>[] = [
   { id: "status", label: "Status", sort: row => row.status, cell: row => <span className={`dj-status dj-status--${row.status}`}>{STATUS[row.status].label}</span> },
@@ -60,11 +53,10 @@ const INVESTIGATION_COLUMNS: ListColumn<InvestigationSummary>[] = [
 ];
 const NEWEST = { column: "created", descending: true };
 
-export function DatasetList({ view, viewHref, datasetHref, suiteHref, experimentHref, investigationHref, onCreated, document }: {
+export function DatasetList({ view, viewHref, datasetHref, experimentHref, investigationHref, onCreated, document }: {
   view: DojoView;
   viewHref: (view: DojoView) => string;
   datasetHref: (id: string) => string;
-  suiteHref: (id: string) => string;
   experimentHref: (id: string) => string;
   investigationHref: (id: string) => string;
   onCreated: (dataset: DatasetView) => void;
@@ -74,19 +66,18 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
   const editable = can("use_dojo");
   const [loaded, setDatasets] = useState<DatasetSummary[] | null>(null);
   const [error, setError] = useState("");
-  const [allSuites, setSuites] = useState<SuiteSummary[]>([]);
-  const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
+  const [allExperiments, setExperiments] = useState<ExperimentSummary[]>([]);
   const [investigations, setInvestigations] = useState<InvestigationSummary[]>([]);
   const [opening, setOpening] = useState(false);
-  const [importing, setImporting] = useState<"csv" | "history" | "suite" | null>(null);
+  const [importing, setImporting] = useState<"csv" | "history" | null>(null);
   const [confirm, confirmation] = useConfirm();
   const navigate = useNavigate();
   const load = useCallback(async (signal: AbortSignal) => {
     try {
-      const [page, suitePage, experimentPage, investigationPage] = await Promise.all([dojoApi.datasets({ limit: 100 }, signal),
-        dojoApi.suites({ limit: 100 }, signal), dojoApi.experiments({ limit: 100 }, signal), dojoApi.investigations({ limit: 100 }, signal)]);
+      const [page, experimentPage, investigationPage] = await Promise.all([dojoApi.datasets({ limit: 100 }, signal),
+        dojoApi.experiments({ limit: 100 }, signal), dojoApi.investigations({ limit: 100 }, signal)]);
       if (!signal.aborted) {
-        setDatasets(page.items); setSuites(suitePage.items); setExperiments(experimentPage.items); setInvestigations(investigationPage.items);
+        setDatasets(page.items); setExperiments(experimentPage.items); setInvestigations(investigationPage.items);
         setError("");
       }
     } catch (reason) {
@@ -95,44 +86,42 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
   }, []);
   const { reload } = usePollingLoop(load, { startImmediately: true });
   const removal = useBulkDelete(reload);
-  const suites = removal.kept(allSuites);
+  const experiments = removal.kept(allExperiments);
   const datasets = loaded && removal.kept(loaded);
-  const shown = view === "experiments" || view === "investigations" ? [] : view === "datasets" ? (datasets ?? []).map(item => item.id) : suites.map(item => item.id);
+  const shown = view === "investigations" ? [] : view === "datasets" ? (datasets ?? []).map(item => item.id) : experiments.map(item => item.id);
   const selection = useSelection(shown);
   const pick = editable ? selection : undefined;
-  const chosenSuites = view === "suites" ? suites.filter(item => selection.chosen.has(item.id)) : [];
+  const chosenExperiments = view === "experiments" ? experiments.filter(item => selection.chosen.has(item.id)) : [];
   const chosenDatasets = view === "datasets" ? (datasets ?? []).filter(item => selection.chosen.has(item.id)) : [];
 
   const removeChosen = async () => {
-    const parts = [chosenSuites.length && `${chosenSuites.length} ${plural(chosenSuites.length, "suite", "suites")}`,
+    const parts = [chosenExperiments.length && `${chosenExperiments.length} ${plural(chosenExperiments.length, "experiment", "experiments")}`,
       chosenDatasets.length && `${chosenDatasets.length} ${plural(chosenDatasets.length, "dataset", "datasets")}`].filter(Boolean);
     if (!await confirm({ title: `Delete ${parts.join(" and ")}?`,
       description: chosenDatasets.length
         ? "Datasets take their values, labels, runs and results with them. This cannot be undone."
-        : "Their studies and runs go with them; their datasets stay. This cannot be undone.",
+        : "Their runs and results go with them; their datasets stay. This cannot be undone.",
       confirmLabel: "Delete", destructive: true })) return;
     selection.clear();
-    await removal.remove([...chosenSuites, ...chosenDatasets],
-      () => dojoApi.deleteItems({ suite_ids: chosenSuites.map(item => item.id), dataset_ids: chosenDatasets.map(item => item.id) }));
+    await removal.remove([...chosenExperiments, ...chosenDatasets],
+      () => dojoApi.deleteItems({ experiment_ids: chosenExperiments.map(item => item.id), dataset_ids: chosenDatasets.map(item => item.id) }));
   };
 
-  const chosen = chosenSuites.length + chosenDatasets.length;
+  const chosen = chosenExperiments.length + chosenDatasets.length;
   return <section className="dj-page" aria-label="Dojo datasets">
     <header className="dj-header">
       <div><h1>Dojo</h1>
         <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p></div>
       {editable && view === "investigations" && <div className="dj-actions">
         <button type="button" className="dj-primary" onClick={() => setOpening(true)}>Ask a question</button></div>}
-      {editable && view !== "experiments" && view !== "investigations" && (view === "datasets" ? <div className="dj-actions">
+      {editable && view === "datasets" && <div className="dj-actions">
         <button type="button" className="dj-action" onClick={() => setImporting("csv")}>Upload CSV</button>
         <button type="button" className="dj-action" onClick={() => setImporting("history")}>Copy recorded readings</button>
-      </div> : <div className="dj-actions">
-        <button type="button" className="dj-primary" disabled={!datasets?.length} onClick={() => setImporting("suite")}>New suite</button>
-      </div>)}
+      </div>}
     </header>
     <nav className="dj-mode" aria-label="Dojo view">
       {MODES.map(item => <Link key={item.id} to={viewHref(item.id)} aria-current={view === item.id ? "page" : undefined}>
-        {item.label}<span>{item.id === "datasets" ? datasets?.length ?? "" : item.id === "suites" ? suites.length
+        {item.label}<span>{item.id === "datasets" ? datasets?.length ?? ""
           : item.id === "experiments" ? experiments.length : investigations.length}</span></Link>)}
     </nav>
     {error && <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>}
@@ -153,24 +142,17 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
           note={item => item.created_by_agent && <small>by agent {item.created_by_agent}</small>}
           columns={INVESTIGATION_COLUMNS} initial={{ column: "updated", descending: true }} />
       : view === "experiments" ? experiments.length === 0 ? <div className="dj-empty"><h2>No experiments yet</h2>
-        <p>An experiment runs several designs over several suites, with their settings varied and repeated over seeds, and shows
+        <p>An experiment runs several designs over one or more datasets, with their settings varied and repeated over seeds, and shows
           the results as one table. Agents start them with the run_experiment tool; anyone else through the API.</p></div>
         : <ListTable label="Experiments" rows={experiments} rowId={item => item.id} name={item => item.name} href={item => experimentHref(item.id)}
           note={item => <small>{[experimentProgress(item), item.created_by_agent && `by agent ${item.created_by_agent}`].filter(Boolean).join(" · ")}</small>}
-          columns={EXPERIMENT_COLUMNS} initial={NEWEST} />
-      : view === "datasets" ? datasets?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>
+          columns={EXPERIMENT_COLUMNS} initial={NEWEST} selection={pick} />
+      : datasets?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>
         <p>{editable ? "Upload a CSV file, or copy recorded readings from your sources." : "Datasets appear here when a member adds them."}</p></div>
         : datasets && <ListTable label="Datasets" rows={datasets} rowId={item => item.id} name={item => item.name} href={item => datasetHref(item.id)}
           note={item => <small>{[ORIGIN[item.origin], item.series_count > 1 && `${item.series_count} series`,
             item.labels_hidden && "labels hidden"].filter(Boolean).join(" · ")}</small>}
-          columns={DATASET_COLUMNS} initial={NEWEST} selection={pick} />
-      : suites.length === 0 ? <div className="dj-empty"><h2>No suites yet</h2>
-        <p>A suite is a fixed set of labelled datasets. Every design run over it is scored the same way, so designs can be compared.</p></div>
-        : <ListTable label="Suites" rows={suites} rowId={item => item.id} name={item => item.name} href={item => suiteHref(item.id)}
-          note={item => item.created_by_agent && <small>By agent {item.created_by_agent}{item.reviewed ? "" : ", not yet reviewed"}</small>}
-          columns={SUITE_COLUMNS} initial={NEWEST} selection={pick} />}
-    <SuiteCreateDialog open={importing === "suite"} datasets={datasets ?? []} onOpenChange={open => setImporting(open ? "suite" : null)}
-      onCreated={suite => navigate(suiteHref(suite.id))} />
+          columns={DATASET_COLUMNS} initial={NEWEST} selection={pick} />}
     <CsvImportDialog open={importing === "csv"} onOpenChange={open => setImporting(open ? "csv" : null)} onCreated={onCreated} />
     <HistoryImportDialog open={importing === "history"} onOpenChange={open => setImporting(open ? "history" : null)}
       onCreated={onCreated} document={document} />

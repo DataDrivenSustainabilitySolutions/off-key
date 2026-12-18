@@ -1184,9 +1184,8 @@ async def test_a_report_counts_alarms_false_ones_first_with_results_around(
     assert [item.alarm for item in first.results].count(True) == 3
 
 
-async def suite_copy(factory):
-    """A dataset as a test suite leaves it: one injected fault as a label,
-    and one label the source had."""
+async def holdout_copy(factory):
+    """A holdout dataset with one known label and one injected fault label."""
     creator, view = await dataset(factory)
     async with factory() as session:
         labels = DojoLabels(session)
@@ -1197,7 +1196,7 @@ async def suite_copy(factory):
         row = await session.get(DojoDataset, view.id)
         row.source = {
             **row.source,
-            "protocol": {"purpose": "test", "role": "faulted"},
+            "labels_hidden": True,
             "faults": [{"label_id": fault.id, "start_at": at(30).isoformat()}],
         }
         await session.commit()
@@ -1205,9 +1204,9 @@ async def suite_copy(factory):
 
 
 @pytest.mark.asyncio
-async def test_a_test_suite_keeps_where_its_faults_lie_from_keys(sessions):
+async def test_a_holdout_dataset_keeps_its_labels_and_faults_from_keys(sessions):
     _, factory = sessions
-    creator, view, known, fault = await suite_copy(factory)
+    creator, view, known, fault = await holdout_copy(factory)
     run_id = await finished_run(factory, view, alarm_minutes={35, 80})
     key = await agent_named(factory, "Designer")
     async with factory() as session:
@@ -1239,8 +1238,7 @@ async def test_a_test_suite_keeps_where_its_faults_lie_from_keys(sessions):
     ]
 
     hidden = await read(held)
-    # The source's own label stays; the injected one and where it lies go.
-    assert [item["id"] for item in hidden["labels"]["items"]] == [known.id]
+    assert hidden["labels"]["items"] == []
     assert "faults" not in hidden["dataset"]["source"]
     assert hidden["metrics"]["labels"] == []
     assert hidden["comparison"]["labels"] == []

@@ -53,7 +53,6 @@ from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
 from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_domain.services.dojo.suites import DojoSuites
 from off_key_domain.services.orchestration.ended_monitors import (
     EndedMonitors,
 )
@@ -218,10 +217,6 @@ def get_dojo_datasets_streaming(
 
 def get_dojo_runs(session: AsyncSession = RequestSession) -> DojoRuns:
     return DojoRuns(session)
-
-
-def get_dojo_suites(session: AsyncSession = RequestSession) -> DojoSuites:
-    return DojoSuites(session)
 
 
 def get_dojo_experiments(session: AsyncSession = RequestSession) -> DojoExperiments:

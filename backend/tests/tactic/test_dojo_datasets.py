@@ -891,8 +891,7 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         )
         assert pending.status_code == 201, pending.text
 
-        # Queue a direct run with calibration comparison, a suite, two studies,
-        # and an experiment.
+        # Queue a direct run with calibration comparison and an experiment.
         run_resp = await client.post(
             "/v1/dojo/runs",
             json={
@@ -907,44 +906,11 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         assert run_resp.status_code == 201, run_resp.text
         run_id = run_resp.json()["id"]
 
-        suite_resp = await client.post(
-            "/v1/dojo/suites",
-            json={"name": "Holdout suite", "dataset_ids": [dataset_id]},
-            headers=member_headers,
-        )
-        assert suite_resp.status_code == 201, suite_resp.text
-        suite_id = suite_resp.json()["id"]
-
-        study_a = (
-            await client.post(
-                "/v1/dojo/studies",
-                json={
-                    "suite_id": suite_id,
-                    "name": "Study A",
-                    "definition": design,
-                    "bindings": {name: name for name in series_by_name},
-                },
-                headers=member_headers,
-            )
-        ).json()["id"]
-        study_b = (
-            await client.post(
-                "/v1/dojo/studies",
-                json={
-                    "suite_id": suite_id,
-                    "name": "Study B",
-                    "definition": design,
-                    "bindings": {name: name for name in series_by_name},
-                },
-                headers=member_headers,
-            )
-        ).json()["id"]
-
         exp_resp = await client.post(
             "/v1/dojo/experiments",
             json={
                 "name": "Holdout exp",
-                "suite_ids": [suite_id],
+                "dataset_ids": [dataset_id],
                 "designs": [
                     {
                         "name": "Quick",
@@ -1019,14 +985,6 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
             )
         ).json()
         assert member_cal["labels_total"] == 1
-        member_suite = (
-            await client.get(f"/v1/dojo/suites/{suite_id}", headers=member_headers)
-        ).json()
-        assert member_suite["items"][0]["labels"] == 1
-        member_study = (
-            await client.get(f"/v1/dojo/studies/{study_a}", headers=member_headers)
-        ).json()
-        assert member_study["totals"]["labels_scored"] == 1
         member_table = (
             await client.get(
                 f"/v1/dojo/experiments/{exp_id}/table",
@@ -1103,13 +1061,6 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         ).status_code == 403
         assert (
             await client.post(
-                "/v1/dojo/suites/faults",
-                json={"name": "Probe suite", "dataset_id": dataset_id},
-                headers=agent_headers,
-            )
-        ).status_code == 403
-        assert (
-            await client.post(
                 f"/v1/dojo/datasets/{dataset_id}/pending-labels",
                 json={
                     "labels": [
@@ -1133,7 +1084,7 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         ).status_code == 403
 
         # Label-derived metrics are hidden across runs, reports, calibration,
-        # comparison, suites, studies, and experiments.
+        # comparison, and experiments.
         agent_metrics = (
             await client.get(f"/v1/dojo/runs/{run_id}/metrics", headers=agent_headers)
         ).json()
@@ -1174,33 +1125,6 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         ).json()
         assert agent_cmp["labels"] == []
         assert agent_cmp["runs"][0]["labels_scored"] == 0
-
-        agent_suite = (
-            await client.get(f"/v1/dojo/suites/{suite_id}", headers=agent_headers)
-        ).json()
-        assert agent_suite["items"][0]["labels"] == 0
-        assert all(
-            item["totals"]["labels_scored"] == 0 for item in agent_suite["leaderboard"]
-        )
-        assert all(
-            item["totals"]["vus_pr"] is None for item in agent_suite["leaderboard"]
-        )
-
-        agent_study = (
-            await client.get(f"/v1/dojo/studies/{study_a}", headers=agent_headers)
-        ).json()
-        assert agent_study["totals"]["labels_scored"] == 0
-        assert agent_study["totals"]["vus_pr"] is None
-        assert agent_study["items"][0]["metrics"]["labels"] == []
-
-        agent_study_cmp = (
-            await client.get(
-                f"/v1/dojo/suites/{suite_id}/comparison",
-                params={"baseline": study_a, "challenger": study_b},
-                headers=agent_headers,
-            )
-        ).json()
-        assert agent_study_cmp["compared"] == 0
 
         agent_table = (
             await client.get(

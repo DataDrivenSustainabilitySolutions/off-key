@@ -16,21 +16,21 @@ vi.mock("@/features/charts/EChart", () => ({
   EChart: ({ accessibleDescription }: { accessibleDescription: string }) => <div role="img" aria-label={accessibleDescription} />,
 }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
-  datasets: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), experiment: vi.fn(), experimentTable: vi.fn(), experimentFront: vi.fn(),
+  datasets: vi.fn(), experiments: vi.fn(), investigations: vi.fn(), experiment: vi.fn(), experimentTable: vi.fn(), experimentFront: vi.fn(),
   experimentCsv: vi.fn(), cancelExperiment: vi.fn(), deleteExperiment: vi.fn(),
 } }));
 
 const T0 = "2024-01-01T00:00:00Z";
 const ARMS = ["forest · settings.seed=1", "forest · settings.seed=2"];
-const summary: ExperimentSummary = { id: "e1", name: "Windows", description: "", arms: 2, suites: 1, studies: 4,
+const summary: ExperimentSummary = { id: "e1", name: "Windows", description: "", arms: 2, datasets: 1,
   runs: { succeeded: 3, running: 1 }, complete: false, created_by: null, created_by_agent: "Night", created_at: T0 };
 const view: ExperimentView = { ...summary, arm_list: ARMS.map(name => ({ name, design: "forest", settings: {} })),
-  suite_ids: ["s1"], grid: { "settings.window": [5, 10], "settings.seed": [1, 2] }, repeat_over: ["settings.seed"], cells: [] };
-const cell = (arm: string, suiteId: string, mean: number) =>
-  ({ arm, suite_id: suiteId, value: { mean, sd: 0.02, repeats: 2 }, pending: 0 });
+  dataset_ids: ["d1"], grid: { "settings.window": [5, 10], "settings.seed": [1, 2] }, repeat_over: ["settings.seed"], cells: [] };
+const cell = (arm: string, datasetId: string, mean: number) =>
+  ({ arm, dataset_id: datasetId, value: { mean, sd: 0.02, repeats: 2 }, pending: 0 });
 const table = (baseline: string): ExperimentTable => ({
-  experiment_id: "e1", metric: "scores.vus_pr", baseline, arms: ARMS, suites: [{ id: "s1", name: "Pumps" }],
-  cells: [cell(ARMS[0]!, "s1", 0.31), cell(ARMS[1]!, "s1", 0.52)],
+  experiment_id: "e1", metric: "scores.vus_pr", baseline, arms: ARMS, datasets: [{ id: "d1", name: "Pumps" }],
+  cells: [cell(ARMS[0]!, "d1", 0.31), cell(ARMS[1]!, "d1", 0.52)],
   overall: [cell(ARMS[0]!, "", 0.31), cell(ARMS[1]!, "", 0.52)],
   comparisons: [{ arm: ARMS.find(item => item !== baseline)!, compared: 8, higher: 7, lower: 1, ties: 0, mean_delta: 0.21, p_value: 0.02 }],
   complete: true, metrics: ["scores.vus_pr", "alarm_regions.after"],
@@ -62,7 +62,6 @@ function mount(path: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [], next_offset: null });
-  vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [summary], next_offset: null });
   vi.mocked(dojoApi.investigations).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiment).mockResolvedValue(view);
@@ -80,7 +79,7 @@ describe("Dojo experiments", () => {
     expect(within(list).getByRole("link", { name: "Windows" }).getAttribute("href")).toBe("/dojo?experiment=e1");
   });
 
-  it("shows any metric for every arm and suite and compares the arms with a chosen baseline", async () => {
+  it("shows any metric for every arm and dataset and compares the arms with a chosen baseline", async () => {
     mount("/dojo?experiment=e1");
     const results = await screen.findByRole("table", { name: "Experiment results" });
     const rows = within(results).getAllByRole("row");

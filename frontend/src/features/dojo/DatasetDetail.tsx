@@ -13,7 +13,6 @@ import type { DatasetView, LabelView, RunSummary } from "@/types/dojo.generated"
 import { dojoApi } from "./api";
 import { LabelsPanel } from "./LabelsPanel";
 import { RunsPanel } from "./RunsPanel";
-import { FaultSuiteDialog } from "./SuiteDialogs";
 import { DATASET_TABS as TABS, formatShortSpan, injectedFaults, isActive, type DatasetTab } from "./model";
 import { LOCALE } from "@/lib/locale";
 
@@ -39,7 +38,6 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   const [exporting, setExporting] = useState(false);
   const [togglingHidden, setTogglingHidden] = useState(false);
   const [confirm, confirmation] = useConfirm();
-  const [faulting, setFaulting] = useState(false);
   const navigate = useNavigate();
   const name = dataset?.name ?? "Dataset";
   const tabLabel = TABS.find(item => item.id === tab)!.label;
@@ -137,7 +135,6 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
             {dataset.labels_hidden ? <EyeOff size={15} /> : <Eye size={15} />}
             {dataset.labels_hidden ? "Labels hidden from agents" : "Hide labels from agents"}
           </button>
-          <button type="button" className="dj-action" onClick={() => setFaulting(true)}>Test with injected faults</button>
           <button type="button" className="dj-action" aria-label="Delete dataset" title="Delete dataset" onClick={() => void remove()}><Trash2 size={15} /></button>
         </>}
       </div>
@@ -155,8 +152,6 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
         more={moreRuns && <button type="button" className="dj-action" disabled={loadingRuns}
           onClick={() => setRunPages(count => count + 1)}>{loadingRuns ? "Loading runs…" : "Load more runs"}</button>} />}
     </div>
-    {editable && <FaultSuiteDialog open={faulting} dataset={dataset} onOpenChange={setFaulting}
-      onCreated={suite => navigate(`/dojo?suite=${encodeURIComponent(suite.id)}`)} />}
     {confirmation}
   </section>;
 }

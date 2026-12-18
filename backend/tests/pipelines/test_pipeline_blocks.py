@@ -46,7 +46,7 @@ STORED = {
     ],
     "author": None,
     "author_kind": None,
-    "study_id": None,
+    "run_id": None,
     "evidence": None,
     "created_at": "2026-11-12T09:00:00Z",
 }
@@ -206,7 +206,7 @@ async def test_blocks_are_saved_listed_by_name_and_deleted(pipeline_database):
         assert listed[2] == scaled
         assert scaled.description == "Power in standard units"
         assert (scaled.author, scaled.author_kind) == ("admin@example.com", "member")
-        assert scaled.study_id is scaled.evidence is None
+        assert scaled.run_id is scaled.evidence is None
         assert [step.model_dump() for step in scaled.steps] == [
             {**POWER, "contract_version": 1},
             {**SCALE, "contract_version": 1, "params": {}, "label": None},
@@ -273,7 +273,7 @@ SCORER = [
 ]
 
 
-def test_a_study_ran_a_block_when_a_path_holds_its_steps_in_order():
+def test_a_run_ran_a_block_when_a_path_holds_its_steps_in_order():
     ran = chained(
         steps=[
             ("smooth", "prepare.smooth", {}),
@@ -296,52 +296,50 @@ def test_a_study_ran_a_block_when_a_path_holds_its_steps_in_order():
     assert not ran_steps(ran, steps(SCALE, *SCORER))
 
 
-def finished(definition, *, complete=True, headline="catches rising noise from x2"):
-    async def get_study(self, study_id, *, calculate=False):
-        if study_id != "study-1":
-            raise NotFoundError("Study not found")
+def finished(definition, *, complete=True, name="Noise run"):
+    async def get_run(self, run_id):
+        if run_id != "run-1":
+            raise NotFoundError("Run not found")
         return SimpleNamespace(
-            name="Noise study",
-            complete=complete,
+            id="run-1",
+            name=name,
+            status="succeeded" if complete else "running",
             definition=definition.model_dump(mode="json"),
-            protocol=SimpleNamespace(headline=headline) if headline else None,
         )
 
-    return get_study
+    return get_run
 
 
 @pytest.mark.asyncio
-async def test_a_key_saves_a_scoring_block_with_the_study_that_tested_it(
+async def test_a_key_saves_a_scoring_block_with_the_run_that_tested_it(
     pipeline_database, monkeypatch
 ):
     ran = chained(steps=[("spread", "prepare.rolling", SCORER[0]["params"])])
     for node in ran.nodes:
         if node.id == "detector":
             node.component, node.params = "rule.score", {}
-    monkeypatch.setattr(block_library.DojoSuites, "get_study", finished(ran))
+    monkeypatch.setattr(block_library.DojoRuns, "get", finished(ran))
     agent = await agent_named(pipeline_database, "Designer agent")
     scorer = block(name="Spread score", steps=SCORER)
     async with pipeline_database() as session:
         library = PipelineBlocks(session)
-        with pytest.raises(Refused, match="with the Dojo study that tested"):
+        with pytest.raises(Refused, match="with the Dojo run that tested"):
             await library.create(scorer, agent)
-        for study, said in [
-            ("study-0", "There is no study study-0"),
-            ("study-1", "ran another design"),
+        for run_id, said in [
+            ("run-0", "There is no run run-0"),
+            ("run-1", "used another design"),
         ]:
-            other = scorer if study == "study-0" else block(steps=[SCALE])
+            other = scorer if run_id == "run-0" else block(steps=[SCALE])
             with pytest.raises(Refused, match=said):
-                await library.create(
-                    other.model_copy(update={"study_id": study}), agent
-                )
+                await library.create(other.model_copy(update={"run_id": run_id}), agent)
 
         saved = await library.create(
-            scorer.model_copy(update={"study_id": "study-1"}), agent
+            scorer.model_copy(update={"run_id": "run-1"}), agent
         )
         assert (saved.author, saved.author_kind) == ("Designer agent", "agent")
-        assert (saved.study_id, saved.evidence) == (
-            "study-1",
-            "catches rising noise from x2",
+        assert (saved.run_id, saved.evidence) == (
+            "run-1",
+            "Tested in run Noise run.",
         )
         # A key deletes its own blocks, and no member's.
         theirs = await library.create(block(), await admin_of(session))
@@ -350,19 +348,15 @@ async def test_a_key_saves_a_scoring_block_with_the_study_that_tested_it(
         await library.remove(saved.id, agent)
         assert [item.name for item in (await library.list()).items] == [theirs.name]
 
-    monkeypatch.setattr(
-        block_library.DojoSuites, "get_study", finished(ran, complete=False)
-    )
+    monkeypatch.setattr(block_library.DojoRuns, "get", finished(ran, complete=False))
     async with pipeline_database() as session:
         with pytest.raises(Refused, match="has not finished"):
             await PipelineBlocks(session).create(
-                scorer.model_copy(update={"study_id": "study-1"}), agent
+                scorer.model_copy(update={"run_id": "run-1"}), agent
             )
-    monkeypatch.setattr(
-        block_library.DojoSuites, "get_study", finished(ran, headline=None)
-    )
+    monkeypatch.setattr(block_library.DojoRuns, "get", finished(ran, name=""))
     async with pipeline_database() as session:
         plain = await PipelineBlocks(session).create(
-            scorer.model_copy(update={"study_id": "study-1"}), agent
+            scorer.model_copy(update={"run_id": "run-1"}), agent
         )
-        assert plain.evidence == "Tested in study Noise study."
+        assert plain.evidence == "Tested in run run-1."

@@ -178,19 +178,6 @@ GATEWAY_ACCESS = {
         "GET /v1/dojo/runs/{run_id}/results",
         "GET /v1/dojo/runs/{run_id}/outline",
         "GET /v1/dojo/runs/{run_id}/steps",
-        "GET /v1/dojo/suites",
-        "POST /v1/dojo/suites",
-        "POST /v1/dojo/suites/faults",
-        "GET /v1/dojo/suites/{suite_id}",
-        "PATCH /v1/dojo/suites/{suite_id}",
-        "POST /v1/dojo/suites/{suite_id}/review",
-        "DELETE /v1/dojo/suites/{suite_id}",
-        "GET /v1/dojo/suites/{suite_id}/comparison",
-        "GET /v1/dojo/studies",
-        "POST /v1/dojo/studies",
-        "GET /v1/dojo/studies/{study_id}",
-        "POST /v1/dojo/studies/{study_id}/cancel",
-        "DELETE /v1/dojo/studies/{study_id}",
         "GET /v1/dojo/experiments",
         "POST /v1/dojo/experiments",
         "GET /v1/dojo/experiments/{experiment_id}",
@@ -232,17 +219,6 @@ GATEWAY_AGENT_ACCESS = {
         "GET /v1/detectors",
         "GET /v1/devices",
         "GET /v1/devices/{device_id}/readings",
-        "GET /v1/dojo/suites",
-        "POST /v1/dojo/suites",
-        "POST /v1/dojo/suites/faults",
-        "GET /v1/dojo/suites/{suite_id}",
-        "DELETE /v1/dojo/suites/{suite_id}",
-        "GET /v1/dojo/suites/{suite_id}/comparison",
-        "GET /v1/dojo/studies",
-        "POST /v1/dojo/studies",
-        "GET /v1/dojo/studies/{study_id}",
-        "POST /v1/dojo/studies/{study_id}/cancel",
-        "DELETE /v1/dojo/studies/{study_id}",
         "GET /v1/dojo/experiments",
         "POST /v1/dojo/experiments",
         "GET /v1/dojo/experiments/{experiment_id}",
@@ -408,13 +384,11 @@ def test_a_key_changes_nothing_it_did_not_make():
     """Beyond reads, a key validates, edits what it holds, tests, proposes
     designs and labels, withdraws its own proposal and, where it may, starts.
     Its labels wait for a member's review, and it replaces only its own. It
-    cancels and deletes only its own tests and its own withdrawn or declined
-    proposals, which the services check (test_dojo_agent_cleanup). Its suites
-    wait for a member's review, and it deletes only its own suites, studies and
-    experiments,
+    cancels and deletes only its own tests, experiments and withdrawn or
+    declined proposals, which the services check (test_dojo_agent_cleanup),
     one at a time or in one deletion. It adds to any investigation but concludes
     and deletes only its own, deletes none a member reviewed, and reviews none.
-    It saves blocks with the study that tested them and deletes only its own
+    It saves blocks with the run that tested them and deletes only its own
     (test_pipeline_blocks)."""
     writes = {
         route
@@ -433,12 +407,6 @@ def test_a_key_changes_nothing_it_did_not_make():
         "POST /v1/dojo/runs/{run_id}/cancel",
         "DELETE /v1/dojo/runs/{run_id}",
         "DELETE /v1/dojo/datasets/{dataset_id}",
-        "POST /v1/dojo/suites",
-        "POST /v1/dojo/suites/faults",
-        "DELETE /v1/dojo/suites/{suite_id}",
-        "POST /v1/dojo/studies",
-        "POST /v1/dojo/studies/{study_id}/cancel",
-        "DELETE /v1/dojo/studies/{study_id}",
         "POST /v1/dojo/experiments",
         "POST /v1/dojo/experiments/{experiment_id}/cancel",
         "DELETE /v1/dojo/experiments/{experiment_id}",

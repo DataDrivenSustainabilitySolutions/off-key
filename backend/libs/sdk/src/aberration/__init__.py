@@ -29,7 +29,6 @@ from aberration.api import (
     PipelineActivationView,
     PipelineDefinition,
     RunView,
-    StudyView,
 )
 
 __all__ = ["ApiError", "Client", "TimedOut"]
@@ -254,15 +253,6 @@ class Client(Operations):
             lambda run: run["status"] in ENDED_RUN,
             timeout=timeout,
             what=f"Run {run_id}",
-        )
-
-    def wait_for_study(self, study_id: str, *, timeout: float = 1800) -> StudyView:
-        """A study once none of its runs waits or runs and its metrics are in."""
-        return self.wait_until(
-            lambda: self.get_dojo_study(study_id),
-            lambda study: not _active(study["runs"]) and not study["metrics_pending"],
-            timeout=timeout,
-            what=f"Study {study_id}",
         )
 
     def wait_for_experiment(

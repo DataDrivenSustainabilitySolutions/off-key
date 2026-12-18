@@ -48,8 +48,9 @@ The tools are listed under [MCP server for agents](../reference/backend-api.md#m
 
 ## Design a monitor in a conversation
 
-A member who may manage monitors opens a conversation and says what they want
-watched. One of two agents answers:
+**New monitor** in the sidebar opens a conversation. A member who may manage
+monitors says what they want watched, and one of two agents answers. The button
+under the message box chooses which:
 
 - **The assistant** runs on the server with the operator's Anthropic API key
   (`ANTHROPIC_API_KEY`). Without a key it is not offered, and the conversation
@@ -61,8 +62,9 @@ watched. One of two agents answers:
   answers with `reply_to_conversation`.
 
 A reply can carry more than text: readings to look at, a design to see on the
-canvas, a test with its alarms, a proposal to start, and a question with
-answers to tap. A member sees only their own conversations, and a key only those
+canvas beside the conversation, a test with its alarms, a proposal to start, and
+a question with answers to tap. **Review and start** on a proposal opens it in
+the setup, where you start it in shadow or live. A member sees only their own conversations, and a key only those
 that name it. Deleting a conversation keeps the designs, tests and proposals it
 led to.
 

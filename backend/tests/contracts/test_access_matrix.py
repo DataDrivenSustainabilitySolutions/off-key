@@ -114,6 +114,7 @@ GATEWAY_ACCESS = {
         "GET /v1/conversations",
         "POST /v1/conversations",
         "GET /v1/conversations/assistant",
+        "GET /v1/conversations/agents",
         "GET /v1/conversations/{conversation_id}",
         "PATCH /v1/conversations/{conversation_id}",
         "DELETE /v1/conversations/{conversation_id}",

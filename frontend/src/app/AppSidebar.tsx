@@ -2,6 +2,7 @@ import type { Ref } from "react";
 import { X } from "lucide-react";
 import { WORKSPACE_PATHS } from "@/features/workspace/application-navigation";
 import { useCatalogue } from "@/features/workspace/catalogue-context";
+import { RecentConversations } from "@/features/conversations/RecentConversations";
 import { SavedNavigation } from "@/features/workspace/SavedNavigation";
 import { SidebarFooter } from "./SidebarFooter";
 import { SIDEBAR_ID, SidebarToggle } from "./SidebarToggle";
@@ -29,6 +30,7 @@ export function AppSidebar({ onHide, onNavigate, drawer, hideRef }: Props) {
         ? <button ref={hideRef} type="button" className="app-sidebar-toggle" aria-label="Close navigation" onClick={onHide}><X size={16} aria-hidden="true" /></button>
         : <SidebarToggle ref={hideRef} open onClick={onHide} />} />
     <div className="app-sidebar-body">
+      <RecentConversations onNavigate={onNavigate} />
       <SavedNavigation onNavigate={onNavigate} />
     </div>
     <SidebarFooter onNavigate={onNavigate} />

@@ -16,6 +16,7 @@ export function createAppRoutes() {
   const Login = lazy(() => import("@/pages/Login"));
   const Registration = lazy(() => import("@/pages/Registration"));
   const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
+  const NewMonitor = lazy(() => import("@/pages/NewMonitor"));
   const MonitoringWorkspace = lazy(() => import("@/pages/MonitoringWorkspace"));
 
   return createRoutesFromElements(
@@ -47,6 +48,8 @@ export function createAppRoutes() {
           <Route path="/anomalies" element={<Anomalies />} />
           <Route path="/anomalies/:alarmId" element={<AnomalyInvestigation />} />
           <Route path="/designs" element={<Dojo />} />
+          <Route path="/new" element={<NewMonitor />} />
+          <Route path="/new/:conversationId" element={<NewMonitor />} />
         </Route>
       </Route>
 

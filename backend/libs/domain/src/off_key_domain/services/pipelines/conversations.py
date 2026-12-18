@@ -16,6 +16,7 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.conversations import (
+    ConversationAgent,
     ConversationCreate,
     ConversationState,
     ConversationSummary,
@@ -103,6 +104,15 @@ class ConversationService:
             await self.session.flush()
             await self.session.refresh(agent)
         return agent
+
+    async def agents(self) -> list[ConversationAgent]:
+        """The keys a member may name to answer, by name; not the hosted one."""
+        rows = await self.session.execute(
+            select(Agent.id, Agent.name)
+            .where(Agent.hosted.is_(False))
+            .order_by(func.lower(Agent.name), Agent.id)
+        )
+        return [ConversationAgent(id=id, name=name) for id, name in rows]
 
     async def listed(self, caller: User | Agent) -> list[ConversationSummary]:
         """The member's own conversations, or those a key answers, newest first."""
@@ -345,10 +355,12 @@ class ConversationService:
     def _summary(
         conversation: DesignConversation, agent: Agent | None
     ) -> ConversationSummary:
+        hosted = agent is not None and agent.hosted
         return ConversationSummary(
             id=conversation.id,
             title=conversation.title,
-            responder="assistant" if agent is not None and agent.hosted else "agent",
+            responder="assistant" if hosted else "agent",
+            agent_id=agent.id if agent is not None and not hosted else None,
             agent_name=agent.name if agent else None,
             state=cast(ConversationState, conversation.state),
             problem=conversation.problem,

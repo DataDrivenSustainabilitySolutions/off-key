@@ -129,6 +129,9 @@ class ConversationSummary(BaseModel):
     id: str
     title: str
     responder: Responder
+    agent_id: int | None = Field(
+        description="The agent key that answers; none for the assistant."
+    )
     agent_name: str | None = Field(description="The agent that answers.")
     state: ConversationState = Field(
         description=(
@@ -145,6 +148,13 @@ class ConversationView(ConversationSummary):
     messages: list[MessageView] = Field(
         description="Oldest first; with `after`, only the newer ones."
     )
+
+
+class ConversationAgent(BaseModel):
+    """An agent key a member may name to answer a conversation."""
+
+    id: int
+    name: str
 
 
 class AssistantStatus(BaseModel):

@@ -267,6 +267,11 @@ async def test_an_agent_key_answers_the_conversations_that_name_it(conversations
         conversation = created.json()["id"]
         assert created.json()["state"] == "waiting"
         assert created.json()["agent_name"] == "Claude Code"
+        keys = await client.get(f"{PATH}/agents", headers=by["member"])
+        assert keys.json() == [
+            {"id": 10, "name": "Claude Code"},
+            {"id": 11, "name": "Other"},
+        ]
         listed = await client.get(PATH, headers=by["key"])
         assert [item["id"] for item in listed.json()] == [conversation]
         assert (await client.get(PATH, headers=by["other key"])).json() == []

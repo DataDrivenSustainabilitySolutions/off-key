@@ -11,6 +11,7 @@ from off_key_core.auth.permissions import Permission
 from off_key_core.db.models import Agent, User
 from off_key_core.schemas.conversations import (
     AssistantStatus,
+    ConversationAgent,
     ConversationCreate,
     ConversationSummary,
     ConversationUpdate,
@@ -39,6 +40,15 @@ def _assistant(request: Request):
 async def assistant_status(request: Request):
     """Whether the server can run the assistant, and which model it runs."""
     return _assistant(request).status()
+
+
+@router.get("/agents", response_model=list[ConversationAgent])
+async def conversation_agents(
+    member: User = Depends(current_member),
+    service: ConversationService = Depends(get_conversation_service),
+):
+    """The agent keys a member may name to answer a conversation."""
+    return await service.agents()
 
 
 @router.get("", response_model=list[ConversationSummary], openapi_extra=OPEN_TO_AGENTS)

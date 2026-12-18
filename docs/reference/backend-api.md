@@ -688,6 +688,7 @@ MCP. Every route needs `manage_monitors`.
 | Method | Path | Purpose | Key inputs |
 | --- | --- | --- | --- |
 | `GET` | `/conversations/assistant` | Whether the hosted assistant can answer, its model, and why not | — |
+| `GET` | `/conversations/agents` | The agent keys a member may name to answer, by name, without the hosted assistant | — |
 | `GET` | `/conversations` | The member's own conversations, or those a key answers, newest first; open to keys | — |
 | `POST` | `/conversations` | Start a conversation; with a first message to the hosted assistant, its reply starts at once | Body: optional `title`, `responder` (`assistant` or `agent`), `agent_id` for `agent`, optional `message` |
 | `GET` | `/conversations/{conversation_id}` | A conversation with its messages; open to keys | Optional query: `after` (only newer messages) |

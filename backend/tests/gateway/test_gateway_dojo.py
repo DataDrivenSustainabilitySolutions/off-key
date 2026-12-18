@@ -79,8 +79,12 @@ async def test_a_csv_upload_reaches_the_import_unchanged(api, dojo_services):
         "layout": "long",
         "series_column": "series",
         "value_column": "value",
+        "hide_labels": False,
     }
-    assert dojo_services.datasets.import_csv.await_args.kwargs == {"created_by": 17}
+    assert dojo_services.datasets.import_csv.await_args.kwargs == {
+        "created_by": 17,
+        "created_by_agent": None,
+    }
 
 
 @pytest.mark.asyncio
@@ -157,7 +161,7 @@ async def test_label_suggestions_take_the_gap(api, dojo_services):
             "/v1/dojo/datasets/d1/label-suggestions?gap_seconds=-1"
         )
     assert response.status_code == 200, response.text
-    dataset_id, query = dojo_services.labels.suggestions.await_args.args
+    dataset_id, query, _ = dojo_services.labels.suggestions.await_args.args
     assert (dataset_id, query.gap_seconds) == ("d1", 60.0)
     assert refused.status_code == 422
     assert dojo_services.labels.suggestions.await_count == 1

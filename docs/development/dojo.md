@@ -127,7 +127,22 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   learning and scoring as a live monitor (`off_key_radar/dojo/replay.py`),
   optionally trying every calibration method on the same scores.
 - **Data**: copies of recorded readings (`POST /v1/dojo/datasets/history`)
-  and CSV uploads, all frozen; labels by hand, from recorded alarms or by rule.
+  and CSV uploads (`POST /v1/dojo/datasets/csv`, open to members and agent
+  keys), all frozen; streaming wide CSV export
+  (`GET /v1/dojo/datasets/{dataset_id}/csv`, optionally with a 0/1 label
+  column) that round-trips back into CSV upload and feeds
+  `off_key_radar.dojo.local` directly; labels by hand, from recorded alarms
+  or by rule.
+- **Holdout labels**: members can mark any dataset (at upload/history-copy time
+  via `hide_labels=true`, or later via `PATCH /v1/dojo/datasets/{dataset_id}`)
+  as hiding its labels from agent keys. Members keep full access to ground-truth
+  labels and scored metrics; agent keys cannot read labels, pending labels,
+  label suggestions, profile labels, labelled CSV exports, or label-derived
+  metrics across runs, reports, calibration comparisons, suites, studies, and
+  experiments, and are refused overlap-oracle writes (fault injection and
+  pending-label proposals). This keeps the contracts: an external evaluator or
+  member scores any harness's submitted designs against held-out datasets without
+  duplicating data or code paths.
 - **Faults**: steps, drifts, gain errors, rising noise, spikes or spike trains,
   frozen values, gaps and impossible values, sized in the series' short-term
   noise, each written as a label; fault suites by seed or by the screening and
@@ -193,10 +208,10 @@ be expressed is a gap in the Dojo, recorded below, not a special case.
   row make one, the same episodes the diagnostics count), false alarms first,
   how many a day, and the results around the first few
   (`off_key_domain/services/dojo/report.py`). `get_test` only formats it, so
-  REST and MCP give one caller the same answer. A copy made by a test suite
-  keeps where its faults lie from keys: the labels, dataset, metrics,
-  comparison, study and report routes leave the injected labels out for a key
-  and give them to a member.
+  REST and MCP give one caller the same answer. A dataset with hidden labels or
+  a copy made by a test suite keeps hidden labels from keys: the labels,
+  dataset, metrics, comparison, study and report routes leave hidden labels out
+  for a key and give them to a member.
 
 ## What is missing
 
@@ -205,15 +220,13 @@ In the order they are planned:
 1. **Agent-written steps**: the sandbox and the step contract's tests behind
    the experimental and candidate rungs of the ladder, so an agent can bring
    any primitive it needs, such as a comparison method the catalog lacks.
-2. **Integrity of evaluation**: the held-back data as an access rule beyond
-   test suites, protocols committed before a candidate runs, and an
-   append-only log of attempts.
+2. **Integrity of evaluation**: protocols committed before a candidate runs,
+   and an append-only log of attempts.
 3. **Ground truth from members**: operator answers and confirmed incidents as
    labels, and a written objective per member that protocols can read.
 4. **Experiments in the web app**: starting one there, not only through agents
    and the API.
-5. **MCP gaps**: calibration comparison and run cancel as tools, CSV upload
-   for agents, and dataset export to move recordings between stacks.
+5. **MCP gaps**: calibration comparison and run cancel as tools.
 
 When one of these lands, move it into the list above and say how it keeps the
 four contracts.

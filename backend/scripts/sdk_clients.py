@@ -241,9 +241,12 @@ def python_method(operation: dict) -> str:
     if queries:
         signature += ["*", *python_queries(queries)]
     schema, text = answer(operation)
-    returned = "None" if schema is None else python(schema)
-    if text:
-        returned += " | str"
+    if schema is None and text:
+        returned = "str"
+    else:
+        returned = "None" if schema is None else python(schema)
+        if text:
+            returned += " | str"
     path = operation["path"]
     for item in path_names:
         path = path.replace("{" + item + "}", "{_segment(" + name(item) + ")}")
@@ -371,9 +374,12 @@ def typescript_method(operation: dict) -> str:
     sent = body(operation)
     signature = typescript_signature(path_names, sent, queries)
     schema, text = answer(operation)
-    returned = "void" if schema is None else typescript(schema)
-    if text:
-        returned += " | string"
+    if schema is None and text:
+        returned = "string"
+    else:
+        returned = "void" if schema is None else typescript(schema)
+        if text:
+            returned += " | string"
     path = operation["path"]
     for item in path_names:
         path = path.replace("{" + item + "}", "${segment(" + item + ")}")

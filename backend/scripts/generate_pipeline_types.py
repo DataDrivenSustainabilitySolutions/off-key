@@ -187,7 +187,9 @@ def untyped(document: dict) -> list[str]:
                 if not status.startswith("2") or status == "204":
                     continue
                 content = response.get("content", {})
-                schema = content.get("application/json", {}).get("schema")
+                schema = content.get(
+                    "application/json", content.get("text/csv", {})
+                ).get("schema")
                 if (content and not schema) or schema == {}:
                     found.append(f"{method.upper()} {path}")
     return found

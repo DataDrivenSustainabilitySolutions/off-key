@@ -37,10 +37,11 @@ from off_key_core.schemas.dojo import (
 )
 from sqlalchemy import delete, func, select
 
-from ...errors import ConflictError, NotFoundError, ValidationError
+from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from .labels import (
     LONE_ALARM,
     DojoLabels,
+    all_labels_hidden,
     dataset_row,
     dataset_series,
     label_view,
@@ -138,8 +139,12 @@ class DojoPendingLabels:
         self.session = session
         self.labels = DojoLabels(session)
 
-    async def list(self, dataset_id: str) -> PendingLabelList:
-        await dataset_row(self.session, dataset_id)
+    async def list(
+        self, dataset_id: str, caller: User | Agent | None = None
+    ) -> PendingLabelList:
+        dataset = await dataset_row(self.session, dataset_id)
+        if all_labels_hidden(dataset, caller):
+            return PendingLabelList(items=[])
         rows = (
             await self.session.scalars(
                 select(DojoPendingLabel)
@@ -155,6 +160,8 @@ class DojoPendingLabels:
         """Store intervals as pending labels, leaving out those on a label."""
         await require_application_writes(self.session)
         dataset = await dataset_row(self.session, dataset_id, lock=True)
+        if all_labels_hidden(dataset, caller):
+            raise ForbiddenError("Labels of this dataset are hidden from agent keys")
         for item in proposal.labels:
             require_inside(dataset, item.start_at, item.end_at)
         return await self._store(
@@ -174,6 +181,8 @@ class DojoPendingLabels:
         """Propose a label for every interval where the condition holds."""
         await require_application_writes(self.session)
         dataset = await dataset_row(self.session, dataset_id, lock=True)
+        if all_labels_hidden(dataset, caller):
+            raise ForbiddenError("Labels of this dataset are hidden from agent keys")
         series = {
             row.name: row.id for row in await dataset_series(self.session, dataset.id)
         }

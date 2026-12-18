@@ -401,6 +401,7 @@ export type Constraint = {
 export type DatasetChange = {
   name?: string | null;
   description?: string | null;
+  labels_hidden?: boolean | null;
 };
 
 export type DatasetFromHistory = {
@@ -409,6 +410,7 @@ export type DatasetFromHistory = {
   reading_ids: Array<string>;
   start?: string | null;
   end: string;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
@@ -461,6 +463,7 @@ export type DatasetSummary = {
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden: boolean;
   created_at: string;
 };
 
@@ -475,6 +478,7 @@ export type DatasetView = {
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden: boolean;
   created_at: string;
   source: Record<string, unknown>;
   series: Array<DatasetSeriesView>;
@@ -4112,11 +4116,13 @@ export class Client {
    * `value` columns. Timestamps are ISO 8601 or Unix epoch seconds or
    * milliseconds; without a zone they are UTC. The delimiter (`,` `;` tab `|`)
    * is detected from the header, and with `;` or tab a decimal comma is
-   * accepted. Empty cells are skipped. Limits: 64 series, 5,000,000 values.
+   * accepted. Empty cells are skipped. Pass `hide_labels=true` (members only)
+   * to keep the dataset's labels hidden from agent keys. Limits: 64 series,
+   * 5,000,000 values.
    *
-   * `POST /v1/dojo/datasets/csv` · members only, not agent keys
+   * `POST /v1/dojo/datasets/csv` · agent keys: any
    */
-  import_dojo_csv(body: string | Blob, query: { name: string; description?: string; filename?: string | null; layout?: "wide" | "long"; timestamp_column?: string | null; series_column?: string; value_column?: string; delimiter?: "," | ";" | "\t" | "|" | null; label_column?: string | null; request_id?: string | null }): Promise<DatasetView> {
+  import_dojo_csv(body: string | Blob, query: { name: string; description?: string; filename?: string | null; layout?: "wide" | "long"; timestamp_column?: string | null; series_column?: string; value_column?: string; delimiter?: "," | ";" | "\t" | "|" | null; label_column?: string | null; hide_labels?: boolean; request_id?: string | null }): Promise<DatasetView> {
     return this.call("POST", `/v1/dojo/datasets/csv`, { query, body, media: "text/csv" });
   }
 
@@ -4149,8 +4155,9 @@ export class Client {
   }
 
   /**
-   * One dataset with its series, their units and time spans. A copy made
-   * by a test suite keeps where its faults lie from keys.
+   * One dataset with its series, their units and time spans. A dataset with
+   * hidden labels or a copy made by a test suite keeps where its faults lie
+   * from keys.
    *
    * `GET /v1/dojo/datasets/{dataset_id}` · agent keys: any
    */
@@ -4159,7 +4166,8 @@ export class Client {
   }
 
   /**
-   * Rename a dataset or change its description.
+   * Rename a dataset, change its description, or toggle whether its labels
+   * are hidden from agent keys.
    *
    * `PATCH /v1/dojo/datasets/{dataset_id}` · members only, not agent keys
    */
@@ -4178,6 +4186,20 @@ export class Client {
    */
   delete_dojo_dataset(dataset_id: string): Promise<void> {
     return this.call("DELETE", `/v1/dojo/datasets/${segment(dataset_id)}`);
+  }
+
+  /**
+   * Stream a dataset as wide CSV (`timestamp` and one column per series).
+   *
+   * The output can be replayed locally with `off_key_radar.dojo.local` or
+   * re-imported with `POST /v1/dojo/datasets/csv`. Pass `include_labels=true`
+   * to append a `0`/`1` label column; agent keys are refused when the
+   * dataset's labels are hidden.
+   *
+   * `GET /v1/dojo/datasets/{dataset_id}/csv` · agent keys: any
+   */
+  export_dojo_dataset_csv(dataset_id: string, query: { include_labels?: boolean } = {}): Promise<string> {
+    return this.call("GET", `/v1/dojo/datasets/${segment(dataset_id)}/csv`, { query });
   }
 
   /**
@@ -4227,8 +4249,8 @@ export class Client {
 
   /**
    * The dataset's labels, each a time interval with a known problem,
-   * ordered by start. A copy made by a test suite keeps the labels of its
-   * faults from keys.
+   * ordered by start. A dataset with hidden labels or a copy made by a test
+   * suite keeps hidden labels from keys.
    *
    * `GET /v1/dojo/datasets/{dataset_id}/labels` · agent keys: any
    */

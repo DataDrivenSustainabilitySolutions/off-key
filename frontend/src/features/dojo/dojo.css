@@ -108,7 +108,7 @@
 .dj-detail-header { display: flex; gap: 18px; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
 .dj-detail-header h1 { font-size: var(--text-title1); font-weight: var(--heading-weight); line-height: var(--leading-title1); letter-spacing: var(--heading-tracking); margin: 0; overflow-wrap: anywhere; }
 .dj-detail-header small { display: block; color: var(--ex-muted); margin-top: 6px; font-size: var(--text-caption); }
-.dj-detail-actions { display: flex; gap: 5px; flex-shrink: 0; }
+.dj-detail-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
 .dj-summary { display: flex; flex-wrap: wrap; gap: 22px 40px; border-bottom: 1px solid var(--ex-line); padding-bottom: 24px; margin: 0; }
 .dj-summary > div { display: flex; flex-direction: column; gap: 6px; }
 .dj-summary dt { color: var(--ex-muted); font-size: var(--text-caption); }
@@ -196,6 +196,7 @@
 @media (max-width: 760px) {
   .dj-detail-header { flex-wrap: wrap; }
   .dj-detail-header > div:first-child { flex: 1 1 100%; }
+  .dj-detail-actions { justify-content: flex-start; }
 }
 .dj-metric-name { text-decoration: underline dotted var(--ex-line); text-underline-offset: 3px; cursor: help; }
 .dj-metrics-toggle { margin-top: 8px; }

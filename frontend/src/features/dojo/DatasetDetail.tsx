@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
-import { Trash2 } from "lucide-react";
+import { Download, Eye, EyeOff, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { InlineName } from "@/components/InlineName";
@@ -35,7 +35,9 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   const [moreRuns, setMoreRuns] = useState(false);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [error, setError] = useState("");
-  const [deleteError, setDeleteError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [togglingHidden, setTogglingHidden] = useState(false);
   const [confirm, confirmation] = useConfirm();
   const [faulting, setFaulting] = useState(false);
   const navigate = useNavigate();
@@ -74,12 +76,38 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   }, [id]);
 
   const rename = async (name: string) => { setDataset(await dojoApi.changeDataset(id, { name })); };
+  const exportCsv = async () => {
+    setExporting(true); setActionError("");
+    try {
+      const url = URL.createObjectURL(await dojoApi.exportDatasetCsv(id, labels.length > 0));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `dataset-${id}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (reason) {
+      setActionError(getErrorMessage(reason));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const toggleLabelsHidden = async () => {
+    if (!dataset) return;
+    setTogglingHidden(true); setActionError("");
+    try {
+      setDataset(await dojoApi.changeDataset(id, { labels_hidden: !dataset.labels_hidden }));
+    } catch (reason) {
+      setActionError(getErrorMessage(reason));
+    } finally {
+      setTogglingHidden(false);
+    }
+  };
   const remove = async () => {
     if (!dataset || !await confirm({ title: `Delete ${dataset.name}?`,
       description: "Its values, labels, runs and results go with it. This cannot be undone.",
       confirmLabel: "Delete dataset", destructive: true })) return;
     try { await dojoApi.deleteDataset(id); onDeleted(); }
-    catch (reason) { setDeleteError(getErrorMessage(reason)); }
+    catch (reason) { setActionError(getErrorMessage(reason)); }
   };
 
   if (!dataset) return <section className="dj-page">
@@ -91,19 +119,30 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   const meta = [ORIGIN[dataset.origin], `${dataset.point_count.toLocaleString(LOCALE)} values`,
     ...(dataset.series.length > 1 ? [`${dataset.series.length} series`] : []),
     formatShortSpan(dataset.start_at, dataset.end_at),
-    ...(faults ? [`injected faults ${faults}`] : [])];
+    ...(faults ? [`injected faults ${faults}`] : []),
+    ...(dataset.labels_hidden ? ["labels hidden from agents"] : [])];
   return <section className="dj-page dj-detail" aria-label={`Dataset ${dataset.name}`}>
     <Breadcrumb steps={[{ label: "Dojo", onClick: () => navigate("/dojo") },
       { label: "Datasets", onClick: () => navigate(listHref) }]} current={dataset.name} />
     <div className="dj-detail-header">
       <div><h1><InlineName value={dataset.name} onSave={rename} editable={editable} ariaLabel="Rename dataset" /></h1>
         <p className="dj-meta">{dataset.description && <>{dataset.description}<br /></>}{meta.join(" · ")}</p></div>
-      {editable && <div className="dj-detail-actions">
-        <button type="button" className="dj-action" aria-label="Delete dataset" title="Delete dataset" onClick={() => void remove()}><Trash2 size={15} /></button>
-        <button type="button" className="dj-action" onClick={() => setFaulting(true)}>Test with injected faults</button>
-      </div>}
+      <div className="dj-detail-actions">
+        <button type="button" className="dj-action" disabled={exporting} onClick={() => void exportCsv()}>
+          <Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
+        </button>
+        {editable && <>
+          <button type="button" className="dj-action" aria-pressed={dataset.labels_hidden} disabled={togglingHidden}
+            title="Keep labels and label-scored metrics hidden from agent keys" onClick={() => void toggleLabelsHidden()}>
+            {dataset.labels_hidden ? <EyeOff size={15} /> : <Eye size={15} />}
+            {dataset.labels_hidden ? "Labels hidden from agents" : "Hide labels from agents"}
+          </button>
+          <button type="button" className="dj-action" onClick={() => setFaulting(true)}>Test with injected faults</button>
+          <button type="button" className="dj-action" aria-label="Delete dataset" title="Delete dataset" onClick={() => void remove()}><Trash2 size={15} /></button>
+        </>}
+      </div>
     </div>
-    {deleteError && <p className="dj-error" role="alert">{deleteError}</p>}
+    {actionError && <p className="dj-error" role="alert">{actionError}</p>}
     {error && <p className="ex-banner ex-error" role="alert">{error}</p>}
     <div className="dj-tabs" role="tablist" aria-label="Dataset sections">
       {TABS.map(item => <button key={item.id} type="button" role="tab" id={`dj-tab-${item.id}`} aria-selected={tab === item.id}

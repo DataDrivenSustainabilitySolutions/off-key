@@ -18,6 +18,14 @@ export const dojoApi = {
   datasets: (query: DatasetListQuery = {}, signal?: AbortSignal) =>
     apiUtils.get<DatasetListPage>(`${base}/datasets`, { signal, params: query }),
   dataset: (id: string, signal?: AbortSignal) => apiUtils.get<DatasetView>(dataset(id), { signal }),
+  exportDatasetCsv: async (id: string, includeLabels = false) => {
+    const response = await apiClient.get<Blob>(`${dataset(id)}/csv`, {
+      params: includeLabels ? { include_labels: true } : undefined,
+      responseType: "blob",
+      timeout: UPLOAD_TIMEOUT_MS,
+    });
+    return response.data;
+  },
   importCsv: async (file: Blob, query: CsvImportQuery) => {
     const response = await apiClient.post<DatasetView>(`${base}/datasets/csv`, file, {
       params: query, timeout: UPLOAD_TIMEOUT_MS, headers: { "Content-Type": "text/csv" },

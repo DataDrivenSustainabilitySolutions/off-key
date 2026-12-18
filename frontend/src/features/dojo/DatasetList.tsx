@@ -161,7 +161,8 @@ export function DatasetList({ view, viewHref, datasetHref, suiteHref, experiment
       : view === "datasets" ? datasets?.length === 0 ? <div className="dj-empty"><h2>No datasets yet</h2>
         <p>{editable ? "Upload a CSV file, or copy recorded readings from your sources." : "Datasets appear here when a member adds them."}</p></div>
         : datasets && <ListTable label="Datasets" rows={datasets} rowId={item => item.id} name={item => item.name} href={item => datasetHref(item.id)}
-          note={item => <small>{ORIGIN[item.origin]}{item.series_count > 1 ? ` · ${item.series_count} series` : ""}</small>}
+          note={item => <small>{[ORIGIN[item.origin], item.series_count > 1 && `${item.series_count} series`,
+            item.labels_hidden && "labels hidden"].filter(Boolean).join(" · ")}</small>}
           columns={DATASET_COLUMNS} initial={NEWEST} selection={pick} />
       : suites.length === 0 ? <div className="dj-empty"><h2>No suites yet</h2>
         <p>A suite is a fixed set of labelled datasets. Every design run over it is scored the same way, so designs can be compared.</p></div>

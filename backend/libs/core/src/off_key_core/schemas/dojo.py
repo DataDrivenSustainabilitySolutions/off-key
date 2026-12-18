@@ -100,6 +100,10 @@ class DatasetSummary(DojoModel):
     created_by_agent: str | None = Field(
         default=None, description="The agent whose key made the dataset, by name."
     )
+    labels_hidden: bool = Field(
+        default=False,
+        description="True when the dataset hides its labels from agent keys.",
+    )
     created_at: datetime
 
 
@@ -154,6 +158,10 @@ class CsvImportQuery(DojoModel):
         "that marks known anomalies. It is not stored as a series; each run of "
         "rows marked 1 becomes one label of the dataset.",
     )
+    hide_labels: bool = Field(
+        default=False,
+        description="Hide this dataset's labels from agent keys (members only).",
+    )
     request_id: UUID | None = Field(
         default=None,
         description="Send the same id again to retry a request whose answer was "
@@ -183,6 +191,10 @@ class DatasetFromHistory(DojoModel):
         description="Omit to copy everything stored, from the first recorded value.",
     )
     end: datetime
+    hide_labels: bool = Field(
+        default=False,
+        description="Hide this dataset's labels from agent keys (members only).",
+    )
     request_id: UUID | None = Field(
         default=None,
         description="Send the same id again to retry a request whose answer was "
@@ -331,6 +343,18 @@ class DatasetWithFaults(DojoModel):
 class DatasetChange(DojoModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
+    labels_hidden: bool | None = Field(
+        default=None,
+        description="Hide or show this dataset's labels for agent keys.",
+    )
+
+
+class DatasetCsvExportQuery(DojoModel):
+    include_labels: bool = Field(
+        default=False,
+        description="Append a 0/1 label column marking labelled intervals. "
+        "Refused for agent keys when the dataset's labels are hidden.",
+    )
 
 
 class DatasetPointsQuery(DojoModel):

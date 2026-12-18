@@ -34,7 +34,7 @@ const series = (id: string, name: string, unit: string | null, reading: string |
   ({ id, position, name, unit, reading_id: reading, point_count: 100, start_at: T0, end_at: T1 });
 const dataset = (id: string, name: string, items: DatasetSeriesView[]): DatasetView => ({
   id, name, description: "", origin: "history", point_count: 200, series_count: items.length, start_at: T0, end_at: T1,
-  created_by: 1, created_at: T0, source: {}, series: items,
+  created_by: 1, labels_hidden: false, created_at: T0, source: {}, series: items,
 });
 const copy = dataset("copy", "Room · last 7 days", [series("s1", "Voltage", "V", "r-voltage"), series("s2", "Current", "A", "r-current", 1)]);
 const bench = dataset("bench", "Bench", [series("b1", "U", "V", null), series("b2", "I", "A", null, 1), series("b3", "Spare", "A", null, 2)]);

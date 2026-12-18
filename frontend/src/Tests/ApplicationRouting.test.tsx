@@ -6,7 +6,7 @@ import { loadExplorerPreferences } from "@/features/workspace/preferences";
 
 const { captureRouter, auth } = vi.hoisted(() => ({
   captureRouter: vi.fn<(routes: RouteObject[]) => unknown>(),
-  auth: { isAuthenticated: true, isLoading: false, can: () => false },
+  auth: { isAuthenticated: true, isLoading: false, can: ((): boolean => false) as (permission: string) => boolean },
 }));
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),
@@ -86,6 +86,21 @@ describe("application home", () => {
       await waitFor(() => expect(router.state.location.search).toBe(""));
       expect(router.state.location.pathname).toBe("/");
     });
+
+  it("starts a new monitor from the sidebar for members who may manage monitors, and calls the Dojo Designs", async () => {
+    const can = auth.can;
+    auth.can = (permission: string) => permission === "manage_monitors" || permission === "use_dojo";
+    try {
+      const router = visit("/anomalies");
+      await screen.findByRole("heading", { name: "Reporting" });
+      const workspaces = within(screen.getByRole("navigation", { name: "Workspace" }));
+      expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
+      expect(workspaces.getByRole("link", { name: "Designs" }).getAttribute("href")).toBe("/designs");
+      fireEvent.click(workspaces.getByRole("link", { name: "New monitor" }));
+      await screen.findByRole("heading", { name: "Monitoring home" });
+      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe("/?create=monitoring");
+    } finally { auth.can = can; }
+  });
 
   it("lists the workspaces in the sidebar instead of a top navigation bar and marks the current one", async () => {
     const router = visit("/anomalies");

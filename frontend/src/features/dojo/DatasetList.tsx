@@ -108,9 +108,9 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
   };
 
   const chosen = chosenExperiments.length + chosenDatasets.length;
-  return <section className="dj-page" aria-label="Dojo datasets">
+  return <section className="dj-page" aria-label="Design datasets">
     <header className="dj-header">
-      <div><h1>Dojo</h1>
+      <div><h1>Designs</h1>
         <p className="app-page-subtitle">Try detection designs on data you already have, before they monitor anything.</p></div>
       {editable && view === "investigations" && <div className="dj-actions">
         <button type="button" className="dj-primary" onClick={() => setOpening(true)}>Ask a question</button></div>}
@@ -119,7 +119,7 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
         <button type="button" className="dj-action" onClick={() => setImporting("history")}>Copy recorded readings</button>
       </div>}
     </header>
-    <nav className="dj-mode" aria-label="Dojo view">
+    <nav className="dj-mode" aria-label="Designs view">
       {MODES.map(item => <Link key={item.id} to={viewHref(item.id)} aria-current={view === item.id ? "page" : undefined}>
         {item.label}<span>{item.id === "datasets" ? datasets?.length ?? ""
           : item.id === "experiments" ? experiments.length : investigations.length}</span></Link>)}

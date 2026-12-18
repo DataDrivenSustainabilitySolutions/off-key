@@ -46,7 +46,7 @@ export function createAppRoutes() {
           <Route path="/account/settings" element={<SettingsRedirect section="status" />} />
           <Route path="/anomalies" element={<Anomalies />} />
           <Route path="/anomalies/:alarmId" element={<AnomalyInvestigation />} />
-          <Route path="/dojo" element={<Dojo />} />
+          <Route path="/designs" element={<Dojo />} />
         </Route>
       </Route>
 

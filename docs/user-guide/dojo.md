@@ -1,6 +1,6 @@
-# Dojo
+# Designs
 
-The Dojo tries detection designs on stored data before anything is monitored live. Nothing in it claims readings, starts monitors or writes to Reporting.
+The **Designs** workspace is the Dojo: it tries detection designs on stored data before anything is monitored live. Nothing in it claims readings, starts monitors or writes to Reporting.
 
 A run replays a dataset in time order through the same alignment, learning and scoring as a live monitor, so a test predicts live behaviour. The Dojo needs the permission to use it.
 

@@ -38,23 +38,23 @@ export function DojoWorkspace() {
   }, [allowed, runId, datasetId, setParams]);
   const listTitle = view === "experiments" ? "Experiments" : view === "investigations" ? "Investigations" : "Datasets";
   useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : experimentId ? "Experiment"
-    : investigationId ? "Investigation" : listTitle, "Dojo");
+    : investigationId ? "Investigation" : listTitle, "Designs");
   const href = (next: Record<string, string | null>) => {
     const url = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
       if (value === null) url.delete(key); else url.set(key, value);
     }
     const query = url.toString();
-    return `/dojo${query ? `?${query}` : ""}`;
+    return `/designs${query ? `?${query}` : ""}`;
   };
   const open = (dataset: DatasetView) => navigate(href({ dataset: dataset.id, tab: null, run: null }));
   const datasetHref = (id: string) => href({ dataset: id, tab: null, run: null });
   const experimentsHref = href({ view: "experiments", experiment: null, dataset: null, tab: null, run: null });
   const investigationsHref = href({ view: "investigations", investigation: null, experiment: null, dataset: null, tab: null, run: null });
 
-  return <main className="ex-main-content" aria-label="Dojo workspace">
-    {!allowed ? <div className="dj-empty"><h2>The Dojo is not open to you</h2>
-      <p>Ask a member who manages members for a role with the “Use the Dojo” permission.</p></div>
+  return <main className="ex-main-content" aria-label="Designs workspace">
+    {!allowed ? <div className="dj-empty"><h2>Designs are not open to you</h2>
+      <p>Ask a member who manages members for a role with the “Use Designs” permission.</p></div>
       : runId && !datasetId ? runError?.run === runId
         ? <div className="dj-empty"><h2>The run could not be opened</h2><p>{runError.message}</p></div>
         : <p className="dj-help" role="status">Opening the run…</p>

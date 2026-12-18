@@ -71,7 +71,7 @@ test("the sidebar holds workspaces, saved items and account controls while Sourc
   // No horizontal navigation bar competes with the sidebar.
   await expect(page.getByTestId("application-header")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Primary navigation", exact: true })).toHaveCount(0);
-  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["Monitoring", "Sources", "Reporting", "Dojo"]);
+  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
   await expect(workspaces.getByRole("link", { name: "Sources", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toBeVisible();
   await expect(catalogue.getByRole("button", { name: "Filter by collection", exact: true })).toBeVisible();
@@ -203,9 +203,9 @@ test("a chosen source opens its canonical Source page with tabs while workspaces
   // Workspace links open fleet-wide views without carrying ?source=.
   await sidebar.getByRole("link", { name: "Reporting", exact: true }).click();
   await expect(page).toHaveURL(/\/anomalies$/);
-  await sidebar.getByRole("link", { name: "Dojo", exact: true }).click();
-  await expect(page.getByRole("main", { name: "Dojo workspace", exact: true })).toBeVisible();
-  expect((await bounds(page.getByRole("main", { name: "Dojo workspace", exact: true }))).x).toBeGreaterThanOrEqual(sidebarBox.width);
+  await sidebar.getByRole("link", { name: "Designs", exact: true }).click();
+  await expect(page.getByRole("main", { name: "Designs workspace", exact: true })).toBeVisible();
+  expect((await bounds(page.getByRole("main", { name: "Designs workspace", exact: true }))).x).toBeGreaterThanOrEqual(sidebarBox.width);
   expect(api.writes).toEqual([]);
 });
 

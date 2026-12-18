@@ -72,7 +72,7 @@ function Result({ tested, previous, stale }: { tested: TestedRun; previous?: Tes
   if (run.status === "cancelled") return <p className="pl-help" role="status">The test was cancelled.</p>;
   if (!metrics) return null;
   const unscored = !metrics.scored_from;
-  const dojo = `/dojo?dataset=${encodeURIComponent(dataset.id)}`;
+  const dojo = `/designs?dataset=${encodeURIComponent(dataset.id)}`;
   return <section className="dj-test-result" aria-label="Test result">
     <div className="dj-test-heading">
       <h4>Result</h4>
@@ -95,7 +95,7 @@ function Result({ tested, previous, stale }: { tested: TestedRun; previous?: Tes
       : !metrics.labels_total && <p className="pl-help">These values have no labels yet. Mark the known faults in the Dojo
         to see how many of them the design detects, and how fast.</p>}
     <Link className="dj-test-link" to={metrics.labels_total ? `${dojo}&tab=runs` : dojo}>
-      {metrics.labels_total ? "Compare runs in the Dojo" : "Open in the Dojo"}</Link>
+      {metrics.labels_total ? "Compare runs in Designs" : "Open in Designs"}</Link>
   </section>;
 }
 
@@ -182,13 +182,13 @@ export function HistoryTestPanel({ session: key, definition, readings, name, sco
         <optgroup label="Recorded by the chosen readings">
           {TEST_WINDOWS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </optgroup>
-        {listed.length > 0 && <optgroup label="Dojo datasets">
+        {listed.length > 0 && <optgroup label="Datasets">
           {listed.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </optgroup>}
       </select>
     </label>
     <p className="pl-help">{copies
-      ? "The values are copied into a Dojo dataset first. Later tests run on that copy, so their results compare."
+      ? "The values are copied into a dataset in Designs first. Later tests run on that copy, so their results compare."
       : dataset ? `${formatSpan(dataset.start_at, dataset.end_at)} · ${dataset.point_count.toLocaleString(LOCALE)} values`
         : test.error ? "" : "Loading the dataset…"}</p>
     {dataset && !matched && <fieldset className="dj-test-inputs"><legend>Inputs</legend>
@@ -202,7 +202,7 @@ export function HistoryTestPanel({ session: key, definition, readings, name, sco
         </select>
       </label>)}
     </fieldset>}
-    {listError && <p className="pl-error" role="alert">The Dojo datasets could not be listed. {listError}</p>}
+    {listError && <p className="pl-error" role="alert">The datasets could not be listed. {listError}</p>}
     {test.error && <p className="pl-error" role="alert">{test.error}</p>}
     <div className="dj-test-actions">
       <button type="button" disabled={reason !== undefined || !!progress}

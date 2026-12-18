@@ -256,7 +256,7 @@ describe("<Details />", () => {
     const { value } = stationCatalogue();
     renderWithCatalogue(value, "/details/station");
     await screen.findByRole("heading", { level: 1, name: "Room station" });
-    expect(screen.queryByRole("button", { name: "Copy to Dojo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy to Designs" })).toBeNull();
   });
 
   it("opens the new dataset after copying from the device page", async () => {
@@ -266,10 +266,10 @@ describe("<Details />", () => {
     render(<CatalogueContext.Provider value={value}>
       <MemoryRouter initialEntries={["/details/station"]}><Routes>
         <Route path="/details/:deviceId" element={<Details />} />
-        <Route path="/dojo" element={<p>Dojo dataset</p>} />
+        <Route path="/designs" element={<p>Dojo dataset</p>} />
       </Routes></MemoryRouter>
     </CatalogueContext.Provider>);
-    fireEvent.click(await screen.findByRole("button", { name: "Copy to Dojo" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy to Designs" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     within(dialog).getByRole("checkbox", { name: "Air temperature" });
     expect(within(dialog).queryByRole("checkbox", { name: "Wind" })).toBeNull();

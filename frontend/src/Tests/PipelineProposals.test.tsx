@@ -337,20 +337,20 @@ describe("proposals", () => {
     const onOpenTest = vi.fn();
     const view = render(<MemoryRouter><PipelineProposalBrief proposal={summary({ test_run_id: "run 7" })} canDecide={false}
       onOpenTest={onOpenTest} /></MemoryRouter>);
-    expect(screen.getByRole("link", { name: "See the run in the Dojo" }).getAttribute("href")).toBe("/dojo?run=run%207");
+    expect(screen.getByRole("link", { name: "See the run in Designs" }).getAttribute("href")).toBe("/designs?run=run%207");
     expect(screen.getByText("Tested on history")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open the test" }));
     expect(onOpenTest).toHaveBeenCalledOnce();
     // A proposal that came without a test says so, and offers to run one where the setup can.
     view.rerender(<MemoryRouter><PipelineProposalBrief proposal={summary()} canDecide={false} onOpenTest={onOpenTest} /></MemoryRouter>);
-    expect(screen.queryByRole("link", { name: "See the run in the Dojo" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "See the run in Designs" })).toBeNull();
     expect(screen.getByText("Not tested")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Test on history" }));
     expect(onOpenTest).toHaveBeenCalledTimes(2);
     // A member who may not use the Dojo is told of the test and is not led to a page that is closed to them.
     view.rerender(<MemoryRouter><PipelineProposalBrief proposal={summary({ test_run_id: "run 7" })} canDecide={false} /></MemoryRouter>);
     expect(screen.getByText("Tested on history")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "See the run in the Dojo" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "See the run in Designs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open the test" })).toBeNull();
   });
 

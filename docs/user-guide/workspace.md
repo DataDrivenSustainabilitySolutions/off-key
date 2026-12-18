@@ -1,6 +1,6 @@
 # Workspace
 
-The web app is one page with a slim sidebar: four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
+The web app is one page with a slim sidebar: **New monitor**, four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
 
 ![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-light.webp#only-light)
 ![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-dark.webp#only-dark)
@@ -12,7 +12,8 @@ The web app is one page with a slim sidebar: four workspaces, your pinned items 
 | **Monitoring** | Fleet-wide monitors, their phase and alarms, templates and proposals. |
 | **Sources** | The catalogue: every broker and HTTP API with its connection check and recording, and the tree of its devices, topics and readings. Choosing a row opens its Source page. |
 | **Reporting** | Fleet-wide alarms, grouped by day, with filters by source, reading, time range and p-value. |
-| **Dojo** | Offline tests of detection designs on stored data. Shown to roles that may use it. |
+| **New monitor** | Starts a new monitor. Shown to roles that may manage monitors. |
+| **Designs** | Offline tests of detection designs on stored data (the Dojo). Shown to roles that may use it. |
 | **Pinned** | Your pinned readings, devices and monitors. They follow your account to every browser. |
 | **Settings**, account | At the bottom of the sidebar, always in view. |
 
@@ -28,7 +29,7 @@ Select a catalogue row on **Sources**, or a pinned reading or device from anywhe
 | **Recording** | Its recording policy, push tokens or device readings. |
 | **Anomalies** | Recent alarms involving its readings, with a link to open them in **Reporting**. |
 
-The source and active section are part of the URL (`/sources?source=…`), so links, reloads and the browser's Back button keep them. **Sources** above the page title returns to the catalogue with your search, open branches and scroll as you left them. Selecting any workspace link (**Monitoring**, **Sources**, **Reporting**, **Dojo**) returns to that fleet-wide workspace. Opening or closing a branch with its chevron never opens a source.
+The source and active section are part of the URL (`/sources?source=…`), so links, reloads and the browser's Back button keep them. **Sources** above the page title returns to the catalogue with your search, open branches and scroll as you left them. Selecting any workspace link (**Monitoring**, **Sources**, **Reporting**, **Designs**) returns to that fleet-wide workspace. Opening or closing a branch with its chevron never opens a source.
 
 ## Catalogue
 
@@ -75,7 +76,7 @@ A faint number beside a name counts the alarms of the last 24 hours. Devices, to
 | Manage sources | Catalogue, brokers, recording and live views. |
 | Manage monitors | Designs, templates, monitors and proposals. |
 | Manage alarms | Recording and deleting alarms. |
-| Use the Dojo | Datasets, labels, runs and experiments. |
+| Use Designs | Datasets, labels, runs and experiments in the Dojo. |
 | Manage members | Invitations, roles, access and agent keys. |
 
 **Administrator** holds every permission. See [Single organization](../single-organization.md) for the full access model.
@@ -100,7 +101,7 @@ The open section is part of the address, such as `/sources?settings=status`.
 | `/` | Monitoring |
 | `/sources` | Sources |
 | `/anomalies` | Reporting |
-| `/dojo` | Dojo |
+| `/designs` | Designs |
 | `/details/:deviceId` | Recorded readings of one device |
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | Sign-in, invitation and password reset |
 

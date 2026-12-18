@@ -100,7 +100,7 @@ export function InvestigationPage({ id, listHref, onDeleted }: { id: string; lis
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirm, confirmation] = useConfirm();
-  useDetailDocumentTitle(view?.question ?? "Investigation", "Dojo");
+  useDetailDocumentTitle(view?.question ?? "Investigation", "Designs");
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const next = await dojoApi.investigation(id, signal);
@@ -111,7 +111,7 @@ export function InvestigationPage({ id, listHref, onDeleted }: { id: string; lis
   }, [id]);
   const { reload } = usePollingLoop(load, { startImmediately: true, intervalMs: POLL_MS, schedule: "after-completion",
     pauseWhenHidden: true, resumeOnVisible: true });
-  const back = [{ label: "Dojo", onClick: () => navigate("/dojo") }, { label: "Investigations", onClick: () => navigate(listHref) }];
+  const back = [{ label: "Designs", onClick: () => navigate("/designs") }, { label: "Investigations", onClick: () => navigate(listHref) }];
   if (!view) return <section className="dj-page">
     <Breadcrumb steps={back} current="Investigation" />
     {error ? <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>

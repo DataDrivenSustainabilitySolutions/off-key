@@ -459,13 +459,13 @@ describe("service-centred monitoring workspace", () => {
     expect(within(preview).getByRole("status").textContent).toBe("Waiting");
     expect(screen.queryByRole("button", { name: "View live" })).toBeNull();
     expect(vi.mocked(apiUtils.post).mock.calls.some(([endpoint]) => endpoint === "/v1/live/views")).toBe(false);
-    expect(within(preview).queryByRole("button", { name: "Copy to Dojo" })).toBeNull();
+    expect(within(preview).queryByRole("button", { name: "Copy to Designs" })).toBeNull();
   });
   it("copies the previewed reading into the Dojo for members who may use it", async () => {
     auth.permissions = [...everything, "use_dojo"];
     mount();
     const preview = await selectTemperature();
-    fireEvent.click(within(preview).getByRole("button", { name: "Copy to Dojo" }));
+    fireEvent.click(within(preview).getByRole("button", { name: "Copy to Designs" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     const readings = within(dialog).getByRole("group", { name: /^Readings/ });
     expect(within(readings).getAllByRole("checkbox").map(item => item.closest("label")?.textContent)).toEqual(["Air temperature"]);

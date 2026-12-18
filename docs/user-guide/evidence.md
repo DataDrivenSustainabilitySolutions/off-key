@@ -15,7 +15,7 @@ Every scored observation is stored as evidence, and every alarm can be traced to
 | --- | --- |
 | **Copy link** | A link to one alarm for another signed-in member. |
 | **Technical details** | The event ID, for API requests and logs. |
-| **Copy to Dojo** | Copies the device's recorded readings into a [Dojo](dojo.md) dataset. |
+| **Copy to Designs** | Copies the device's recorded readings into a dataset in [Designs](dojo.md). |
 | Delete, **Delete all** | Removes the selected alarms, or every alarm in the current scope. Needs the permission to manage alarms and cannot be undone. |
 
 An alarm on several readings shows all of them without attributing a cause to one. Alarms are also emailed to the configured recipients, one message a minute, with a link to each. A detector's result describes statistical evidence, not operational severity.

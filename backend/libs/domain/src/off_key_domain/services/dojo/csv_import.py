@@ -213,14 +213,18 @@ class _RecordLines:
         return line
 
 
+# A timestamp, every series of a full dataset and a label column.
+MAX_RECORD_COLUMNS = MAX_DATASET_SERIES + 2
+
+
 def _rows(text, first: str, delimiter: str) -> Iterator[list[str]]:
     lines = _RecordLines(text, first)
     reader = csv.reader(lines, delimiter=delimiter, strict=True)
     try:
         for row in reader:
-            if len(row) > MAX_DATASET_SERIES + 1:
+            if len(row) > MAX_RECORD_COLUMNS:
                 raise ValidationError(
-                    f"A CSV record holds at most {MAX_DATASET_SERIES + 1} columns"
+                    f"A CSV record holds at most {MAX_RECORD_COLUMNS} columns"
                 )
             lines.used = 0
             yield row

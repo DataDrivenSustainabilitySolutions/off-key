@@ -9,6 +9,7 @@ import builtins
 import csv
 import heapq
 import io
+import itertools
 from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -121,13 +122,10 @@ def _require_hide_labels_allowed(
 
 def _label_column_name(series_names: Sequence[str]) -> str:
     used = set(series_names)
+    preferred = ("label", "anomaly", "_label")
+    fallbacks = (f"label_{index}" for index in itertools.count(len(series_names)))
     return next(
-        (
-            candidate
-            for candidate in ("label", "anomaly", "_label")
-            if candidate not in used
-        ),
-        f"label_{len(series_names)}",
+        name for name in itertools.chain(preferred, fallbacks) if name not in used
     )
 
 

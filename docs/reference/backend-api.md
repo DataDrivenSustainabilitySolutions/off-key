@@ -666,9 +666,9 @@ uploaded series has none. The template has no published revision yet.
 
 #### Import and metrics bounds
 
-CSV imports accept up to 65 columns per record (a timestamp and 64 series),
-64 Ki characters per logical record, and 256 characters per series name. These
-limits also apply to quoted multiline records and unused columns in long CSVs.
+CSV imports accept up to 66 columns per record (a timestamp, 64 series and a
+label column), 64 Ki characters per logical record, and 256 characters per
+series name. These limits also apply to quoted multiline records and unused columns in long CSVs.
 Ordinary wide and long CSV uploads retain their existing overall upload limits.
 
 Run, run-comparison, and calibration-comparison metrics cache their bounded

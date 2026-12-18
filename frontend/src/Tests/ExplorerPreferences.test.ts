@@ -36,15 +36,15 @@ describe("explorer preference persistence", () => {
     expect(loadExplorerPreferences("alice")).toEqual(preferences());
   });
 
-  it.each([true, false])("persists the online topic filter (%s) for its account", onlineOnly => {
-    const saved = { ...preferences(), onlineOnly };
+  it.each([true, false])("persists the filter for readings with data (%s) for its account", reportedOnly => {
+    const saved = { ...preferences(), reportedOnly };
     expect(saveExplorerPreferences("alice", saved)).toBe(true);
     expect(loadExplorerPreferences("alice")).toEqual(saved);
-    expect(loadExplorerPreferences("bob").onlineOnly).toBeUndefined();
+    expect(loadExplorerPreferences("bob").reportedOnly).toBeUndefined();
   });
 
   it("ignores a malformed online topic preference and retains existing navigation", () => {
-    localStorage.setItem(key(), JSON.stringify({ ...preferences(), onlineOnly: "true" }));
+    localStorage.setItem(key(), JSON.stringify({ ...preferences(), reportedOnly: "true" }));
     expect(loadExplorerPreferences("alice")).toEqual(preferences());
   });
 

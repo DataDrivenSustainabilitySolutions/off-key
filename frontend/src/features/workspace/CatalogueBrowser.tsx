@@ -46,8 +46,8 @@ type Props = {
   onCollapseAll: () => void;
   activity?: ReadingActivitySource;
   watchers?: ReadingWatchers;
-  onlineOnly?: boolean;
-  onOnlineOnlyChange?: (value: boolean) => void;
+  reportedOnly?: boolean;
+  onReportedOnlyChange?: (value: boolean) => void;
   emptyMessage?: string;
   emptyAction?: { label: string; onClick: () => void };
   searchRef?: Ref<HTMLInputElement>;
@@ -57,7 +57,7 @@ const spokenAnomalies = (count: number) => count ? `, ${count === 1 ? "1 anomaly
 
 /** The sidebar's catalogue category: search, then brokers, devices, topics and readings as a tree. */
 export function CatalogueBrowser({ searchRef, ...props }: Props) {
-  const { rows, query, selectedKey, positions, onlineOnly = false, collections } = props;
+  const { rows, query, selectedKey, positions, reportedOnly = false, collections } = props;
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const heading = useId();
   const resultsQuery = props.resultsQuery ?? query;
@@ -101,8 +101,8 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>}
-      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Active only"
-        title="Active only" aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>
+      {props.onReportedOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Only readings with data"
+        title="Only readings with data" aria-pressed={reportedOnly} onClick={() => props.onReportedOnlyChange?.(!reportedOnly)}>
         <ListFilter size={14} aria-hidden="true" />
       </button>}
       <button type="button" className="app-sidebar-tool" aria-label="Collapse all" title="Collapse all" onClick={props.onCollapseAll}>

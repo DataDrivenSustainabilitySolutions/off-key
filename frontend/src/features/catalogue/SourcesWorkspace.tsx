@@ -97,7 +97,8 @@ export function SourcesWorkspace({
     const state = sources?.[id]?.state;
     const busy = recording.saving === id;
     const recorded = !!state || enabledReadings(document, runtime, id) > 0;
-    const stop = <Button variant={canRetry(state) ? "ghost" : "outline"} size="sm" disabled={busy}
+    const stop = <Button variant={canRetry(state) ? "ghost" : "outline"} size="sm"
+      className={canRetry(state) ? "source-broker-stop-ghost" : "source-broker-stop"} disabled={busy}
       title="Stop recording this broker. Stored history is kept." aria-label={`Stop recording ${label}`}
       onClick={() => void recording.save(stopRecording(id, runtime))}>{busy ? "Stopping…" : "Stop"}</Button>;
     if (canRetry(state)) {
@@ -252,26 +253,25 @@ export function SourcesWorkspace({
         const checkLabel = check && !check.pending
           ? (check.result ? outcomes[check.result.status] : "Check failed")
           : undefined;
-        const showStatus = !(status.tone === "neutral" && system.canEdit);
-        const problemLabel = reason ? (showStatus ? status.label : checkLabel ?? "Unreachable") : undefined;
-        const markTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
+        const statusLabel = reason && status.tone === "neutral" ? (checkLabel ?? "Unreachable") : status.label;
+        const problemTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
+        const countLabel = readings > 0
+          ? `${enabled}/${readings} ${readings === 1 ? "reading" : "readings"}`
+          : "0 readings";
+        const actions = rowActions(item.id, item.label);
         return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
           <div className="source-broker-main">
-            <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
-              <strong className="source-identity">{item.label}</strong>
-            </button>
-            <span className="source-broker-meta">{readings} {readings === 1 ? "reading" : "readings"}{enabled > 0 && readings > 1 ? ` · ${enabled} enabled` : ""}</span>
+            <BrokerCheckMark statusLabel={statusLabel} statusTone={status.tone} check={check} problem={reason} problemTone={problemTone} />
+            <div className="source-broker-copy">
+              <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
+                <strong className="source-identity">{item.label}</strong>
+              </button>
+              <span className="source-broker-meta">{countLabel}</span>
+            </div>
           </div>
-          <div className="source-broker-status">
-            {reason ? (
-              <BrokerCheckMark check={check} problem={reason} label={problemLabel} tone={markTone} />
-            ) : <>
-              <BrokerCheckMark check={check} />
-              {/* A Record button already says that recording is off. */}
-              {showStatus && <span className={`mn-state mn-state--${status.tone}`}>{status.label}</span>}
-            </>}
-            <div className="source-broker-actions">{rowActions(item.id, item.label)}</div>
-          </div>
+          {actions && <div className="source-broker-status">
+            <div className="source-broker-actions">{actions}</div>
+          </div>}
         </div>;
       })}
     </section>}

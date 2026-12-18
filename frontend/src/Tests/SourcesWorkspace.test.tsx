@@ -96,8 +96,13 @@ describe("dedicated Sources configuration", () => {
 
   it("opens an overview without an automatic settings modal or MQTT connection", async () => {
     mount();
-    await screen.findByRole("button", { name: "Workshop broker, open" });
+    const broker = await screen.findByRole("button", { name: "Workshop broker, open" });
     expect(screen.getByRole("heading", { name: "Sources" })).toBeTruthy();
+    // The broker row is described by its reading count; its recording actions sit beside it, not inside it.
+    expect(document.getElementById(broker.getAttribute("aria-describedby")!)?.textContent).toMatch(/^\d+\/\d+ readings?$|^0 readings$/);
+    const record = screen.getByRole("button", { name: "Record Workshop broker" });
+    expect(broker.contains(record)).toBe(false);
+    expect(broker.closest(".ex-row-container")?.contains(record)).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(apiUtils.post).not.toHaveBeenCalled();
   });

@@ -2,8 +2,8 @@
 
 The web app is one page with a slim sidebar: four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
 
-![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-light.webp#only-light)
-![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-dark.webp#only-dark)
+![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-light.webp#only-light)
+![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-dark.webp#only-dark)
 
 ## Layout
 

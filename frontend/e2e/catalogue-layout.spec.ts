@@ -123,9 +123,9 @@ test("the sidebar holds workspaces, saved items and account controls while Sourc
   await search.focus();
   await page.keyboard.press("Escape");
   await expect(search).toHaveValue("");
-  // The tree returns as it was left, with its branches still open.
+  // The tree returns as it was left: branches open and scrolled to the end of the benches.
   await expect(catalogue.getByRole("list", { name: "Catalogue items", exact: true })).toBeVisible();
-  await expect(catalogue.getByRole("button", { name: "Collapse lab/benches", exact: true })).toBeAttached();
+  await expect(catalogue.getByRole("button", { name: /^Bench 2\d\d supply voltage, preview$/ }).first()).toBeVisible();
 
   // Width and visibility persist for the account, and the tree keeps its open branches.
   const edge = page.getByRole("separator", { name: "Resize sidebar", exact: true });

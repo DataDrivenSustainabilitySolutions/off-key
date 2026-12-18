@@ -11,7 +11,7 @@ import { useLiveStatus } from "./use-live-status";
 
 export type ListPosition = { offset: number };
 /** What a top-level row shows beyond its name: its own status mark, a meta line and actions beside it. */
-export type RootRowParts = { mark: ReactNode; meta?: ReactNode; actions?: ReactNode; tone?: "positive" | "warning" | "danger" | "neutral" };
+export type RootRowParts = { mark: ReactNode; meta?: string; actions?: ReactNode; tone?: "positive" | "warning" | "danger" | "neutral" };
 type Props = {
   rows: CatalogueRow[];
   /** Identifies what the list shows (the tree, a collection, a search); each keeps its own scroll position. */
@@ -33,6 +33,7 @@ type Props = {
 
 const TREE_ROW = 32;
 const SEARCH_ROW = 48;
+const ROOT_ROW = 52;
 
 /**
  * The sidebar's catalogue rows, virtualized for large catalogues. Rows are a
@@ -49,7 +50,7 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current,
-    estimateSize: () => search ? SEARCH_ROW : TREE_ROW, overscan: 8, initialOffset: positions.get(viewKey)?.offset ?? 0,
+    estimateSize: (index) => search ? SEARCH_ROW : rootRow && rows[index]!.depth === 0 ? ROOT_ROW : TREE_ROW, overscan: 8, initialOffset: positions.get(viewKey)?.offset ?? 0,
     getItemKey: (index) => rows[index]!.node.key,
   });
   const items = virtualizer.getVirtualItems();
@@ -141,14 +142,14 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
               aria-current={selected ? "true" : undefined}
               aria-expanded={row.expandable && onToggle ? row.expanded : undefined}
               aria-label={`${row.label}${row.anomalies ? `, ${row.anomalies === 1 ? "1 anomaly" : `${row.anomalies} anomalies`}` : ""}${node.children.length ? ", open" : ", preview"}`}
-              aria-describedby={indicator ? descriptionId : undefined}
+              aria-describedby={root?.meta || (indicator && !root) ? descriptionId : undefined}
               title={row.path} onClick={() => { setActiveKey(node.key); onOpen(node); }} onKeyDown={(event) => keyboard(event, item.index)}
               onFocus={() => setActiveKey(node.key)}>
               {root ? null : indicator && <span className="ex-row-icon"><SourceDot {...indicator} />
                 <span id={descriptionId} className="ex-sr-only">{indicator.label}</span></span>}
               <span className="ex-row-text"><span className="ex-row-label">{row.label}</span>
                 {row.detail && <span className="ex-row-detail">{row.detail}</span>}
-                {root?.meta && <span className="ex-row-meta">{root.meta}</span>}
+                {root?.meta && <span id={descriptionId} className="ex-row-meta">{root.meta}</span>}
               </span>
               {!!row.anomalies && <AnomalyCount count={row.anomalies} />}
             </button>

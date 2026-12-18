@@ -865,6 +865,40 @@ describe("hierarchical explorer workspace", () => {
     expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
   });
 
+  it("leaves an open source for the catalogue with the global shortcut, and keeps the address on the overview", async () => {
+    const { router } = mount("/sources?source=reading%3Amissing"); await loaded();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(router.state.location.search).toBe("");
+    screen.getByRole("link", { name: "Sources" }).focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(router.state.location.pathname).toBe("/sources");
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  it("keeps the search focused when the shortcut closes the phone drawer", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    mount(); await waitFor(() => expect(vi.mocked(apiUtils.get).mock.calls.some(([path]) => path === "/v1/catalogue")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    await screen.findByRole("dialog", { name: "Navigation" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
+    const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("ignores the global shortcut while settings are open", async () => {
+    const { router } = mount("/?settings=preferences"); await waitFor(() => expect(vi.mocked(apiUtils.get).mock.calls.some(([path]) => path === "/v1/catalogue")).toBe(true));
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.search).toBe("?settings=preferences");
+  });
+
   it("imports a reviewed definition with its selected revision and resets navigation after acknowledgement", async () => {
     mount(); await enterReadings();
     await openCatalogueSettings();

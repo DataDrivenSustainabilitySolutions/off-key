@@ -4,7 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { CatalogueProvider } from "@/features/workspace/CatalogueProvider";
 import { CatalogueDialogs } from "@/features/workspace/CatalogueDialogs";
-import { focusCatalogueSearch } from "@/features/workspace/CatalogueBrowser";
+import { focusCatalogueSearch } from "@/features/workspace/catalogueSearchFocus";
 import { useCatalogue } from "@/features/workspace/catalogue-context";
 import { ExplorerSidebarResize } from "@/features/workspace/ExplorerSidebarResize";
 import { DEFAULT_SIDEBAR_WIDTH } from "@/features/workspace/sidebarSizing";
@@ -23,7 +23,7 @@ const subscribeMobile = (listener: () => void) => {
   return () => media.removeEventListener("change", listener);
 };
 const isMobile = () => window.matchMedia(MOBILE_QUERY).matches;
-/** Runs after the next page has rendered, two frames later. */
+/** Runs once the sidebar has rendered its new state, two frames later. */
 const afterLayout = (action: () => void) => requestAnimationFrame(() => requestAnimationFrame(action));
 
 function WorkspaceFrame() {
@@ -36,6 +36,7 @@ function WorkspaceFrame() {
   const hide = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
+  const searchRequested = useRef(false);
   useEffect(() => { if (main.current) main.current.scrollTop = 0; }, [pathname]);
 
   const setDesktopOpen = (sidebarOpen: boolean) => {
@@ -46,15 +47,18 @@ function WorkspaceFrame() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || event.altKey || event.shiftKey) return;
+      // An open dialog or settings overlay keeps the keyboard; the page underneath stays as it is.
+      if (dialog || settingsSectionOf(search) || window.document.querySelector('[role="dialog"]:not(.app-drawer)')) return;
       event.preventDefault();
       // The catalogue is the Sources overview: go there and search it.
       const onOverview = pathname === "/sources" && !new URLSearchParams(search).has("source");
       void navigate(onOverview ? { pathname, search } : "/sources", { replace: onOverview, state: focusCatalogueSearch() });
+      searchRequested.current = drawerOpen;
       setDrawerOpen(false);
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [navigate, pathname, search]);
+  }, [dialog, drawerOpen, navigate, pathname, search]);
 
   const width = preferences.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH;
   return <div className={`ex-shell app-shell${!mobile && !preferences.sidebarOpen ? " is-sidebar-hidden" : ""}`}
@@ -80,7 +84,8 @@ function WorkspaceFrame() {
         onOpenAutoFocus={event => { event.preventDefault(); drawer.current?.focus(); }}
         onCloseAutoFocus={event => {
           event.preventDefault();
-          // A settings overlay or editor opened from the drawer takes focus instead.
+          // The catalogue search, a settings overlay or an editor opened from the drawer takes focus instead.
+          if (searchRequested.current) { searchRequested.current = false; return; }
           if (!dialog && !settingsSectionOf(search)) show.current?.focus();
         }}>
         <Dialog.Title className="ex-sr-only">Navigation</Dialog.Title>

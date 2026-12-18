@@ -1,5 +1,5 @@
 /* The overview is the catalogue: it fills the page below the heading and scrolls in place. */
-.ex-main-content.source-page-overview { height: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+.ex-main-content.source-page-overview { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0; }
 .source-overview { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 24px; }
 .source-catalogue { flex: 1; }
 .source-catalogue-tools { display: flex; align-items: center; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid hsl(var(--border)); }
@@ -8,14 +8,14 @@
 .source-catalogue .ex-search-summary, .source-catalogue .ex-list-empty, .source-catalogue .ex-search-hint { padding-inline: 4px; }
 .source-catalogue .app-sidebar-filter { margin: 8px 0 0; }
 .source-catalogue .ex-row-container.is-root { height: auto; min-height: 52px; border-radius: 0; border-top: 1px solid hsl(var(--border)); }
-.source-catalogue li:first-child .ex-row-container.is-root { border-top: 0; }
+.source-catalogue li[data-index="0"] .ex-row-container.is-root { border-top: 0; }
 .source-catalogue .is-root .ex-row-text { flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 0; }
 .source-catalogue .is-root .ex-row-label { font-weight: 500; max-width: 100%; }
-.ex-row-meta { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-catalogue .ex-row-meta { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .source-catalogue .is-root[data-tone="positive"] .ex-row-meta { color: color-mix(in srgb, hsl(var(--foreground)) 55%, hsl(var(--muted-foreground))); }
-.ex-row-mark { flex-shrink: 0; display: inline-flex; width: 16px; justify-content: center; }
-.ex-row-actions { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding-left: 12px; }
-.ex-row-actions > button { min-width: 72px; }
+.source-catalogue .ex-row-mark { flex-shrink: 0; display: inline-flex; width: 16px; justify-content: center; }
+.source-catalogue .ex-row-actions { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding-left: 12px; }
+.source-catalogue .ex-row-actions > button { min-width: 72px; }
 .ex-main-content .source-broker { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0,1fr) auto; text-align: left; gap: 4px 20px; margin-top: 8px; padding: 14px 4px; border-bottom: 1px solid hsl(var(--border)); }
 .source-broker strong { font-weight: 500; }
 .source-broker span { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }

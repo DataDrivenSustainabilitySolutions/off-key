@@ -8,10 +8,8 @@ import type { ReadingActivitySource } from "@/domain/system/readingActivity";
 import type { ReadingWatchers } from "@/domain/system/sourceState";
 import { ExplorerList, type ListPosition, type RootRowParts } from "./ExplorerList";
 import type { CatalogueRow } from "./catalogue-tree";
+import { wantsSearchFocus } from "./catalogueSearchFocus";
 
-/** Navigation state that asks the catalogue to focus its search once it renders, as the Ctrl+K shortcut does. */
-export const focusCatalogueSearch = () => ({ focusCatalogueSearch: true });
-const wantsSearchFocus = (state: unknown) => typeof state === "object" && state !== null && "focusCatalogueSearch" in state;
 const SEARCH_LIMIT = 100;
 
 type CollectionChoice = {

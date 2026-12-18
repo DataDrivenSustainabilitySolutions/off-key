@@ -59,8 +59,7 @@
 .app-sidebar-item:is([aria-current="page"], [aria-current="true"], [aria-pressed="true"]) > svg { color: var(--ex-accent); }
 
 .app-sidebar-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--ex-line); padding-top: 8px; scrollbar-width: thin; }
-.app-sidebar-category { flex: 0 1 auto; min-height: 0; max-height: 32%; display: flex; flex-direction: column; padding-bottom: 12px; }
-.app-sidebar-category > .app-sidebar-items { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.app-sidebar-category { flex-shrink: 0; display: flex; flex-direction: column; padding-bottom: 12px; }
 .app-sidebar-category-toggle { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 8px; padding: 0 8px; border-radius: var(--radius-control); text-align: left; }
 .app-sidebar-category-toggle:hover { background: var(--ex-hover); }
 .app-sidebar-category-toggle > .app-sidebar-heading { flex: 1; }
@@ -103,8 +102,6 @@
   .app-sidebar-toggle { width: 44px; height: 44px; }
   .app-sidebar-item, .app-sidebar-category-toggle { min-height: 44px; }
   .app-sidebar-tool { width: 44px; height: 44px; }
-  /* In the drawer the whole middle scrolls, so the catalogue keeps a usable height below saved items. */
-  .app-sidebar-category { max-height: none; flex-shrink: 0; }
   .app-main :is(.ex-main-content, .app-page-content) { padding: 56px 20px 28px; }
   /* A page that sets its own spacing still leaves room under the sidebar button. */
   .app-main .app-page-shell > .app-page-content { padding-top: 56px; }

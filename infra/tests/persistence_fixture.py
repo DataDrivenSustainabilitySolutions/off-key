@@ -78,7 +78,12 @@ elif a[:3] == ['inspect', '--type', 'task']:
     # Explicit actual task states can lag behind desired replica counts.
     sequence = state.get('task_state_sequences', {}).get(name)
     if sequence:
-        print(sequence.pop(0) if len(sequence) > 1 else sequence[0])
+        current = sequence.pop(0) if len(sequence) > 1 else sequence[0]
+        if current is None:
+            state_file.write_text(json.dumps(state))
+            print(f'Error response from daemon: task {a[-1]} not found', file=sys.stderr)
+            sys.exit(1)
+        print(current)
     else:
         print('running' if state['replicas'][name] else 'shutdown')
 elif a[:2] in (['volume', 'inspect'], ['network', 'inspect']):

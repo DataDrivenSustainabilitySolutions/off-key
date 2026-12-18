@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Check, CircleAlert, LoaderCircle, Minus } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
+import { SourceDot } from "@/components/source-state/SourceDot";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatTimeOfDay } from "@/lib/format-time";
-import { checkTone, outcomes, type BrokerCheck } from "./useBrokerChecks";
+import type { SourceState } from "@/types/source-state";
+import { outcomes, type BrokerCheck } from "./useBrokerChecks";
 
 /** The outcome and time of a finished check, with its reason when the problem does not already say it. */
 function checkSummary(check: BrokerCheck, problem?: string) {
@@ -13,31 +15,42 @@ function checkSummary(check: BrokerCheck, problem?: string) {
 }
 
 /**
- * Compact status or check indicator for a broker row. Hovering, focusing, or tapping
- * reveals the full connection detail in a tooltip so rows stay a single line.
+ * Leading status circle for every broker row: green when recording (or hollow green when a check
+ * confirmed reachability), red on errors, amber when reconnecting or timed out, and gray when idle.
+ * Hovering, focusing, or tapping reveals the full status and any connection error in a tooltip.
  */
 export function BrokerCheckMark({
+  statusLabel,
+  statusTone,
   check,
   problem,
-  label: shortLabel,
-  tone = "danger",
+  problemTone = "danger",
 }: {
+  statusLabel: string;
+  statusTone: "positive" | "warning" | "danger" | "neutral";
   check?: BrokerCheck;
   problem?: string;
-  label?: string;
-  tone?: "positive" | "warning" | "danger" | "neutral";
+  problemTone?: "warning" | "danger";
 }) {
   const [open, setOpen] = useState(false);
   if (check?.pending) {
-    return <LoaderCircle size={14} className="source-check-mark animate-spin" role="img" aria-label="Checking connection" />;
+    return <span className="source-check-slot"><LoaderCircle size={13} className="source-check-mark animate-spin" role="img" aria-label="Checking connection" /></span>;
   }
-  if (!problem && !check) return null;
-  const status = check?.result?.status;
+
+  const checkResult = check?.result?.status;
   const summary = check ? checkSummary(check, problem) : undefined;
+  const dot: Pick<SourceState, "tone" | "filled"> = problem
+    ? { tone: problemTone === "warning" ? "problem" : "anomaly", filled: true }
+    : statusTone === "danger" ? { tone: "anomaly", filled: true }
+    : statusTone === "positive" ? { tone: "live", filled: true }
+    : statusTone === "warning" ? { tone: "problem", filled: false }
+    : checkResult === "reachable" ? { tone: "live", filled: false }
+    : { tone: "off", filled: false };
+
   const details = [problem, summary].filter(Boolean).join(" · ");
-  const Icon = problem ? CircleAlert : status === "reachable" ? Check : Minus;
-  const markTone = problem ? tone : checkTone(check);
-  const triggerLabel = shortLabel ? `${shortLabel}: ${details}` : details;
+  const triggerLabel = problem
+    ? `${statusLabel}: ${details}`
+    : summary ? `${statusLabel} · ${summary}` : statusLabel;
 
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
@@ -46,18 +59,13 @@ export function BrokerCheckMark({
         event.stopPropagation();
         setOpen(current => !current);
       }}>
-        <button
-          type="button"
-          className={`source-check-trigger source-check-mark--${markTone}`}
-          aria-label={triggerLabel}
-        >
-          <Icon size={14} strokeWidth={2.2} aria-hidden="true" />
-          {shortLabel && <span>{shortLabel}</span>}
+        <button type="button" className="source-check-trigger" aria-label={triggerLabel}>
+          <SourceDot tone={dot.tone} filled={dot.filled} label="" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6} className="max-w-[min(22rem,calc(100vw-2rem))] text-left leading-5 text-pretty">
-        {problem && <p className="font-medium">{problem}</p>}
-        {summary && <p className={problem ? "mt-1 opacity-80" : undefined}>{summary}</p>}
+      <TooltipContent side="top" align="start" sideOffset={6} collisionPadding={12} className="max-w-[min(22rem,calc(100vw-2rem))] text-left leading-5 text-pretty">
+        <p className="font-medium">{problem ?? statusLabel}</p>
+        {summary && <p className="mt-1 opacity-80">{summary}</p>}
       </TooltipContent>
     </Tooltip>
   );

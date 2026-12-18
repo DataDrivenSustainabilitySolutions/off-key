@@ -1,5 +1,5 @@
 import { useNow } from "@/hooks/use-now";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight } from "lucide-react";
 import { AnomalyCount, SourceDot } from "@/components/source-state/SourceDot";
@@ -10,6 +10,8 @@ import type { CatalogueRow } from "./catalogue-tree";
 import { useLiveStatus } from "./use-live-status";
 
 export type ListPosition = { offset: number };
+/** What a top-level row shows beyond its name: its own status mark, a meta line and actions beside it. */
+export type RootRowParts = { mark: ReactNode; meta?: ReactNode; actions?: ReactNode; tone?: "positive" | "warning" | "danger" | "neutral" };
 type Props = {
   rows: CatalogueRow[];
   /** Identifies what the list shows (the tree, a collection, a search); each keeps its own scroll position. */
@@ -25,6 +27,8 @@ type Props = {
   watchers?: ReadingWatchers;
   emptyMessage?: string;
   emptyAction?: { label: string; onClick: () => void };
+  /** Parts for a top-level row, such as a broker's connection check and recording actions. */
+  rootRow?: (row: CatalogueRow) => RootRowParts | undefined;
 };
 
 const TREE_ROW = 32;
@@ -35,7 +39,7 @@ const SEARCH_ROW = 48;
  * list of buttons with one tab stop; arrow keys move between them and open or
  * close branches like a file tree, while Enter shows the row's source.
  */
-export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, onToggle, activity, watchers, emptyMessage = "No items here.", emptyAction }: Props) {
+export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, onToggle, activity, watchers, emptyMessage = "No items here.", emptyAction, rootRow }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const activityId = useId();
   const liveStatus = useLiveStatus(activity?.telemetry);
@@ -121,15 +125,17 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
           : node.kind === "connection" ? brokerProblem(activity?.runtime, node.connectionId) : undefined;
         const descriptionId = `${activityId}-${item.index}`;
         const selected = selectedKey === node.key;
+        const root = row.depth === 0 && !search ? rootRow?.(row) : undefined;
         return <li key={item.key} data-index={item.index} ref={virtualizer.measureElement} aria-level={row.depth + 1}
           style={{ position: "absolute", width: "100%", transform: `translateY(${item.start}px)` }}>
-          <div className={`ex-row-container${selected ? " is-selected" : ""}`} style={{ "--ex-depth": row.depth } as CSSProperties}>
+          <div className={`ex-row-container${selected ? " is-selected" : ""}${root ? " is-root" : ""}`} style={{ "--ex-depth": row.depth } as CSSProperties} data-tone={root?.tone}>
             {row.expandable && onToggle
               ? <button type="button" className="ex-disclosure" tabIndex={-1} aria-expanded={row.expanded}
                 aria-label={`${row.expanded ? "Collapse" : "Expand"} ${row.label}`} onClick={() => onToggle(row)}>
                 <ChevronRight size={14} aria-hidden="true" />
               </button>
               : <span className="ex-disclosure" aria-hidden="true" />}
+            {root && <span className="ex-row-mark">{root.mark}</span>}
             <button type="button" className={`ex-row${selected ? " is-selected" : ""}`} data-row={item.index}
               tabIndex={node.key === tabbable ? 0 : -1}
               aria-current={selected ? "true" : undefined}
@@ -138,13 +144,15 @@ export function ExplorerList({ rows, viewKey, positions, selectedKey, onOpen, on
               aria-describedby={indicator ? descriptionId : undefined}
               title={row.path} onClick={() => { setActiveKey(node.key); onOpen(node); }} onKeyDown={(event) => keyboard(event, item.index)}
               onFocus={() => setActiveKey(node.key)}>
-              {indicator && <span className="ex-row-icon"><SourceDot {...indicator} />
+              {root ? null : indicator && <span className="ex-row-icon"><SourceDot {...indicator} />
                 <span id={descriptionId} className="ex-sr-only">{indicator.label}</span></span>}
               <span className="ex-row-text"><span className="ex-row-label">{row.label}</span>
                 {row.detail && <span className="ex-row-detail">{row.detail}</span>}
+                {root?.meta && <span className="ex-row-meta">{root.meta}</span>}
               </span>
               {!!row.anomalies && <AnomalyCount count={row.anomalies} />}
             </button>
+            {root?.actions && <div className="ex-row-actions">{root.actions}</div>}
           </div>
         </li>;
       })}

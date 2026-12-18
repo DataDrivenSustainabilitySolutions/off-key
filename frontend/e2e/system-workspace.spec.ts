@@ -121,8 +121,6 @@ test("records only an opted-in reading and restores its history in the mobile wo
     const receivingReading = page.getByRole("button", { name: "temperature, preview", exact: true });
     await expect(receivingReading.locator(".source-dot")).toHaveAttribute("data-filled", "true", { timeout: 15_000 });
     await expect(receivingReading).toHaveAccessibleDescription("Receiving data (last 2 minutes)");
-    await page.getByRole("button", { name: "Close navigation", exact: true }).click();
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
 
     // Background collection continues after the page has been left.
     await page.goto("/anomalies");
@@ -190,7 +188,6 @@ test("records only an opted-in reading and restores its history in the mobile wo
     await page.reload();
     await expect(page.getByRole("button", { name: "Unpin monitor", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const catalogue = await page.getByRole("navigation", { name: "Catalogue", exact: true }).elementHandle();
     const source = new URL(page.url()).searchParams.get("source");
     for (const section of ["Sources", "Reporting", "Monitoring"]) {
       await workspaces.getByRole("link", { name: section, exact: true }).click();
@@ -200,11 +197,9 @@ test("records only an opted-in reading and restores its history in the mobile wo
         ? page.getByRole("heading", { level: 1, name: "Saved workspace monitor", exact: true })
         : section === "Sources" ? page.getByRole("main", { name: "Sources workspace", exact: true })
           : page.getByRole("heading", { name: section, exact: true })).toBeVisible();
-      expect(await catalogue!.evaluate(element => element.isConnected)).toBe(true);
       expect(new URL(page.url()).searchParams.get("source")).toBe(source);
     }
     await expect(page.getByRole("region", { name: "Monitor details", exact: true })).toBeVisible();
-    await catalogue!.dispose();
     await expect.poll(async () => {
       const response = await api.get("/api/v1/monitors?active=true", { headers });
       const services = await response.json() as Array<{ id: string; display_name?: string; operational_status: { stage: string } }>;

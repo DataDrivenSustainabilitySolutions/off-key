@@ -65,9 +65,8 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     snapshot.document.groups.push(collection);
     const saved = await page.request.put("/api/v1/catalogue", { headers: fixture.headers, data: { expected_revision: snapshot.revision, document: snapshot.document } });
     expect(saved.ok(), await saved.text()).toBe(true);
-    await page.reload();
-    const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
-    const tree = sidebar.getByRole("navigation", { name: "Catalogue", exact: true });
+    await page.goto("/sources");
+    const tree = page.getByRole("main", { name: "Sources workspace", exact: true }).getByRole("navigation", { name: "Catalogue", exact: true });
     const collapseAll = tree.getByRole("button", { name: "Collapse all", exact: true });
     const search = tree.getByRole("searchbox", { name: "Search catalogue", exact: true });
     const run = fixture.broker.slice(-8);
@@ -76,9 +75,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     // The extra brokers have no children, so their row action is preview.
     const emptyBroker = tree.getByRole("button", { name: "Root navigation broker 01, preview", exact: true });
     await expect(emptyBroker).toBeVisible();
-    // Sources owns adding to the catalogue; the sidebar stays as it is on the way there and back.
-    const workspaces = sidebar.getByRole("navigation", { name: "Workspace", exact: true });
-    await workspaces.getByRole("link", { name: "Sources", exact: true }).click();
+    // Sources owns the catalogue and adding to it.
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: "Collection", exact: true }).click();
     const collectionName = "Collection check " + run;
@@ -92,8 +89,6 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     expect(createdId).toBeTruthy();
     fixture.ownedIds.add(createdId!);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await workspaces.getByRole("link", { name: "Monitoring", exact: true }).click();
-    await expect(page).toHaveURL(/\/$/);
 
     // A collection narrows the tree to its members without choosing a source.
     const filterButton = tree.getByRole("button", { name: "Filter by collection", exact: true });
@@ -104,15 +99,14 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     await expect(tree.getByText("In North site", { exact: true })).toBeVisible();
     await expect(emptyBroker).toHaveCount(0);
     expect(page.url()).toBe(before);
-    await northRow.first().click();
-    const source = new URL(page.url()).searchParams.get("source");
-    expect(source).toBeTruthy();
     await tree.getByRole("button", { name: "Show every source", exact: true }).click();
     await expect(filterButton).toHaveAttribute("aria-pressed", "false");
-    expect(new URL(page.url()).searchParams.get("source")).toBe(source);
-    // The chosen room stays revealed, inside its open broker.
+    // Opening a room replaces the tree; going back shows it inside its open broker.
+    await northRow.first().click();
+    expect(new URL(page.url()).searchParams.get("source")).toBeTruthy();
+    await page.getByRole("button", { name: "Sources", exact: true }).click();
     await expect(brokerRow).toHaveAttribute("aria-expanded", "true");
-    await expect(northRow).toHaveAttribute("aria-current", "true");
+    await expect(northRow).toBeVisible();
 
     // Collapsing every branch and searching change only what the tree shows.
     await collapseAll.click();
@@ -123,29 +117,25 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     await search.press("Escape");
     await expect(search).toHaveValue("");
     await expect(brokerRow).toHaveAttribute("aria-expanded", "false");
-    expect(new URL(page.url()).searchParams.get("source")).toBe(source);
     for (const appearance of ["Light", "Dark"] as const) {
       await setAppearance(page, appearance);
-      await sidebar.screenshot({ path: testInfo.outputPath("catalogue-tree-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
+      await tree.screenshot({ path: testInfo.outputPath("catalogue-tree-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
     }
     await page.setViewportSize({ width: 320, height: 844 });
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
-    const drawer = page.getByRole("dialog", { name: "Navigation", exact: true });
-    const drawerCollapse = drawer.getByRole("button", { name: "Collapse all", exact: true });
-    await drawerCollapse.scrollIntoViewIfNeeded();
-    const buttonBox = await drawerCollapse.boundingBox();
+    await collapseAll.scrollIntoViewIfNeeded();
+    const buttonBox = await collapseAll.boundingBox();
     expect(buttonBox!.width).toBeGreaterThanOrEqual(44);
     expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
-    await drawer.getByRole("button", { name: "Filter by collection", exact: true }).click();
+    await filterButton.click();
     await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection North site", exact: true }).click();
-    await expect(drawer.getByText("In North site", { exact: true })).toBeVisible();
+    await expect(tree.getByText("In North site", { exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: testInfo.outputPath("catalogue-tree-mobile.png"), animations: "disabled" });
-    await drawer.getByRole("button", { name: "Show every source", exact: true }).click();
+    await tree.getByRole("button", { name: "Show every source", exact: true }).click();
   } finally { await fixture.cleanup(); }
 });
 
-test("keeps the catalogue DOM, selection, search and scroll while navigating and protects recording drafts", async ({ page }, testInfo) => {
+test("keeps the catalogue search and scroll, the open source and its live view while navigating", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await createFixture(page);
   let publisher: MqttClient | undefined;
@@ -160,7 +150,7 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
       if (request.method() === "POST" && path === "/api/v1/live/views") previewStarts++;
       if (request.method() === "DELETE" && path.startsWith("/api/v1/live/views/")) previewStops++;
     });
-    await page.reload();
+    await page.goto("/sources");
     const sidebar = page.getByRole("navigation", { name: "Catalogue", exact: true });
     const navigation = page.getByRole("navigation", { name: "Workspace", exact: true });
     await sidebar.getByRole("button", { name: "Expand Navigation broker " + fixture.broker.slice(-8), exact: true }).click();
@@ -171,6 +161,8 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
     const list = sidebar.getByRole("list", { name: "Search results", exact: true });
     const viewport = list.locator("..");
     await viewport.evaluate(element => { element.scrollTop = 29 * 48; });
+    const offset = await viewport.evaluate(element => element.scrollTop);
+    expect(offset).toBeGreaterThan(100);
     const selected = sidebar.getByRole("button", { name: "North value 30, preview", exact: true });
     await selected.click();
     await expect(page.getByRole("region", { name: "Reading preview", exact: true })).toBeVisible();
@@ -189,16 +181,8 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
     const initialWidth = Number(await resize.getAttribute("aria-valuenow"));
     await resize.press("ArrowRight");
     await expect(resize).toHaveAttribute("aria-valuenow", String(initialWidth + 16));
-    const sidebarHandle = await sidebar.elementHandle(), listHandle = await list.elementHandle();
     const readsBeforeNavigation = catalogueReads;
-    const offset = await viewport.evaluate(element => element.scrollTop);
-    expect(offset).toBeGreaterThan(100);
     const unchanged = async (expectSelected = true) => {
-      expect(await sidebarHandle!.evaluate(element => element.isConnected)).toBe(true);
-      expect(await listHandle!.evaluate(element => element.isConnected)).toBe(true);
-      await expect(search).toHaveValue("North value");
-      if (expectSelected) await expect(selected).toHaveAttribute("aria-current", "true");
-      expect(await viewport.evaluate(element => element.scrollTop)).toBeCloseTo(offset, 0);
       if (expectSelected) expect(new URL(page.url()).searchParams.get("source")).toBe(source);
       await expect(resize).toHaveAttribute("aria-valuenow", String(initialWidth + 16));
       expect(catalogueReads).toBe(readsBeforeNavigation);
@@ -232,9 +216,17 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
       await page.screenshot({ path: testInfo.outputPath("workspace-" + appearance.toLowerCase() + ".png") });
     }
 
+    // Going back to Sources shows the search and scroll as they were left.
+    await page.getByRole("button", { name: "Sources", exact: true }).click();
+    await expect(search).toHaveValue("North value");
+    await expect(selected).toBeVisible();
+    expect(await viewport.evaluate(element => element.scrollTop)).toBeCloseTo(offset, 0);
+    await page.goBack();
+    await expect(page.getByRole("region", { name: "Reading preview", exact: true })).toBeVisible();
+
     await page.setViewportSize({ width: 320, height: 844 });
     // On phones the same navigation opens as a drawer that closes once a workspace is chosen.
-    for (const section of ["Sources", "Reporting", "Monitoring"]) {
+    for (const section of ["Reporting", "Monitoring", "Sources"]) {
       await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
       await expect(navigation.getByRole("link", { name: section, exact: true })).toBeInViewport();
       await navigation.getByRole("link", { name: section, exact: true }).click();
@@ -242,10 +234,8 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
       await expect(page.getByRole("heading", { name: section, exact: true })).toBeVisible();
       await expectNoHorizontalScroll(page);
     }
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     await expect(search).toHaveValue("North value");
     await selected.click();
-    await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("workspace-mobile.png") });
     expect(catalogueReads).toBe(readsBeforeNavigation);
     await expect(page.locator(".ex-history-latest strong")).toHaveText("42");
@@ -253,7 +243,6 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
     await page.getByRole("button", { name: "Stop live view", exact: true }).click();
     await expect.poll(() => previewStops).toBe(1);
     disconnected = true;
-    await sidebarHandle!.dispose(); await listHandle!.dispose();
   } finally {
     await publisher?.endAsync();
     if (leaseId && !disconnected) await page.request.delete("/api/v1/live/views/" + leaseId, { headers: fixture.headers });
@@ -294,7 +283,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
       if (request.method() === "POST" && path === "/api/v1/live/views") previewStarts++;
       if (request.method() === "PUT" && (path === "/api/v1/catalogue" || path.startsWith("/api/v1/recording"))) configurationWrites++;
     });
-    await page.reload();
+    await page.goto("/sources");
     const sidebar = page.getByRole("navigation", { name: "Catalogue", exact: true });
     const search = sidebar.getByRole("searchbox", { name: "Search catalogue", exact: true });
     const toggle = sidebar.getByRole("button", { name: "Only readings with data", exact: true });
@@ -303,7 +292,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     const quiet = sidebar.getByRole("button", { name: "North value 02, preview", exact: true });
     await search.fill(run);
     await expect(active.locator(".source-dot")).toHaveAttribute("data-filled", "true");
-    await quiet.click();
+    await expect(quiet).toBeVisible();
     const selection = page.url();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -347,7 +336,6 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await publisher.publishAsync(fixture.streams[0]!.topic, "24", { qos: 1 });
     await expect(active.locator(".source-dot")).toHaveAttribute("data-filled", "true");
     await page.setViewportSize({ width: 320, height: 844 });
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await toggle.scrollIntoViewIfNeeded();
     await expect(toggle).toBeInViewport();
@@ -405,7 +393,9 @@ test("filters real recorded reports by device and reading across the Source page
     expect((await response.json() as { items: unknown[] }).items).toEqual(expect.arrayContaining(
       anomalies.map(alarm_id => expect.objectContaining({ alarm_id })),
     ));
+    await page.keyboard.press("ControlOrMeta+k");
     const search = page.getByRole("searchbox", { name: "Search catalogue", exact: true });
+    await expect(search).toBeFocused();
     await search.fill(fixture.north);
     await page.getByRole("button", { name: "North room " + fixture.north.slice(-8) + ", open", exact: true }).click();
     await page.getByRole("tab", { name: "Anomalies", exact: true }).click();

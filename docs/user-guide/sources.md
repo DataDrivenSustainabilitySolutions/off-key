@@ -43,7 +43,7 @@ Saving a definition records nothing. Recording is switched on per broker, topic 
 | **At intervals** | The latest value is recorded every 1 to 3,600 seconds. Quiet streams are not filled. |
 | **Same as above** | Follows the rule of the topic or broker above. |
 
-1. Choose a broker, topic or reading in the catalogue and open **Sources**.
+1. On **Sources**, choose a broker, topic or reading in the catalogue.
 2. Choose how it records. The preview counts the readings affected.
 3. **Apply**.
 

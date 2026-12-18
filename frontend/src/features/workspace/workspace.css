@@ -66,7 +66,6 @@
 .app-sidebar-category-toggle > .app-sidebar-heading { flex: 1; }
 .app-sidebar-chevron { color: var(--ex-muted); transition: transform 120ms ease; }
 .app-sidebar-category-toggle[aria-expanded="true"] .app-sidebar-chevron { transform: rotate(90deg); }
-.app-sidebar-catalogue { flex: 1 0 160px; }
 .app-sidebar-tool { flex-shrink: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); color: var(--ex-muted); }
 .app-sidebar-tool:hover { color: var(--ex-ink); background: var(--ex-hover); }
 .app-sidebar-tool[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
@@ -106,7 +105,6 @@
   .app-sidebar-tool { width: 44px; height: 44px; }
   /* In the drawer the whole middle scrolls, so the catalogue keeps a usable height below saved items. */
   .app-sidebar-category { max-height: none; flex-shrink: 0; }
-  .app-sidebar-catalogue { flex: 1 0 max(320px, 60dvh); }
   .app-main :is(.ex-main-content, .app-page-content) { padding: 56px 20px 28px; }
   /* A page that sets its own spacing still leaves room under the sidebar button. */
   .app-main .app-page-shell > .app-page-content { padding-top: 56px; }

@@ -40,13 +40,13 @@ def signed(**claims):
 async def decode(token, user=None):
     session = SimpleNamespace(scalar=AsyncMock(return_value=user))
     if token is None:
-        return await current_caller(SimpleNamespace(), None, session)
+        return await current_caller(SimpleNamespace(scope={}), None, session)
     if token.startswith("Bearer "):
         credentials = HTTPAuthorizationCredentials(
             scheme="Bearer", credentials=token.removeprefix("Bearer ")
         )
         return await current_caller(
-            SimpleNamespace(state=SimpleNamespace()), credentials, session
+            SimpleNamespace(scope={}, state=SimpleNamespace()), credentials, session
         )
     return await signed_in_member(token, session)
 

@@ -58,6 +58,9 @@ WITHOUT_THE_GRANT = [
     "get_monitor",
     "get_values",
     "get_monitor_alarms",
+    "list_conversations",
+    "read_conversation",
+    "reply_to_conversation",
 ]
 
 
@@ -81,6 +84,7 @@ class Stores:
         self.experiments = AsyncMock()
         self.investigations = AsyncMock()
         self.blocks = AsyncMock()
+        self.conversations = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -99,6 +103,7 @@ class Stores:
             providers.get_dojo_experiments: returning(self.experiments),
             providers.get_dojo_investigations: returning(self.investigations),
             providers.get_pipeline_blocks: returning(self.blocks),
+            providers.get_conversation_service: returning(self.conversations),
         }
 
     def asked(self) -> list:
@@ -231,6 +236,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "propose_labels",
         "run_experiment",
         "investigate",
+        "reply_to_conversation",
         "start_monitor",
         "stop_monitor",
     }
@@ -1934,3 +1940,46 @@ async def test_an_agent_saves_a_scorer_it_invented_and_adds_it_to_a_design(
             },
         )
         assert said(missing) == "There is no block b9; list_blocks"
+
+
+@pytest.mark.asyncio
+async def test_an_agent_answers_a_conversation_with_what_the_member_should_see(
+    gateway, key, stores
+):
+    stores.conversations.post.return_value = (
+        {
+            "id": 7,
+            "author": "agent",
+            "author_name": "Designer",
+            "parts": [{"type": "text", "text": "Here it is."}],
+            "created_at": "2026-03-01T00:00:00Z",
+        },
+        False,
+    )
+    design = starter()
+    async with connected(gateway) as client:
+        answer = said(
+            await client.call_tool(
+                "reply_to_conversation",
+                {
+                    "conversation_id": "c1",
+                    "text": "Here it is.",
+                    "reading_ids": ["r-power"],
+                    "definition": design,
+                    "bindings": {"source": "r-power"},
+                    "run_id": "run-1",
+                    "choices": {"question": "Start it?", "options": ["Yes", "No"]},
+                },
+            )
+        )
+    assert answer["id"] == 7
+    caller, conversation, message = stores.conversations.post.await_args.args
+    assert caller.id == key.id and conversation == "c1"
+    assert [part.type for part in message.parts] == [
+        "text",
+        "readings",
+        "design",
+        "test",
+        "choices",
+    ]
+    assert message.parts[2].bindings == {"source": "r-power"}

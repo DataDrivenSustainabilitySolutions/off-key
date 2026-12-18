@@ -8,6 +8,7 @@ from . import (
     alarms,
     auth,
     catalogue,
+    conversations,
     devices,
     dojo,
     evidence,
@@ -60,6 +61,9 @@ protected.include_router(
     prefix="/pipeline-proposals",
     tags=["pipelines"],
     dependencies=[Depends(manage_monitors)],
+)
+protected.include_router(
+    conversations.router, prefix="/conversations", tags=["conversations"]
 )
 protected.include_router(
     pipelines.forecast_models_router,

@@ -17,7 +17,8 @@ The tables behind the API: entities, relationships and time-series storage.
 | --- | --- | --- |
 | `users` | `id` | Identity, credentials, role, and verification state |
 | `member_roles` | `id` | Named roles and the permissions each one grants |
-| `agents` | `id` | Agents that sign in with a key: the name, a digest of the key and its last characters, what the key may start (`nothing`, `shadow` or `live`), and the member who created it. `name` is unique without regard to case. Deleting the row revokes the key |
+| `agents` | `id` | Agents that sign in with a key: the name, a digest of the key and its last characters, what the key may start (`nothing`, `shadow` or `live`), and the member who created it. `name` is unique without regard to case. Deleting the row revokes the key. |
+| `hosted_agents` | `agent_id` | Marks the agent the server runs itself as the hosted assistant; it has no key anyone holds and is not listed with the keys |
 | `telemetry` | `(reading_id, timestamp)` | Recorded values of each catalogue reading over time (`value` for numbers, `value_bool` for booleans, `value_text` for text and identifiers), with `timestamp` (canonical event time), `received_at` (receipt time), and `log_seq` that monitors read the log by |
 | `services` | `id` | Monitoring workload, topics, saved launch configuration, lifecycle, and operational stage |
 | `deployment_maintenance` | `id` (singleton) | Durable release phase and monitor restart plan |
@@ -73,6 +74,13 @@ The tables behind the API: entities, relationships and time-series storage.
 | `dojo_investigations` | `id` | A question answered with evidence: the question, its context and who opened it; an agent's keeps its name and id like a dataset |
 | `dojo_investigation_entries` | `id` | One entry of an investigation's record, numbered in the order written and never changed: its kind, text, author and what it cites in `body` (an experiment, run, window, metric, objectives, pipeline proposal or verdict) |
 
+### Design conversations
+
+| Entity | Primary key | Purpose |
+| --- | --- | --- |
+| `design_conversations` | `id` | A member working out a monitor with an agent: its title, the member, the agent that answers (the hosted assistant or a key), its `state` (`idle`, `waiting`, `working` or `failed`), the last `problem` and when the current reply started |
+| `design_messages` | `id` | One message of a conversation, in order: who wrote it (`member` or `agent`) and its `parts`: text, readings, a design, a test, a proposal or choices |
+
 ## Relationship highlights
 
 - `users.role → member_roles.id`. `admin` (Administrator) and `user` (Member) are built in; `admin` always holds every permission, and a role cannot be deleted while a member holds it.
@@ -82,6 +90,8 @@ The tables behind the API: entities, relationships and time-series storage.
 - `dojo_dataset_series.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_points.series_id` names its series without a foreign key, which would slow large imports; the Dojo service deletes points with their dataset. `dojo_datasets.created_by → users.id` is cleared when the member is removed.
 - `dojo_dataset_labels.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_labels.created_by → users.id` is cleared when the member is removed. `dojo_pending_labels.dataset_id → dojo_datasets.id`, deleted with the dataset; its `created_by → users.id` is cleared when the member is removed, and an agent's keeps its name and id like a dataset.
 - `dojo_runs.dataset_id → dojo_datasets.id`, deleted with the dataset, which is refused while one of its runs waits or runs. `dojo_runs.experiment_id → dojo_experiments.id` is cleared if an experiment row goes some other way; the Dojo service deletes an experiment's runs with it. `dojo_run_results.run_id` has no foreign key, like dataset points; the Dojo service deletes results with their run. `dojo_runs.created_by → users.id` is cleared when the member is removed.
+- `hosted_agents.agent_id → agents.id`, deleted with the agent.
+- `design_conversations.member_id → users.id`, deleted with the member; `agent_id → agents.id` is cleared when the key is deleted. `design_messages.conversation_id → design_conversations.id`, deleted with the conversation. A part names runs and proposals by id without a foreign key, so a message outlives them.
 - `dojo_investigation_entries.investigation_id → dojo_investigations.id`, deleted with the investigation; what an entry cites in `body` has no foreign key, so the record outlives a deleted run and marks it missing. `created_by → users.id` on both is cleared when the member is removed.
 
 ## Time-series characteristics

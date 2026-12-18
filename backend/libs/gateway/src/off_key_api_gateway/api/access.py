@@ -58,6 +58,10 @@ bearer = HTTPBearer(
 
 _INGEST_LAST_USED_DEBOUNCE = timedelta(seconds=60)
 
+HOSTED_AGENT_SCOPE = "off_key.hosted_agent"
+"""ASGI scope key naming the hosted assistant's agent. Only the server's own
+in-process client sets it (`assistant.as_hosted_agent`); no HTTP request can."""
+
 
 async def signed_in_member(token: str, session: AsyncSession) -> User:
     """The member a token names, checked against the account as it is now."""
@@ -141,6 +145,8 @@ async def current_caller(
     An agent is detached from the request's session: a service that rolls
     back part of its work still knows which key called.
     """
+    if (hosted := request.scope.get(HOSTED_AGENT_SCOPE)) is not None:
+        return await _hosted_agent(request, hosted, session)
     if credentials is None:
         raise HTTPException(401, "Sign in to continue")
     if is_ingest_token(credentials.credentials):
@@ -163,6 +169,19 @@ async def current_caller(
         # checked on every request, even while the viewer's token is cached.
         raise HTTPException(503, "The public demo is unavailable right now.")
     return member
+
+
+async def _hosted_agent(
+    request: Request, agent_id: int, session: AsyncSession
+) -> Agent:
+    agent = await session.get(Agent, agent_id)
+    if agent is None or not agent.hosted:
+        raise HTTPException(401, "The assistant is not available")
+    refusal = agent_refusal(request.scope.get("route"), starts=agent.starts)
+    if refusal:
+        raise HTTPException(403, refusal)
+    session.expunge(agent)
+    return agent
 
 
 async def current_member(caller: User | Agent = Depends(current_caller)) -> User:

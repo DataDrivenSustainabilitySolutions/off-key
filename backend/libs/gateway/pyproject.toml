@@ -26,6 +26,8 @@ dependencies = [
     "slowapi>=0.1.9",
     "uvicorn>=0.25.0",
     "mcp>=2.3,<3",
+    # The hosted assistant of design conversations, run with an Anthropic API key.
+    "anthropic>=2.23,<3",
 ]
 
 [build-system]

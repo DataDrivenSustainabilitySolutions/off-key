@@ -132,7 +132,16 @@ propose those, saying in `rule` how. A member adds or dismisses each; \
 get_dataset shows which still wait.
 
 Pass a design between tools as you received it: keep `definition` and `layout` \
-together, and let edit_design make a change instead of rewriting them by hand.\
+together, and let edit_design make a change instead of rewriting them by hand.
+
+Conversations: a member may start a monitor by talking it through with you in \
+the web app. list_conversations shows the ones you answer, with `waiting` on \
+those where the member wrote last; read_conversation reads one, and \
+reply_to_conversation answers it. Reply in short plain sentences, and attach \
+what the member should see: the readings you mean, the design as it stands, \
+the test that backs it and, once proposed, the proposal, which the member \
+starts in shadow or live from your reply. Ask with `choices` when the member \
+has to decide something.\
 """
 
 
@@ -1930,6 +1939,95 @@ async def get_monitor_alarms(api: Api, args: MonitorAlarms):
             "still learning."
         )
     return answer
+
+
+class ConversationRef(Args):
+    conversation_id: str = Field(description="The `id` list_conversations gave.")
+    after: int | None = Field(
+        default=None, description="Only messages newer than this message `id`."
+    )
+
+
+@tool(Nothing)
+async def list_conversations(api: Api, args: Nothing):
+    """The conversations you answer, newest first. `state` is `waiting` where
+    the member wrote last and waits for you."""
+    return await api.get("/v1/conversations")
+
+
+@tool(ConversationRef)
+async def read_conversation(api: Api, args: ConversationRef):
+    """A conversation and its messages, oldest first: what the member asked,
+    and the readings, designs, tests and proposals shown so far."""
+    params = {"after": args.after} if args.after is not None else None
+    return await api.get(f"/v1/conversations/{_segment(args.conversation_id)}", params)
+
+
+class Choices(Args):
+    question: str = Field(min_length=1, max_length=500)
+    options: list[str] = Field(
+        min_length=2, max_length=6, description="Short answers the member taps."
+    )
+
+
+class Reply(Args):
+    conversation_id: str = Field(description="The conversation to answer.")
+    text: str = Field(
+        min_length=1, max_length=20_000, description="What you say, in Markdown."
+    )
+    reading_ids: list[str] | None = Field(
+        default=None, description="Readings to show as chips beside the text."
+    )
+    definition: Design | None = Field(
+        default=None, description="A design to show on the member's canvas. " + DESIGN
+    )
+    layout: Design | None = Field(default=None, description=LAYOUT)
+    bindings: dict[str, str] | None = Field(default=None, description=BINDINGS)
+    design_name: str | None = Field(default=None, max_length=120)
+    run_id: str | None = Field(
+        default=None, description="A test to show, as test_design answered it."
+    )
+    proposal_id: str | None = Field(
+        default=None,
+        description="A proposal to hand over: the member starts it from here.",
+    )
+    choices: Choices | None = Field(
+        default=None, description="A question for the member, with answers to tap."
+    )
+
+
+def reply_parts(args: Reply) -> list[dict[str, Any]]:
+    """The message parts a reply sends, in the order the app shows them."""
+    parts: list[dict[str, Any]] = [{"type": "text", "text": args.text}]
+    if args.reading_ids:
+        parts.append({"type": "readings", "reading_ids": args.reading_ids})
+    if args.definition is not None:
+        extras = {
+            "layout": args.layout,
+            "bindings": args.bindings,
+            "name": args.design_name,
+        }
+        parts.append(
+            {"type": "design", "definition": args.definition}
+            | {key: value for key, value in extras.items() if value is not None}
+        )
+    if args.run_id:
+        parts.append({"type": "test", "run_id": args.run_id})
+    if args.proposal_id:
+        parts.append({"type": "proposal", "proposal_id": args.proposal_id})
+    if args.choices is not None:
+        parts.append({"type": "choices", **args.choices.model_dump()})
+    return parts
+
+
+@tool(Reply, changes=True)
+async def reply_to_conversation(api: Api, args: Reply):
+    """Answer a member in a conversation, with the readings, design, test,
+    proposal or question they should see beside your text."""
+    return await api.post(
+        f"/v1/conversations/{_segment(args.conversation_id)}/messages",
+        {"parts": reply_parts(args)},
+    )
 
 
 class Start(Args):

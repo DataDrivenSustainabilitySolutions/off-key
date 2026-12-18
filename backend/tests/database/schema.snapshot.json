@@ -57,6 +57,29 @@
    "revision TEXT NOT NULL",
    "updated_at TIMESTAMP WITH TIME ZONE NOT NULL"
   ],
+  "design_conversations": [
+   "CheckConstraint(ck_design_conversation_state)",
+   "PrimaryKeyConstraint(id)",
+   "agent_id INTEGER",
+   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "id TEXT NOT NULL",
+   "member_id INTEGER NOT NULL",
+   "problem TEXT",
+   "run_started_at TIMESTAMP WITH TIME ZONE",
+   "state TEXT NOT NULL",
+   "title TEXT NOT NULL",
+   "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()"
+  ],
+  "design_messages": [
+   "CheckConstraint(ck_design_message_author)",
+   "PrimaryKeyConstraint(id)",
+   "author TEXT NOT NULL",
+   "author_name TEXT NOT NULL",
+   "conversation_id TEXT NOT NULL",
+   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "id BIGINT NOT NULL",
+   "parts JSONB NOT NULL"
+  ],
   "dojo_dataset_labels": [
    "CheckConstraint(ck_dojo_label_interval)",
    "PrimaryKeyConstraint(id)",
@@ -194,6 +217,10 @@
    "stats JSONB NOT NULL",
    "status TEXT NOT NULL",
    "worker TEXT"
+  ],
+  "hosted_agents": [
+   "PrimaryKeyConstraint(agent_id)",
+   "agent_id INTEGER NOT NULL"
   ],
   "ingest_idempotency_keys": [
    "PrimaryKeyConstraint(token_id, idempotency_key)",

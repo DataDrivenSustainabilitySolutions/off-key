@@ -19,7 +19,9 @@ class AgentService:
 
     async def list(self) -> list[Agent]:
         rows = await self.session.scalars(
-            select(Agent).order_by(func.lower(Agent.name), Agent.id)
+            select(Agent)
+            .where(Agent.hosted.is_(False))
+            .order_by(func.lower(Agent.name), Agent.id)
         )
         return list(rows)
 
@@ -35,7 +37,9 @@ class AgentService:
             raise ConflictError(
                 f"An agent named {change.name} already has a key. Choose another name."
             )
-        count = await self.session.scalar(select(func.count()).select_from(Agent))
+        count = await self.session.scalar(
+            select(func.count()).select_from(Agent).where(Agent.hosted.is_(False))
+        )
         if (count or 0) >= MAX_AGENTS:
             raise ConflictError(
                 f"{MAX_AGENTS} agents hold a key. Revoke one before creating another."
@@ -79,6 +83,6 @@ class AgentService:
 
     async def _get(self, agent_id: int) -> Agent:
         agent = await self.session.get(Agent, agent_id)
-        if agent is None:
+        if agent is None or agent.hosted:
             raise NotFoundError("Agent not found")
         return agent

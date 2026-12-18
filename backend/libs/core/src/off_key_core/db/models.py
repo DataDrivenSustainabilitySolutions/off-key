@@ -33,8 +33,11 @@ from ..auth.permissions import (
 )
 from .access_sessions import RevokedAccessToken as RevokedAccessToken
 from .agents import Agent as Agent
+from .agents import HostedAgent as HostedAgent
 from .alarm_deletions import AlarmDeletion as AlarmDeletion
 from .base import Base
+from .conversations import DesignConversation as DesignConversation
+from .conversations import DesignMessage as DesignMessage
 from .dojo import DojoDataset as DojoDataset
 from .dojo import DojoExperiment as DojoExperiment
 from .dojo import DojoInvestigation as DojoInvestigation

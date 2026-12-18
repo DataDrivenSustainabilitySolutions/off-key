@@ -170,6 +170,12 @@ export type AlarmSummary = {
   latest: string | null;
 };
 
+export type AssistantStatus = {
+  available: boolean;
+  model: string | null;
+  reason: string | null;
+};
+
 export type AutomaticAlarmThresholdConfig = {
   mode?: "automatic";
 };
@@ -221,6 +227,12 @@ export type ChartEvidence = {
   alarm: boolean;
   muted: boolean;
   created: string;
+};
+
+export type ChoicesPart = {
+  type: "choices";
+  question: string;
+  options: Array<string>;
 };
 
 export type CollectionDiagnosis = {
@@ -286,6 +298,42 @@ export type Connect = {
   target: string;
 };
 
+export type ConversationCreate = {
+  title?: string | null;
+  responder?: "assistant" | "agent";
+  agent_id?: number | null;
+  message?: MessageCreate | null;
+};
+
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  responder: "assistant" | "agent";
+  agent_name: string | null;
+  state: "idle" | "waiting" | "working" | "failed";
+  problem: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConversationUpdate = {
+  title?: string | null;
+  responder?: "assistant" | "agent" | null;
+  agent_id?: number | null;
+};
+
+export type ConversationView = {
+  id: string;
+  title: string;
+  responder: "assistant" | "agent";
+  agent_name: string | null;
+  state: "idle" | "waiting" | "working" | "failed";
+  problem: string | null;
+  created_at: string;
+  updated_at: string;
+  messages: Array<MessageView>;
+};
+
 export type DesignEditRequest = {
   definition?: PipelineDefinition;
   layout?: PipelineLayout;
@@ -298,6 +346,14 @@ export type DesignEditResult = {
   added: Array<string>;
   also: Array<string>;
   report: PipelineValidationReport;
+};
+
+export type DesignPart = {
+  type: "design";
+  name?: string | null;
+  definition: Record<string, unknown>;
+  layout?: Record<string, unknown> | null;
+  bindings?: Record<string, string> | null;
 };
 
 export type DetectorInputs = {
@@ -565,6 +621,18 @@ export type MemberUpdate = {
   is_active?: boolean | null;
 };
 
+export type MessageCreate = {
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+};
+
+export type MessageView = {
+  id: number;
+  author: "member" | "agent";
+  author_name: string;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  created_at: string;
+};
+
 export type MinMaxScalerConfig = {
   type?: "min_max_scaler";
   feature_range?: [number, number];
@@ -633,6 +701,11 @@ export type PowerMartingaleTrackerConfig = {
   epsilon?: number;
 };
 
+export type ProposalPart = {
+  type: "proposal";
+  proposal_id: string;
+};
+
 export type PushIngestResponse = {
   accepted: number;
   deduplicated: number;
@@ -673,6 +746,11 @@ export type ReadingProfile = {
   recent?: RecentValues | null;
   autocorrelation: Array<Autocorrelation>;
   notes: Array<string>;
+};
+
+export type ReadingsPart = {
+  type: "readings";
+  reading_ids: Array<string>;
 };
 
 export type RecordedReading = {
@@ -954,6 +1032,16 @@ export type SystemStream = {
   category: string;
   policy?: CollectionPolicy | null;
   max_silence_seconds?: number | null;
+};
+
+export type TestPart = {
+  type: "test";
+  run_id: string;
+};
+
+export type TextPart = {
+  type: "text";
+  text: string;
 };
 
 export type TrackerResult = {

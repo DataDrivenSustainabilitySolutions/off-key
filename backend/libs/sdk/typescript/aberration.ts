@@ -198,6 +198,12 @@ export type ArmComparison = {
   p_value: number | null;
 };
 
+export type AssistantStatus = {
+  available: boolean;
+  model: string | null;
+  reason: string | null;
+};
+
 export type Autocorrelation = {
   step_seconds: number;
   count: number;
@@ -286,6 +292,12 @@ export type ChartEvidence = {
   alarm: boolean;
   muted: boolean;
   created: string;
+};
+
+export type ChoicesPart = {
+  type?: "choices";
+  question: string;
+  options: Array<string>;
 };
 
 export type CollectionDiagnosis = {
@@ -387,6 +399,42 @@ export type Constraint = {
   metric: string;
   bound: "<=" | ">=";
   value: number;
+};
+
+export type ConversationCreate = {
+  title?: string | null;
+  responder?: "assistant" | "agent";
+  agent_id?: number | null;
+  message?: MessageCreate | null;
+};
+
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  responder: "assistant" | "agent";
+  agent_name: string | null;
+  state: "idle" | "waiting" | "working" | "failed";
+  problem: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConversationUpdate = {
+  title?: string | null;
+  responder?: "assistant" | "agent" | null;
+  agent_id?: number | null;
+};
+
+export type ConversationView = {
+  id: string;
+  title: string;
+  responder: "assistant" | "agent";
+  agent_name: string | null;
+  state: "idle" | "waiting" | "working" | "failed";
+  problem: string | null;
+  created_at: string;
+  updated_at: string;
+  messages: Array<MessageView>;
 };
 
 export type DatasetChange = {
@@ -505,6 +553,14 @@ export type DesignEditResult = {
   added: Array<string>;
   also: Array<string>;
   report: PipelineValidationReport;
+};
+
+export type DesignPart = {
+  type?: "design";
+  name?: string | null;
+  definition: Record<string, unknown>;
+  layout?: Record<string, unknown> | null;
+  bindings?: Record<string, string> | null;
 };
 
 export type DetectorInputs = {
@@ -1156,6 +1212,18 @@ export type MemberProfile = {
 export type MemberUpdate = {
   role?: string | null;
   is_active?: boolean | null;
+};
+
+export type MessageCreate = {
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+};
+
+export type MessageView = {
+  id: number;
+  author: "member" | "agent";
+  author_name: string;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  created_at: string;
 };
 
 export type MethodComparison = {
@@ -1873,6 +1941,11 @@ export type ProposalFault = {
   delay_seconds: number | null;
 };
 
+export type ProposalPart = {
+  type?: "proposal";
+  proposal_id: string;
+};
+
 export type ProposalReading = {
   id: string;
   label: string;
@@ -1929,6 +2002,11 @@ export type ReadingProfile = {
   recent?: RecentValues | null;
   autocorrelation: Array<Autocorrelation>;
   notes: Array<string>;
+};
+
+export type ReadingsPart = {
+  type?: "readings";
+  reading_ids: Array<string>;
 };
 
 export type RecentValues = {
@@ -2521,6 +2599,16 @@ export type TableCell = {
   dataset_id: string;
   value: Spread;
   pending: number;
+};
+
+export type TestPart = {
+  type?: "test";
+  run_id: string;
+};
+
+export type TextPart = {
+  type?: "text";
+  text: string;
 };
 
 export type TrackerResult = {
@@ -3249,6 +3337,74 @@ export class Client {
    */
   withdraw_pipeline_proposal(proposal_id: string): Promise<PipelineProposalView> {
     return this.call("POST", `/v1/pipeline-proposals/${segment(proposal_id)}/withdraw`);
+  }
+
+  /**
+   * Whether the server can run the assistant, and which model it runs.
+   *
+   * `GET /v1/conversations/assistant` · members only, not agent keys
+   */
+  assistant_status(): Promise<AssistantStatus> {
+    return this.call("GET", `/v1/conversations/assistant`);
+  }
+
+  /**
+   * The member's own conversations, or a key's to answer, newest first.
+   *
+   * `GET /v1/conversations` · agent keys: any
+   */
+  list_conversations(): Promise<Array<ConversationSummary>> {
+    return this.call("GET", `/v1/conversations`);
+  }
+
+  /**
+   * Start a conversation, answered by the hosted assistant or an agent key.
+   *
+   * With a first message, the hosted assistant starts its reply at once.
+   *
+   * `POST /v1/conversations` · members only, not agent keys
+   */
+  create_conversation(body: ConversationCreate): Promise<ConversationView> {
+    return this.call("POST", `/v1/conversations`, { body });
+  }
+
+  /**
+   * A conversation and its messages.
+   *
+   * `GET /v1/conversations/{conversation_id}` · agent keys: any
+   */
+  get_conversation(conversation_id: string, query: { after?: number | null } = {}): Promise<ConversationView> {
+    return this.call("GET", `/v1/conversations/${segment(conversation_id)}`, { query });
+  }
+
+  /**
+   * Rename a conversation or change the agent that answers it.
+   *
+   * `PATCH /v1/conversations/{conversation_id}` · members only, not agent keys
+   */
+  update_conversation(conversation_id: string, body: ConversationUpdate): Promise<ConversationView> {
+    return this.call("PATCH", `/v1/conversations/${segment(conversation_id)}`, { body });
+  }
+
+  /**
+   * Delete a conversation and its messages. Designs it led to stay.
+   *
+   * `DELETE /v1/conversations/{conversation_id}` · members only, not agent keys
+   */
+  delete_conversation(conversation_id: string): Promise<void> {
+    return this.call("DELETE", `/v1/conversations/${segment(conversation_id)}`);
+  }
+
+  /**
+   * Add a message as the member, or as the agent the conversation names.
+   *
+   * A member's message to the hosted assistant starts its reply. 409 while the
+   * assistant is still answering.
+   *
+   * `POST /v1/conversations/{conversation_id}/messages` · agent keys: any
+   */
+  post_message(conversation_id: string, body: MessageCreate): Promise<MessageView> {
+    return this.call("POST", `/v1/conversations/${segment(conversation_id)}/messages`, { body });
   }
 
   /**

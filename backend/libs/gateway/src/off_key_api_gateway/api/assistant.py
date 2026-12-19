@@ -36,7 +36,7 @@ from off_key_domain.services.pipelines.conversations import ConversationService
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .access import HOSTED_AGENT_SCOPE
+from .access import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
 from .mcp_tools import INSTRUCTIONS, TOOLS, Api, ApiRefusal, Tool
 
 logger = logging.getLogger(__name__)
@@ -93,11 +93,16 @@ live from your reply."""
 )
 
 
-def as_hosted_agent(app: ASGIApp, agent_id: int) -> ASGIApp:
-    """The app, with every request signed in as the hosted assistant."""
+def as_hosted_agent(app: ASGIApp, agent_id: int, member_id: int) -> ASGIApp:
+    """The app, with every request signed in as the hosted assistant answering
+    ``member_id``: it may do only what that member may."""
 
     async def signed_in(scope: Scope, receive: Receive, send: Send) -> None:
-        await app({**scope, HOSTED_AGENT_SCOPE: agent_id}, receive, send)
+        await app(
+            {**scope, HOSTED_AGENT_SCOPE: agent_id, HOSTED_MEMBER_SCOPE: member_id},
+            receive,
+            send,
+        )
 
     return signed_in
 
@@ -246,6 +251,10 @@ def _problem(error: Exception) -> str:
 
 
 Sessions = Callable[[], Any]
+SHARED_KEY_TOOLS = frozenset(
+    {"delete_mine", "withdraw_proposal", "list_my_tests"}
+    | {tool.name for tool in TOOLS.values() if tool.deletes}
+)
 
 
 class Assistant:
@@ -299,10 +308,18 @@ class Assistant:
             await self._client.close()
 
     async def answer(self, conversation_id: str) -> None:
-        async with self._sessions() as session:
-            started = await ConversationService(session).start_run(
-                conversation_id, self._settings.ASSISTANT_RUN_MINUTES
-            )
+        try:
+            async with self._sessions() as session:
+                started = await ConversationService(session).start_run(
+                    conversation_id, self._settings.ASSISTANT_RUN_MINUTES
+                )
+        except Exception as error:
+            logger.warning("Assistant run did not start: %s", type(error).__name__)
+            async with self._sessions() as session:
+                await ConversationService(session).fail_waiting(
+                    conversation_id, _problem(error)
+                )
+            return
         if started is None:
             return
         problem: str | None = None
@@ -311,12 +328,13 @@ class Assistant:
                 service = ConversationService(session)
                 agent = AgentProfile.model_validate(await service.hosted_agent())
                 await session.commit()
+                member_id = await service.member_of(conversation_id)
                 history = await service.history(conversation_id)
             if self._client is None:
                 problem = self.status().reason
                 return
             text, shown = await self._think(
-                self._client, agent, conversation_messages(history)
+                self._client, agent, member_id, conversation_messages(history)
             )
             async with self._sessions() as session:
                 service = ConversationService(session)
@@ -344,6 +362,7 @@ class Assistant:
         self,
         client: anthropic.AsyncAnthropic,
         agent: AgentProfile,
+        member_id: int,
         messages: list[BetaMessageParam],
     ) -> tuple[str, Shown]:
         tools = [tool for tool in TOOLS.values() if self._offered(tool, agent)]
@@ -358,7 +377,8 @@ class Assistant:
         by_name = {tool.name: tool for tool in tools}
         shown = Shown()
         transport = httpx2.ASGITransport(
-            app=as_hosted_agent(self._app, agent.id), raise_app_exceptions=False
+            app=as_hosted_agent(self._app, agent.id, member_id),
+            raise_app_exceptions=False,
         )
         async with httpx2.AsyncClient(
             transport=transport,
@@ -425,7 +445,9 @@ class Assistant:
 
     @staticmethod
     def _offered(tool: Tool, agent: AgentProfile) -> bool:
-        if tool.name in CONVERSATION_TOOLS:
+        """Every member shares the assistant's key, so it is not offered what
+        acts on everything that key made, for whichever member."""
+        if tool.name in CONVERSATION_TOOLS or tool.name in SHARED_KEY_TOOLS:
             return False
         return agent.starts != AgentStarts.nothing or not tool.starts
 

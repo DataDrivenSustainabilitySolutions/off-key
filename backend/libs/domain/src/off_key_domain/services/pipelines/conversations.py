@@ -34,6 +34,11 @@ HOSTED_AGENT = "Aberration assistant"
 MAX_CONVERSATIONS = 200
 MAX_MESSAGES = 400
 LISTED = 50
+# How long the hosted assistant may take to pick up a message before the
+# conversation shows that it did not start.
+START_LIMIT = timedelta(minutes=2)
+STOPPED = "The assistant stopped before it answered. Send your message again."
+NOT_STARTED = "The assistant did not start on your message. Send it again."
 
 
 def _now() -> datetime:
@@ -133,7 +138,7 @@ class ConversationService:
                 f"You keep {MAX_CONVERSATIONS} conversations. Delete one before "
                 "starting another."
             )
-        agent = await self._responder(change.responder, change.agent_id)
+        agent = await self._responder(member, change.responder, change.agent_id)
         conversation = DesignConversation(
             id=uuid4().hex,
             title=change.title or _title(change.message),
@@ -231,7 +236,7 @@ class ConversationService:
                     "The assistant is still answering. Change who answers once "
                     "it has replied."
                 )
-            agent = await self._responder(change.responder, change.agent_id)
+            agent = await self._responder(member, change.responder, change.agent_id)
             conversation.agent_id = agent.id
         conversation.updated_at = _now()
         await self.session.commit()
@@ -285,6 +290,29 @@ class ConversationService:
         )
         await self.session.commit()
 
+    async def fail_waiting(self, conversation_id: str, problem: str) -> None:
+        """Show that a run could not start on a conversation waiting for it."""
+        await self.session.execute(
+            update(DesignConversation)
+            .where(
+                DesignConversation.id == conversation_id,
+                DesignConversation.state == "waiting",
+            )
+            .values(state="failed", problem=problem, updated_at=_now())
+        )
+        await self.session.commit()
+
+    async def member_of(self, conversation_id: str) -> int:
+        """The member a conversation belongs to, whom the hosted assistant answers."""
+        member_id = await self.session.scalar(
+            select(DesignConversation.member_id).where(
+                DesignConversation.id == conversation_id
+            )
+        )
+        if member_id is None:
+            raise NotFoundError("Conversation not found")
+        return member_id
+
     async def history(self, conversation_id: str) -> list[DesignMessage]:
         """Every message, for the hosted assistant, oldest first."""
         rows = await self.session.scalars(
@@ -294,13 +322,17 @@ class ConversationService:
         )
         return list(rows)
 
-    async def _responder(self, responder: str, agent_id: int | None) -> Agent:
+    async def _responder(
+        self, member: User, responder: str, agent_id: int | None
+    ) -> Agent:
+        """The hosted assistant, or an agent key the member made themselves: a
+        member never sends work to someone else's agent."""
         if responder == "assistant":
             return await self.hosted_agent()
         if agent_id is None:
             raise ValidationError("Choose the agent key that answers.")
         agent = await self.session.get(Agent, agent_id)
-        if agent is None or agent.hosted:
+        if agent is None or agent.hosted or agent.created_by != member.email:
             raise NotFoundError("Agent not found")
         return agent
 
@@ -341,17 +373,31 @@ class ConversationService:
             parts=parts,
         )
 
-    @staticmethod
     def _summary(
-        conversation: DesignConversation, agent: Agent | None
+        self, conversation: DesignConversation, agent: Agent | None
     ) -> ConversationSummary:
+        hosted = agent is not None and agent.hosted
+        state, problem = conversation.state, conversation.problem
+        now = _now()
+        if (
+            state == "working"
+            and conversation.run_started_at is not None
+            and conversation.run_started_at < now - timedelta(minutes=self.run_minutes)
+        ):
+            state, problem = "failed", STOPPED
+        elif (
+            hosted
+            and state == "waiting"
+            and conversation.updated_at < now - START_LIMIT
+        ):
+            state, problem = "failed", NOT_STARTED
         return ConversationSummary(
             id=conversation.id,
             title=conversation.title,
-            responder="assistant" if agent is not None and agent.hosted else "agent",
+            responder="assistant" if hosted else "agent",
             agent_name=agent.name if agent else None,
-            state=cast(ConversationState, conversation.state),
-            problem=conversation.problem,
+            state=cast(ConversationState, state),
+            problem=problem,
             created_at=conversation.created_at,
             updated_at=conversation.updated_at,
         )

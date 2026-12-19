@@ -1,4 +1,4 @@
-"""Design conversations: a member works out a monitor with an agent.
+"""Chats: a member asks an agent about the data or works out a monitor with it.
 
 The hosted assistant answers from the server when it has an Anthropic API key.
 An agent key a member connected, such as Claude Code on their computer, reads

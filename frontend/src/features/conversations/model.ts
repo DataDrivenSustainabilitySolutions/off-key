@@ -124,5 +124,5 @@ const STEP_WORDS: Record<string, string> = {
 export function stepLine(step: Step, readingLabel?: string): string {
   const words = STEP_WORDS[step.tool] ?? step.tool.replace(/_/gu, " ").replace(/^./u, (first: string) => first.toUpperCase());
   const about = step.reading_id ? ` ${readingLabel ?? step.reading_id}` : "";
-  return `${words}${about}${step.failed ? " (refused)" : ""}`;
+  return `${words}${about}${step.failed ? " (failed)" : ""}`;
 }

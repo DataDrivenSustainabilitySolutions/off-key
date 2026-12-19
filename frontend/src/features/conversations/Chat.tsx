@@ -14,6 +14,8 @@ import { draftTitle, isAnswering, sameChoice, type Choice, lastId, latestDesign,
 import "./conversations.css";
 
 const COMPOSER_HREF = "/?create=monitoring";
+/** The longest reading id a message part takes. */
+const READING_ID_LENGTH = 200;
 
 const STARTERS = [
   "What happened today that didn't raise an alarm?",
@@ -100,7 +102,7 @@ function Message({ message, ...rest }: { message: MessageView } & Omit<Parameter
 export function Chat() {
   const { conversationId } = useParams();
   const [params] = useSearchParams();
-  const about = useMemo(() => [...new Set(params.getAll("reading").filter(Boolean))].slice(0, CHAT_READINGS), [params]);
+  const about = useMemo(() => [...new Set(params.getAll("reading").filter(id => id.length > 0 && id.length <= READING_ID_LENGTH))].slice(0, CHAT_READINGS), [params]);
   const navigate = useNavigate();
   const { can } = useAuth();
   const { assistant, agents } = useResponders();

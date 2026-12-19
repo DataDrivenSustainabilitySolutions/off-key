@@ -409,8 +409,7 @@ class Assistant:
                 ).strip()
                 if response.stop_reason == "refusal":
                     return (
-                        "I can't help with this request. "
-                        "Try describing the monitor differently.",
+                        "I can't help with this request. Try asking it differently.",
                         shown,
                     )
                 if response.stop_reason == "max_tokens":

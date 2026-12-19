@@ -88,7 +88,7 @@ describe("application home", () => {
       expect(router.state.location.pathname).toBe("/");
     });
 
-  it("starts a new monitor from the sidebar for members who may manage monitors, and calls the Dojo Designs", async () => {
+  it("starts a new chat from the sidebar for members who may manage monitors, and calls the Dojo Designs", async () => {
     const can = auth.can;
     auth.can = (permission: string) => permission === "manage_monitors" || permission === "use_dojo";
     try {

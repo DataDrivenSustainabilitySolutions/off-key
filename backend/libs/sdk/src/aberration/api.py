@@ -3724,7 +3724,7 @@ class Step(TypedDict):
     tool: str
     # The reading it called it about, if one.
     reading_id: NotRequired[str | None]
-    # Whether the call was refused.
+    # Whether the call failed.
     failed: NotRequired[bool]
 
 

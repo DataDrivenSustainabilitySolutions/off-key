@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError, NotFoundError, ValidationError
 from .replays import PORT_NAME, failure, readings_csv, summarize
+from .reviewer import ComponentReviewer, ComponentReviewRequest
 from .sandbox import Sandbox, get_sandbox
 from .source_check import problems
 
@@ -158,9 +159,15 @@ def visible(caller: User | Agent, row: LibraryComponent) -> bool:
 
 
 class ComponentLibrary:
-    def __init__(self, session: AsyncSession, sandbox: Sandbox | None = None):
+    def __init__(
+        self,
+        session: AsyncSession,
+        sandbox: Sandbox | None = None,
+        reviewer: ComponentReviewer | None = None,
+    ):
         self.session = session
         self.sandbox = sandbox or get_sandbox()
+        self.reviewer = reviewer
 
     def template(self) -> ComponentTemplate:
         root = self.sandbox.settings.COMPONENTS_DIR
@@ -555,32 +562,81 @@ class ComponentLibrary:
         rules = list(await self.session.scalars(select(ComponentPolicyRule)))
         level = resolve_level(rules, row.role, request.target, row.agent_id)
         tested = await self.session.scalar(
-            select(ComponentReplay.id)
+            select(ComponentReplay)
             .where(ComponentReplay.component_id == row.id, ComponentReplay.passed)
             .order_by(ComponentReplay.created_at.desc())
             .limit(1)
         )
-        automatic = level == "automatic"
+        state = "waiting"
+        decided_by: str | None = None
+        decided_at: datetime | None = None
+        note = request.note
+        if level == "automatic":
+            state = "approved"
+            decided_by = "policy: automatic"
+            decided_at = _now()
+        elif level == "reviewer" and self.reviewer is not None and tested is not None:
+            outcome = await self._run_reviewer(caller, row, request.target, tested)
+            if outcome.note:
+                note = ((note + "\n\n") if note else "") + outcome.note
+            if outcome.decision is not None:
+                state = "approved" if outcome.decision == "approve" else "declined"
+                decided_by = outcome.decided_by
+                decided_at = _now()
         promotion = ComponentPromotion(
             component_id=row.id,
             from_stage=row.stage,
             to_stage="reviewed",
             target=request.target,
             level=level,
-            state="approved" if automatic else "waiting",
+            state=state,
             requested_by=_author(caller)[2],
-            decided_by="policy: automatic" if automatic else None,
-            replay_id=tested,
-            note=request.note,
+            decided_by=decided_by,
+            replay_id=tested.id if tested is not None else None,
+            note=note,
             created_at=_now(),
-            decided_at=_now() if automatic else None,
+            decided_at=decided_at,
         )
         recorded = await self._promote(
-            row, "reviewed" if automatic and row.stage == "tested" else None, promotion
+            row,
+            "reviewed" if state == "approved" and row.stage == "tested" else None,
+            promotion,
         )
         if recorded is None:
             return await self.request_review(caller, component_id, request)
         return _promotion(recorded)
+
+    async def _run_reviewer(
+        self,
+        caller: User | Agent,
+        row: LibraryComponent,
+        target: str,
+        replay: ComponentReplay,
+    ):
+        assert self.reviewer is not None
+        parent = (
+            await self.session.get(LibraryComponent, row.parent_id)
+            if row.parent_id
+            else None
+        )
+        diff = (
+            _diff(parent, row)
+            if parent is not None and visible(caller, parent)
+            else None
+        )
+        return await self.reviewer.review(
+            ComponentReviewRequest(
+                name=row.name,
+                version=version_string(row.version),
+                role=row.role,
+                target=target,
+                card=row.card or {},
+                source=row.source,
+                diff=diff,
+                replay_ticks=replay.ticks,
+                replay_summary=replay.summary or {},
+            )
+        )
 
     async def decide(
         self,

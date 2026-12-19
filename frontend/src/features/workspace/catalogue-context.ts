@@ -7,6 +7,7 @@ import type { ExplorerNode, NavigationIndex } from "@/domain/system/navigationIn
 import type { ExplorerPreferences, SidebarSection } from "./preferences";
 import type { Favourite, FavouriteKind } from "./favourites";
 import type { ListPosition } from "./ExplorerList";
+import type { SourceTab } from "./catalogue-navigation";
 
 export type CatalogueDialog = { kind: "editor"; entityKind: SystemEntityKind; id?: string; key: number } | null;
 
@@ -39,7 +40,7 @@ export type CatalogueContextValue = {
   query: string;
   setQuery: (value: string) => void;
   positions: Map<string, ListPosition>;
-  selectSource: (node?: ExplorerNode | null) => void;
+  selectSource: (node?: ExplorerNode | null, options?: { tab?: SourceTab }) => void;
   sectionHref: (path: string) => string;
   /** The signed-in member's favourites, from the server. */
   favourites: Favourite[];

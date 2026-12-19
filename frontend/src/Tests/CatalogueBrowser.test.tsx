@@ -297,16 +297,16 @@ describe("catalogue browser", () => {
     expect(props.onOpen).not.toHaveBeenCalled();
   });
 
-  it("counts results, offers the recently active filter and collapses every branch", () => {
+  it("counts results, offers the filter for readings with data and collapses every branch", () => {
     const props = browserProps();
-    const onOnlineOnlyChange = vi.fn();
-    render(<CatalogueBrowser {...props} query="value" rows={props.rows.slice(0, 3)} onlineOnly onOnlineOnlyChange={onOnlineOnlyChange} />);
+    const onReportedOnlyChange = vi.fn();
+    render(<CatalogueBrowser {...props} query="value" rows={props.rows.slice(0, 3)} reportedOnly onReportedOnlyChange={onReportedOnlyChange} />);
     expect(screen.getByRole("status").textContent).toBe("3 matches");
-    const filter = screen.getByRole("button", { name: "Active only" });
-    expect(filter.getAttribute("title")).toBe("Active only");
+    const filter = screen.getByRole("button", { name: "Only readings with data" });
+    expect(filter.getAttribute("title")).toBe("Only readings with data");
     expect(filter.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(filter);
-    expect(onOnlineOnlyChange).toHaveBeenCalledWith(false);
+    expect(onReportedOnlyChange).toHaveBeenCalledWith(false);
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
     expect(props.onCollapseAll).toHaveBeenCalledOnce();
   });

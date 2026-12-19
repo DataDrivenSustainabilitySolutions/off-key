@@ -50,10 +50,6 @@ WITHOUT_THE_GRANT = [
     "get_dataset_values",
     "profile_series",
     "propose_labels",
-    "get_suite",
-    "create_suite",
-    "run_study",
-    "get_study",
     "run_experiment",
     "get_experiment",
     "investigate",
@@ -82,7 +78,6 @@ class Stores:
         self.reports = AsyncMock()
         self.labels = AsyncMock()
         self.pending = AsyncMock()
-        self.suites = AsyncMock()
         self.experiments = AsyncMock()
         self.investigations = AsyncMock()
         self.blocks = AsyncMock()
@@ -101,7 +96,6 @@ class Stores:
             providers.get_dojo_reports: returning(self.reports),
             providers.get_dojo_labels: returning(self.labels),
             providers.get_dojo_pending_labels: returning(self.pending),
-            providers.get_dojo_suites: returning(self.suites),
             providers.get_dojo_experiments: returning(self.experiments),
             providers.get_dojo_investigations: returning(self.investigations),
             providers.get_pipeline_blocks: returning(self.blocks),
@@ -235,8 +229,6 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "save_block",
         "delete_mine",
         "propose_labels",
-        "create_suite",
-        "run_study",
         "run_experiment",
         "investigate",
         "start_monitor",
@@ -246,14 +238,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     assert {tool.name for tool in granted if tool.annotations.destructive_hint} == {
         "delete_mine"
     }
-    # An agent reads the whole list with every session, so it stays short. The
-    # suite and study tools raised it from 31,500 for the loop of comparing
-    # candidates over many datasets, and the rationale's one-line summary,
-    # which members read first, to 35,500; the fault-injection protocol's
-    # fault shapes and suite settings to 37,000; experiments over designs,
-    # settings and suites to 39,500; investigations, the record of a question
-    # that members review, to 42,500; blocks an agent saves and adds, the steps
-    # it invents, to 45,000.
+    # An agent reads the whole list with every session, so it stays short.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
     assert len(json.dumps(listing)) < 45_000
 
@@ -881,7 +866,7 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
         for named in ({}, {"run_id": "run-1", "dataset_id": "d1"}):
             refused = await client.call_tool("delete_mine", named)
             assert said(refused) == (
-                "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
+                "Name one of run_id, dataset_id, experiment_id, "
                 "investigation_id, proposal_id or block_id"
             )
         await client.call_tool("delete_mine", {"block_id": "b1"})
@@ -1490,9 +1475,9 @@ async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     assert stores.datasets.points.await_args.args[:2] == ("d1", "s1")
     assert unknown.is_error and "motor temperature" in said(unknown)
     assert profile["count"] == 500 and profile["autocorrelation"] == []
-    assert stores.datasets.profile.await_args.args == ("d1", "s1")
+    assert stores.datasets.profile.await_args.args == ("d1", "s1", key)
     assert whole["series"][0]["values"] is None and whole["pairs"] == []
-    assert stores.datasets.profile_dataset.await_args.args == ("d1",)
+    assert stores.datasets.profile_dataset.await_args.args == ("d1", key)
     assert by_rule == intervals
     assert [item["rule"] for item in by_rule["items"]] == ["`motor temperature` > 80"]
     assert both.is_error
@@ -1510,392 +1495,14 @@ async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     )
 
 
-def totals(vus_pr: float | None = None) -> dict:
-    return {
-        "runs_scored": 2 if vus_pr is not None else 0,
-        "labels_scored": 2,
-        "labels_detected": 1,
-        "detection_rate": 0.5,
-        "median_false_alarms_per_day": 1.0,
-        "pr_auc": vus_pr,
-        "pr_auc_runs": 2,
-        "vus_pr": vus_pr,
-        "vus_pr_runs": 2,
-        "auroc": vus_pr,
-        "auroc_runs": 2,
-        "top1_hits": 1,
-        "top1_runs": 2,
-    }
-
-
-def study(study_id: str = "st1", **fields) -> dict:
-    return {
-        "id": study_id,
-        "suite_id": "su1",
-        "name": "Mahalanobis",
-        "strategy": "adaptive_stream",
-        "runs": {"succeeded": 2},
-        "complete": True,
-        "totals": totals(0.5),
-        "metrics_pending": 0,
-        "created_by": None,
-        "created_by_agent": "Designer",
-        "created_at": THEN,
-    } | fields
-
-
-def study_view(**fields) -> dict:
-    metrics = {
-        "run_id": "run-1",
-        "run_name": "Mahalanobis",
-        "strategy": "adaptive_stream",
-        "scored_from": THEN,
-        "scored_to": LATER,
-        "labels_total": 1,
-        "labels_scored": 1,
-        "labels_detected": 1,
-        "detection_rate": 1.0,
-        "median_delay_seconds": 0.0,
-        "max_delay_seconds": 0.0,
-        "alarm_count": 2,
-        "false_alarms": 0,
-        "evaluated_seconds": 3000.0,
-        "false_alarms_per_day": 0.0,
-        "scores": None,
-        "labels": [],
-    }
-    items = [
-        {
-            "dataset_id": "d1",
-            "dataset_name": "Pump A",
-            "run_id": "run-1",
-            "status": "succeeded",
-            "error": None,
-            "metrics": metrics,
-        }
-    ]
-    return study(**fields) | {
-        "definition": {},
-        "bindings": {},
-        "alignment": {"hold_intervals": 3, "minimum_hold_seconds": 30},
-        "items": items,
-    }
-
-
-@pytest.mark.asyncio
-async def test_an_agent_runs_and_compares_studies_over_a_suite(
-    gateway, key, stores, no_pause
-):
-    suite = {
-        "id": "su1",
-        "name": "Pump faults",
-        "description": "",
-        "derived_from": None,
-        "datasets": 1,
-        "studies": 2,
-        "created_by": None,
-        "created_by_agent": "Designer",
-        "reviewed": False,
-        "created_at": THEN,
-        "items": [
-            {
-                "dataset_id": "d1",
-                "name": "Pump A",
-                "origin": "history",
-                "series_names": ["power"],
-                "point_count": 100,
-                "labels": 1,
-            }
-        ],
-        "leaderboard": [study()],
-        "unfinished": [study("st2", complete=False, runs={"running": 1})],
-    }
-    stores.suites.list_suites.return_value = {
-        "items": [
-            {
-                k: v
-                for k, v in suite.items()
-                if k not in {"items", "leaderboard", "unfinished"}
-            }
-        ],
-        "next_offset": None,
-    }
-    stores.suites.get_suite.return_value = suite
-    stores.suites.create_suite.return_value = suite
-    stores.suites.create_fault_suite.return_value = suite
-    stores.suites.create_study.return_value = study_view()
-    # The study is read until its runs end and their metrics are in.
-    states = iter([study_view(runs={"running": 1}, complete=False), study_view()])
-    stores.suites.get_study.side_effect = lambda *args, **kwargs: next(states)
-    stores.suites.compare_studies.return_value = {
-        "suite_id": "su1",
-        "metric": "vus_pr",
-        "baseline": "st2",
-        "challenger": "st1",
-        "datasets": [],
-        "compared": 6,
-        "wins": 6,
-        "losses": 0,
-        "ties": 0,
-        "mean_delta": 0.2,
-        "median_delta": 0.2,
-        "p_value": 0.03125,
-    }
-    async with connected(gateway) as client:
-        listed = said(await client.call_tool("get_suite", {}))
-        read = said(await client.call_tool("get_suite", {"suite_id": "su1"}))
-        made = said(
-            await client.call_tool(
-                "create_suite", {"name": "Pump faults", "dataset_ids": ["d1"]}
-            )
-        )
-        faulted = said(
-            await client.call_tool(
-                "create_suite",
-                {"name": "Pump faults", "faults_of": "d1", "copies": 4, "seed": 3},
-            )
-        )
-        neither = await client.call_tool("create_suite", {"name": "Empty"})
-        queued = said(
-            await client.call_tool(
-                "run_study",
-                {
-                    "suite_id": "su1",
-                    "definition": starter()["definition"],
-                    "bindings": {"value": "power"},
-                },
-            )
-        )
-        studied = said(await client.call_tool("get_study", {"study_id": "st1"}))
-        assert stores.suites.get_study.await_count == 2
-        stores.suites.get_study.side_effect = None
-        stores.suites.get_study.return_value = study_view()
-        compared = said(
-            await client.call_tool(
-                "get_study", {"study_id": "st1", "compare_with": "st2"}
-            )
-        )
-    assert listed["suites"][0] == {
-        "id": "su1",
-        "name": "Pump faults",
-        "description": "",
-        "datasets": 1,
-        "studies": 2,
-        "reviewed": False,
-    }
-    assert read["datasets"][0]["series_names"] == ["power"]
-    assert [item["study_id"] for item in read["leaderboard"]] == ["st1"]
-    assert read["unfinished"][0]["complete"] is False
-    assert made == {"suite_id": "su1", "datasets": 1}
-    request = stores.suites.create_suite.await_args.args[0]
-    assert request.dataset_ids == ["d1"]
-    assert faulted == {"suite_id": "su1", "datasets": 1}
-    request = stores.suites.create_fault_suite.await_args.args[0]
-    assert (request.dataset_id, request.copies, request.seed) == ("d1", 4, 3)
-    assert neither.is_error and "dataset_ids or faults_of" in said(neither)
-    assert queued == {"study_id": "st1", "runs": 1}
-    request = stores.suites.create_study.await_args.args[0]
-    assert (request.suite_id, request.bindings) == ("su1", {"value": "power"})
-    assert studied["complete"] is True and studied["vus_pr"] == 0.5
-    assert studied["datasets"][0]["detected"] == "1 of 1"
-    comparison = compared["comparison"]
-    assert (comparison["wins"], comparison["p_value"]) == (6, 0.03125)
-    suite_id, query = stores.suites.compare_studies.await_args.args
-    assert (suite_id, query.baseline, query.challenger, query.metric) == (
-        "su1",
-        "st2",
-        "st1",
-        "vus_pr",
-    )
-
-
-def protocol_report() -> dict:
-    level = {
-        "level": 2.0,
-        "faults": 2,
-        "scored": 2,
-        "caught": 1,
-        "confounded": 0,
-        "rate": 0.5,
-        "low": 0.09,
-        "high": 0.91,
-        "simple_rules": 0,
-        "separation": 0.81234,
-    }
-    family = {
-        "family": "step",
-        "title": "Sudden step",
-        "measure": "sigmas",
-        "sanity": False,
-        "faults": 2,
-        "scored": 2,
-        "caught": 1,
-        "chance_detections": 0.0,
-        "adjusted_detection_rate": 0.5,
-        "half": 2.0,
-        "ninety": None,
-        "median_delay_seconds": 60.0,
-        "median_sigmas_at_detection": None,
-        "simple_rules_caught": 0,
-        "caught_beyond_rules": 1,
-        "separation": 0.81234,
-        "levels": [level],
-    }
-    return {
-        "protocol": "screening-v1",
-        "version": 1,
-        "purpose": "test",
-        "seed": None,
-        "warmup_values": 200,
-        "window_values": 40,
-        "clean_run_id": "run-0",
-        "false_alarms_per_day": 0.4,
-        "alarm_share": 0.002,
-        "budget_per_day": 1.0,
-        "budget_share": 0.01,
-        "within_budget": True,
-        "adjusted_detection_rate": 0.5,
-        "faults": 2,
-        "caught": 1,
-        "simple_rules_caught": 0,
-        "simple_rules_false_alarms_per_day": 9.7,
-        "simple_rules_alarm_share": 0.23,
-        "simple_rules_within_budget": False,
-        "caught_beyond_rules": 1,
-        "sanity_missed": 0,
-        "untestable": [],
-        "clean_scores": {
-            "unusual": "high",
-            "count": 4000,
-            "p50": 0.1,
-            "p90": 0.2,
-            "p99": 0.3,
-            "extreme": 0.4,
-        },
-        "families": [family],
-        "headline": "0.4 false alarms a day; catches sudden step from 2σ.",
-    }
-
-
-@pytest.mark.asyncio
-async def test_an_agent_reports_on_a_protocol_suite(gateway, key, stores, no_pause):
-    """A protocol suite is asked for with the design's windows, and its study
-    answers with the profile; a test suite's copies keep their faults hidden."""
-    suite = {
-        "id": "su1",
-        "name": "Screen",
-        "description": "",
-        "derived_from": None,
-        "datasets": 1,
-        "studies": 0,
-        "created_by": None,
-        "created_by_agent": "Designer",
-        "reviewed": False,
-        "created_at": THEN,
-        "items": [],
-        "leaderboard": [],
-        "unfinished": [],
-    }
-    stores.suites.create_fault_suite.return_value = suite
-    stores.suites.get_study.return_value = study_view() | {
-        "protocol": protocol_report()
-    }
-    stores.datasets.get.return_value = {
-        "id": "d2",
-        "name": "Screen · copy 1",
-        "description": "",
-        "origin": "csv",
-        "source": {"protocol": {"purpose": "test", "role": "faulted"}},
-        "point_count": 2,
-        "series_count": 1,
-        "start_at": THEN,
-        "end_at": THEN,
-        "created_by": None,
-        "created_at": THEN,
-        "series": [],
-    }
-    label = {
-        "dataset_id": "d2",
-        "start_at": THEN,
-        "end_at": THEN,
-        "rule": "",
-        "suggested_by_agent": None,
-        "created_by": None,
-        "created_at": THEN,
-    }
-    stores.labels.list.return_value = {
-        "items": [label | {"id": "l2", "note": "known trip"}]
-    }
-    stores.pending.list.return_value = {"items": []}
-    async with connected(gateway) as client:
-        await client.call_tool(
-            "create_suite",
-            {
-                "name": "Screen",
-                "faults_of": "d1",
-                "protocol": "screening-v1",
-                "purpose": "test",
-                "warmup_values": 200,
-                "window_values": 40,
-            },
-        )
-        studied = said(await client.call_tool("get_study", {"study_id": "st1"}))
-        dataset = said(await client.call_tool("get_dataset", {"dataset_id": "d2"}))
-    request = stores.suites.create_fault_suite.await_args.args[0]
-    assert (request.protocol, request.purpose) == ("screening-v1", "test")
-    assert (request.warmup_values, request.window_values) == (200, 40)
-    report = studied["protocol"]
-    assert report["headline"].startswith("0.4 false alarms a day")
-    assert report["within_budget"] is True
-    # The rules are judged by the same budget, and what the design adds counts.
-    assert report["simple_rules_within_budget"] is False
-    assert report["caught_beyond_rules"] == 1
-    (family,) = report["families"]
-    assert (family["family"], family["half"], family["by_level"]) == (
-        "Sudden step",
-        2.0,
-        [[2.0, 1, 2, 0.812]],
-    )
-    # How far the score alone sets the fault apart, before any threshold, and
-    # where the clean copy's scores lie.
-    assert family["separation"] == 0.812
-    assert report["clean_scores"]["p99"] == 0.3
-    # With the profile, only runs that did not succeed are listed in full,
-    # and every run by its dataset, for a case to cite.
-    assert studied["datasets"] == []
-    assert studied["runs"] == {"Pump A": "run-1"}
-    # The Dojo keeps the injected fault's place from the key, so the tool
-    # asks as the key and lists what it is given.
-    assert stores.labels.list.await_args.args == ("d2", key)
-    assert stores.datasets.get.await_args.args == ("d2", key)
-    assert stores.suites.get_study.await_args.kwargs["caller"] == key
-    assert [item["note"] for item in dataset["labels"]] == ["known trip"]
-
-
-@pytest.mark.asyncio
-async def test_an_agent_deletes_its_study_and_suite(gateway, key, stores, no_pause):
-    states = iter([study_view(runs={"running": 1}), study_view(runs={"cancelled": 1})])
-    stores.suites.get_study.side_effect = lambda *args, **kwargs: next(states)
-    stores.suites.cancel_study.return_value = study_view(runs={"running": 1})
-    stores.suites.list_studies.return_value = {"items": [], "next_offset": None}
-    async with connected(gateway) as client:
-        study_gone = said(await client.call_tool("delete_mine", {"study_id": "st1"}))
-        suite_gone = said(await client.call_tool("delete_mine", {"suite_id": "su1"}))
-    assert study_gone == {"deleted": {"study_id": "st1"}}
-    assert stores.suites.cancel_study.await_args.args == ("st1", key)
-    assert stores.suites.remove_study.await_args.args == ("st1", key)
-    assert suite_gone == {"deleted": {"suite_id": "su1"}}
-    assert stores.suites.remove_suite.await_args.args == ("su1", key)
-
-
 @pytest.mark.asyncio
 async def test_a_design_is_tested_on_an_uploaded_series_by_name(gateway, key, stores):
-    """A benchmark or CSV series was copied from no reading, so it binds by name."""
+    """An uploaded CSV series was copied from no reading, so it binds by name."""
     stores.datasets.get.return_value = {
         "id": "d1",
-        "name": "UCR 001",
+        "name": "Uploaded CSV",
         "description": "",
-        "origin": "benchmark",
+        "origin": "csv",
         "point_count": 100,
         "series_count": 1,
         "start_at": THEN,
@@ -1948,8 +1555,7 @@ def experiment_view(**changes) -> dict:
         "name": "Seeds",
         "description": "",
         "arms": 2,
-        "suites": 1,
-        "studies": 4,
+        "datasets": 1,
         "runs": {"succeeded": 4},
         "complete": True,
         "created_by": None,
@@ -1959,20 +1565,30 @@ def experiment_view(**changes) -> dict:
             {"name": "a · settings.x=1", "design": "a", "settings": {"settings.x": 1}},
             {"name": "a · settings.x=2", "design": "a", "settings": {"settings.x": 2}},
         ],
-        "suite_ids": ["su1"],
+        "dataset_ids": ["d1"],
         "grid": {"settings.x": [1, 2], "settings.seed": [0, 1]},
         "repeat_over": ["settings.seed"],
         "cells": [
-            {"arm": "a · settings.x=1", "suite_id": "su1", "study_id": "st1"},
-            {"arm": "a · settings.x=1", "suite_id": "su1", "study_id": None},
+            {
+                "arm": "a · settings.x=1",
+                "dataset_id": "d1",
+                "repeat": {"settings.seed": 0},
+                "run_id": "r1",
+            },
+            {
+                "arm": "a · settings.x=1",
+                "dataset_id": "d1",
+                "repeat": {"settings.seed": 1},
+                "run_id": None,
+            },
         ],
     } | changes
 
 
 def experiment_table(complete: bool) -> dict:
-    def cell(arm: str, suite_id: str, mean: float) -> dict:
+    def cell(arm: str, dataset_id: str, mean: float) -> dict:
         value = {"mean": mean, "sd": 0.1, "repeats": 2}
-        return {"arm": arm, "suite_id": suite_id, "value": value, "pending": 0}
+        return {"arm": arm, "dataset_id": dataset_id, "value": value, "pending": 0}
 
     arms = ["a · settings.x=1", "a · settings.x=2"]
     return {
@@ -1980,8 +1596,8 @@ def experiment_table(complete: bool) -> dict:
         "metric": "alarm_regions.after",
         "baseline": arms[0],
         "arms": arms,
-        "suites": [{"id": "su1", "name": "Pump faults"}],
-        "cells": [cell(arms[0], "su1", 0.2), cell(arms[1], "su1", 0.4)],
+        "datasets": [{"id": "d1", "name": "Pump faults"}],
+        "cells": [cell(arms[0], "d1", 0.2), cell(arms[1], "d1", 0.4)],
         "overall": [cell(arms[0], "", 0.2), cell(arms[1], "", 0.4)],
         "comparisons": [
             {
@@ -2036,7 +1652,6 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
 ):
     stores.experiments.create.return_value = experiment_view()
     stores.experiments.get.return_value = experiment_view()
-    stores.suites.get_study.return_value = study_view()
     tables = iter([experiment_table(False), experiment_table(True)])
     stores.experiments.table.side_effect = lambda *args, **kwargs: next(tables)
     async with connected(gateway) as client:
@@ -2046,7 +1661,7 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
                 {
                     "name": "Seeds",
                     "designs": [{"name": "a", "definition": starter()["definition"]}],
-                    "suite_ids": ["su1"],
+                    "dataset_ids": ["d1"],
                     "grid": {"settings.x": [1, 2], "settings.seed": [0, 1]},
                     "repeat_over": ["settings.seed"],
                 },
@@ -2073,11 +1688,22 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
                 },
             )
         )
+        # Deleting cancels a running experiment, waits for it to end, then removes it.
+        ending = iter(
+            [
+                experiment_view(runs={"running": 1}, complete=False),
+                experiment_view(runs={"cancelled": 1}, complete=True),
+            ]
+        )
+        stores.experiments.get.side_effect = lambda *args, **kwargs: next(ending)
+        stores.experiments.cancel.return_value = experiment_view(
+            runs={"running": 1}, complete=False
+        )
         deleted = said(await client.call_tool("delete_mine", {"experiment_id": "ex1"}))
     assert queued == {
         "experiment_id": "ex1",
         "arms": ["a · settings.x=1", "a · settings.x=2"],
-        "studies": 4,
+        "runs": 2,
     }
     request = stores.experiments.create.await_args.args[0]
     assert request.repeat_over == ["settings.seed"]
@@ -2089,8 +1715,8 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
     assert read["columns"] == ["Pump faults", "overall"]
     assert read["rows"]["a · settings.x=2"] == [[0.4, 0.1, 2, 0], [0.4, 0.1, 2, 0]]
     assert read["against_baseline"][0]["p_value"] == 0.03125
-    # Each arm's studies, so a case can reach a run.
-    assert read["studies"] == {"a · settings.x=1": ["st1"], "a · settings.x=2": []}
+    # Each arm's runs, so a case can cite them directly.
+    assert read["runs"] == {"a · settings.x=1": ["r1"], "a · settings.x=2": []}
     # Several objectives at once: the front, and what each arm breaks.
     asked = stores.experiments.front.await_args.args[1]
     assert asked.objective == ["scores.vus_pr:max", "false_alarms_per_day:min"]
@@ -2102,9 +1728,8 @@ async def test_an_agent_runs_an_experiment_and_reads_its_table(
         "values": [0.2, 2.0],
         "breaks": ["false_alarms_per_day<=1"],
     }
-    # Deleting waits for the studies that remain, then deletes the experiment.
     assert deleted == {"deleted": {"experiment_id": "ex1"}}
-    assert stores.suites.get_study.await_args.args[0] == "st1"
+    assert stores.experiments.cancel.await_args.args == ("ex1", key)
     assert stores.experiments.remove.await_args.args[0] == "ex1"
 
 
@@ -2230,8 +1855,8 @@ SPREAD = {
     ],
     "author": "Designer",
     "author_kind": "agent",
-    "study_id": "s1",
-    "evidence": "catches rising noise from x2",
+    "run_id": "run-1",
+    "evidence": "Tested in run Spread test.",
     "created_at": THEN,
 }
 
@@ -2250,7 +1875,7 @@ async def test_an_agent_saves_a_scorer_it_invented_and_adds_it_to_a_design(
     )
     async with connected(gateway) as client:
         listed = said(await client.call_tool("list_blocks", {}))
-        assert listed["blocks"][0]["evidence"] == "catches rising noise from x2"
+        assert listed["blocks"][0]["evidence"] == "Tested in run Spread test."
         assert "created_at" not in listed["blocks"][0]
 
         saved = said(
@@ -2263,13 +1888,13 @@ async def test_an_agent_saves_a_scorer_it_invented_and_adds_it_to_a_design(
                         {key: step[key] for key in ("component", "params")}
                         for step in SPREAD["steps"]
                     ],
-                    "study_id": "s1",
+                    "run_id": "run-1",
                 },
             )
         )
         assert saved["id"] == "b1"
         change, author = stores.blocks.create.await_args.args
-        assert (change.study_id, author) == ("s1", key)
+        assert (change.run_id, author) == ("run-1", key)
 
         # A scoring block before the calibration scores beside the detector.
         edited = said(

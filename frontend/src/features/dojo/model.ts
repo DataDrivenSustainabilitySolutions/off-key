@@ -79,6 +79,8 @@ export function formatDuration(seconds: number | null | undefined) {
 export const formatRate = (value: number | null | undefined) =>
   value == null ? "–" : `${Math.round(value * 100)} %`;
 
+export const formatScore = (value: number | null | undefined) => value == null ? "–" : value.toFixed(3);
+
 /** A share that is often below one percent: 0.25 %, 3.1 %, 42 %. */
 export const formatShare = (value: number | null | undefined) =>
   value == null ? "–" : `${(value * 100).toLocaleString(LOCALE, { maximumSignificantDigits: 2 })} %`;

@@ -28,11 +28,6 @@ from off_key_core.schemas.pipeline_tools import (
 )
 from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
-from off_key_domain.services.dojo.protocol import (
-    GAP_FACTOR,
-    RULE_REPEATS,
-    RULE_SIGMAS,
-)
 from pydantic import BaseModel, ConfigDict, Field
 
 INSTRUCTIONS = """\
@@ -62,27 +57,9 @@ test_design: written into a copy, which get_test scores as caught or missed, \
 with the delay. Without labels, `metrics.diagnostics` in get_test still \
 judges the run: alarms right after gaps, scores that trend over time or \
 follow an input's level, in `findings`.
-Before you propose, test with the fault-injection protocol: create_suite with \
-`faults_of` and `protocol` 'screening-v1' plants one fault per copy from a \
-fixed grid (steps, slow drifts, gain errors, rising noise, spikes, freezes, \
-gaps, impossible values) sized in the reading's own short-term noise, plus a \
-clean copy. Pass the design's warm-up (`warmup_values`) and calibration \
-window (`window_values`) in observations. Tune on `purpose` 'practice' \
-suites with seeds of your choice; report on a 'test' suite, whose seed the \
-server draws and whose fault places you do not see. run_study, then \
-get_study gives `protocol`: the false-alarm budget on the clean copy first, \
-then per fault family the size it catches from, chance-adjusted catches \
-(an alarm that never stops scores 0) and what simple rules catch. A design \
-over budget has no result. Missing a family is a fine result; say so. Rules \
-alone are the baseline: a design worth proposing beats them somewhere, such \
-as slow drifts, gain errors or rising noise, so try more than one detector \
-family (forecaster, density, distance, rules) on the same suite before \
-choosing, and compare them with get_study `compare_with`. Put the \
-protocol's `headline` in your evidence.
-To choose between candidates, put labelled datasets in a suite with \
-create_suite, run_study each candidate over it, and get_study with \
-`compare_with` pairs two complete ones. Their paired result is stronger \
-evidence than one test.
+To compare candidates or sweep settings across one or more datasets, use \
+run_experiment with `dataset_ids`, then read get_experiment for the per-dataset \
+table, paired Wilcoxon comparison against the baseline, and Pareto front.
 5. propose_design hands the design to a member with your reason and the test. \
 A member decides, and list_proposals shows the decision with their note. A key \
 that may start monitors also has start_monitor. In shadow, a monitor records \
@@ -126,16 +103,10 @@ Your own steps: when no component scores what the reading needs, write the \
 score yourself from formula, rolling, accumulate and hold steps and end it in \
 rule.score, which takes a feature as the score; calibrate it like any \
 detector. list_blocks first: members and agents keep steps that worked as \
-blocks, and edit_design's add_block copies one in. Explore an idea on the \
-platform, not by downloading values: put the candidate feature into \
-rule.score, run_study it on a practice protocol suite, and read each \
-family's `separation` and the `clean_scores` in get_study. Separation tells \
-whether the feature sets a fault apart at all, before any threshold; \
-clean_scores, where a threshold would start raising false alarms. \
-run_experiment varies the feature's settings across arms in one go. A step of \
-yours that the protocol shows catching something is worth keeping: \
-save_block with the study that tested it puts it in every member's palette \
-with what that study found.
+blocks, and edit_design's add_block copies one in. run_experiment varies a \
+feature's settings across datasets and arms in one go. A step of yours that a \
+test shows catching something is worth keeping: save_block with the `run_id` \
+that tested it puts it in every member's palette.
 
 Pairing readings: an observation takes the latest value of every input, and \
 a value is used for 3 of its reading's usual intervals and at least 30 s. A \
@@ -845,7 +816,7 @@ async def test_design(api: Api, args: Test):
 
 def _bound(dataset: Mapping[str, Any]) -> dict[str, str]:
     """A dataset's series by the reading they were copied from and by name, so
-    a test binds an uploaded or benchmark series too."""
+    a test binds an uploaded CSV series too."""
     named = {item["name"]: item["id"] for item in dataset["series"]}
     return named | {
         item["reading_id"]: item["id"]
@@ -989,9 +960,8 @@ async def get_test(api: Api, args: TestRef):
         report = await api.get(f"{path}/report")
         if report["labels_hidden"]:
             answer["note_on_labels"] = (
-                "This copy belongs to a test suite: where its faults lie is "
-                "kept from keys, so its labels and which alarms were false "
-                "are left out. get_study reports the suite as a whole."
+                "Labels of this dataset are hidden from agent keys, so its "
+                "labels and which alarms were false are left out."
             )
         metrics = answer["metrics"] = _results_are(
             _renamed(report["metrics"], {"alarm_count": ALARMING})
@@ -1001,7 +971,7 @@ async def get_test(api: Api, args: TestRef):
             answer["note"] = _unscored(run)
         elif run.get("alarm_count"):
             answer["alarms"] = _alarms(report["alarms"])
-            if not metrics.get("labels_total"):
+            if not metrics.get("labels_total") and not report["labels_hidden"]:
                 answer["note"] = (
                     "The dataset has no labels, so false_alarms counts every "
                     "separate alarm. alarming_results counts the results above "
@@ -1231,7 +1201,7 @@ async def list_blocks(api: Api, args: Blocks):
                     "description",
                     "author",
                     "evidence",
-                    "study_id",
+                    "run_id",
                     "steps",
                 )
                 if item.get(key) not in (None, "")
@@ -1255,15 +1225,15 @@ class SaveBlock(Args):
     steps: list[BlockStep] = Field(
         min_length=1, max_length=16, description="In order; a detector may end it."
     )
-    study_id: str = Field(description="A finished study that ran these steps.")
+    run_id: str = Field(description="A finished Dojo run that ran these steps.")
 
 
 @tool(SaveBlock, changes=True)
 async def save_block(api: Api, args: SaveBlock):
     """Keep steps that worked as a block members add from the composer's
     palette and agents with `add_block`: such as a score you invented with
-    formula and rolling steps ending in rule.score. It shows the headline of
-    the study that tested it."""
+    formula and rolling steps ending in rule.score. It cites the run that
+    tested it."""
     return await api.post("/v1/pipeline-blocks", _sent(args))
 
 
@@ -1272,8 +1242,6 @@ class Mine(Args):
     run_id: str | None = None
     dataset_id: str | None = None
     proposal_id: str | None = None
-    study_id: str | None = None
-    suite_id: str | None = None
     experiment_id: str | None = None
     investigation_id: str | None = None
 
@@ -1304,16 +1272,15 @@ async def list_my_tests(api: Api, args: Nothing):
 
 @tool(Mine, deletes=True)
 async def delete_mine(api: Api, args: Mine):
-    """Delete one thing your key made: a test, study or experiment, cancelled
-    first if it runs; a dataset with only your tests on it; a suite with only your
-    studies; an investigation nobody reviewed; a block you saved; or a proposal
-    once withdrawn or declined. A test a proposal, monitor or investigation
-    cites stays."""
+    """Delete one thing your key made: a test or experiment, cancelled
+    first if it runs; a dataset with only your tests on it; an investigation
+    nobody reviewed; a block you saved; or a proposal once withdrawn or
+    declined. A test a proposal, monitor or investigation cites stays."""
     named = _sent(args)
     if len(named) != 1:
         raise ApiRefusal(
             422,
-            "Name one of run_id, dataset_id, study_id, suite_id, experiment_id, "
+            "Name one of run_id, dataset_id, experiment_id, "
             "investigation_id, proposal_id or block_id",
         )
     direct = {
@@ -1326,11 +1293,6 @@ async def delete_mine(api: Api, args: Mine):
         await api.delete(f"{direct[name]}/{_segment(identifier)}")
     elif args.experiment_id is not None:
         await _delete_experiment(api, args.experiment_id)
-    elif args.study_id is not None:
-        await _study_ended(api, args.study_id)
-        await api.delete(f"/v1/dojo/studies/{_segment(args.study_id)}")
-    elif args.suite_id is not None:
-        await _delete_suite(api, args.suite_id)
     elif args.dataset_id is not None:
         runs = await api.get(
             "/v1/dojo/runs",
@@ -1348,17 +1310,17 @@ async def delete_mine(api: Api, args: Mine):
 
 async def _delete_experiment(api: Api, experiment_id: str) -> None:
     path = f"/v1/dojo/experiments/{_segment(experiment_id)}"
-    for cell in (await api.get(path))["cells"]:
-        if cell["study_id"] is not None:
-            await _study_ended(api, cell["study_id"])
+    experiment = await api.get(path)
+    if not _runs_ended(experiment):
+        await api.post(f"{path}/cancel")
+        settled = await _settled(lambda: api.get(path), _runs_ended, CANCEL_WAIT)
+        if not _runs_ended(settled):
+            raise ApiRefusal(
+                409,
+                f"Experiment {experiment_id} is cancelled and still ending; "
+                "call delete_mine again in a few seconds.",
+            )
     await api.delete(path)
-
-
-async def _delete_suite(api: Api, suite_id: str) -> None:
-    studies = await api.get("/v1/dojo/studies", {"suite_id": suite_id, "limit": 100})
-    for item in studies["items"]:
-        await _study_ended(api, item["id"])
-    await api.delete(f"/v1/dojo/suites/{_segment(suite_id)}")
 
 
 class DatasetRef(Args):
@@ -1373,7 +1335,13 @@ async def get_dataset(api: Api, args: DatasetRef):
         page = await api.get("/v1/dojo/datasets", {"limit": 100})
         keys = ("id", "name", "description", "start_at", "end_at")
         return {
-            "datasets": [{key: item[key] for key in keys} for item in page["items"]]
+            "datasets": [
+                {
+                    **{key: item[key] for key in keys},
+                    "labels_hidden": bool(item.get("labels_hidden", False)),
+                }
+                for item in page["items"]
+            ]
         }
     path = f"/v1/dojo/datasets/{_segment(args.dataset_id)}"
     dataset = await api.get(path)
@@ -1382,6 +1350,7 @@ async def get_dataset(api: Api, args: DatasetRef):
     return {
         "id": dataset["id"],
         "name": dataset["name"],
+        "labels_hidden": dataset.get("labels_hidden", False),
         "series": [
             {key: item[key] for key in ("name", "unit", "start_at", "end_at")}
             for item in dataset["series"]
@@ -1492,175 +1461,6 @@ async def propose_labels(api: Api, args: LabelProposal):
     )
 
 
-class SuiteRef(Args):
-    suite_id: str | None = Field(default=None, description="Out: list them.")
-
-
-_TOTALS = ("vus_pr", "pr_auc", "auroc", "detection_rate", "labels_detected")
-
-
-def _study(item: Mapping[str, Any]) -> dict[str, Any]:
-    """A study as an agent reads it: its state and the averages over the suite."""
-    totals = item["totals"]
-    return {
-        "study_id": item["id"],
-        "name": item["name"],
-        "complete": item["complete"],
-        "runs": item["runs"],
-        **{key: totals[key] for key in _TOTALS},
-        "labels_scored": totals["labels_scored"],
-        "median_false_alarms_per_day": totals["median_false_alarms_per_day"],
-        **(
-            {"by_agent": item["created_by_agent"]}
-            if item.get("created_by_agent")
-            else {}
-        ),
-    }
-
-
-@tool(SuiteRef)
-async def get_suite(api: Api, args: SuiteRef):
-    """Without an id, the benchmark suites: fixed sets of labelled datasets.
-    With one, its datasets and studies, the complete ones ranked."""
-    if args.suite_id is None:
-        page = await api.get("/v1/dojo/suites", {"limit": 100})
-        keys = ("id", "name", "description", "datasets", "studies", "reviewed")
-        return {"suites": [{key: item[key] for key in keys} for item in page["items"]]}
-    suite = await api.get(f"/v1/dojo/suites/{_segment(args.suite_id)}")
-    return {
-        "id": suite["id"],
-        "name": suite["name"],
-        "reviewed": suite["reviewed"],
-        "datasets": [
-            {key: item[key] for key in ("dataset_id", "name", "series_names", "labels")}
-            for item in suite["items"]
-        ],
-        "leaderboard": [_study(item) for item in suite["leaderboard"]],
-        "unfinished": [_study(item) for item in suite["unfinished"]],
-    }
-
-
-class SuiteMade(Args):
-    name: str = Field(min_length=1, max_length=120)
-    dataset_ids: list[str] = Field(default_factory=list, max_length=50)
-    faults_of: str | None = Field(
-        default=None,
-        description="Instead: a dataset to copy with planted faults.",
-    )
-    protocol: Literal["screening-v1", "full-v1"] | None = None
-    purpose: Literal["practice", "test"] = "practice"
-    warmup_values: int | None = Field(default=None, ge=1)
-    window_values: int | None = Field(default=None, ge=4)
-    copies: int = Field(default=8, ge=1, le=20)
-    seed: int = Field(default=0, ge=0, lt=1 << 31)
-
-
-@tool(SuiteMade, changes=True)
-async def create_suite(api: Api, args: SuiteMade):
-    """Put labelled datasets in a suite to run studies on, or, with
-    `faults_of`, labelled copies of one with faults written in, the way to
-    test on unlabelled history. A member reviews a suite your key made."""
-    if (args.faults_of is None) == (not args.dataset_ids):
-        raise ApiRefusal(422, "Give dataset_ids or faults_of, not both")
-    if args.faults_of is None:
-        body = {"name": args.name, "dataset_ids": args.dataset_ids}
-        suite = await api.post("/v1/dojo/suites", body)
-    else:
-        body = {
-            "name": args.name,
-            "dataset_id": args.faults_of,
-            "copies": args.copies,
-            "seed": args.seed,
-        }
-        if args.protocol is not None:
-            body |= args.model_dump(
-                include={"protocol", "purpose", "warmup_values", "window_values"},
-                exclude_none=True,
-            )
-        suite = await api.post("/v1/dojo/suites/faults", body)
-    return {"suite_id": suite["id"], "datasets": len(suite["items"])}
-
-
-class StudyMade(Args):
-    suite_id: str
-    definition: Design = Field(description=DESIGN)
-    bindings: dict[str, str] = Field(
-        default_factory=dict,
-        description="Slot id to series name. Out: the only series, or one named so.",
-    )
-    name: str = Field(default="Study by an agent", min_length=1, max_length=120)
-
-
-@tool(StudyMade, changes=True)
-async def run_study(api: Api, args: StudyMade):
-    """Replay one design on every dataset of a suite; then get_study."""
-    study = await api.post("/v1/dojo/studies", _sent(args))
-    return {"study_id": study["id"], "runs": len(study["items"])}
-
-
-class StudyRef(Args):
-    study_id: str
-    wait_seconds: int = WAIT
-    compare_with: str | None = Field(
-        default=None, description="A complete study of the same suite."
-    )
-    metric: Literal["vus_pr", "pr_auc", "auroc", "detection_rate"] = "vus_pr"
-
-
-def _finished(study: Mapping[str, Any]) -> bool:
-    return _runs_ended(study) and not study["metrics_pending"]
-
-
-@tool(StudyRef)
-async def get_study(api: Api, args: StudyRef):
-    """A study's averages over its suite and each dataset's scores, once its
-    runs end. With `compare_with`, both paired by dataset on `metric`: wins,
-    losses, mean difference and a Wilcoxon p-value, which holds for these
-    datasets only."""
-    path = f"/v1/dojo/studies/{_segment(args.study_id)}"
-    study = await _settled(lambda: api.get(path), _finished, args.wait_seconds)
-    items = []
-    for item in study["items"]:
-        metrics = item.get("metrics") or {}
-        scores = metrics.get("scores") or {}
-        items.append(
-            {
-                "dataset": item["dataset_name"],
-                "run_id": item["run_id"],
-                "status": item["status"],
-                **({"error": item["error"]} if item.get("error") else {}),
-                **(
-                    {
-                        "vus_pr": scores.get("vus_pr"),
-                        "pr_auc": scores.get("pr_auc"),
-                        "auroc": scores.get("auroc"),
-                        "detected": f"{metrics['labels_detected']} of "
-                        f"{metrics['labels_scored']}",
-                        "false_alarms_per_day": metrics["false_alarms_per_day"],
-                    }
-                    if metrics
-                    else {}
-                ),
-            }
-        )
-    answer = {**_study(study), "datasets": items}
-    if report := study.get("protocol"):
-        answer["protocol"] = _protocol(report)
-        # Every copy has one fault: the profile says more than the list.
-        answer["datasets"] = [item for item in items if item["status"] != "succeeded"]
-        answer["runs"] = {item["dataset"]: item["run_id"] for item in items}
-    if args.compare_with is not None:
-        answer["comparison"] = await api.get(
-            f"/v1/dojo/suites/{_segment(study['suite_id'])}/comparison",
-            {
-                "baseline": args.compare_with,
-                "challenger": args.study_id,
-                "metric": args.metric,
-            },
-        )
-    return answer
-
-
 class ExperimentDesign(Args):
     name: str = Field(min_length=1, max_length=120)
     definition: Design = Field(description=DESIGN)
@@ -1670,7 +1470,7 @@ class ExperimentDesign(Args):
 class ExperimentMade(Args):
     name: str = Field(min_length=1, max_length=120)
     designs: list[ExperimentDesign] = Field(min_length=1, max_length=20)
-    suite_ids: list[str] = Field(min_length=1, max_length=20)
+    dataset_ids: list[str] = Field(min_length=1, max_length=100)
     grid: dict[str, list[Any]] = Field(
         default_factory=dict,
         description="Setting path (settings.<name> or nodes.<step id>.params."
@@ -1685,14 +1485,14 @@ class ExperimentMade(Args):
 
 @tool(ExperimentMade, changes=True)
 async def run_experiment(api: Api, args: ExperimentMade):
-    """Run designs × grid values × suites as one study per cell; then
+    """Run designs × grid values × datasets as one run per cell; then
     get_experiment. Every combination of the grid's other keys makes an arm
     of each design."""
     experiment = await api.post("/v1/dojo/experiments", _sent(args))
     return {
         "experiment_id": experiment["id"],
         "arms": [item["name"] for item in experiment["arm_list"]],
-        "studies": experiment["studies"],
+        "runs": len(experiment["cells"]),
     }
 
 
@@ -1718,7 +1518,7 @@ class ExperimentRef(Args):
 
 @tool(ExperimentRef)
 async def get_experiment(api: Api, args: ExperimentRef):
-    """An experiment's table on `metric`: per arm and suite the mean, spread
+    """An experiment's table on `metric`: per arm and dataset the mean, spread
     and repeats, and each arm against the baseline paired by dataset and
     repeat with a Wilcoxon p-value. With `objectives`, also the Pareto front
     within `constraints`. Call it again while not `complete`."""
@@ -1731,7 +1531,7 @@ async def get_experiment(api: Api, args: ExperimentRef):
         lambda: api.get(path, query), lambda item: item["complete"], args.wait_seconds
     )
     view = await api.get(experiment)
-    columns = [item["name"] for item in table["suites"]]
+    columns = [item["name"] for item in table["datasets"]]
 
     def cell(item: Mapping[str, Any]) -> list[Any]:
         value = item["value"]
@@ -1751,21 +1551,17 @@ async def get_experiment(api: Api, args: ExperimentRef):
         },
         "against_baseline": table["comparisons"],
         "metrics": table["metrics"],
-        "studies": {
+        "runs": {
             arm["name"]: [
-                cell["study_id"]
+                cell["run_id"]
                 for cell in view["cells"]
-                if cell["arm"] == arm["name"] and cell["study_id"]
+                if cell["arm"] == arm["name"] and cell["run_id"]
             ]
             for arm in view["arm_list"]
         },
-        "note": "Each cell is [mean, sd, repeats, runs pending], a mean over "
-        "every run of the arm, fault copies alike: false alarms there count "
-        "outside each copy's fault, so the budget is read from get_study's "
-        "protocol, on the clean copy alone. `studies` "
-        "names each arm's studies; get_study gives their runs, which a case "
-        "cites. The export route gives every run with its dataset, "
-        "fingerprint and code version.",
+        "note": "Each cell is [mean, sd, repeats, runs pending]. `runs` names "
+        "each arm's runs, which get_test reads and a case cites. The export "
+        "route gives every run with its dataset, fingerprint and code version.",
         **(await _front(api, experiment, args) if args.objectives else {}),
     }
 
@@ -1794,9 +1590,8 @@ class Entry(Args):
     text: str = Field(min_length=1, max_length=8000)
     cites: str = Field(
         default="",
-        pattern=r"^((experiment|study|run|proposal):.+)?$",
-        description="experiment:<id>, study:<id> or run:<id>; a conclusion's "
-        "proposal:<id>.",
+        pattern=r"^((experiment|run|proposal):.+)?$",
+        description="experiment:<id> or run:<id>; a conclusion's proposal:<id>.",
     )
     objectives: list[str] = Field(default_factory=list, description="Its front.")
     metric: str = Field(default="", description="Its table.")
@@ -1838,7 +1633,7 @@ class Investigate(Args):
 async def investigate(api: Api, args: Investigate):
     """Open an investigation (a question) or add to one; members review it in
     the web app. Write a protocol before the evidence; evidence cites one
-    experiment, study or run; a case is a run window you judged; a conclusion,
+    experiment or run; a case is a run window you judged; a conclusion,
     only in your own, may name the proposal that changes the method. Entries
     are never edited."""
     if args.investigation_id is None:
@@ -1895,76 +1690,6 @@ async def get_investigation(api: Api, args: InvestigationRef):
     }
 
 
-def _round(value: float | None) -> float | None:
-    return None if value is None else round(value, 3)
-
-
-def _protocol(report: Mapping[str, Any]) -> dict[str, Any]:
-    """A protocol study as an agent reads it: the budget, then each family."""
-    keys = ("caught", "scored", "half", "ninety", "adjusted_detection_rate")
-    return {
-        "headline": report["headline"],
-        "within_budget": report["within_budget"],
-        "false_alarms_per_day": report["false_alarms_per_day"],
-        "alarm_share": report["alarm_share"],
-        "budget": {
-            "per_day": report["budget_per_day"],
-            "share": report["budget_share"],
-        },
-        "adjusted_detection_rate": report["adjusted_detection_rate"],
-        "simple_rules_caught": f"{report['simple_rules_caught']} of {report['faults']}",
-        "simple_rules_false_alarms_per_day": report[
-            "simple_rules_false_alarms_per_day"
-        ],
-        "simple_rules_within_budget": report["simple_rules_within_budget"],
-        "caught_beyond_rules": report["caught_beyond_rules"],
-        "families": [
-            {
-                "family": item["title"],
-                **{key: item[key] for key in keys},
-                "measure": item["measure"],
-                "simple_rules": item["simple_rules_caught"],
-                "beyond_rules": item["caught_beyond_rules"],
-                "median_delay_seconds": item["median_delay_seconds"],
-                "separation": _round(item.get("separation")),
-                **(
-                    {"sigmas_at_detection": item["median_sigmas_at_detection"]}
-                    if item["median_sigmas_at_detection"] is not None
-                    else {}
-                ),
-                "by_level": [
-                    [
-                        level["level"],
-                        level["caught"],
-                        level["scored"],
-                        _round(level.get("separation")),
-                    ]
-                    for level in item["levels"]
-                ],
-            }
-            for item in report["families"]
-        ],
-        "clean_scores": report.get("clean_scores"),
-        **({"untestable": report["untestable"]} if report["untestable"] else {}),
-        "note": "by_level lists [size, caught, scored, separation]; separation "
-        "is the chance that a score inside the fault is more unusual than one "
-        "of the clean copy, before any threshold: 0.5 is chance, 1 complete. "
-        "A family with a high separation and few catches needs a better "
-        "threshold or calibration, not a better score; clean_scores shows "
-        "where the clean copy's scores lie. half and ninety are "
-        "the sizes caught half and nine in ten of the time, in sigmas or as a "
-        "noise factor. Catches count only where the clean copy stayed quiet. "
-        f"The simple rules alarm on a value more than {RULE_SIGMAS:g} sigma "
-        "from the median of the window_values values before it, "
-        f"{RULE_REPEATS} equal values in a row, or a silence of more than "
-        f"{GAP_FACTOR} typical intervals; they catch a "
-        "fault when one fires inside its label, and simple_rules_* say how "
-        "often they fire on the clean copy. beyond_rules counts catches the "
-        "simple rules miss; a design held to the budget earns its place there, "
-        "not by matching rules that are over it.",
-    }
-
-
 async def _ended(api: Api, run: dict[str, Any]) -> None:
     """Cancel a run that still waits or runs, and wait for its end."""
     if _run_ended(run):
@@ -1980,20 +1705,6 @@ async def _ended(api: Api, run: dict[str, Any]) -> None:
         )
 
 
-async def _study_ended(api: Api, study_id: str) -> None:
-    """Cancel a study whose runs still wait or run, and wait for their end."""
-    path = f"/v1/dojo/studies/{_segment(study_id)}"
-    if _runs_ended(await api.get(path)):
-        return
-    await api.post(f"{path}/cancel")
-    if not _runs_ended(await _settled(lambda: api.get(path), _runs_ended, CANCEL_WAIT)):
-        raise ApiRefusal(
-            409,
-            f"Study {study_id} is cancelled and still ending; call delete_mine "
-            "again in a few seconds.",
-        )
-
-
 ACTIVE_RUN = {"queued", "running"}
 
 
@@ -2001,9 +1712,9 @@ def _run_ended(run: Mapping[str, Any]) -> bool:
     return run["status"] not in ACTIVE_RUN
 
 
-def _runs_ended(study: Mapping[str, Any]) -> bool:
-    """Whether none of a study's runs waits or runs."""
-    return not any(study["runs"].get(key) for key in ACTIVE_RUN)
+def _runs_ended(experiment: Mapping[str, Any]) -> bool:
+    """Whether none of an experiment's runs waits or runs."""
+    return not any(experiment["runs"].get(key) for key in ACTIVE_RUN)
 
 
 # A running replay ends at the worker's next beat, within seconds.

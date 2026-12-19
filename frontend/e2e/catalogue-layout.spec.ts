@@ -72,7 +72,8 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   await expect(page.getByRole("navigation", { name: "Primary navigation", exact: true })).toHaveCount(0);
   expect(await workspaces.getByRole("link").allTextContents()).toEqual(["Monitoring", "Sources", "Reporting", "Dojo"]);
   await expect(workspaces.getByRole("link", { name: "Sources", exact: true })).toHaveAttribute("aria-current", "page");
-  for (const category of ["Pinned", "Collections"]) await expect(sidebar.getByRole("region", { name: category, exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toBeVisible();
+  await expect(catalogue.getByRole("button", { name: "Filter by collection", exact: true })).toBeVisible();
   expect((await bounds(sidebar)).width).toBe(264);
   expect((await bounds(main)).x).toBe(264);
   const sidebarRow = await bounds(workspaces.getByRole("link", { name: "Monitoring", exact: true }));
@@ -107,7 +108,7 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   await page.keyboard.press("ArrowDown");
   await expect(result).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/source=/);
+  await expect(page).toHaveURL(/\/sources\?source=/);
   await expect(search).toHaveValue("lab/benches/120");
   await search.focus();
   await page.keyboard.press("Escape");
@@ -167,30 +168,35 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   expect(api.writes).toEqual([]);
 });
 
-test("a chosen source scopes the page while the chart keeps its full workspace", async ({ page }, testInfo) => {
+test("a chosen source opens its canonical Source page with tabs while workspaces stay fleet-wide", async ({ page }, testInfo) => {
   const api = await installSidebarMockApi(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
   await sidebar.getByRole("region", { name: "Pinned", exact: true }).getByRole("button", { name: "Air temperature", exact: true }).click();
+  await expect(page).toHaveURL(/\/sources\?source=/);
   const preview = page.getByRole("region", { name: "Reading preview", exact: true });
   await expect(preview).toBeVisible();
-  // The favourite and its tree row both show the selection; the workspace link keeps its own state.
+  // The tree row shows the selection; no workspace link competes with it.
   await expect(sidebar.getByRole("button", { name: "Air temperature, preview", exact: true })).toHaveAttribute("aria-current", "true");
-  await expect(sidebar.getByRole("link", { name: "Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "Sources", exact: true })).not.toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("tab", { name: "Monitoring", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Recording", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Anomalies", exact: true })).toBeVisible();
   const sidebarBox = await bounds(sidebar);
   expect((await bounds(preview)).x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width);
   await expectNoSidebarOverflow(page);
-  // Collections narrow the tree without changing what the page shows.
+  // Collections narrow the tree from the Catalogue header without changing what the page shows.
   const url = page.url();
-  await sidebar.getByRole("button", { name: "Show collection Lab benches", exact: true }).click();
+  await sidebar.getByRole("button", { name: "Filter by collection", exact: true }).click();
+  await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection Lab benches", exact: true }).click();
   await expect(sidebar.getByText("In Lab benches")).toBeVisible();
   expect(page.url()).toBe(url);
   await capture(page, testInfo, "sidebar-selection-collection");
   await sidebar.getByRole("button", { name: "Show every source", exact: true }).click();
-  // Workspace links carry the selected source to the next page.
+  // Workspace links open fleet-wide views without carrying ?source=.
   await sidebar.getByRole("link", { name: "Reporting", exact: true }).click();
-  await expect(page).toHaveURL(/\/anomalies\?source=/);
+  await expect(page).toHaveURL(/\/anomalies$/);
   await sidebar.getByRole("link", { name: "Dojo", exact: true }).click();
   await expect(page.getByRole("main", { name: "Dojo workspace", exact: true })).toBeVisible();
   expect((await bounds(page.getByRole("main", { name: "Dojo workspace", exact: true }))).x).toBeGreaterThanOrEqual(sidebarBox.width);

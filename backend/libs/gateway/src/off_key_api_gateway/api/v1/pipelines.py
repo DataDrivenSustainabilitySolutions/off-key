@@ -439,8 +439,8 @@ async def create_pipeline_block(
 
     `steps` are in order, each feeding the next; a block holds steps that
     take features and give features, and may end in a detector, so that it
-    scores. A key passes `study_id`, a finished Dojo study whose design ran
-    these steps; the block keeps what the study found. Answers 409 for a name
+    scores. A key passes `run_id`, a finished Dojo run whose design ran
+    these steps; the block keeps what the run found. Answers 409 for a name
     that is taken or once the library holds 100 blocks.
     """
     return await invoke(blocks.create(change, caller))

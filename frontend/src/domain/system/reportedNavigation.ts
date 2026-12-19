@@ -1,14 +1,22 @@
-import type { LiveStatus } from "@/types/system-live";
 import type { ExplorerNode, NavigationIndex } from "./navigationIndex";
-import { isReadingLeaf, readingActivity, type ReadingActivitySource } from "./readingActivity";
+import { isReadingLeaf, type ReadingActivitySource } from "./readingActivity";
 
-/** Keep receiving leaves and their ancestors without changing the catalogue or selection. */
-export function onlineNavigationIndex(index: NavigationIndex, source: ReadingActivitySource, status: LiveStatus, now: number): NavigationIndex {
+/** A reading has reported once it has a recorded value, a receipt or a live preview value. */
+function hasReported(id: string, source: ReadingActivitySource) {
+  const runtime = source.runtime;
+  return !!runtime?.latest_readings?.[id] || !!runtime?.ingress?.readings?.[id]
+    || (source.telemetry.getSnapshot(id)?.received ?? 0) > 0;
+}
+
+/** Keep leaves that have ever sent data and their ancestors without changing the catalogue or selection. */
+export function reportedNavigationIndex(index: NavigationIndex, source: ReadingActivitySource): NavigationIndex {
   const visible = new Set([index.rootKey]);
   const readings = new Set<string>();
   for (const node of index.nodes.values()) {
-    if (!isReadingLeaf(node) || !readingActivity(node, source, status, now).receiving) continue;
-    for (const id of node.streamIds) readings.add(id);
+    if (!isReadingLeaf(node)) continue;
+    const reported = node.streamIds.filter(id => hasReported(id, source));
+    if (!reported.length) continue;
+    for (const id of reported) readings.add(id);
     let ancestor: ExplorerNode | undefined = node;
     while (ancestor && !visible.has(ancestor.key)) {
       visible.add(ancestor.key);

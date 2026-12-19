@@ -1,5 +1,7 @@
-import { useId, type Ref } from "react";
-import { ChevronsDownUp, ListFilter, Search, X } from "lucide-react";
+import { useId, useState, type Ref } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { ChevronsDownUp, Folder, ListFilter, Pencil, Search, X } from "lucide-react";
+import { AnomalyCount } from "@/components/source-state/SourceDot";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
 import type { ReadingActivitySource } from "@/domain/system/readingActivity";
 import type { ReadingWatchers } from "@/domain/system/sourceState";
@@ -8,6 +10,14 @@ import type { CatalogueRow } from "./catalogue-tree";
 
 const CATALOGUE_SEARCH_ID = "catalogue-search";
 const SEARCH_LIMIT = 100;
+
+type CollectionChoice = {
+  id: string;
+  label: string;
+  count: number;
+  anomalies: number;
+  active: boolean;
+};
 
 type Props = {
   rows: CatalogueRow[];
@@ -21,31 +31,78 @@ type Props = {
   /** Why the catalogue could not be loaded, if it could not. */
   error?: string;
   /** The collection the tree is narrowed to. */
-  collection?: { label: string; onClear: () => void };
+  collection?: { label: string; onClear: () => void; onEdit?: () => void };
+  /** Collections available to narrow the catalogue tree. */
+  collections?: {
+    items: CollectionChoice[];
+    canEdit: boolean;
+    editDisabled: boolean;
+    onSelect: (id: string | null) => void;
+    onEdit: (id: string) => void;
+  };
   onQuery: (value: string) => void;
   onOpen: (node: ExplorerNode) => void;
   onToggle: (row: CatalogueRow) => void;
   onCollapseAll: () => void;
   activity?: ReadingActivitySource;
   watchers?: ReadingWatchers;
-  onlineOnly?: boolean;
-  onOnlineOnlyChange?: (value: boolean) => void;
+  reportedOnly?: boolean;
+  onReportedOnlyChange?: (value: boolean) => void;
   emptyMessage?: string;
   emptyAction?: { label: string; onClick: () => void };
   searchRef?: Ref<HTMLInputElement>;
 };
 
+const spokenAnomalies = (count: number) => count ? `, ${count === 1 ? "1 anomaly" : `${count} anomalies`}` : "";
+
 /** The sidebar's catalogue category: search, then brokers, devices, topics and readings as a tree. */
 export function CatalogueBrowser({ searchRef, ...props }: Props) {
-  const { rows, query, selectedKey, positions, onlineOnly = false } = props;
+  const { rows, query, selectedKey, positions, reportedOnly = false, collections } = props;
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const heading = useId();
   const resultsQuery = props.resultsQuery ?? query;
   const searching = !!resultsQuery.trim();
   return <nav id="catalogue-browser" className="ex-sidebar app-sidebar-catalogue" aria-labelledby={heading}>
     <div className="app-sidebar-heading-row">
       <h2 id={heading} className="app-sidebar-heading">Catalogue</h2>
-      {props.onOnlineOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Active only"
-        title="Active only" aria-pressed={onlineOnly} onClick={() => props.onOnlineOnlyChange?.(!onlineOnly)}>
+      {collections && collections.items.length > 0 && <Popover.Root open={collectionsOpen} onOpenChange={setCollectionsOpen}>
+        <Popover.Trigger asChild>
+          <button type="button" className="app-sidebar-tool" aria-label="Filter by collection" title="Filter by collection"
+            aria-pressed={!!props.collection}>
+            <Folder size={14} aria-hidden="true" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="ex-popover app-collection-popover" align="end" sideOffset={6} aria-label="Collections">
+            <strong>Collections</strong>
+            <button type="button" aria-current={!props.collection ? "true" : undefined} onClick={() => {
+              collections.onSelect(null);
+              setCollectionsOpen(false);
+            }}><span>All sources</span></button>
+            {collections.items.map(item => <div key={item.id} className="app-collection-option">
+              <button type="button" aria-pressed={item.active} aria-current={item.active ? "true" : undefined}
+                aria-label={`Show collection ${item.label}${spokenAnomalies(item.anomalies)}`}
+                title={`${item.label}: show its ${item.count} sources in the catalogue`}
+                onClick={() => {
+                  collections.onSelect(item.active ? null : item.id);
+                  setCollectionsOpen(false);
+                }}>
+                <span>{item.label}</span>
+                <AnomalyCount count={item.anomalies} />
+              </button>
+              {collections.canEdit && <button type="button" className="app-collection-edit" aria-label={`Edit collection ${item.label}`}
+                title="Edit collection" disabled={collections.editDisabled} onClick={() => {
+                  setCollectionsOpen(false);
+                  collections.onEdit(item.id);
+                }}>
+                <Pencil size={13} aria-hidden="true" />
+              </button>}
+            </div>)}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>}
+      {props.onReportedOnlyChange && <button type="button" className="app-sidebar-tool" aria-label="Only readings with data"
+        title="Only readings with data" aria-pressed={reportedOnly} onClick={() => props.onReportedOnlyChange?.(!reportedOnly)}>
         <ListFilter size={14} aria-hidden="true" />
       </button>}
       <button type="button" className="app-sidebar-tool" aria-label="Collapse all" title="Collapse all" onClick={props.onCollapseAll}>
@@ -65,6 +122,10 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
     </div>
     {props.collection && !searching && <div className="app-sidebar-filter">
       <span title={props.collection.label}>In {props.collection.label}</span>
+      {props.collection.onEdit && <button type="button" className="app-sidebar-tool" aria-label={`Edit collection ${props.collection.label}`}
+        title="Edit collection" onClick={props.collection.onEdit}>
+        <Pencil size={13} aria-hidden="true" />
+      </button>}
       <button type="button" className="app-sidebar-tool" aria-label="Show every source" title="Show every source" onClick={props.collection.onClear}>
         <X size={14} aria-hidden="true" />
       </button>

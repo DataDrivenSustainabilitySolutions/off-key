@@ -943,11 +943,11 @@ class PipelineBlockCreate(PipelineModel):
         description="What the block computes and when to reach for it.",
     )
     steps: list[PipelineBlockStep] = Field(min_length=1, max_length=MAX_BLOCK_STEPS)
-    study_id: str | None = Field(
+    run_id: str | None = Field(
         default=None,
         max_length=64,
         description=(
-            "A finished Dojo study whose design ran these steps in this order. "
+            "A finished Dojo run whose design ran these steps in this order. "
             "A key saves a block only with one; the library shows what it found."
         ),
     )
@@ -977,11 +977,11 @@ class PipelineBlockView(PipelineModel):
         default=None, description="The member or agent who saved it."
     )
     author_kind: Literal["member", "agent"] | None = None
-    study_id: str | None = Field(
-        default=None, description="The Dojo study that tested its steps."
+    run_id: str | None = Field(
+        default=None, description="The Dojo run that tested its steps."
     )
     evidence: str | None = Field(
-        default=None, description="What that study found, as it read when saved."
+        default=None, description="What that run found, as it read when saved."
     )
     created_at: datetime
 

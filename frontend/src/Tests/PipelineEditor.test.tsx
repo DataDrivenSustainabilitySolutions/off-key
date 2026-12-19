@@ -277,7 +277,7 @@ describe("simple monitoring setup", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Run test" }) as HTMLButtonElement).disabled).toBe(false));
     // The run stays queued: the button that opens the panel says so while the panel is closed.
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ id: "copy", name: "Room · last 7 days", description: "", origin: "history",
-      point_count: 3, series_count: 3, start_at: null, end_at: null, created_by: 1, created_at: "2026-10-20T10:00:00Z", source: {},
+      point_count: 3, series_count: 3, start_at: null, end_at: null, created_by: 1, labels_hidden: false, created_at: "2026-10-20T10:00:00Z", source: {},
       series: ["AC1", "AC2", "AC3"].map((id, position) => ({ id: `s-${id}`, position, name: id, unit: "A", reading_id: id,
         point_count: 1, start_at: null, end_at: null })) });
     const queued = { id: "run", dataset_id: "copy", name: "", status: "queued" as const, strategy: "adaptive_stream", points_total: 3,

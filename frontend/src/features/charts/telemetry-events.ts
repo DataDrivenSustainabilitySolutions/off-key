@@ -119,7 +119,7 @@ interface TelemetryEventMarkPointOptions extends TelemetryEventDisplayOptions {
 }
 
 type EventMarkPoint = NonNullable<MarkPointComponentOption["data"]>[number] & {
-  tooltip: { trigger: "item"; formatter: () => string };
+  tooltip: { trigger: "item"; showContent: true; formatter: () => string };
 };
 
 export const buildTelemetryEventMarkPoints = (
@@ -163,6 +163,7 @@ export const buildTelemetryEventMarkPoints = (
       },
       tooltip: {
         trigger: "item" as const,
+        showContent: true,
         formatter: () => formatTelemetryEventTooltip(group, options),
       },
     };

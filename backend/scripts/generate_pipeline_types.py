@@ -158,9 +158,8 @@ def dojo_contracts(shared: dict) -> str:
         f"resultsPage: {dojo.MAX_RESULTS_PAGE}, "
         f"outlineBuckets: {dojo.MAX_OUTLINE_BUCKETS}, "
         f"labels: {dojo.MAX_DATASET_LABELS}, "
-        f"benchmarkImport: {dojo.MAX_BENCHMARK_IMPORT}, "
         f"comparedRuns: {dojo.MAX_COMPARED_RUNS}, "
-        f"suiteDatasets: {dojo.MAX_SUITE_DATASETS}, "
+        f"experimentDatasets: {dojo.MAX_EXPERIMENT_DATASETS}, "
         f"frontMetrics: {dojo.MAX_FRONT_METRICS} }} as const;\n"
     )
     return text
@@ -188,7 +187,9 @@ def untyped(document: dict) -> list[str]:
                 if not status.startswith("2") or status == "204":
                     continue
                 content = response.get("content", {})
-                schema = content.get("application/json", {}).get("schema")
+                schema = content.get(
+                    "application/json", content.get("text/csv", {})
+                ).get("schema")
                 if (content and not schema) or schema == {}:
                     found.append(f"{method.upper()} {path}")
     return found

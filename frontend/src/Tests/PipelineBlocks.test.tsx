@@ -231,7 +231,7 @@ const calibrated = (): GraphDocument => {
 const spread = {
   ...block("Spread score", [step("prepare.smooth", { label: "Spread" }), step("rule.score")],
     "Scores how much the reading moves within an hour."),
-  author: "Claude", author_kind: "agent" as const, study_id: "s1", evidence: "catches rising noise from x2",
+  author: "Claude", author_kind: "agent" as const, run_id: "r1", evidence: "catches rising noise from x2",
 };
 
 describe("a block that scores", () => {

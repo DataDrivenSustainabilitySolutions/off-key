@@ -1,4 +1,4 @@
-"""Labelled datasets, suites and finished runs for tests of studies and experiments."""
+"""Labelled datasets and finished runs for tests of experiments and investigations."""
 
 from datetime import UTC, datetime, timedelta
 

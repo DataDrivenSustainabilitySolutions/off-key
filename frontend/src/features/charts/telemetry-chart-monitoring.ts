@@ -190,7 +190,7 @@ export const buildMonitoringChartOption = ({
     splitLine: { show: false },
     // One hairline crosses every pane; only the time axis under the last one names its time.
     axisPointer: { show: true, snap: false, label: { show: index === panes.length - 1,
-      ...(compact ? { formatter: (params: { value: number | string | Date }) => formatChartTime(Number(params.value), timeZone, "axis") } : {}) } },
+      formatter: (params: { value: number | string | Date }) => formatChartTime(Number(params.value), timeZone, "axis") } },
     name:
       !compact && index === panes.length - 1 ? `Local time (${timeZone})` : undefined,
     nameLocation: "middle" as const,
@@ -446,6 +446,15 @@ export const buildMonitoringChartOption = ({
     panes: model.readings.flatMap((reading, index) => (reading.valueType ?? "number") === "number" ? [{
       gridIndex: index, yAxisId: `${reading.id}-values`, reach: reach.get(reading.id) ?? Number.POSITIVE_INFINITY, format: formatNumber,
       points: displays[index]?.map(point => point.value) ?? reading.data }] : []) };
+  // Plain numeric readings — raw or averaged — are already named on the time and value axes;
+  // keep the floating box only when hovering adds detail the axes cannot show (scores,
+  // forecasts, detector inputs, pending samples, or boolean states without a value crosshair).
+  const hasAxisTooltipContent =
+    model.readings.some(reading => (reading.valueType ?? "number") !== "number")
+    || pendingTelemetrySeries.length > 0
+    || detectorInputs.length > 0
+    || forecasts.length > 0
+    || model.secondarySeries.length > 0;
 
   return {
     valueCrosshair,
@@ -476,6 +485,7 @@ export const buildMonitoringChartOption = ({
     },
     tooltip: {
       trigger: "axis",
+      showContent: hasAxisTooltipContent,
       renderMode: "richText",
       confine: true,
       appendToBody: false,

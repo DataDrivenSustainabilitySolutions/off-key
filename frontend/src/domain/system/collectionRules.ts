@@ -47,6 +47,7 @@ export function sourceHref(readingIds: string[], document?: SystemDocument, retu
   const query = new URLSearchParams();
   if (first) query.set("broker", first.broker_id);
   if (readingIds.length === 1) query.set("reading", readingIds[0]!);
+  if (first || readingIds.length === 1) query.set("tab", "recording");
   if (returnTo?.startsWith("/?")) query.set("returnTo", returnTo);
   return `/sources${query.size ? `?${query}` : ""}`;
 }

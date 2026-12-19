@@ -6,7 +6,6 @@ import { formatAnomalyValue, getAnomalyValueLabel, isProbabilityAnomalyValue, is
 import { formatExactDateTime, formatTimeOfDay } from '@/lib/format-time';
 import { useCatalogue } from '@/features/workspace/catalogue-context';
 import { alarmSource, sourceNode } from '@/features/workspace/reporting-scope';
-import { selectedSourceHref } from '@/features/workspace/catalogue-navigation';
 import { anomalyDescription, anomalyHref, anomalyReadingsHref, copyAnomalyLink } from './model';
 import type { Alarm } from '@/types/telemetry';
 
@@ -22,6 +21,12 @@ export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onD
   const node = source && sourceNode(index, source);
   const description = anomalyDescription(alarm);
   const device = alarm.device_label ?? 'Removed source';
+  const filterHref = (key: string) => {
+    const next = new URLSearchParams(location.pathname === '/anomalies' ? location.search : '');
+    next.set('scope', key);
+    next.delete('filterReading');
+    return `/anomalies?${next}`;
+  };
   return <tr className={`rp-row${selected ? ' rp-selected' : ''}`}>
     {canDelete && <td className="rp-select"><label className="rp-check"><input type="checkbox" aria-label={`Select ${device} at ${formatExactDateTime(alarm.timestamp)}`}
       checked={selected} disabled={disabled} onChange={onSelect} /></label></td>}
@@ -43,7 +48,7 @@ export function AnomalyRow({ alarm, selected, canDelete, disabled, onSelect, onD
     <td className="rp-actions"><ActionMenu label={`Actions for ${device} at ${formatExactDateTime(alarm.timestamp)}`} actions={[
       { label: 'Copy anomaly link', onSelect: () => void copyAnomalyLink(alarm.alarm_id)
         .then(() => toast.success('Anomaly link copied')).catch(() => toast.error('The link could not be copied.')) },
-      ...(node ? [{ label: `Filter to ${device}`, onSelect: () => onNavigate(selectedSourceHref('/anomalies', node)) }] : []),
+      ...(node ? [{ label: `Filter to ${device}`, onSelect: () => onNavigate(filterHref(node.key)) }] : []),
       ...(canDelete && !disabled ? [{ label: 'Delete anomaly', destructive: true, separated: true, onSelect: onDelete }] : []),
     ]} /></td>
   </tr>;

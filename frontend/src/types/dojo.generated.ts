@@ -36,66 +36,6 @@ export type Autocorrelation = {
   seasons?: Array<Season>;
 };
 
-export type BenchmarkCollectionView = {
-  id: string;
-  name: string;
-  description: string;
-  authors: string;
-  citation: string;
-  url: string;
-  license: string;
-  series_count: number;
-  domains: Array<string>;
-};
-
-export type BenchmarkImport = {
-  series_ids: Array<string>;
-};
-
-export type BenchmarkImportResult = {
-  items: Array<DatasetSummary>;
-  imported: number;
-};
-
-export type BenchmarkListPage = {
-  collections: Array<BenchmarkCollectionView>;
-  items: Array<BenchmarkSeriesView>;
-  total: number;
-  next_offset?: number | null;
-};
-
-export type BenchmarkListQuery = {
-  text?: string;
-  domain?: string | null;
-  variant?: "original" | "distorted" | "noise" | null;
-  limit?: number;
-  offset?: number;
-};
-
-export type BenchmarkSeriesView = {
-  id: string;
-  collection: string;
-  number: number;
-  name: string;
-  domain: string;
-  variant: "original" | "distorted" | "noise";
-  points: number;
-  train_points: number;
-  anomaly_first: number;
-  anomaly_last: number;
-  train_holds_anomaly?: boolean;
-  dataset_id?: string | null;
-};
-
-export type CleanScores = {
-  unusual: "high" | "low";
-  count: number;
-  p50: number;
-  p90: number;
-  p99: number;
-  extreme: number;
-};
-
 export type Comparison = {
   dataset_id: string;
   labels: Array<LabelView>;
@@ -122,12 +62,18 @@ export type CsvImportQuery = {
   value_column?: string;
   delimiter?: "," | ";" | "\t" | "|" | null;
   label_column?: string | null;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
 export type DatasetChange = {
   name?: string | null;
   description?: string | null;
+  labels_hidden?: boolean | null;
+};
+
+export type DatasetCsvExportQuery = {
+  include_labels?: boolean;
 };
 
 export type DatasetFromHistory = {
@@ -136,6 +82,7 @@ export type DatasetFromHistory = {
   reading_ids: Array<string>;
   start?: string | null;
   end: string;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
@@ -177,6 +124,11 @@ export type DatasetProfile = {
   notes?: Array<string>;
 };
 
+export type DatasetRef = {
+  id: string;
+  name: string;
+};
+
 export type DatasetSeriesView = {
   id: string;
   position: number;
@@ -192,13 +144,14 @@ export type DatasetSummary = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden?: boolean;
   created_at: string;
 };
 
@@ -206,13 +159,14 @@ export type DatasetView = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden?: boolean;
   created_at: string;
   source: Record<string, unknown>;
   series: Array<DatasetSeriesView>;
@@ -226,14 +180,13 @@ export type DatasetWithFaults = {
 };
 
 export type DeletionRefusal = {
-  kind: "suite" | "study" | "dataset";
+  kind: "experiment" | "dataset";
   id: string;
   reason: string;
 };
 
 export type DojoDeletion = {
-  suite_ids?: Array<string>;
-  study_ids?: Array<string>;
+  experiment_ids?: Array<string>;
   dataset_ids?: Array<string>;
 };
 
@@ -248,7 +201,6 @@ export type EntryCreate = {
   kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
   text: string;
   experiment_id?: string | null;
-  study_id?: string | null;
   run_id?: string | null;
   objectives?: Array<string>;
   metric?: string | null;
@@ -267,16 +219,16 @@ export type ExperimentArm = {
 
 export type ExperimentCell = {
   arm: string;
-  suite_id: string;
+  dataset_id: string;
   repeat?: Record<string, unknown>;
-  study_id: string | null;
+  run_id: string | null;
 };
 
 export type ExperimentCreate = {
   name: string;
   description?: string;
   designs: Array<ExperimentDesign>;
-  suite_ids: Array<string>;
+  dataset_ids: Array<string>;
   grid?: Record<string, Array<unknown>>;
   repeat_over?: Array<string>;
   alignment?: RunAlignment;
@@ -332,8 +284,7 @@ export type ExperimentSummary = {
   name: string;
   description: string;
   arms: number;
-  suites: number;
-  studies: number;
+  datasets: number;
   runs: Record<string, number>;
   complete: boolean;
   created_by: number | null;
@@ -346,7 +297,7 @@ export type ExperimentTable = {
   metric: string;
   baseline: string;
   arms: Array<string>;
-  suites: Array<SuiteRef>;
+  datasets: Array<DatasetRef>;
   cells: Array<TableCell>;
   overall: Array<TableCell>;
   comparisons: Array<ArmComparison>;
@@ -364,15 +315,14 @@ export type ExperimentView = {
   name: string;
   description: string;
   arms: number;
-  suites: number;
-  studies: number;
+  datasets: number;
   runs: Record<string, number>;
   complete: boolean;
   created_by: number | null;
   created_by_agent?: string | null;
   created_at: string;
   arm_list: Array<ExperimentArm>;
-  suite_ids: Array<string>;
+  dataset_ids: Array<string>;
   grid: Record<string, Array<unknown>>;
   repeat_over: Array<string>;
   cells: Array<ExperimentCell>;
@@ -383,8 +333,6 @@ export type ExportedRun = {
   design: string;
   settings: Record<string, unknown>;
   repeat: Record<string, unknown>;
-  suite_id: string;
-  study_id: string;
   run_id: string;
   dataset_id: string;
   dataset_name: string;
@@ -412,22 +360,6 @@ export type Fault = {
   seed?: number;
 };
 
-export type FaultSuiteCreate = {
-  dataset_id: string;
-  name: string;
-  description?: string;
-  protocol?: "screening-v1" | "full-v1" | null;
-  purpose?: "practice" | "test";
-  warmup_values?: number | null;
-  window_values?: number | null;
-  copies?: number;
-  faults_per_copy?: number;
-  kinds?: Array<"step" | "drift" | "gain" | "noise" | "spike" | "freeze" | "gap" | "out_of_range">;
-  series?: Array<string>;
-  clean_share?: number;
-  seed?: number;
-};
-
 export type FrontPoint = {
   arm: string;
   values: Array<Spread>;
@@ -449,7 +381,6 @@ export type InvestigationEntry = {
   kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
   text: string;
   experiment_id?: string | null;
-  study_id?: string | null;
   run_id?: string | null;
   objectives?: Array<string>;
   metric?: string | null;
@@ -630,14 +561,6 @@ export type OutlineBucket = {
   alarms: number;
 };
 
-export type PairedDataset = {
-  dataset_id: string;
-  dataset_name: string;
-  baseline: number | null;
-  challenger: number | null;
-  delta: number | null;
-};
-
 export type PendingLabelAccept = {
   items: Array<PendingLabelChoice>;
 };
@@ -687,67 +610,6 @@ export type PromotedBinding = {
   slot_label: string;
   series_name: string;
   reading_id: string | null;
-};
-
-export type ProtocolFamily = {
-  family: string;
-  title: string;
-  measure: "sigmas" | "factor" | "values" | "none";
-  sanity: boolean;
-  faults: number;
-  scored: number;
-  caught: number;
-  chance_detections: number | null;
-  adjusted_detection_rate: number | null;
-  half: number | null;
-  ninety: number | null;
-  median_delay_seconds: number | null;
-  median_sigmas_at_detection: number | null;
-  simple_rules_caught: number;
-  caught_beyond_rules: number;
-  separation?: number | null;
-  levels: Array<ProtocolLevel>;
-};
-
-export type ProtocolLevel = {
-  level: number | null;
-  faults: number;
-  scored: number;
-  caught: number;
-  confounded: number;
-  rate: number | null;
-  low: number | null;
-  high: number | null;
-  simple_rules: number;
-  separation?: number | null;
-};
-
-export type ProtocolReport = {
-  protocol: string;
-  version: number;
-  purpose: "practice" | "test";
-  seed: number | null;
-  warmup_values: number | null;
-  window_values: number | null;
-  clean_run_id: string | null;
-  false_alarms_per_day: number | null;
-  alarm_share: number | null;
-  budget_per_day: number;
-  budget_share: number;
-  within_budget: boolean | null;
-  adjusted_detection_rate: number | null;
-  faults: number;
-  caught: number;
-  simple_rules_caught: number;
-  simple_rules_false_alarms_per_day: number | null;
-  simple_rules_alarm_share: number | null;
-  simple_rules_within_budget: boolean | null;
-  caught_beyond_rules: number;
-  sanity_missed: number;
-  untestable: Array<string>;
-  clean_scores?: CleanScores | null;
-  families: Array<ProtocolFamily>;
-  headline: string;
 };
 
 export type RecentValues = {
@@ -945,7 +807,7 @@ export type RunSummary = {
   started_at: string | null;
   finished_at: string | null;
   compares_calibration?: boolean;
-  study_id?: string | null;
+  experiment_id?: string | null;
 };
 
 export type RunView = {
@@ -965,7 +827,7 @@ export type RunView = {
   started_at: string | null;
   finished_at: string | null;
   compares_calibration?: boolean;
-  study_id?: string | null;
+  experiment_id?: string | null;
   definition: Record<string, unknown>;
   bindings: Array<RunBinding>;
   alignment: RunAlignment;
@@ -1060,182 +922,17 @@ export type StepSample = {
   steps: Record<string, PipelineNodePreview>;
 };
 
-export type StudyComparison = {
-  suite_id: string;
-  metric: "vus_pr" | "pr_auc" | "auroc" | "detection_rate";
-  baseline: string;
-  challenger: string;
-  datasets: Array<PairedDataset>;
-  compared: number;
-  wins: number;
-  losses: number;
-  ties: number;
-  mean_delta: number | null;
-  median_delta: number | null;
-  p_value: number | null;
-};
-
-export type StudyComparisonQuery = {
-  baseline: string;
-  challenger: string;
-  metric?: "vus_pr" | "pr_auc" | "auroc" | "detection_rate";
-};
-
-export type StudyCreate = {
-  suite_id: string;
-  name?: string;
-  definition: PipelineDefinition;
-  bindings?: Record<string, string>;
-  alignment?: RunAlignment;
-};
-
-export type StudyItem = {
-  dataset_id: string;
-  dataset_name: string;
-  run_id: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  error: string | null;
-  metrics?: RunMetrics | null;
-};
-
-export type StudyListPage = {
-  items: Array<StudySummary>;
-  next_offset?: number | null;
-};
-
-export type StudyListQuery = {
-  suite_id?: string | null;
-  limit?: number;
-  offset?: number;
-  mine?: boolean;
-};
-
-export type StudySummary = {
-  id: string;
-  suite_id: string;
-  name: string;
-  strategy: string;
-  runs: Record<string, number>;
-  complete: boolean;
-  totals: StudyTotals;
-  metrics_pending: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-};
-
-export type StudyTotals = {
-  runs_scored: number;
-  labels_scored: number;
-  labels_detected: number;
-  detection_rate: number | null;
-  median_false_alarms_per_day: number | null;
-  pr_auc: number | null;
-  pr_auc_runs: number;
-  vus_pr: number | null;
-  vus_pr_runs: number;
-  auroc: number | null;
-  auroc_runs: number;
-  top1_hits: number;
-  top1_runs: number;
-};
-
-export type StudyView = {
-  id: string;
-  suite_id: string;
-  name: string;
-  strategy: string;
-  runs: Record<string, number>;
-  complete: boolean;
-  totals: StudyTotals;
-  metrics_pending: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  definition: Record<string, unknown>;
-  bindings: Record<string, string>;
-  alignment: RunAlignment;
-  items: Array<StudyItem>;
-  protocol?: ProtocolReport | null;
-};
-
 export type SuggestedLag = {
   observations: number;
   seconds: number;
   partial: number;
 };
 
-export type SuiteChange = {
-  name?: string | null;
-  description?: string | null;
-};
-
-export type SuiteCreate = {
-  name: string;
-  description?: string;
-  dataset_ids: Array<string>;
-  derived_from?: string | null;
-};
-
-export type SuiteDataset = {
-  dataset_id: string;
-  name: string;
-  origin: "csv" | "history" | "benchmark";
-  series_names: Array<string>;
-  point_count: number;
-  labels: number;
-};
-
-export type SuiteListPage = {
-  items: Array<SuiteSummary>;
-  next_offset?: number | null;
-};
-
-export type SuiteListQuery = {
-  limit?: number;
-  offset?: number;
-  mine?: boolean;
-};
-
-export type SuiteRef = {
-  id: string;
-  name: string;
-};
-
-export type SuiteSummary = {
-  id: string;
-  name: string;
-  description: string;
-  derived_from: string | null;
-  datasets: number;
-  studies: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  reviewed: boolean;
-  created_at: string;
-};
-
-export type SuiteView = {
-  id: string;
-  name: string;
-  description: string;
-  derived_from: string | null;
-  datasets: number;
-  studies: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  reviewed: boolean;
-  created_at: string;
-  items: Array<SuiteDataset>;
-  leaderboard: Array<StudySummary>;
-  unfinished: Array<StudySummary>;
-};
-
 export type TableCell = {
   arm: string;
-  suite_id: string;
+  dataset_id: string;
   value: Spread;
   pending: number;
 };
 
-export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, benchmarkImport: 20, comparedRuns: 6, suiteDatasets: 100, frontMetrics: 6 } as const;
+export const DOJO_LIMITS = { uploadBytes: 104857600, series: 64, points: 5000000, pointsPage: 10000, resultsPage: 10000, outlineBuckets: 2000, labels: 500, comparedRuns: 6, experimentDatasets: 100, frontMetrics: 6 } as const;

@@ -1,0 +1,4 @@
+rolling-mean	{"size": 10}	rolling-mean.size-10.jsonl
+rolling-mean	{"size": 10}	rolling-mean.size-10.jsonl	--restart-at 1000
+zscore-rule	{"size": 30}	zscore-rule.size-30.jsonl
+zscore-rule	{"size": 30}	zscore-rule.size-30.jsonl	--restart-at 1000

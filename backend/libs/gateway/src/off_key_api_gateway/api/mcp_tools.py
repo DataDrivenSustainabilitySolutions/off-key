@@ -31,8 +31,10 @@ from off_key_core.utils.timestamps import parse_utc_timestamp
 from pydantic import BaseModel, ConfigDict, Field
 
 INSTRUCTIONS = """\
-You design anomaly monitors for the readings of this installation. A monitor \
-runs a design: a graph of steps that leads from the input readings through \
+You help members understand and watch the readings of this installation: \
+answer what they ask about readings and alarms, and design anomaly monitors \
+when they want something watched. A monitor runs a design: a graph of steps \
+that leads from the input readings through \
 preparation and a detector to calibration, a detection rule and the output.
 
 A usual session:
@@ -134,8 +136,11 @@ get_dataset shows which still wait.
 Pass a design between tools as you received it: keep `definition` and `layout` \
 together, and let edit_design make a change instead of rewriting them by hand.
 
-Conversations: a member may start a monitor by talking it through with you in \
-the web app. list_conversations shows the ones you answer, with `waiting` on \
+Chats: a member may ask you anything about their data in the web app, or talk \
+a new monitor through with you. Look before you answer: read the readings, \
+values and alarms (find_alarms) the question is about, and say what you saw, \
+with times and numbers. list_conversations shows the ones you answer, with \
+`waiting` on \
 those where the member wrote last; read_conversation reads one, and \
 reply_to_conversation answers it. Reply in short plain sentences, and attach \
 what the member should see: the readings you mean, the design as it stands, \

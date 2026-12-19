@@ -139,6 +139,15 @@ the crates in `$CARGO_HOME/registry`, `COMPONENTS_DIR` and the build
 directory. The server needs user namespaces; without them it builds nothing
 and says why.
 
+`components/Dockerfile` (build context `components/`) packages the pinned Rust
+toolchain (`wasm32-unknown-unknown`), `wasm-tools` (`1.264.0`), `util-linux`
+(`unshare`), the offline Cargo registry, `/components`, and the release
+`aberration-host` binary at `/usr/local/bin/aberration-host`. When enabling
+component builds in production, mount a persistent writable volume at
+`COMPONENT_BUILD_DIR` (so warm rebuilds stay fast), ensure the container
+runtime allows user and mount namespaces (no blocking seccomp/AppArmor rule),
+and size the container memory limit above `COMPONENT_BUILD_MEMORY_MB`.
+
 ## PostgreSQL and TimescaleDB
 
 Every backend service reads these with the same rules and no code defaults; the

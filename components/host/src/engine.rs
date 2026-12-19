@@ -30,31 +30,48 @@ pub struct Host {
     card: Card,
 }
 
-/// Memory and table caps for one instance, remembering when one was hit so
+/// Memory and table caps for one instance, over all its memories and
+/// tables together, remembering when one was hit during the current call so
 /// the stop can be told in plain words.
 #[derive(Default)]
 pub struct Limits {
+    memory: usize,
+    table: usize,
     hit: Option<&'static str>,
 }
 
 impl ResourceLimiter for Limits {
-    fn memory_growing(&mut self, _: usize, desired: usize, _: Option<usize>) -> Result<bool> {
-        let fits = desired <= MEMORY_LIMIT;
-        if !fits {
+    fn memory_growing(&mut self, current: usize, desired: usize, _: Option<usize>) -> Result<bool> {
+        let total = self.memory - current.min(self.memory) + desired;
+        let fits = total <= MEMORY_LIMIT;
+        if fits {
+            self.memory = total;
+        } else {
             self.hit = Some("its 16 MiB of memory");
         }
         Ok(fits)
     }
 
-    fn table_growing(&mut self, _: usize, desired: usize, _: Option<usize>) -> Result<bool> {
-        let fits = desired <= TABLE_LIMIT;
-        if !fits {
+    fn table_growing(&mut self, current: usize, desired: usize, _: Option<usize>) -> Result<bool> {
+        let total = self.table - current.min(self.table) + desired;
+        let fits = total <= TABLE_LIMIT;
+        if fits {
+            self.table = total;
+        } else {
             self.hit = Some("its table space");
         }
         Ok(fits)
     }
 
     fn instances(&self) -> usize {
+        8
+    }
+
+    fn memories(&self) -> usize {
+        8
+    }
+
+    fn tables(&self) -> usize {
         8
     }
 }
@@ -64,6 +81,8 @@ pub struct Running {
     bindings: Component,
     instance: ResourceAny,
     fuel: u64,
+    /// The fuel the last call started with.
+    budget: u64,
     outputs: usize,
 }
 
@@ -73,14 +92,23 @@ pub fn engine() -> Result<Engine> {
     let mut config = Config::new();
     config.consume_fuel(true);
     config.cranelift_nan_canonicalization(true);
+    config.wasm_multi_memory(false);
+    config.wasm_memory64(false);
     Engine::new(&config)
 }
 
 impl Host {
     pub fn load(engine: &Engine, path: &Path) -> Result<Host> {
+        let bytes =
+            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        Host::compile(engine, &bytes)
+            .with_context(|| format!("{} is not a usable component", path.display()))
+    }
+
+    /// Compile exactly these bytes, so what was hashed is what runs.
+    pub fn compile(engine: &Engine, bytes: &[u8]) -> Result<Host> {
         let engine = engine.clone();
-        let wasm = Wasm::from_file(&engine, path)
-            .with_context(|| format!("{} is not a component", path.display()))?;
+        let wasm = Wasm::new(&engine, bytes).context("it is not a component")?;
         let mut linker = Linker::new(&engine);
         linker.instance("aberration:component/types@0.1.0")?;
         let fuel = SETUP_FUEL;
@@ -130,6 +158,7 @@ impl Host {
             bindings,
             instance,
             fuel,
+            budget: SETUP_FUEL,
             outputs: self.card.outputs.len(),
         })
     }
@@ -139,7 +168,7 @@ impl Running {
     /// One observation, within the fuel budget for one tick.
     /// Gives one value or none per output port of the card.
     pub fn step(&mut self, tick: &Tick) -> Result<Vec<Option<PortValue>>> {
-        self.store.set_fuel(self.fuel)?;
+        self.begin(self.fuel)?;
         let runtime = self.bindings.aberration_component_runtime().instance();
         let outputs = runtime
             .call_step(&mut self.store, self.instance, tick)
@@ -156,7 +185,7 @@ impl Running {
     }
 
     pub fn snapshot(&mut self) -> Result<Vec<u8>> {
-        self.store.set_fuel(SETUP_FUEL)?;
+        self.begin(SETUP_FUEL)?;
         let runtime = self.bindings.aberration_component_runtime().instance();
         runtime
             .call_snapshot(&mut self.store, self.instance)
@@ -165,7 +194,15 @@ impl Running {
 
     /// Fuel the last call used.
     pub fn used(&self) -> u64 {
-        self.fuel - self.store.get_fuel().unwrap_or(0)
+        self.budget
+            .saturating_sub(self.store.get_fuel().unwrap_or(0))
+    }
+
+    /// Set up a call: its fuel, and no limit hit yet.
+    fn begin(&mut self, fuel: u64) -> Result<()> {
+        self.budget = fuel;
+        self.store.data_mut().hit = None;
+        self.store.set_fuel(fuel)
     }
 }
 

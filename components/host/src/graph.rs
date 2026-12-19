@@ -114,10 +114,9 @@ fn write_canonical(value: &Value, out: &mut String) {
             }
             out.push(']');
         }
-        Value::Number(number) => out.push_str(&match number.as_f64() {
-            Some(x) if !(number.is_i64() || number.is_u64()) => javascript_number(x),
-            _ => number.to_string(),
-        }),
+        Value::Number(number) => out.push_str(&javascript_number(
+            number.as_f64().expect("a JSON number is finite"),
+        )),
         other => out.push_str(&other.to_string()),
     }
 }
@@ -226,9 +225,10 @@ pub fn lay_out(graph: &Graph, cards: &[Card]) -> Result<Layout, Vec<String>> {
         .map(|input| &input.id)
         .chain(graph.nodes.iter().map(|node| &node.id))
     {
-        if id.is_empty() || id.contains('.') {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if id.is_empty() || !id.chars().all(plain) {
             problems.push(format!(
-                "{id:?} is not a usable id: it must be non-empty and have no \".\""
+                "{id:?} is not a usable id: use letters, digits, _ and -"
             ));
         }
         *ids.entry(id).or_default() += 1;
@@ -757,7 +757,7 @@ mod tests {
         assert_eq!(
             lay_out(&g, &cards).unwrap_err(),
             [
-                "\"a.b\" is not a usable id: it must be non-empty and have no \".\"",
+                "\"a.b\" is not a usable id: use letters, digits, _ and -",
                 "the id \"temp\" is used more than once"
             ]
         );
@@ -777,6 +777,7 @@ mod tests {
             ("1e-7", "1e-7"),
             ("-2.5e-8", "-2.5e-8"),
             ("12", "12"),
+            ("9007199254740993", "9007199254740992"),
         ];
         for (given, written) in cases {
             let value: Value = serde_json::from_str(given).unwrap();

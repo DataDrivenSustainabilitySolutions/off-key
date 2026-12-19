@@ -61,14 +61,55 @@ fn read_graph(path: &Path) -> Result<Graph> {
     Graph::parse(&text).map_err(|error| format_err!("{error}"))
 }
 
-/// `name@version` split, or a problem in plain words.
+/// `name@version` split, or a problem in plain words. A name is lowercase
+/// letters, digits and dashes, so it can only name a file in the library.
 fn named(component: &str) -> Result<(&str, &str), String> {
     match component.split_once('@') {
-        Some((name, version)) if !name.is_empty() && !version.is_empty() => Ok((name, version)),
+        Some((name, version))
+            if !name.is_empty()
+                && !version.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') =>
+        {
+            Ok((name, version))
+        }
         _ => Err(format!(
-            "{component:?} does not name a component as name@version"
+            "{component:?} does not name a component as name@version, with a name of lowercase letters, digits and dashes"
         )),
     }
+}
+
+/// Read and compile a library file, giving it with its digest.
+fn compile(engine: &wasmtime::Engine, file: &Path) -> Result<(Host, String), String> {
+    let bytes =
+        std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    let host = Host::compile(engine, &bytes)
+        .map_err(|error| format!("{} is not a usable component: {error:#}", file.display()))?;
+    check_card(host.card())?;
+    Ok((host, graph::sha256(&bytes)))
+}
+
+/// A card the graph can wire: port names unique on each side, non-empty,
+/// and without the `.` that separates node and port.
+fn check_card(card: &Card) -> Result<(), String> {
+    for (side, ports) in [("input", &card.inputs), ("output", &card.outputs)] {
+        for (i, port) in ports.iter().enumerate() {
+            if port.name.is_empty() || port.name.contains('.') {
+                return Err(format!(
+                    "its card has an {side} port {:?}; a port name must be non-empty and have no \".\"",
+                    port.name
+                ));
+            }
+            if ports[..i].iter().any(|other| other.name == port.name) {
+                return Err(format!(
+                    "its card has two {side} ports called {:?}",
+                    port.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Fill in every node's digest from the library, checking each version.
@@ -80,9 +121,7 @@ pub fn pin(path: &Path, library: &Path) -> Result<Graph> {
         let pinned = (|| -> Result<String, String> {
             let (name, version) = named(&node.component)?;
             let file = library.join(format!("{name}.wasm"));
-            let bytes = std::fs::read(&file)
-                .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
-            let host = Host::load(&engine, &file).map_err(|error| format!("{error:#}"))?;
+            let (host, digest) = compile(&engine, &file)?;
             if host.card().version != version {
                 return Err(format!(
                     "{} is version {}, not {version}",
@@ -90,7 +129,7 @@ pub fn pin(path: &Path, library: &Path) -> Result<Graph> {
                     host.card().version
                 ));
             }
-            Ok(graph::sha256(&bytes))
+            Ok(digest)
         })();
         match pinned {
             Ok(digest) => node.digest = Some(digest),
@@ -107,7 +146,8 @@ pub fn load(path: &Path, library: &Path) -> Result<Loaded> {
     let graph = read_graph(path)?;
     let engine = engine::engine()?;
     let mut hosts: Vec<Host> = Vec::new();
-    let mut by_file: HashMap<PathBuf, usize> = HashMap::new();
+    // Each library file once, with the digest of the bytes that were compiled.
+    let mut by_file: HashMap<PathBuf, (usize, String)> = HashMap::new();
     let mut uses = Vec::new();
     let mut found = Vec::new();
     for node in &graph.nodes {
@@ -120,24 +160,19 @@ pub fn load(path: &Path, library: &Path) -> Result<Loaded> {
                 ));
             };
             let file = library.join(format!("{name}.wasm"));
-            let index = match by_file.get(&file) {
-                Some(&index) => index,
-                None => {
-                    let bytes = std::fs::read(&file)
-                        .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
-                    let actual = graph::sha256(&bytes);
-                    if &actual != digest {
-                        return Err(format!(
-                            "{} is {actual}, but the graph pins {digest}",
-                            file.display()
-                        ));
-                    }
-                    let host = Host::load(&engine, &file).map_err(|error| format!("{error:#}"))?;
-                    hosts.push(host);
-                    by_file.insert(file, hosts.len() - 1);
-                    hosts.len() - 1
-                }
-            };
+            if !by_file.contains_key(&file) {
+                let (host, actual) = compile(&engine, &file)?;
+                hosts.push(host);
+                by_file.insert(file.clone(), (hosts.len() - 1, actual));
+            }
+            let (index, actual) = &by_file[&file];
+            if actual != digest {
+                return Err(format!(
+                    "{} is {actual}, but the graph pins {digest}",
+                    file.display()
+                ));
+            }
+            let index = *index;
             if hosts[index].card().version != version {
                 return Err(format!(
                     "{name} is version {}, not {version}",
@@ -440,10 +475,9 @@ impl<'a> Run<'a> {
                         .map(|(port, &slot)| feed(port, &self.values[slot], instance))
                         .collect(),
                 };
-                let outputs = running
-                    .step(&tick)
-                    .map_err(|error| stopped(format!("{error:#}")))?;
+                let outputs = running.step(&tick);
                 self.most_fuel[position] = self.most_fuel[position].max(running.used());
+                let outputs = outputs.map_err(|error| stopped(format!("{error:#}")))?;
                 for (k, (port, output)) in card.outputs.iter().zip(outputs).enumerate() {
                     if let Some(value) = &output {
                         carries(port, value).map_err(stopped)?;
@@ -479,33 +513,127 @@ pub fn header(loaded: &Loaded, readings: &Readings) -> Value {
     })
 }
 
-/// Replay the readings through the graph and write the recording, or
-/// compare it with an expected one.
+/// Where recording lines go: written out, or compared with an expected
+/// recording as they come.
+enum Sink {
+    Write(BufWriter<std::io::StdoutLock<'static>>),
+    Compare {
+        want: Vec<Value>,
+        tolerance: f64,
+        lines: usize,
+        mismatches: usize,
+    },
+}
+
+impl Sink {
+    fn line(&mut self, got: &Value) -> Result<()> {
+        match self {
+            Sink::Write(out) => Ok(writeln!(out, "{got}")?),
+            Sink::Compare {
+                want,
+                tolerance,
+                lines,
+                mismatches,
+            } => {
+                let index = *lines;
+                *lines += 1;
+                let Some(want) = want.get(index) else {
+                    bail!("the expected recording ends before line {}", index + 1);
+                };
+                // A pinned graph's digest changes with every build of its
+                // components, so the header is compared without it.
+                let (want, got, tolerance) = if index == 0 {
+                    (without_graph(want), without_graph(got), 0.0)
+                } else {
+                    (want.clone(), got.clone(), *tolerance)
+                };
+                if let Some(difference) = differs_at("line", &want, &got, tolerance) {
+                    *mismatches += 1;
+                    if *mismatches <= 5 {
+                        let at = match index {
+                            0 => "the header".to_string(),
+                            n => format!("tick {}", n - 1),
+                        };
+                        eprintln!("{at}: {difference}");
+                        eprintln!("  expected {want}");
+                        eprintln!("  got      {got}");
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Flush, or say whether everything matched.
+    fn finish(self) -> Result<bool> {
+        match self {
+            Sink::Write(mut out) => {
+                out.flush()?;
+                Ok(false)
+            }
+            Sink::Compare {
+                want,
+                lines,
+                mismatches,
+                ..
+            } => {
+                if want.len() != lines {
+                    bail!(
+                        "expected {} lines after the header, recorded {}",
+                        want.len().saturating_sub(1),
+                        lines.saturating_sub(1)
+                    );
+                }
+                if mismatches > 0 {
+                    bail!("{mismatches} lines differ from the expected recording");
+                }
+                Ok(true)
+            }
+        }
+    }
+}
+
+fn without_graph(line: &Value) -> Value {
+    let mut line = line.clone();
+    if let Value::Object(map) = &mut line {
+        map.remove("graph");
+    }
+    line
+}
+
+/// Replay the readings through the graph and write the recording line by
+/// line, or compare it with an expected one.
 pub fn record(loaded: &Loaded, readings_path: &Path, options: &Options) -> Result<()> {
     let readings = read_readings(&loaded.layout, readings_path)?;
-    let expected = match &options.expect {
-        Some(path) => Some(read_expected(path)?),
-        None => None,
-    };
-    if options.bits && expected.is_some() {
+    if options.bits && options.expect.is_some() {
         bail!("--expect compares numbers, so it cannot be used with --format bits");
     }
-    let mut lines = vec![header(loaded, &readings)];
+    let mut sink = match &options.expect {
+        Some(path) => Sink::Compare {
+            want: read_expected(path)?,
+            tolerance: options.tolerance,
+            lines: 0,
+            mismatches: 0,
+        },
+        None => Sink::Write(BufWriter::new(std::io::stdout().lock())),
+    };
     let mut run = Run::start(loaded, options.fuel)?;
+    sink.line(&header(loaded, &readings))?;
     let started = Instant::now();
     let mut stopped = None;
+    let mut ticks = 0;
     for index in 0..readings.times.len() {
+        ticks += 1;
         match run.step(&readings, index, options.bits) {
-            Ok(line) => lines.push(line),
+            Ok(line) => sink.line(&line)?,
             Err(stop) => {
-                lines.push(stop.json());
+                sink.line(&stop.json())?;
                 stopped = Some(stop);
                 break;
             }
         }
     }
     let elapsed = started.elapsed();
-    let ticks = lines.len() - 1;
     let fuel: Vec<String> = loaded
         .layout
         .nodes
@@ -520,87 +648,37 @@ pub fn record(loaded: &Loaded, readings_path: &Path, options: &Options) -> Resul
         fuel.join(", ")
     );
     let failed = |stop: &Stopped| {
+        let feature = if loaded
+            .layout
+            .nodes
+            .iter()
+            .any(|n| n.id == stop.node && n.instances > 1)
+        {
+            format!(", on feature {}", stop.instance)
+        } else {
+            String::new()
+        };
         format_err!(
-            "{} stopped at tick {} (time {}){}: {}",
+            "{} stopped at tick {} (time {}){feature}: {}",
             stop.node,
             stop.tick,
             stop.time,
-            if loaded
-                .layout
-                .nodes
-                .iter()
-                .any(|n| n.id == stop.node && n.instances > 1)
-            {
-                format!(", on feature {}", stop.instance)
-            } else {
-                String::new()
-            },
             stop.reason
         )
     };
-    match expected {
-        None => {
-            let mut out = BufWriter::new(std::io::stdout().lock());
-            for line in &lines {
-                writeln!(out, "{line}")?;
-            }
-            out.flush()?;
-            match stopped {
-                Some(stop) => Err(failed(&stop)),
-                None => Ok(()),
-            }
-        }
-        Some(want) => {
-            let mut mismatches = 0;
-            let mut report = |at: String, want: &Value, got: &Value, difference: String| {
-                mismatches += 1;
-                if mismatches <= 5 {
-                    eprintln!("{at}: {difference}");
-                    eprintln!("  expected {want}");
-                    eprintln!("  got      {got}");
-                }
-            };
-            // A pinned graph's digest changes with every build of its
-            // components, so the expected header leaves it out.
-            let without_graph = |line: &Value| {
-                let mut line = line.clone();
-                if let Value::Object(map) = &mut line {
-                    map.remove("graph");
-                }
-                line
-            };
-            let (header_want, header_got) = (
-                without_graph(want.first().unwrap_or(&Value::Null)),
-                without_graph(&lines[0]),
+    let compared = sink.finish()?;
+    match (stopped, compared) {
+        (Some(stop), false) => Err(failed(&stop)),
+        (Some(stop), true) => {
+            eprintln!(
+                "the recording matches the expected one, which stops too: {}",
+                failed(&stop)
             );
-            if let Some(difference) = differs_at("header", &header_want, &header_got, 0.0) {
-                report("the header".into(), &header_want, &header_got, difference);
-            }
-            for (index, got) in lines.iter().enumerate().skip(1) {
-                let Some(want) = want.get(index) else {
-                    bail!("the expected recording ends before tick {}", index - 1);
-                };
-                if let Some(difference) = differs_at("line", want, got, options.tolerance) {
-                    report(format!("tick {}", index - 1), want, got, difference);
-                }
-            }
-            if want.len() != lines.len() {
-                bail!(
-                    "expected {} lines after the header, recorded {}",
-                    want.len().saturating_sub(1),
-                    lines.len() - 1
-                );
-            }
-            if mismatches > 0 {
-                bail!("{mismatches} lines differ from the expected recording");
-            }
-            match stopped {
-                Some(stop) => eprintln!(
-                    "the recording matches the expected one, which stops too: {}",
-                    failed(&stop)
-                ),
-                None => eprintln!("all {ticks} ticks match the expected recording"),
-            }
+            Ok(())
+        }
+        (None, false) => Ok(()),
+        (None, true) => {
+            eprintln!("all {ticks} ticks match the expected recording");
             Ok(())
         }
     }
@@ -681,5 +759,108 @@ mod tests {
             "it gave inf as a strength on p; every number must be finite"
         );
         assert!(carries(&event, &PortValue::Number(1.0)).is_err());
+    }
+
+    fn layout(text: &str) -> Layout {
+        let graph = Graph::parse(text).unwrap();
+        let card = crate::engine::Card {
+            title: String::new(),
+            description: String::new(),
+            role: crate::engine::Role::Transform,
+            category: "c".into(),
+            version: "0.1.0".into(),
+            inputs: vec![port(PortType::Features, Shape::PerFeature)],
+            outputs: vec![],
+            settings: vec![],
+            learns: false,
+        };
+        graph::lay_out(&graph, &[card]).unwrap()
+    }
+
+    fn readings(csv: &str) -> Result<Readings> {
+        let dir = std::env::temp_dir().join(format!("aberration-host-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = dir.join(format!("{n}.csv"));
+        std::fs::write(&file, csv).unwrap();
+        let layout = layout(
+            r#"{"format": "aberration.graph/1", "title": "t",
+                "inputs": [{"id": "t", "readings": [{"source": "s", "entity": "e", "field": "a"},
+                                                    {"source": "s", "entity": "e", "field": "b"}]}],
+                "nodes": [{"id": "n", "component": "c@0.1.0"}],
+                "wires": [{"from": "t", "to": "n.p"}]}"#,
+        );
+        read_readings(&layout, &file)
+    }
+
+    #[test]
+    fn readings_come_by_column_name_with_gaps_as_no_value() {
+        let got = readings("time,other,t[1],t[0]\n1,x,2.5,\n2,y,NaN,inf\n").unwrap();
+        assert_eq!(got.times, [1, 2]);
+        assert!(matches!(
+            got.inputs[0][0][..],
+            [None, Some(PortValue::Number(2.5))]
+        ));
+        assert!(matches!(got.inputs[0][1][..], [None, None]));
+    }
+
+    #[test]
+    fn bad_readings_are_refused_in_plain_words() {
+        let error = |csv: &str| format!("{:#}", readings(csv).err().unwrap());
+        assert_eq!(
+            error("time,t[0]\n1,2\n"),
+            "the CSV has no column \"t[1]\" for input \"t\""
+        );
+        assert_eq!(
+            error("time,t[0],t[1]\n2,1,1\n2,1,1\n"),
+            "row 3: time 2 does not come after 2"
+        );
+        assert_eq!(
+            error("time,t[0],t[1]\n1,1\n"),
+            "row 2 has 2 cells; the header has 3"
+        );
+        assert_eq!(
+            error("time,t[0],t[1]\n1,a,1\n"),
+            "row 2: \"a\" is not a number: invalid float literal"
+        );
+        assert_eq!(error("time,t[0],t[1]\n"), "the CSV has no rows");
+    }
+
+    #[test]
+    fn component_names_stay_in_the_library() {
+        assert_eq!(
+            named("rolling-mean@0.1.0").unwrap(),
+            ("rolling-mean", "0.1.0")
+        );
+        assert!(named("../x@1").is_err());
+        assert!(named("/tmp/x@1").is_err());
+        assert!(named("x").is_err());
+    }
+
+    #[test]
+    fn cards_with_clashing_port_names_are_refused() {
+        let mut card = crate::engine::Card {
+            title: String::new(),
+            description: String::new(),
+            role: crate::engine::Role::Transform,
+            category: "c".into(),
+            version: "0.1.0".into(),
+            inputs: vec![],
+            outputs: vec![
+                port(PortType::Score, Shape::PerFeature),
+                port(PortType::Score, Shape::PerFeature),
+            ],
+            settings: vec![],
+            learns: false,
+        };
+        assert_eq!(
+            check_card(&card).unwrap_err(),
+            "its card has two output ports called \"p\""
+        );
+        card.outputs[1].name = "a.b".into();
+        assert!(check_card(&card).is_err());
+        card.outputs[1].name = "q".into();
+        assert!(check_card(&card).is_ok());
     }
 }

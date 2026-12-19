@@ -131,8 +131,9 @@ def main():
         )
     lines = smooth_then_spike([rows, second], rows[0][0], rows[-1][0])
     write_lines("smooth-then-spike.recording.jsonl", lines)
-    # With 5,000 fuel a tick, judging a value fits but writing the reason for
-    # the first event (tick 56, the first reading) does not.
+    # With 5,000 fuel a tick, judging a value fits (at most about 3,100) but
+    # writing the reason for the first event (tick 56, the first reading)
+    # does not (more than 7,000), so the budget sits well between the two.
     tick = 56
     assert lines[1 + tick]["ports"]["spike.fired"][0] is not None
     failure = {"node": "spike", "instance": 0, "tick": tick, "time": rows[tick][0]}

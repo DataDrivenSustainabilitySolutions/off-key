@@ -16,7 +16,8 @@ records every port at every tick.
 - `builtin/rolling-mean`, `builtin/zscore-rule`: the first built-in components.
 - `template/`: what `./component new` copies.
 - `host/`: `aberration-host`, which describes a component, replays a CSV through it, and runs
-  graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance and NaN
+  graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance (all its
+  memories together) and NaN
   canonicalisation, and no imports at all.
 - `browser/`: runs the same component in Chromium and Node through jco and checks every output against Wasmtime.
 - `fixtures/`: recorded-looking readings and outputs from an independent Python version of each built-in.
@@ -64,7 +65,8 @@ Rules the host enforces:
 - A reading that is not a finite number arrives as a missing value; every number a component
   gives must be finite, or the step fails.
 - A snapshot names the component version and settings it was taken with and only restores into those.
-- Every call has a fuel budget (10 million instructions by default) and the instance a 16 MiB memory cap.
+- Every tick has a fuel budget (10 million instructions by default; `--fuel` changes it), setting up
+  and snapshotting get 100 million, and the instance a 16 MiB memory cap over all its memories.
 - A `Failure` fails the step with its plain-words message and the host drops the instance; a panic stops the component.
 
 ## Replay format
@@ -111,8 +113,9 @@ A pipeline is a graph of component versions (`aberration.graph/1`):
 ```
 
 - `component` is `name@version`: the library file `name.wasm`, whose card has that version.
+  A name is lowercase letters, digits and dashes.
   `digest` is `sha256:` and the hex sha256 of that file, so a later build never changes a graph.
-- Ids of inputs and nodes are unique and contain no `.`. A graph input names one `reading`
+- Ids of inputs and nodes are unique, made of letters, digits, `_` and `-`. A graph input names one `reading`
   (a `value` wire of width 1) or several `readings` (a `features` wire of width n).
 - A wire goes from a graph input `id` or an output `node.port` to an input `node.port`. Every
   input port gets exactly one wire. The graph has no loops; nodes run in dependency order,
@@ -146,6 +149,8 @@ The recording (`aberration.recording/1`) is a header line and one line per tick:
 - When a component fails, runs out of fuel or memory, or gives a value its port does not carry,
   the recording ends with `{"failure":{"node","instance","tick","time","reason"}}` and the host
   exits with an error that names the node, tick and reason. `instance` is the feature it ran on.
+  Problems found before the first tick (a graph that does not fit, a missing component, settings a
+  component refuses) write no recording: the host exits with every problem listed.
 - `--expect recording.jsonl` compares instead of writing, ignoring the header's `graph`
   (it changes with every build of the components) and reasons the expected file leaves out.
 

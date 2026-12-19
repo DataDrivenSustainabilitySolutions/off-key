@@ -137,7 +137,7 @@ or `id[0]`, `id[1]`, … for several readings. An empty or non-finite cell is no
 The recording (`aberration.recording/1`) is a header line and one line per tick:
 
 ```json
-{"format":"aberration.recording/1","from":1766000000000,"graph":"sha256:…","host":"0.1.0","ticks":2000,"to":1766001999000}
+{"every":250,"format":"aberration.recording/1","from":1766000000000,"graph":"sha256:…","host":"0.1.0","ticks":2000,"to":1766001999000}
 {"ports":{"smooth.mean":[42.18378,20.11],"spike.fired":[{"reason":"x = 42.18378 is 15.76 standard deviations above the mean of the last 30 values","strength":15.76},null],"temp":[45.6763,20.1142]},"time":1766000900000}
 ```
 
@@ -160,25 +160,35 @@ Port values are recomputed, not stored. What a replay needs to start mid-stream 
 every instance, like a keyframe in a video:
 
 ```sh
-./component record pinned.json readings.csv --keyframes keyframes.jsonl --every 250 > recording.jsonl
+./component record pinned.json readings.csv --keyframes keyframes.jsonl > recording.jsonl
 ./component record pinned.json readings.csv --keyframes keyframes.jsonl --from 1234 --to 1500
 ```
 
-`--every N` snapshots every node before every Nth tick. `--from T` restores the nearest keyframe at
-or before tick T, replays silently up to T and records ticks T to `--to` (the last tick by default);
-the header's `from`, `to` and `ticks` describe that window. Without `--keyframes`, `--from` replays
-from the first tick. `./component check` proves that a replay started at a keyframe, between two
-keyframes and at the last tick gives the same lines, to the bit, as the full replay.
+- Every replay snapshots every instance before every 250th tick (`--every N` changes it) and goes on
+  from an instance restored from that snapshot. So a replay from a keyframe continues from exactly
+  the state the full one did, down to its fuel use, and a snapshot that does not restore fails at
+  once. The interval is in the recording's header as `every`, since it is part of what the
+  recording depends on.
+- `--keyframes FILE` writes those snapshots when recording from the first tick. The file appears
+  only when the replay ends; a replay that stops keeps the keyframes before the stop.
+- `--from T --keyframes FILE` restores the nearest keyframe at or before tick T, replays silently up
+  to T and records ticks T to `--to` (the last tick by default). The header's `from`, `to` and
+  `ticks` describe that window. Without `--keyframes`, `--from` replays from the first tick. If a
+  node fails before T, the failure line follows the header.
+- `./component check` proves that replays started at a keyframe, between two and at the last tick
+  give the same lines, to the bit, as the full replay, also under a fuel budget that stops it.
 
 The keyframes file (`aberration.keyframes/1`) is a header and one line per keyframe:
 
 ```json
 {"every":250,"format":"aberration.keyframes/1","graph":"sha256:…","host":"0.1.0"}
-{"nodes":{"smooth":["AQxyb2xsaW5n…","…"],"spike":["…","…"]},"tick":250,"time":1766000250000}
+{"nodes":{"smooth":["AQxyb2xsaW5n…","…"],"spike":["…","…"]},"readings":"sha256:…","tick":250,"time":1766000250000}
 ```
 
-`nodes` holds each node's snapshots, one per instance, in base64. A keyframe is only valid for the
-graph and host in its header, and for readings with the same time at its tick; the host refuses any other.
+`nodes` holds each node's snapshots, one per instance, in base64. `readings` is a sha256 over every
+reading the graph read before the keyframe's tick (each time, then each value's bits or a gap). A
+keyframe is used only with the graph and host in the header and the same readings before it; the
+host refuses any other.
 
 ## Checks
 

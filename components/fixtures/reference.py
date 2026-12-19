@@ -86,6 +86,7 @@ def smooth_then_spike(series, start, to):
     header = {
         "format": "aberration.recording/1",
         "host": "0.1.0",
+        "every": 250,
         "from": start,
         "to": to,
         "ticks": len(series[0]),

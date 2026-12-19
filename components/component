@@ -103,17 +103,60 @@ TOML
         --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/graph-checks.tsv"
     # A replay started from a keyframe gives the same lines, to the bit, as
-    # the same ticks of a full replay.
+    # the same ticks of a full replay, also when fuel is tight.
     pinned="$target/graphs/smooth-then-spike.json"
-    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
-      --keyframes "$target/graphs/keyframes.jsonl" --every 250 > "$target/graphs/full.jsonl"
-    for from in 0 999 1000 1234 1999; do
-      echo "smooth-then-spike.json oven.csv --from $from"
+    work="$target/graphs"
+    # The tight budget is a tenth below the most fuel a call took, so the
+    # replay stops partway; one started from a keyframe has to stop there too.
+    peak="$("$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" 2>&1 > /dev/null \
+      | sed -n 's/.*most fuel a call: //p' | tr ',' '\n' | awk '{print $2}' | sort -n | tail -1)"
+    for fuel in 10000000 $((peak * 9 / 10)); do
+      echo "smooth-then-spike.json oven.csv --fuel $fuel, keyframes"
       "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
-        --keyframes "$target/graphs/keyframes.jsonl" --from "$from" > "$target/graphs/part.jsonl"
-      cmp <(tail -n +$((from + 2)) "$target/graphs/full.jsonl") <(tail -n +2 "$target/graphs/part.jsonl")
-      echo "the same as ticks $from to 1999 of the full replay"
+        --fuel "$fuel" > "$work/plain.jsonl" || true
+      "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+        --fuel "$fuel" --keyframes "$work/keyframes.jsonl" > "$work/full.jsonl" || true
+      cmp "$work/plain.jsonl" "$work/full.jsonl"
+      if [[ "$fuel" -lt "$peak" ]]; then
+        tail -1 "$work/full.jsonl" | grep -q '"failure"' || { echo "expected the replay to stop" >&2; exit 1; }
+      else
+        [[ "$(wc -l < "$work/keyframes.jsonl")" -eq 8 ]] || { echo "expected 7 keyframes" >&2; exit 1; }
+      fi
+      froms="0:none 999:750 1000:1000 1234:1000 1999:1750"
+      if [[ "$fuel" -lt "$peak" ]]; then
+        stop="$(tail -1 "$work/full.jsonl" | sed -n 's/.*"tick":\([0-9]*\).*/\1/p')"
+        keyframe=$((stop / 250 * 250))
+        froms="0:none 999:750 $stop:$([[ $keyframe -gt 0 ]] && echo $keyframe || echo none)"
+      fi
+      for from in $froms; do
+        tick="${from%%:*}" keyframe="${from##*:}"
+        "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+          --fuel "$fuel" --keyframes "$work/keyframes.jsonl" --from "$tick" \
+          > "$work/part.jsonl" 2> "$work/part.log" || true
+        if [[ "$keyframe" == none ]]; then
+          ! grep -q "starting from the keyframe" "$work/part.log"
+        else
+          grep -q "starting from the keyframe before tick $keyframe$" "$work/part.log"
+        fi
+        cmp <(tail -n +$((tick + 2)) "$work/full.jsonl") <(tail -n +2 "$work/part.jsonl")
+        echo "from tick $tick (keyframe $keyframe): the same as the full replay"
+      done
     done
+    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" --from 1234 --to 1300 > "$work/part.jsonl" 2> /dev/null
+    head -1 "$work/part.jsonl" | grep -q '"from":1766001234000,.*"ticks":67,"to":1766001300000'
+    [[ "$(wc -l < "$work/part.jsonl")" -eq 68 ]]
+    echo "ticks 1234 to 1300: header and 67 lines"
+    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" > /dev/null 2>&1
+    sed '3s/,[0-9.]*,/,99,/' "$here/fixtures/oven.csv" > "$work/other.csv"
+    if "$host" record "$pinned" "$work/other.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" --from 1234 > /dev/null 2> "$work/part.log"; then
+      echo "a keyframe was used on other readings" >&2
+      exit 1
+    fi
+    grep -q "was taken on other readings than these" "$work/part.log"
+    echo "keyframes refuse other readings"
     ;;
   *)
     sed -n '2,11p' "$0"

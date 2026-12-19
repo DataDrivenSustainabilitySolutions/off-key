@@ -5,6 +5,7 @@ use crate::engine::{self, Card, Host, Port, PortType, PortValue, Running, Settin
 use crate::graph::{self, Graph, Kind, Layout, Width};
 use crate::replay::{differs_at, read_expected, settings, value_json};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -427,6 +428,20 @@ pub struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
+    fn new(loaded: &'a Loaded, instances: Vec<Vec<Running>>) -> Run<'a> {
+        Run {
+            loaded,
+            instances,
+            values: loaded
+                .layout
+                .slots
+                .iter()
+                .map(|(_, kind)| Flow::empty(kind))
+                .collect(),
+            most_fuel: vec![0; loaded.layout.nodes.len()],
+        }
+    }
+
     pub fn start(loaded: &'a Loaded, fuel: u64) -> Result<Run<'a>> {
         let mut instances = Vec::new();
         for node in &loaded.layout.nodes {
@@ -438,23 +453,13 @@ impl<'a> Run<'a> {
                 .with_context(|| format!("{} cannot start", node.id))?;
             instances.push(started);
         }
-        Ok(Run {
-            loaded,
-            instances,
-            values: loaded
-                .layout
-                .slots
-                .iter()
-                .map(|(_, kind)| Flow::empty(kind))
-                .collect(),
-            most_fuel: vec![0; loaded.layout.nodes.len()],
-        })
+        Ok(Run::new(loaded, instances))
     }
 
     /// Rebuild every instance from a keyframe's snapshots.
     fn restore(loaded: &'a Loaded, fuel: u64, keyframe: &Keyframe) -> Result<Run<'a>> {
-        let mut run = Run::start(loaded, fuel)?;
-        for (position, node) in loaded.layout.nodes.iter().enumerate() {
+        let mut instances = Vec::new();
+        for node in &loaded.layout.nodes {
             let Some(snapshots) = keyframe.nodes.get(&node.id) else {
                 bail!(
                     "the keyframe at tick {} has no node {}",
@@ -473,29 +478,58 @@ impl<'a> Run<'a> {
             }
             let host = &loaded.hosts[loaded.uses[node.index]];
             let settings = &loaded.settings[node.index];
-            run.instances[position] = snapshots
+            let restored = snapshots
                 .iter()
                 .map(|snapshot| host.restore(settings, snapshot, fuel))
                 .collect::<Result<Vec<_>>>()
                 .with_context(|| {
                     format!("{} cannot restore from tick {}", node.id, keyframe.tick)
                 })?;
+            instances.push(restored);
         }
-        Ok(run)
+        Ok(Run::new(loaded, instances))
     }
 
-    /// Every instance's state, as the keyframe before tick `tick`.
-    fn keyframe(&mut self, tick: usize, time: i64) -> Result<Keyframe> {
+    /// Every instance's state before tick `tick`, as a keyframe. Each live
+    /// instance is then replaced by one restored from its snapshot, so a
+    /// replay that starts from this keyframe continues from exactly the
+    /// state this one does, fuel and memory included.
+    fn keyframe(
+        &mut self,
+        tick: usize,
+        time: i64,
+        readings: String,
+        fuel: u64,
+    ) -> Result<Keyframe, Stopped> {
         let mut nodes = std::collections::BTreeMap::new();
         for (node, instances) in self.loaded.layout.nodes.iter().zip(&mut self.instances) {
-            let snapshots = instances
-                .iter_mut()
-                .map(Running::snapshot)
-                .collect::<Result<Vec<_>>>()
-                .with_context(|| format!("{} cannot snapshot at tick {tick}", node.id))?;
+            let host = &self.loaded.hosts[self.loaded.uses[node.index]];
+            let settings = &self.loaded.settings[node.index];
+            let mut snapshots = Vec::with_capacity(instances.len());
+            for (instance, running) in instances.iter_mut().enumerate() {
+                let stopped = |what: &str, error: wasmtime::Error| Stopped {
+                    node: node.id.clone(),
+                    instance,
+                    tick,
+                    time,
+                    reason: format!("{what}: {error:#}"),
+                };
+                let snapshot = running
+                    .snapshot()
+                    .map_err(|error| stopped("taking its snapshot failed", error))?;
+                *running = host
+                    .restore(settings, &snapshot, fuel)
+                    .map_err(|error| stopped("its own snapshot does not restore", error))?;
+                snapshots.push(snapshot);
+            }
             nodes.insert(node.id.clone(), snapshots);
         }
-        Ok(Keyframe { tick, time, nodes })
+        Ok(Keyframe {
+            tick,
+            time,
+            readings,
+            nodes,
+        })
     }
 
     /// Run every node on tick `index` of the readings and give the recording
@@ -560,23 +594,31 @@ impl<'a> Run<'a> {
     }
 }
 
-pub fn header(loaded: &Loaded, readings: &Readings, from: usize, to: usize) -> Value {
+pub fn header(loaded: &Loaded, readings: &Readings, window: (usize, usize), every: usize) -> Value {
+    let (from, to) = window;
     json!({
         "format": FORMAT,
         "graph": loaded.graph.digest,
         "host": HOST_VERSION,
+        "every": every,
         "from": readings.times[from],
         "to": readings.times[to],
         "ticks": to - from + 1,
     })
 }
 
+/// How often a replay snapshots every node unless told otherwise.
+pub const DEFAULT_EVERY: usize = 250;
+
 pub const KEYFRAMES_FORMAT: &str = "aberration.keyframes/1";
 
 /// Every instance's snapshot before one tick, so a replay can start there.
+#[derive(Debug, PartialEq)]
 pub struct Keyframe {
     pub tick: usize,
     pub time: i64,
+    /// The digest of the readings of every tick before this one.
+    pub readings: String,
     /// Snapshots by node id, one per instance.
     pub nodes: std::collections::BTreeMap<String, Vec<Vec<u8>>>,
 }
@@ -597,78 +639,134 @@ impl Keyframe {
                 (id.clone(), Value::Array(encoded))
             })
             .collect();
-        json!({"tick": self.tick, "time": self.time, "nodes": nodes})
+        json!({"tick": self.tick, "time": self.time, "readings": self.readings, "nodes": nodes})
     }
 
-    fn parse(line: &Value) -> Result<Keyframe> {
+    fn parse(line: &str) -> Result<Keyframe> {
         use base64::Engine as _;
-        let bad = || format_err!("a keyframe line is not tick, time and nodes: {line}");
-        let tick = line["tick"].as_u64().ok_or_else(bad)? as usize;
-        let time = line["time"].as_i64().ok_or_else(bad)?;
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Line {
+            tick: usize,
+            time: i64,
+            readings: String,
+            nodes: std::collections::BTreeMap<String, Vec<String>>,
+        }
+        let line: Line = serde_json::from_str(line).context("a keyframe line is not valid")?;
         let mut nodes = std::collections::BTreeMap::new();
-        for (id, snapshots) in line["nodes"].as_object().ok_or_else(bad)? {
-            let snapshots = snapshots
-                .as_array()
-                .ok_or_else(bad)?
+        for (id, snapshots) in line.nodes {
+            let decoded = snapshots
                 .iter()
-                .map(|encoded| {
-                    let text = encoded.as_str().ok_or_else(bad)?;
+                .map(|text| {
                     base64::engine::general_purpose::STANDARD
                         .decode(text)
                         .map_err(|error| format_err!("a snapshot of {id} is not base64: {error}"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            nodes.insert(id.clone(), snapshots);
+            nodes.insert(id, decoded);
         }
-        Ok(Keyframe { tick, time, nodes })
+        Ok(Keyframe {
+            tick: line.tick,
+            time: line.time,
+            readings: line.readings,
+            nodes,
+        })
     }
 }
 
-/// The nearest keyframe at or before tick `from`, checked to be of this
-/// graph, host and readings.
-fn nearest_keyframe(
-    path: &Path,
-    loaded: &Loaded,
-    readings: &Readings,
-    from: usize,
-) -> Result<Option<Keyframe>> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut lines = text.lines().filter(|line| !line.is_empty());
-    let header: Value = serde_json::from_str(lines.next().context("the keyframes file is empty")?)
-        .context("the keyframes header is not JSON")?;
-    if header["format"] != KEYFRAMES_FORMAT {
-        bail!("{} is not {KEYFRAMES_FORMAT}", path.display());
+/// Digests of the readings so far, one step per tick: a keyframe is only
+/// valid for the same readings before it.
+#[derive(Clone)]
+struct ReadingsDigest(Sha256);
+
+impl ReadingsDigest {
+    fn new() -> ReadingsDigest {
+        ReadingsDigest(Sha256::new())
     }
-    if header["graph"] != loaded.graph.digest.as_str() || header["host"] != HOST_VERSION {
+
+    fn add(&mut self, readings: &Readings, tick: usize) {
+        self.0.update(readings.times[tick].to_le_bytes());
+        for input in &readings.inputs {
+            for lane in &input[tick] {
+                match lane {
+                    Some(PortValue::Number(x)) => {
+                        self.0.update([1]);
+                        self.0.update(x.to_bits().to_le_bytes());
+                    }
+                    _ => self.0.update([0]),
+                }
+            }
+        }
+    }
+
+    fn digest(&self) -> String {
+        let hex: String = self
+            .0
+            .clone()
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("sha256:{hex}")
+    }
+}
+
+/// The keyframes file's snapshot interval, after checking it is of this
+/// graph and host, and the nearest keyframe at or before tick `from`.
+fn nearest_keyframe(
+    lines: impl Iterator<Item = std::io::Result<String>>,
+    graph: &str,
+    from: usize,
+) -> Result<(usize, Option<Keyframe>)> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        format: String,
+        graph: String,
+        host: String,
+        every: usize,
+    }
+    #[derive(serde::Deserialize)]
+    struct Tick {
+        tick: usize,
+    }
+    let mut lines = lines.filter(|line| !matches!(line, Ok(line) if line.is_empty()));
+    let head = lines.next().context("the keyframes file is empty")??;
+    let head: Head = serde_json::from_str(&head).context("the keyframes header is not valid")?;
+    if head.format != KEYFRAMES_FORMAT {
         bail!(
-            "the keyframes are of graph {} on host {}; this is graph {} on host {HOST_VERSION}",
-            header["graph"],
-            header["host"],
-            loaded.graph.digest
+            "the keyframes file is {:?}, not {KEYFRAMES_FORMAT}",
+            head.format
         );
     }
-    let mut nearest = None;
+    if head.graph != graph || head.host != HOST_VERSION {
+        bail!(
+            "the keyframes are of graph {} on host {}; this is graph {graph} on host {HOST_VERSION}",
+            head.graph,
+            head.host,
+        );
+    }
+    let mut nearest: Option<(usize, String)> = None;
     for line in lines {
-        let line: Value = serde_json::from_str(line).context("a keyframe line is not JSON")?;
-        let tick = line["tick"].as_u64().unwrap_or(u64::MAX) as usize;
+        let line = line?;
+        let tick = serde_json::from_str::<Tick>(&line)
+            .context("a keyframe line has no tick")?
+            .tick;
+        if tick % head.every.max(1) != 0 || nearest.as_ref().is_some_and(|(last, _)| tick <= *last)
+        {
+            bail!(
+                "the keyframe at tick {tick} is out of place for keyframes every {} ticks",
+                head.every
+            );
+        }
         if tick > from {
             break;
         }
-        nearest = Some(line);
+        nearest = Some((tick, line));
     }
-    let Some(line) = nearest else {
-        return Ok(None);
-    };
-    let keyframe = Keyframe::parse(&line)?;
-    if readings.times.get(keyframe.tick) != Some(&keyframe.time) {
-        bail!(
-            "the keyframe at tick {} is at time {}, but the readings have another time there",
-            keyframe.tick,
-            keyframe.time
-        );
-    }
-    Ok(Some(keyframe))
+    let keyframe = nearest
+        .map(|(_, line)| Keyframe::parse(&line))
+        .transpose()?;
+    Ok((head.every, keyframe))
 }
 
 /// Where recording lines go: written out, or compared with an expected
@@ -780,56 +878,90 @@ pub fn record(loaded: &Loaded, readings_path: &Path, options: &Options) -> Resul
     if from > to || to > last {
         bail!("ticks {from} to {to} are not within the readings' 0 to {last}");
     }
+    let mut start = None;
+    let mut every = options.every.unwrap_or(DEFAULT_EVERY);
     let mut keyframes_out = None;
-    let start = match (&options.keyframes, options.every) {
-        (Some(path), Some(every)) => {
+    match (
+        &options.keyframes,
+        options.every.is_some() || options.from == 0,
+    ) {
+        (Some(path), true) => {
             if every == 0 || from != 0 {
                 bail!("--every needs a number above 0, and records keyframes from the first tick");
             }
-            let mut out = BufWriter::new(
-                std::fs::File::create(path)
-                    .with_context(|| format!("cannot write {}", path.display()))?,
-            );
-            let head = json!({
-                "format": KEYFRAMES_FORMAT,
-                "graph": loaded.graph.digest,
-                "host": HOST_VERSION,
-                "every": every,
-            });
-            writeln!(out, "{head}")?;
-            keyframes_out = Some((out, every));
-            None
+            let partial = path.with_extension("partial");
+            let file = std::fs::File::create(&partial)
+                .with_context(|| format!("cannot write {}", partial.display()))?;
+            keyframes_out = Some((BufWriter::new(file), partial, path.clone()));
         }
-        (Some(path), None) => nearest_keyframe(path, loaded, &readings, from)?,
-        (None, Some(_)) => bail!("--every needs --keyframes FILE to write them to"),
-        (None, None) => None,
-    };
+        (Some(path), false) => {
+            let file = std::fs::File::open(path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            let lines = std::io::BufRead::lines(std::io::BufReader::new(file));
+            let (file_every, keyframe) = nearest_keyframe(lines, &loaded.graph.digest, from)?;
+            every = file_every;
+            start = keyframe;
+        }
+        (None, _) => {
+            if every == 0 {
+                bail!("--every needs a number above 0");
+            }
+        }
+    }
+    if let Some((out, _, _)) = &mut keyframes_out {
+        let head = json!({
+            "format": KEYFRAMES_FORMAT,
+            "graph": loaded.graph.digest,
+            "host": HOST_VERSION,
+            "every": every,
+        });
+        writeln!(out, "{head}")?;
+    }
+    let mut digest = ReadingsDigest::new();
     let (mut run, first) = match &start {
         Some(keyframe) => {
+            for tick in 0..keyframe.tick {
+                digest.add(&readings, tick);
+            }
+            if readings.times[keyframe.tick] != keyframe.time
+                || digest.digest() != keyframe.readings
+            {
+                bail!(
+                    "the keyframe at tick {} was taken on other readings than these",
+                    keyframe.tick
+                );
+            }
             eprintln!("starting from the keyframe before tick {}", keyframe.tick);
             (Run::restore(loaded, options.fuel, keyframe)?, keyframe.tick)
         }
         None => (Run::start(loaded, options.fuel)?, 0),
     };
-    sink.line(&header(loaded, &readings, from, to))?;
+    sink.line(&header(loaded, &readings, (from, to), every))?;
     let started = Instant::now();
     let mut stopped = None;
     let mut ticks = 0;
     for index in first..=to {
-        if let Some((out, every)) = &mut keyframes_out
-            && index > 0
-            && index % *every == 0
-        {
-            writeln!(
-                out,
-                "{}",
-                run.keyframe(index, readings.times[index])?.json()
-            )?;
-        }
-        ticks += 1;
-        match run.step(&readings, index, options.bits) {
-            Ok(_) if index < from => {}
-            Ok(line) => sink.line(&line)?,
+        let outcome = if index > first && index % every == 0 {
+            run.keyframe(index, readings.times[index], digest.digest(), options.fuel)
+                .map(Some)
+        } else {
+            Ok(None)
+        };
+        let outcome = outcome.and_then(|keyframe| {
+            digest.add(&readings, index);
+            run.step(&readings, index, options.bits)
+                .map(|line| (keyframe, line))
+        });
+        match outcome {
+            Ok((keyframe, line)) => {
+                if let (Some(keyframe), Some((out, _, _))) = (keyframe, &mut keyframes_out) {
+                    writeln!(out, "{}", keyframe.json())?;
+                }
+                if index >= from {
+                    ticks += 1;
+                    sink.line(&line)?;
+                }
+            }
             Err(stop) => {
                 sink.line(&stop.json())?;
                 stopped = Some(stop);
@@ -837,8 +969,11 @@ pub fn record(loaded: &Loaded, readings_path: &Path, options: &Options) -> Resul
             }
         }
     }
-    if let Some((mut out, _)) = keyframes_out {
+    if let Some((mut out, partial, path)) = keyframes_out {
         out.flush()?;
+        drop(out);
+        std::fs::rename(&partial, &path)
+            .with_context(|| format!("cannot write {}", path.display()))?;
     }
     let elapsed = started.elapsed();
     let fuel: Vec<String> = loaded
@@ -1071,23 +1206,66 @@ mod tests {
         assert!(check_card(&card).is_ok());
     }
 
-    #[test]
-    fn a_keyframe_reads_back_as_written() {
+    fn keyframe(tick: usize) -> Keyframe {
         let mut nodes = std::collections::BTreeMap::new();
         nodes.insert("smooth".to_string(), vec![vec![1u8, 2, 255], vec![]]);
-        let keyframe = Keyframe {
-            tick: 250,
+        Keyframe {
+            tick,
             time: 7,
+            readings: "sha256:r".into(),
             nodes,
-        };
-        let line = keyframe.json();
+        }
+    }
+
+    #[test]
+    fn a_keyframe_reads_back_as_written() {
+        let line = keyframe(250).json().to_string();
         assert_eq!(
-            line.to_string(),
-            r#"{"nodes":{"smooth":["AQL/",""]},"tick":250,"time":7}"#
+            line,
+            r#"{"nodes":{"smooth":["AQL/",""]},"readings":"sha256:r","tick":250,"time":7}"#
         );
-        let back = Keyframe::parse(&line).unwrap();
-        assert_eq!((back.tick, back.time), (250, 7));
-        assert_eq!(back.nodes, keyframe.nodes);
-        assert!(Keyframe::parse(&json!({"tick": 1})).is_err());
+        assert_eq!(Keyframe::parse(&line).unwrap(), keyframe(250));
+        assert!(Keyframe::parse(r#"{"tick": 1}"#).is_err());
+    }
+
+    fn keyframes(lines: &[String], from: usize) -> Result<(usize, Option<Keyframe>)> {
+        nearest_keyframe(lines.iter().cloned().map(Ok), "sha256:g", from)
+    }
+
+    fn file(ticks: &[usize]) -> Vec<String> {
+        let head = json!({"format": KEYFRAMES_FORMAT, "graph": "sha256:g", "host": HOST_VERSION, "every": 250});
+        std::iter::once(head.to_string())
+            .chain(ticks.iter().map(|&t| keyframe(t).json().to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn the_nearest_keyframe_at_or_before_the_tick_is_chosen() {
+        let lines = file(&[250, 500, 750]);
+        let tick = |from| keyframes(&lines, from).unwrap().1.map(|k| k.tick);
+        assert_eq!(tick(100), None);
+        assert_eq!(tick(250), Some(250));
+        assert_eq!(tick(749), Some(500));
+        assert_eq!(tick(5000), Some(750));
+        assert_eq!(keyframes(&lines, 0).unwrap().0, 250);
+    }
+
+    #[test]
+    fn keyframes_of_another_graph_or_out_of_order_are_refused() {
+        let error = |lines: &[String]| format!("{:#}", keyframes(lines, 1000).unwrap_err());
+        let mut lines = file(&[250]);
+        lines[0] = lines[0].replace("sha256:g", "sha256:other");
+        assert!(error(&lines).starts_with("the keyframes are of graph sha256:other"));
+        assert_eq!(
+            error(&file(&[500, 250])),
+            "the keyframe at tick 250 is out of place for keyframes every 250 ticks"
+        );
+        assert_eq!(
+            error(&file(&[300])),
+            "the keyframe at tick 300 is out of place for keyframes every 250 ticks"
+        );
+        let mut lines = file(&[250]);
+        lines.push("null".into());
+        assert!(error(&lines).starts_with("a keyframe line has no tick"));
     }
 }

@@ -36,7 +36,7 @@ from off_key_domain.services.pipelines.conversations import ConversationService
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .access import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
+from .hosted_scope import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
 from .mcp_tools import INSTRUCTIONS, TOOLS, Api, ApiRefusal, Tool
 
 logger = logging.getLogger(__name__)
@@ -333,14 +333,22 @@ class Assistant:
             if self._client is None:
                 problem = self.status().reason
                 return
-            text, shown = await self._think(
-                self._client, agent, member_id, conversation_messages(history)
-            )
+            minutes = self._settings.ASSISTANT_RUN_MINUTES
+            try:
+                async with asyncio.timeout(minutes * 60):
+                    text, shown = await self._think(
+                        self._client, agent, member_id, conversation_messages(history)
+                    )
+            except TimeoutError:
+                problem = (
+                    f"The assistant took longer than {minutes} minutes and stopped. "
+                    "Tell it which part to go on with."
+                )
+                return
             async with self._sessions() as session:
-                service = ConversationService(session)
-                await service.post(
-                    await service.hosted_agent(),
+                await ConversationService(session).post_reply(
                     conversation_id,
+                    started,
                     MessageCreate.model_validate({"parts": shown.parts(text)}),
                 )
         except asyncio.CancelledError:

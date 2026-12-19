@@ -98,7 +98,13 @@ from ...providers import (
     get_dojo_reports,
     get_dojo_runs,
 )
-from ..access import agent_of, caller_key, member_id, require_permission
+from ..access import (
+    acting_for,
+    agent_of,
+    caller_key,
+    member_id,
+    require_permission,
+)
 from ..errors import DomainErrorRoute
 from ..rate_limiter import client_ip, limiter
 
@@ -108,6 +114,17 @@ manage_monitors = require_permission(Permission.manage_monitors)
 
 async def member_scope(request: Request, caller: User | Agent = Depends(use_dojo)):
     request.state.dojo_member_id = caller_key(caller, request)
+
+
+def _refuse_shared_replace(request: Request, replace: bool) -> None:
+    """The hosted assistant answers every member under one key, so what it
+    made is not only this member's: it never dismisses its labels wholesale."""
+    if replace and acting_for(request) is not None:
+        raise HTTPException(
+            403,
+            "The assistant may not replace pending labels. Propose the new ones "
+            "and let the member dismiss the old ones.",
+        )
 
 
 def member_key(request: Request) -> str:
@@ -510,6 +527,7 @@ async def propose_dojo_labels(
     left out and counted in `skipped`. With `replace`, your own pending labels
     on the dataset are dismissed first; with no intervals, that withdraws them.
     """
+    _refuse_shared_replace(request, proposal.replace)
     return await pending.propose(dataset_id, proposal, caller)
 
 
@@ -534,6 +552,7 @@ async def propose_dojo_labels_by_rule(
     name. Up to 200 intervals are proposed, the earliest first; those that
     overlap a label are left out.
     """
+    _refuse_shared_replace(request, rule.replace)
     return await pending.propose_by_rule(dataset_id, rule, caller)
 
 
@@ -1104,6 +1123,12 @@ async def add_dojo_investigation_entry(
     """Add a protocol, note, evidence, case, conclusion or review. Entries are
     never edited or removed. Only who opened the investigation concludes it,
     and only a member reviews it."""
+    if entry.kind == "conclusion" and acting_for(request) is not None:
+        raise HTTPException(
+            403,
+            "The assistant may not conclude an investigation. Add the evidence "
+            "as a note; the member concludes it.",
+        )
     return await investigations.add_entry(investigation_id, entry, caller)
 
 

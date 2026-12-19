@@ -2,6 +2,7 @@
 
 from off_key_core.db.models import (
     Agent,
+    AgentOwner,
     Base,
     DeploymentMaintenance,
     DojoDataset,
@@ -26,6 +27,7 @@ from off_key_core.db.models import (
 DOJO_TABLES = (
     DeploymentMaintenance,
     Agent,
+    AgentOwner,
     HostedAgent,
     DojoDataset,
     DojoSeries,

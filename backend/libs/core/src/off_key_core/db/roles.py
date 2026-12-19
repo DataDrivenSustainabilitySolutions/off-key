@@ -27,6 +27,7 @@ RADAR_ROLE = "aberration_radar"
 # Tables holding credentials or identities; no RADAR code reads them.
 RADAR_DENIED_TABLES = (
     "agents",
+    "agent_owners",
     "design_conversations",
     "design_messages",
     "hosted_agents",

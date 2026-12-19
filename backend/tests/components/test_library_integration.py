@@ -16,6 +16,7 @@ from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.config.components import ComponentSettings
 from off_key_core.db.models import (
     Agent,
+    AgentOwner,
     ComponentPolicyRule,
     ComponentPromotion,
     ComponentReplay,
@@ -111,6 +112,7 @@ async def library(member_database, monkeypatch):
     async with engine.begin() as connection:
         for table in (
             Agent,
+            AgentOwner,
             HostedAgent,
             DesignConversation,
             DesignMessage,

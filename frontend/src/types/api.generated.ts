@@ -298,6 +298,11 @@ export type Connect = {
   target: string;
 };
 
+export type ConversationAgent = {
+  id: number;
+  name: string;
+};
+
 export type ConversationCreate = {
   title?: string | null;
   responder?: "assistant" | "agent";
@@ -309,6 +314,7 @@ export type ConversationSummary = {
   id: string;
   title: string;
   responder: "assistant" | "agent";
+  agent_id: number | null;
   agent_name: string | null;
   state: "idle" | "waiting" | "working" | "failed";
   problem: string | null;
@@ -326,6 +332,7 @@ export type ConversationView = {
   id: string;
   title: string;
   responder: "assistant" | "agent";
+  agent_id: number | null;
   agent_name: string | null;
   state: "idle" | "waiting" | "working" | "failed";
   problem: string | null;

@@ -401,6 +401,11 @@ export type Constraint = {
   value: number;
 };
 
+export type ConversationAgent = {
+  id: number;
+  name: string;
+};
+
 export type ConversationCreate = {
   title?: string | null;
   responder?: "assistant" | "agent";
@@ -412,6 +417,7 @@ export type ConversationSummary = {
   id: string;
   title: string;
   responder: "assistant" | "agent";
+  agent_id: number | null;
   agent_name: string | null;
   state: "idle" | "waiting" | "working" | "failed";
   problem: string | null;
@@ -429,6 +435,7 @@ export type ConversationView = {
   id: string;
   title: string;
   responder: "assistant" | "agent";
+  agent_id: number | null;
   agent_name: string | null;
   state: "idle" | "waiting" | "working" | "failed";
   problem: string | null;
@@ -3349,6 +3356,15 @@ export class Client {
   }
 
   /**
+   * The agent keys a member may name to answer a conversation: those they made.
+   *
+   * `GET /v1/conversations/agents` · members only, not agent keys
+   */
+  conversation_agents(): Promise<Array<ConversationAgent>> {
+    return this.call("GET", `/v1/conversations/agents`);
+  }
+
+  /**
    * The member's own conversations, or a key's to answer, newest first.
    *
    * `GET /v1/conversations` · agent keys: any
@@ -3379,6 +3395,9 @@ export class Client {
 
   /**
    * Rename a conversation or change the agent that answers it.
+   *
+   * Handing a conversation that waits for an answer to the hosted assistant
+   * starts its reply.
    *
    * `PATCH /v1/conversations/{conversation_id}` · members only, not agent keys
    */

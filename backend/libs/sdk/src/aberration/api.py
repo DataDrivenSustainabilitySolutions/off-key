@@ -654,6 +654,13 @@ class Constraint(TypedDict):
     value: float
 
 
+class ConversationAgent(TypedDict):
+    """An agent key a member may name to answer a conversation."""
+
+    id: int
+    name: str
+
+
 class ConversationCreate(TypedDict):
     # Left out, the first words of the message name it.
     title: NotRequired[str | None]
@@ -670,6 +677,8 @@ class ConversationSummary(TypedDict):
     id: str
     title: str
     responder: Literal["assistant", "agent"]
+    # The agent key that answers; none for the assistant.
+    agent_id: int | None
     # The agent that answers.
     agent_name: str | None
     # `idle` waits for the member, `waiting` for the agent, `working` while the
@@ -691,6 +700,8 @@ class ConversationView(TypedDict):
     id: str
     title: str
     responder: Literal["assistant", "agent"]
+    # The agent key that answers; none for the assistant.
+    agent_id: int | None
     # The agent that answers.
     agent_name: str | None
     # `idle` waits for the member, `waiting` for the agent, `working` while the
@@ -4612,6 +4623,13 @@ class Operations:
         """
         return self._call("GET", "/v1/conversations/assistant")
 
+    def conversation_agents(self) -> list[ConversationAgent]:
+        """The agent keys a member may name to answer a conversation: those they made.
+
+        `GET /v1/conversations/agents` · members only, not agent keys
+        """
+        return self._call("GET", "/v1/conversations/agents")
+
     def list_conversations(self) -> list[ConversationSummary]:
         """The member's own conversations, or a key's to answer, newest first.
 
@@ -4645,6 +4663,9 @@ class Operations:
         self, conversation_id: str, body: ConversationUpdate
     ) -> ConversationView:
         """Rename a conversation or change the agent that answers it.
+
+        Handing a conversation that waits for an answer to the hosted assistant
+        starts its reply.
 
         `PATCH /v1/conversations/{conversation_id}` · members only, not agent keys
         """

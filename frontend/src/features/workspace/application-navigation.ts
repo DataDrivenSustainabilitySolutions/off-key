@@ -18,7 +18,7 @@ export const workspaceNavItems: ApplicationNavItem[] = [
 ];
 
 /** Where a new monitor starts. */
-export const NEW_MONITOR_HREF = "/?create=monitoring";
+export const NEW_MONITOR_HREF = "/new";
 
 export const WORKSPACE_PATHS = workspaceNavItems.map(item => item.href);
 

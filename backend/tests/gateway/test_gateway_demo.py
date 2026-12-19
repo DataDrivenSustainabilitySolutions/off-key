@@ -171,6 +171,7 @@ def test_allowlist_tracks_real_routes_and_excludes_sensitive_reads():
         "/v1/dojo/datasets/{dataset_id}/label-suggestions",
         "/v1/conversations",
         "/v1/conversations/assistant",
+        "/v1/conversations/agents",
         "/v1/conversations/{conversation_id}",
     }
 

@@ -11,6 +11,7 @@ from off_key_core.auth.permissions import Permission
 from off_key_core.db.models import Agent, User
 from off_key_core.schemas.conversations import (
     AssistantStatus,
+    ConversationAgent,
     ConversationCreate,
     ConversationSummary,
     ConversationUpdate,
@@ -39,6 +40,15 @@ def _assistant(request: Request):
 async def assistant_status(request: Request):
     """Whether the server can run the assistant, and which model it runs."""
     return _assistant(request).status()
+
+
+@router.get("/agents", response_model=list[ConversationAgent])
+async def conversation_agents(
+    member: User = Depends(current_member),
+    service: ConversationService = Depends(get_conversation_service),
+):
+    """The agent keys a member may name to answer a conversation: those they made."""
+    return await service.agents(member)
 
 
 @router.get("", response_model=list[ConversationSummary], openapi_extra=OPEN_TO_AGENTS)
@@ -110,11 +120,20 @@ async def post_message(
 async def update_conversation(
     conversation_id: str,
     change: ConversationUpdate,
+    request: Request,
     member: User = Depends(current_member),
     service: ConversationService = Depends(get_conversation_service),
 ):
-    """Rename a conversation or change the agent that answers it."""
-    return await service.update(member, conversation_id, change)
+    """Rename a conversation or change the agent that answers it.
+
+    Handing a conversation that waits for an answer to the hosted assistant
+    starts its reply.
+    """
+    view = await service.update(member, conversation_id, change)
+    handed = change.responder is not None and view.responder == "assistant"
+    if handed and view.state == "waiting":
+        _assistant(request).reply(conversation_id)
+    return view
 
 
 @router.delete("/{conversation_id}", status_code=204, response_class=Response)

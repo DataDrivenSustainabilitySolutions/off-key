@@ -299,6 +299,8 @@ async def test_an_agent_key_answers_the_conversations_that_name_it(conversations
         conversation = created.json()["id"]
         assert created.json()["state"] == "waiting"
         assert created.json()["agent_name"] == "Claude Code"
+        keys = await client.get(f"{PATH}/agents", headers=by["member"])
+        assert keys.json() == [{"id": 10, "name": "Claude Code"}]
         listed = await client.get(PATH, headers=by["key"])
         assert [item["id"] for item in listed.json()] == [conversation]
         assert (await client.get(PATH, headers=by["other key"])).json() == []
@@ -328,6 +330,37 @@ async def test_an_agent_key_answers_the_conversations_that_name_it(conversations
         "Claude Code"
     ]
     assert renamed.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_handing_a_waiting_conversation_to_the_assistant_starts_its_reply(
+    conversations,
+):
+    assistant = conversations.with_model(Model(turn("end_turn", text("On it."))))
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        created = await client.post(
+            PATH,
+            json={
+                "responder": "agent",
+                "agent_id": 10,
+                "message": said("Watch the pump."),
+            },
+            headers=by["member"],
+        )
+        conversation = created.json()["id"]
+        handed = await client.patch(
+            f"{PATH}/{conversation}",
+            json={"responder": "assistant"},
+            headers=by["member"],
+        )
+        assert handed.status_code == 200
+        await assistant.drained()
+        read = await client.get(f"{PATH}/{conversation}", headers=by["member"])
+    assert read.json()["state"] == "idle"
+    assert [message["author_name"] for message in read.json()["messages"]][-1] == (
+        "Aberration assistant"
+    )
 
 
 @pytest.mark.asyncio

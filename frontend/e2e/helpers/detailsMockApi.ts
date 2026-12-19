@@ -63,6 +63,7 @@ export async function installDetailsMockApi(page: Page, {
           is_verified: true, created_at: "2026-07-28T08:00:00.000Z",
         });
       case "/v1/favorites":
+      case "/v1/conversations":
         return fulfillJson(route, []);
       case "/v1/catalogue":
         return fulfillJson(route, {

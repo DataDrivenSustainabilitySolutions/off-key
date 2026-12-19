@@ -12,7 +12,7 @@ The web app is one page with a slim sidebar: **New monitor**, four workspaces, y
 | **Monitoring** | Fleet-wide monitors, their phase and alarms, templates and proposals. |
 | **Sources** | The catalogue: every broker and HTTP API with its connection check and recording, and the tree of its devices, topics and readings. Choosing a row opens its Source page. |
 | **Reporting** | Fleet-wide alarms, grouped by day, with filters by source, reading, time range and p-value. |
-| **New monitor** | Starts a new monitor. Shown to roles that may manage monitors. |
+| **New monitor** | Opens a conversation in which an agent designs and tests the monitor with you, see [Design a monitor in a conversation](agents.md#design-a-monitor-in-a-conversation). **Recent designs** below the workspaces lists your newest conversations. Shown to roles that may manage monitors. |
 | **Designs** | Offline tests of detection designs on stored data (the Dojo). Shown to roles that may use it. |
 | **Pinned** | Your pinned readings, devices and monitors. They follow your account to every browser. |
 | **Settings**, account | At the bottom of the sidebar, always in view. |

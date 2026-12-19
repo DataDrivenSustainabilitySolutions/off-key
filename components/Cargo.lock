@@ -333,6 +333,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cusum-drift"
+version = "0.1.0"
+dependencies = [
+ "aberration-guest",
+ "serde",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -654,6 +662,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "mad-score"
+version = "0.1.0"
+dependencies = [
+ "aberration-guest",
+ "serde",
 ]
 
 [[package]]

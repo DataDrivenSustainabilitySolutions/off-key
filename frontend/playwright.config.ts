@@ -18,7 +18,7 @@ const chromiumUse = {
 const SETUP_FILES = /.*\.setup\.ts/;
 const SYSTEM_SPECS = /system-workspace\.spec\.ts/;
 // Route-mocked journeys that need only the frontend.
-const MOCKED_SPECS = /(details-echarts|tandem-charts|forecast-evidence|monitor-views|catalogue-layout|new-monitor|branding|login)\.spec\.ts/;
+const MOCKED_SPECS = /(details-echarts|tandem-charts|forecast-evidence|monitor-views|catalogue-layout|new-monitor|branding|login|graph-composer)\.spec\.ts/;
 // Dedicated pipeline authoring journeys run after the core workspace journeys.
 const PIPELINE_SPECS = /pipeline-(workspace|remediation|language|creation|routing|parameters)\.spec\.ts/;
 

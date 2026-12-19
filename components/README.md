@@ -17,6 +17,8 @@ records every port at every tick.
 - `builtin/moving-mad`, `builtin/half-space-trees`: ports of aberrant's `MovingMAD` and
   `HalfSpaceTrees`. The trees draw from a port of numpy's `default_rng` (SeedSequence and PCG64),
   so a seed builds the same trees as in aberrant.
+- `agent/cusum-drift`, `agent/mad-score`: two components fresh agents wrote in step 1's trial, kept as
+  the library's first agent-written entries.
 - `template/`: what `./component new` copies.
 - `host/`: `aberration-host`, which describes a component, replays a CSV through it, and runs
   graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance (all its
@@ -216,6 +218,9 @@ cd browser && npm ci && node compare.mjs zscore-rule ../fixtures/readings.csv '{
 
 `python3 fixtures/aberrant_reference.py`, with aberrant installed, rewrites what aberrant itself
 gives for the ported built-ins. The ports match it exactly (`--tolerance 0`) on every tick.
+
+`python3 fixtures/composer.py` rewrites the graph composer's fixtures in `frontend/src/features/composer/fixtures/`:
+the library (every component's card, digest, author and source), an example graph and its replay recording.
 
 `python3 fixtures/reference.py` rewrites the readings and the expected outputs from an
 independent Python version of each built-in.

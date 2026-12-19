@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
  *
  *   app → pages → features/explorer (the '/' screen)
  *     → features/conversations → features/{catalogue, monitoring, dojo} → features/pipelines → features/workspace
+ *     features/dojo → features/composer (the graph composer preview)
  *     → features/{readings, account, settings} → features/charts → domain → shared
  *
  * shared is lib/, hooks/, components/, types/ and auth/: generic building blocks
@@ -25,7 +26,8 @@ const ALLOWED = {
   'features/monitoring': [...SHARED, 'domain', 'features/charts', 'features/readings', 'features/workspace', 'features/pipelines'],
   'features/reporting': [...SHARED, 'domain', 'features/charts', 'features/workspace'],
   'features/catalogue': [...SHARED, 'domain', 'features/charts', 'features/readings', 'features/workspace'],
-  'features/dojo': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines'],
+  'features/composer': [...SHARED, 'domain'],
+  'features/dojo': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines', 'features/composer'],
   'features/conversations': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines', 'features/dojo'],
 }
 const SCREENS = Object.keys(ALLOWED).filter(layer => layer.startsWith('features/'))

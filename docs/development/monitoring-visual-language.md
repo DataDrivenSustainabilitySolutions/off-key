@@ -147,3 +147,25 @@ score/P-value distinction. Real production browser journeys cover both strategie
 keyboard authoring, custom titles, directional ports, actual backend validation,
 reload, dark mode and narrow screens. Existing maximum-graph, live monitoring,
 replacement, persistence and software rollback gates remain required.
+
+## Typed ports in the graph composer (preview)
+
+The Dojo's **Graphs** view is a preview of the component format: a graph in the
+`aberration.graph/1` format, made of components from a library, each with named,
+typed ports. It does not run live monitors; the pipeline editor above still does.
+
+- A node lists its input ports on the left and its output ports on the right, by
+  name. A dot's colour is its port type: values and features teal, scores violet,
+  p-values blue, events amber and alarms slate, as in the pipeline editor.
+- A wire may only join ports whose types fit: the same type, or a value into a
+  features port. While a wire is drawn, ports that can take it are ringed and the
+  rest fade; their hover text says why not.
+- Unlike the pipeline editor, a wire here carries a quiet label with its shape,
+  such as "3 features" or "1 value", because a component written for one feature
+  runs once per feature and its outputs widen with it.
+- A component an agent wrote carries an **Agent** mark on its node, in the library
+  and on its card. Opening a node shows its card (title, description, role, method,
+  version, author, build and source) and a settings form built from its settings schema.
+
+`features/composer/graph.ts` owns these rules; the host checks them again when it
+runs the graph.

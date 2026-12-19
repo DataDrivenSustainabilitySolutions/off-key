@@ -1,2 +1,3 @@
 smooth-then-spike.json	oven.csv	smooth-then-spike.recording.jsonl
 smooth-then-spike.json	oven.csv	smooth-then-spike.fuel-5000.recording.jsonl	--fuel 5000
+oven-detectors.json	oven-unit.csv	oven-detectors.recording.jsonl	--tolerance 0

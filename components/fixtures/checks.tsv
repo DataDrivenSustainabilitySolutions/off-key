@@ -2,3 +2,5 @@ rolling-mean	{"size": 10}	rolling-mean.size-10.jsonl
 rolling-mean	{"size": 10}	rolling-mean.size-10.jsonl	--restart-at 1000
 zscore-rule	{"size": 30}	zscore-rule.size-30.jsonl
 zscore-rule	{"size": 30}	zscore-rule.size-30.jsonl	--restart-at 1000
+moving-mad	{"window_size": 64}	moving-mad.window-64.jsonl	--tolerance 0
+moving-mad	{"window_size": 64}	moving-mad.window-64.jsonl	--tolerance 0 --restart-at 1000

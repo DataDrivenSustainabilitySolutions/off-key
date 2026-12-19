@@ -14,6 +14,9 @@ records every port at every tick.
 - `wit/component.wit`: ports, settings, the card, and `init`, `step`, `learn`, `snapshot`, `restore`.
 - `guest/`: the `Component` trait and `component!` macro every Rust component uses.
 - `builtin/rolling-mean`, `builtin/zscore-rule`: the first built-in components.
+- `builtin/moving-mad`, `builtin/half-space-trees`: ports of aberrant's `MovingMAD` and
+  `HalfSpaceTrees`. The trees draw from a port of numpy's `default_rng` (SeedSequence and PCG64),
+  so a seed builds the same trees as in aberrant.
 - `template/`: what `./component new` copies.
 - `host/`: `aberration-host`, which describes a component, replays a CSV through it, and runs
   graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance (all its
@@ -206,6 +209,9 @@ The browser check needs a Chromium that Playwright can launch, so it runs by han
 ```sh
 cd browser && npm ci && node compare.mjs zscore-rule ../fixtures/readings.csv '{"size": 30}'
 ```
+
+`python3 fixtures/aberrant_reference.py`, with aberrant installed, rewrites what aberrant itself
+gives for the ported built-ins. The ports match it exactly (`--tolerance 0`) on every tick.
 
 `python3 fixtures/reference.py` rewrites the readings and the expected outputs from an
 independent Python version of each built-in.

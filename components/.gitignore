@@ -1,2 +1,5 @@
 target/
 dist/
+browser/node_modules/
+browser/out/
+drafts/

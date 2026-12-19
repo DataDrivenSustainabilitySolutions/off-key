@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Component replay</title>
+<pre id="out">running</pre>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const name = params.get("component");
+  const { runtime } = await import(`./out/${name}/${name}.js`);
+  const { replay } = await import("./replay.mjs");
+  const csv = await (await fetch(params.get("readings"))).text();
+  const result = replay(runtime, csv, JSON.parse(params.get("settings") ?? "{}"));
+  window.replayResult = result;
+  document.getElementById("out").textContent = `${result.lines.length} ticks in ${result.ms.toFixed(1)} ms`;
+</script>

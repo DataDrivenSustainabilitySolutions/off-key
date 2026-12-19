@@ -155,6 +155,7 @@ COMPONENTS = [
         "--workspace",
         "--quiet",
     ],
+    ["components/component", "check"],
 ]
 
 

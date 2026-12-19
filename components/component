@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Build, describe and replay Aberration components.
+#
+#   ./component new <name>              -> drafts/<name>, from the template
+#   ./component build <crate-dir>       -> dist/<crate>.wasm
+#   ./component describe <crate>        the card as JSON
+#   ./component replay <crate> <readings.csv> [host options]
+#   ./component check                   build the built-ins, replay fixtures/checks.tsv
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+target="${CARGO_TARGET_DIR:-$here/target}"
+host="${ABERRATION_HOST:-$target/release/aberration-host}"
+
+ensure_host() {
+  [[ -n "${ABERRATION_HOST:-}" ]] || cargo build --quiet --release --manifest-path "$here/Cargo.toml" -p aberration-host
+}
+
+case "${1:-}" in
+  new)
+    name="${2:?give the new component a name, such as ewma-smoother}"
+    [[ "$name" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "use lowercase letters, digits and dashes" >&2; exit 1; }
+    dir="$here/drafts/$name"
+    [[ -e "$dir" ]] && { echo "$dir already exists" >&2; exit 1; }
+    mkdir -p "$here/drafts"
+    mkdir -p "$dir/src"
+    type="$(echo "$name" | awk -F- '{for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2)}')"
+    words="$(echo "$name" | awk '{print toupper(substr($0, 1, 1)) substr($0, 2)}' | tr '-' ' ')"
+    sed -e "s/title: \"Template\"/title: \"$words\"/" -e "s/category: \"template\"/category: \"$name\"/" \
+      -e "s/Template/$type/g" "$here/template/src/lib.rs" > "$dir/src/lib.rs"
+    # A draft is its own workspace, pinned to the same dependency versions.
+    cp "$here/Cargo.lock" "$dir/Cargo.lock"
+    cat > "$dir/Cargo.toml" <<TOML
+[package]
+name = "$name"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aberration-guest = { path = "../../guest" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+
+[workspace]
+TOML
+    echo "$dir"
+    ;;
+  build)
+    dir="$(cd "${2:?give the component crate directory}" && pwd)"
+    name="$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)"
+    cargo build --quiet --release --target wasm32-unknown-unknown --target-dir "$target" --manifest-path "$dir/Cargo.toml"
+    mkdir -p "$here/dist"
+    wasm-tools component new "$target/wasm32-unknown-unknown/release/${name//-/_}.wasm" -o "$here/dist/$name.wasm"
+    echo "$here/dist/$name.wasm"
+    ;;
+  describe)
+    ensure_host
+    "$host" describe "$here/dist/${2:?give the component name}.wasm"
+    ;;
+  replay)
+    ensure_host
+    name="${2:?give the component name}"
+    shift 2
+    "$host" replay "$here/dist/$name.wasm" "$@"
+    ;;
+  check)
+    ensure_host
+    while IFS=$'\t' read -r name settings expected options; do
+      "$0" build "$here/builtin/$name" > /dev/null
+      echo "$name $settings $options"
+      read -r -a extra <<< "$options"
+      "$host" replay "$here/dist/$name.wasm" "$here/fixtures/readings.csv" \
+        --settings "$settings" --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
+    done < "$here/fixtures/checks.tsv"
+    ;;
+  *)
+    sed -n '2,8p' "$0"
+    exit 1
+    ;;
+esac

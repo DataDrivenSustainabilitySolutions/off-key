@@ -1,0 +1,13 @@
+{
+  "name": "aberration-component-browser",
+  "private": true,
+  "type": "module",
+  "description": "Runs Aberration components in the browser and checks they match Wasmtime.",
+  "scripts": {
+    "compare": "node compare.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.44.0",
+    "playwright": "1.63.0"
+  }
+}

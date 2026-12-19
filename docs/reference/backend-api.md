@@ -693,7 +693,7 @@ MCP. Every route needs `manage_monitors`.
 | `POST` | `/conversations` | Start a conversation; with a first message to the hosted assistant, its reply starts at once | Body: optional `title`, `responder` (`assistant` or `agent`), `agent_id` for `agent`, optional `message` |
 | `GET` | `/conversations/{conversation_id}` | A conversation with its messages; open to keys | Optional query: `after` (only newer messages) |
 | `POST` | `/conversations/{conversation_id}/messages` | Add a message as the member or as the key the conversation names; a member's message to the hosted assistant starts its reply, 409 while it still answers; open to keys | Body: `parts` (1 to 12) |
-| `PATCH` | `/conversations/{conversation_id}` | Rename it or change the agent that answers | Body: optional `title`, `responder`, `agent_id` |
+| `PATCH` | `/conversations/{conversation_id}` | Rename it or change the agent that answers; handing a conversation that waits for an answer to the hosted assistant starts its reply | Body: optional `title`, `responder`, `agent_id` |
 | `DELETE` | `/conversations/{conversation_id}` | Delete it and its messages; designs, tests and proposals it led to stay | — |
 
 A message is a list of `parts`, each with a `type`: `text`, `readings`

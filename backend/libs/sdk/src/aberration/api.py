@@ -4664,6 +4664,9 @@ class Operations:
     ) -> ConversationView:
         """Rename a conversation or change the agent that answers it.
 
+        Handing a conversation that waits for an answer to the hosted assistant
+        starts its reply.
+
         `PATCH /v1/conversations/{conversation_id}` · members only, not agent keys
         """
         return self._call(

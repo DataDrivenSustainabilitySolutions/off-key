@@ -120,11 +120,20 @@ async def post_message(
 async def update_conversation(
     conversation_id: str,
     change: ConversationUpdate,
+    request: Request,
     member: User = Depends(current_member),
     service: ConversationService = Depends(get_conversation_service),
 ):
-    """Rename a conversation or change the agent that answers it."""
-    return await service.update(member, conversation_id, change)
+    """Rename a conversation or change the agent that answers it.
+
+    Handing a conversation that waits for an answer to the hosted assistant
+    starts its reply.
+    """
+    view = await service.update(member, conversation_id, change)
+    handed = change.responder is not None and view.responder == "assistant"
+    if handed and view.state == "waiting":
+        _assistant(request).reply(conversation_id)
+    return view
 
 
 @router.delete("/{conversation_id}", status_code=204, response_class=Response)

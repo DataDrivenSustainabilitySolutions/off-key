@@ -29,7 +29,7 @@ from off_key_core.db.models import (
 )
 from off_key_domain.services.components.library import ComponentLibrary, content_id
 from off_key_domain.services.components.sandbox import Built, Ran, Sandbox
-from sqlalchemy import update
+from sqlalchemy import MetaData, update
 
 from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app
@@ -114,13 +114,13 @@ async def library(member_database, monkeypatch):
             HostedAgent,
             DesignConversation,
             DesignMessage,
-            Telemetry,
             LibraryComponent,
             ComponentReplay,
             ComponentPromotion,
             ComponentPolicyRule,
         ):
             await connection.run_sync(table.__table__.create)
+        await connection.run_sync(Telemetry.__table__.to_metadata(MetaData()).create)
     async with sessions() as session:
         await session.execute(
             update(MemberRole)

@@ -49,7 +49,7 @@ pub mod prelude {
     pub use crate::{
         Alarm, Card, Component, Event, Failure, Outputs, PortType, PortValue, Role, Setting,
         SettingKind, SettingSpec, SettingValue, Settings, Shape, Tick, Verdict, component, failure,
-        input_number, port,
+        input_number, input_vector, port,
     };
     pub use crate::{Choices, IntegerRange, NumberRange};
     pub use serde::{Deserialize, Serialize};
@@ -101,6 +101,19 @@ pub fn input_number(tick: &Tick, index: usize) -> Result<Option<f64>, Failure> {
         Some(Some(_)) => Err(failure(
             "wrong-input",
             format!("input {index} should carry a number"),
+        )),
+    }
+}
+
+/// The vector on joint input `index`, or `None` when it has no value this
+/// tick. Fails when the input carries something other than a vector.
+pub fn input_vector(tick: &Tick, index: usize) -> Result<Option<&[f64]>, Failure> {
+    match tick.inputs.get(index) {
+        None | Some(None) => Ok(None),
+        Some(Some(PortValue::Vector(values))) => Ok(Some(values)),
+        Some(Some(_)) => Err(failure(
+            "wrong-input",
+            format!("input {index} should carry a vector"),
         )),
     }
 }

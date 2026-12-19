@@ -30,6 +30,8 @@ records every port at every tick.
 You need Rust with the `wasm32-unknown-unknown` target and `wasm-tools`
 (`cargo install wasm-tools --locked`).
 
+Run these from `components/`; the script resolves file arguments from there.
+
 ```sh
 ./component new ewma-smoother               # drafts/ewma-smoother from the template
 $EDITOR drafts/ewma-smoother/src/lib.rs
@@ -54,6 +56,7 @@ The component is a type that implements `Component`; the type is its state.
   read them with `settings.integer("size")` (an `i64`), `.number` (`f64`), `.boolean` and `.choice` (`&str`).
 - `step(&mut self, &Tick)` handles one observation. `input_number(tick, i)?` gives input `i` as
   `Option<f64>`, `None` when it has no value this tick, and fails if the input is not a number.
+  A joint features input arrives as a vector: `input_vector(tick, i)?` gives `Option<&[f64]>`.
   `tick.time` is milliseconds as an `i64`. Return one `Option<PortValue>` per output port;
   `None` means nothing this tick. Scores and features are `PortValue::Number`, events
   `PortValue::Event(Event { reason, strength })`.

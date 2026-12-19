@@ -137,10 +137,8 @@ impl Component for HalfSpaceTrees {
     }
 
     fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {
-        let x = match tick.inputs.first() {
-            Some(Some(PortValue::Vector(x))) => x,
-            Some(None) | None => return Ok(vec![None]),
-            Some(Some(_)) => return Err(failure("wrong-input", "x should carry a vector")),
+        let Some(x) = input_vector(tick, 0)? else {
+            return Ok(vec![None]);
         };
         if self.roots.is_empty() {
             if x.is_empty() {

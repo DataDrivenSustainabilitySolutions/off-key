@@ -104,6 +104,7 @@ class CiWorkflowTests(unittest.TestCase):
     def test_cheap_checks_gate_the_costly_jobs(self):
         for name in (
             "backend",
+            "components",
             "contracts",
             "infrastructure",
             "collection",
@@ -117,7 +118,13 @@ class CiWorkflowTests(unittest.TestCase):
                 self.assertIn("lint", needs(self.jobs[name]))
         self.assertIn("frontend", needs(self.jobs["deployment-smoke"]))
         # Independent suites do not wait for each other.
-        for name in ("backend", "infrastructure", "collection", "observability"):
+        for name in (
+            "backend",
+            "components",
+            "infrastructure",
+            "collection",
+            "observability",
+        ):
             self.assertEqual(needs(self.jobs[name]), ["changes", "lint"])
         self.assertEqual(needs(self.jobs["lint"]), ["changes"])
         self.assertEqual(needs(self.jobs["frontend"]), ["changes"])

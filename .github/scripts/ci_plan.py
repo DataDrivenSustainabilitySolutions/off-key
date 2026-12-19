@@ -44,6 +44,7 @@ EVIDENCE = "production-release"
 JOBS = (
     "lint",
     "backend",
+    "components",
     "frontend",
     "frontend-browser",
     "contracts",

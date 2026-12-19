@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["guest", "builtin/*", "template"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+aberration-guest = { path = "guest" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+wit-bindgen = "0.61"
+
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16
+debug = false
+panic = "abort"

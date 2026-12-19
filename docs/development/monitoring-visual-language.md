@@ -178,3 +178,12 @@ leaves on and its node are drawn in the event colour. The selected step lists
 every port's full value and an event's reason under **At this tick**. A
 recording names the digest of the graph it was made for; after an edit, the
 scrubber says the values belong to another version of the graph.
+
+**Replay in the browser.** When the graph has no problems, **Replay in the
+browser** runs it here on the readings of the open recording, through the same
+WebAssembly components the host runs, and opens the result in the scrubber. It
+runs in a worker and stops after 30 seconds, since the browser cannot meter a
+component the way the host does. It takes no snapshots, so its recording says
+`every` 0. A step that fails ends the replay at that tick, and the scrubber says
+where and why; a step that cannot start with its settings stops the replay
+before the first tick.

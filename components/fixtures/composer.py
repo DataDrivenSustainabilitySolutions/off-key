@@ -6,7 +6,10 @@ and writes into frontend/src/features/composer/fixtures/:
 - library.json: one entry per component (card, digest of its .wasm, author, source);
 - oven.graph.json: a graph in the aberration.graph/1 format;
 - oven.recording.jsonl: that graph replayed on made-up oven readings, in the
-  aberration.recording/1 format.
+  aberration.recording/1 format;
+
+and into frontend/src/features/composer/builds/ each component transpiled by jco, which is what the
+composer runs to replay a graph in the browser, with manifest.json naming each one's digest.
 
 The graph host is not built yet, so this replays each node with the single-component host,
 one instance per feature, and stitches the outputs into one recording.
@@ -18,13 +21,16 @@ import io
 import json
 import math
 import random
+import shutil
 import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 COMPONENTS = HERE.parent
 OUT = COMPONENTS.parent / "frontend" / "src" / "features" / "composer" / "fixtures"
+BROWSER = COMPONENTS.parent / "frontend" / "src" / "features" / "composer" / "builds"
 TOOL = COMPONENTS / "component"
+JCO = COMPONENTS / "browser" / "node_modules" / ".bin" / "jco"
 
 AUTHORS = {
     "builtin": {"kind": "member", "name": "Aberration"},
@@ -69,6 +75,42 @@ def library():
             }
         )
     return entries
+
+
+def transpile(entries):
+    """Each component as jco transpiles it for the browser: JavaScript glue and its core modules."""
+    if not JCO.exists():
+        raise SystemExit(
+            "Run npm ci in components/browser first: the browser bundles need jco."
+        )
+    shutil.rmtree(BROWSER, ignore_errors=True)
+    manifest = {}
+    for entry in entries:
+        name = entry["component"].split("@")[0]
+        out = BROWSER / entry["component"]
+        run(
+            JCO,
+            "transpile",
+            COMPONENTS / "dist" / f"{name}.wasm",
+            "-o",
+            out,
+            "--name",
+            name,
+            "--quiet",
+            "--instantiation",
+            "async",
+            "--no-nodejs-compat",
+            "--minify",
+        )
+        shutil.rmtree(out / "interfaces")
+        (out / f"{name}.d.ts").unlink()
+        glue = out / f"{name}.js"
+        glue.write_text(glue.read_text().rstrip("\n") + "\n")
+        manifest[entry["component"]] = {
+            "digest": entry["digest"],
+            "module": f"{name}.js",
+        }
+    (BROWSER / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def readings():
@@ -122,6 +164,7 @@ def number(value):
 
 def main():
     entries = library()
+    transpile(entries)
     by_name = {entry["component"].split("@")[0]: entry for entry in entries}
     reading = lambda entity: {
         "source": "oven-1",

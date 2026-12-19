@@ -59,11 +59,12 @@ export function parseRecording(text: string): Recording {
     if (failure) throw new Error("This recording goes on after a failure.");
     if (isObject(value) && isObject(value.failure)) {
       const found = value.failure;
-      if (typeof found.node !== "string" || typeof found.reason !== "string" || !isNumber(found.time)) {
+      if (typeof found.node !== "string" || typeof found.reason !== "string" || !Number.isInteger(found.time)) {
         throw new Error(`Line ${index + 2} of this recording is a failure without its node, time or reason.`);
       }
       failure = found as Failure;
     } else if (isObject(value) && isNumber(value.time) && isObject(value.ports)) {
+      if (!Number.isInteger(value.time)) throw new Error(`Line ${index + 2} of this recording has a time that is not a whole number of milliseconds.`);
       ticks.push(value as RecordedTick);
     } else throw new Error(`Line ${index + 2} of this recording is not a tick.`);
   }

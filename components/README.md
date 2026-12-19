@@ -221,6 +221,8 @@ gives for the ported built-ins. The ports match it exactly (`--tolerance 0`) on 
 
 `python3 fixtures/composer.py` rewrites the graph composer's fixtures in `frontend/src/features/composer/fixtures/`:
 the library (every component's card, digest, author and source), an example graph and its replay recording.
+It also transpiles every component with jco into `frontend/src/features/composer/builds/`, with a `manifest.json` of their digests,
+so the composer can replay a graph in the browser. Run `npm ci` in `browser/` first.
 
 `python3 fixtures/reference.py` rewrites the readings and the expected outputs from an
 independent Python version of each built-in.

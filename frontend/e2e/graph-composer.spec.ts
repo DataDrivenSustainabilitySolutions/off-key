@@ -118,6 +118,14 @@ for (const theme of ["light", "dark"] as const) {
     await details.getByRole("spinbutton", { name: "threshold" }).fill("5");
     await expect(replay).toContainText("made for another version of this graph");
 
+    // The changed graph replays here, through the same WebAssembly the server runs.
+    await page.getByRole("button", { name: "Replay in the browser" }).click();
+    await expect(replay).toContainText("Replayed in this browser in");
+    await expect(replay).not.toContainText("made for another version of this graph");
+    await expect(replay).toContainText("Tick 593 of 1000");
+    await expect(replay).toContainText("38 ticks where something fired");
+    await page.screenshot({ path: info.outputPath(`browser-replay-${theme}-desktop.png`) });
+
     await page.setViewportSize({ width: 390, height: 844 });
     await replay.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`replay-${theme}-phone.png`) });

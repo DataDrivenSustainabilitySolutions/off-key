@@ -8,13 +8,15 @@ const TIME = dateTimeFormat({ year: "numeric", month: "short", day: "numeric", h
 const PACE = 20;
 
 /** Steps through a recording's ticks; the canvas shows every port's value at the current one. */
-export function ReplayScrubber({ recording, tick, events, onTick, notice }: {
+export function ReplayScrubber({ recording, tick, events, onTick, notice, caption }: {
   recording: Recording;
   tick: number;
   /** Ticks at which anything fired, in order. */
   events: number[];
   onTick: (tick: number) => void;
   notice?: string;
+  /** Where the recording came from, when it was not opened as a file. */
+  caption?: string;
 }) {
   const last = recording.ticks.length - 1;
   const [play, setPlaying] = useState(false);
@@ -40,6 +42,7 @@ export function ReplayScrubber({ recording, tick, events, onTick, notice }: {
       <span className="cp-muted">Recorded {TIME.format(recording.header.from)} to {TIME.format(recording.header.to)}</span>
       <span className="cp-muted">{events.length} {events.length === 1 ? "tick" : "ticks"} where something fired</span>
     </div>
+    {caption && <p className="cp-muted">{caption}</p>}
     {notice && <p className="cp-replay-notice" role="status">{notice}</p>}
     {failure && <p className="cp-error" role="alert">
       The replay stopped at {TIME.format(failure.time)}, where {failure.node} failed: {failure.reason}</p>}

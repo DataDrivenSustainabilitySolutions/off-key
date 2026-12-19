@@ -11,6 +11,10 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
+  worker: {
+    // The replay worker loads each component's bindings on demand, which needs module workers.
+    format: "es",
+  },
   build: {
     // The limit applies to every file. Two on-demand libraries exceed the
     // default of 500 kB: the ELK graph layout (1,463 kB) and the chart time

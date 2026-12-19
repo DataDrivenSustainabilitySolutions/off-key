@@ -5,6 +5,8 @@ import { ComponentLibrary } from "./ComponentLibrary";
 import { ComposerCanvas } from "./ComposerCanvas";
 import { NodePanel } from "./NodePanel";
 import { ReplayScrubber } from "./ReplayScrubber";
+import { readingsOf, type ReadingTicks } from "./browserReplay";
+import type { ReplayReply, ReplayRequest } from "./replayWorker";
 import { anyFirings, parseRecording, type Recording } from "./recording";
 import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
@@ -13,7 +15,14 @@ import exampleText from "./fixtures/oven.graph.json?raw";
 import "./composer.css";
 
 const ENTRIES = JSON.parse(libraryText) as LibraryEntry[];
+/** A replay in the browser has no fuel budget, so one that runs longer than this is stopped. */
+const BROWSER_LIMIT_MS = 30_000;
+const loadExample = () => import("./fixtures/oven.recording.jsonl?raw").then(module => parseRecording(module.default));
 const EXAMPLE = parseGraph(exampleText);
+const EXAMPLE_INPUTS = EXAMPLE.inputs
+  .map(input => "readings" in input ? `${input.id} (${input.readings.length} readings)` : input.id).join(" and ");
+const sameInputs = (a: Graph["inputs"], b: Graph["inputs"]) => JSON.stringify(a) === JSON.stringify(b);
+type Readings = { inputs: Graph["inputs"]; ticks: ReadingTicks };
 
 const emptyGraph = (): Graph => ({
   format: GRAPH_FORMAT, title: "New graph",
@@ -44,8 +53,12 @@ export function GraphComposer() {
   const [recording, setRecording] = useState<Recording>();
   const [tick, setTick] = useState(0);
   const [digest, setDigest] = useState<string>();
+  const [caption, setCaption] = useState<string>();
+  const [running, setRunning] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const opened = useRef(0);
+  const worker = useRef<Worker>(undefined);
+  const readings = useRef<Readings>(undefined);
   const recordingFile = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let current = true;
@@ -54,8 +67,9 @@ export function GraphComposer() {
   }, [graph]);
   const events = useMemo(() => recording ? anyFirings(recording) : [], [recording]);
   const values = recording?.ticks[Math.min(tick, recording.ticks.length - 1)]?.ports;
-  const showRecording = useCallback((next: Recording) => {
+  const showRecording = useCallback((next: Recording, made?: string) => {
     setRecording(next);
+    setCaption(made);
     setError("");
     setTick(anyFirings(next)[0] ?? 0);
   }, []);
@@ -64,10 +78,64 @@ export function GraphComposer() {
   const issues = useMemo(() => graphIssues(graph, library), [graph, library]);
   const selected = chosen && [...graph.inputs, ...graph.nodes].some(item => item.id === chosen) ? chosen : undefined;
 
-  const open = (next: Graph) => {
+  const stopReplay = useCallback(() => {
     opened.current += 1;
+    worker.current?.terminate();
+    worker.current = undefined;
+    setRunning(false);
+  }, []);
+  useEffect(() => stopReplay, [stopReplay]);
+  /** Shows a recorded replay and keeps its readings, so the graph can be replayed on them after an edit. */
+  const openRecording = (next: Recording, inputs: Graph["inputs"]) => {
+    const ticks = readingsOf(next, { ...graph, inputs, nodes: [], wires: [] });
+    readings.current = ticks && !next.failure ? { inputs, ticks } : undefined;
+    showRecording(next);
+  };
+  const open = (next: Graph) => {
+    stopReplay();
+    readings.current = undefined;
     setGraph(next); setPositions(placeAll(next)); setSelected(undefined); setPreview(undefined); setError(""); setRecording(undefined);
     setCanvasKey(key => key + 1);
+  };
+  /** Runs this graph on the readings of the open recording, or of the example, in a worker in this browser. */
+  const replayHere = async () => {
+    stopReplay();
+    const request = opened.current;
+    setRunning(true);
+    setError("");
+    try {
+      const kept = readings.current && sameInputs(readings.current.inputs, graph.inputs) ? readings.current.ticks : undefined;
+      const ticks = kept ?? (sameInputs(EXAMPLE.inputs, graph.inputs) ? readingsOf(await loadExample(), EXAMPLE) : undefined);
+      if (!ticks) {
+        throw new Error(`There are no recorded readings for this graph's inputs. Open a recording of them first, or use the example's inputs: ${EXAMPLE_INPUTS}.`);
+      }
+      const running = new Worker(new URL("./replayWorker.ts", import.meta.url), { type: "module" });
+      worker.current = running;
+      const result = await new Promise<Exclude<ReplayReply, { loaded: true }>>(resolve => {
+        let timer: number | undefined;
+        const stop = (error: string) => () => { window.clearTimeout(timer); resolve({ error }); };
+        running.onmessage = (event: MessageEvent<ReplayReply>) => {
+          if ("loaded" in event.data) {
+            timer = window.setTimeout(stop(`The replay ran longer than ${BROWSER_LIMIT_MS / 1000} seconds and was stopped. `
+              + "A step may be stuck: check its settings, or replay a smaller graph."), BROWSER_LIMIT_MS);
+          } else {
+            window.clearTimeout(timer);
+            resolve(event.data);
+          }
+        };
+        running.onerror = stop("The replay could not start in this browser. Reload the page and replay again.");
+        running.onmessageerror = stop("The replay's result could not be read. Reload the page and replay again.");
+        const message: ReplayRequest = { graph, entries: ENTRIES, readings: ticks };
+        running.postMessage(message);
+      });
+      if (opened.current !== request) return;
+      if ("error" in result) throw new Error(result.error);
+      showRecording(result.recording, `Replayed in this browser in ${Math.round(result.ms)} ms, on the recorded readings.`);
+    } catch (reason) {
+      if (opened.current === request) setError(getErrorMessage(reason));
+    } finally {
+      if (opened.current === request) stopReplay();
+    }
   };
   const remove = (id: string) => { setGraph(removeItem(graph, id)); setSelected(undefined); };
   const add = (entry: LibraryEntry) => {
@@ -97,18 +165,22 @@ export function GraphComposer() {
         <button type="button" onClick={() => {
           open(EXAMPLE);
           const request = opened.current;
-          void import("./fixtures/oven.recording.jsonl?raw")
-            .then(module => { if (opened.current === request) showRecording(parseRecording(module.default)); })
+          void loadExample()
+            .then(example => { if (opened.current === request) openRecording(example, EXAMPLE.inputs); })
             .catch(reason => setError(getErrorMessage(reason)));
         }}>Replay example</button>
+        <button type="button" disabled={running || issues.length > 0}
+          title={issues.length ? "Fix what keeps this graph from running first." : undefined} onClick={() => void replayHere()}>
+          {running ? "Replaying…" : "Replay in the browser"}</button>
         <button type="button" onClick={() => recordingFile.current?.click()}>Open recording</button>
-        {recording && <button type="button" onClick={() => setRecording(undefined)}>Close replay</button>}
+        {recording && <button type="button" onClick={() => { stopReplay(); setRecording(undefined); }}>Close replay</button>}
         <input ref={recordingFile} type="file" accept=".jsonl,.json" hidden aria-label="Recording file"
           onChange={event => {
             const chosen = event.target.files?.[0];
             event.target.value = "";
             if (!chosen) return;
-            void chosen.text().then(text => showRecording(parseRecording(text))).catch(reason => setError(getErrorMessage(reason)));
+            stopReplay();
+            void chosen.text().then(text => openRecording(parseRecording(text), graph.inputs)).catch(reason => setError(getErrorMessage(reason)));
           }} />
         <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Graph file"
           onChange={event => {
@@ -130,7 +202,7 @@ export function GraphComposer() {
         : "This graph is complete: every input has a wire and every setting is in range."}
       {issues.some(issue => !issue.node) && ` ${issues.filter(issue => !issue.node).map(issue => issue.message).join(" ")}`}
     </p>
-    {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} />}
+    {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} caption={caption} />}
     <div className={`cp-workspace${previewed || selected ? " has-panel" : ""}`}>
       <ComponentLibrary entries={ENTRIES} open={preview} onOpen={component => { setPreview(component); setSelected(undefined); }} />
       <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected} values={values}

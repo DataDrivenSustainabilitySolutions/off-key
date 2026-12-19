@@ -214,7 +214,8 @@ pub mod export {
     }
 
     /// The tick as a component sees it: one entry per input port, each of
-    /// its port's kind, with non-finite numbers made missing.
+    /// its port's kind, with non-finite numbers, and vectors holding one,
+    /// made missing.
     fn checked<C>(instance: &Instance<C>, mut tick: Tick) -> Result<Tick, Failure> {
         if tick.inputs.len() != instance.inputs.len() {
             return Err(failure(
@@ -227,7 +228,12 @@ pub mod export {
             ));
         }
         for (port, input) in instance.inputs.iter().zip(tick.inputs.iter_mut()) {
-            if matches!(input, Some(PortValue::Number(x)) if !x.is_finite()) {
+            let finite = match input {
+                Some(PortValue::Number(x)) => x.is_finite(),
+                Some(PortValue::Vector(xs)) => xs.iter().all(|x| x.is_finite()),
+                _ => true,
+            };
+            if !finite {
                 *input = None;
             }
             if let Some(value) = input

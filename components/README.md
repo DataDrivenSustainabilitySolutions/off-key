@@ -68,7 +68,8 @@ The component is a type that implements `Component`; the type is its state.
 Rules the host enforces:
 
 - No imports: no clock, files, network or randomness. The tick's time is the only time there is.
-- A reading that is not a finite number arrives as a missing value; every number a component
+- A reading that is not a finite number arrives as a missing value, and so does a vector with
+  such a number in it; every number a component
   gives must be finite, or the step fails.
 - A snapshot names the component version and settings it was taken with and only restores into those.
 - Every tick has a fuel budget (10 million instructions by default; `--fuel` changes it), setting up

@@ -1,6 +1,6 @@
 # Workspace
 
-The web app is one page with a slim sidebar: **New monitor**, four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
+The web app is one page with a slim sidebar: **New chat**, four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
 
 ![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-light.webp#only-light)
 ![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-dark.webp#only-dark)
@@ -12,7 +12,7 @@ The web app is one page with a slim sidebar: **New monitor**, four workspaces, y
 | **Monitoring** | Fleet-wide monitors, their phase and alarms, templates and proposals. |
 | **Sources** | The catalogue: every broker and HTTP API with its connection check and recording, and the tree of its devices, topics and readings. Choosing a row opens its Source page. |
 | **Reporting** | Fleet-wide alarms, grouped by day, with filters by source, reading, time range and p-value. |
-| **New monitor** | Opens a conversation in which an agent designs and tests the monitor with you, see [Design a monitor in a conversation](agents.md#design-a-monitor-in-a-conversation). **Recent designs** below the workspaces lists your newest conversations. Shown to roles that may manage monitors. |
+| **New chat** | Opens a chat with an agent that reads your data and designs, tests and proposes monitors with you, see [Chat with an agent](agents.md#chat-with-an-agent). **Chats** below the workspaces lists your newest ones. Shown to roles that may manage monitors. |
 | **Designs** | Offline tests of detection designs on stored data (the Dojo). Shown to roles that may use it. |
 | **Pinned** | Your pinned readings, devices and monitors. They follow your account to every browser. |
 | **Settings**, account | At the bottom of the sidebar, always in view. |

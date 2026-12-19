@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUp, Bot, ChevronDown, Terminal } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useAuth } from "@/auth/AuthContext";
@@ -8,14 +8,17 @@ import type { AssistantStatus, ConversationAgent, ConversationView, MessageView 
 import { conversationsApi, conversationsChanged } from "./api";
 import { ConnectAgent } from "./ConnectAgent";
 import { DesignCanvas, TestSummary } from "./DesignCanvas";
-import { MessageParts } from "./MessageParts";
+import { CHAT_READINGS } from "../workspace/application-navigation";
+import { MessageParts, Readings } from "./MessageParts";
 import { draftTitle, isAnswering, sameChoice, type Choice, lastId, latestDesign, latestTest, pollDelay, responderName, stateLine, withNewer } from "./model";
 import "./conversations.css";
 
+const COMPOSER_HREF = "/?create=monitoring";
+
 const STARTERS = [
+  "What happened today that didn't raise an alarm?",
+  "Which readings stopped changing this week?",
   "Tell me when a temperature drifts slowly, not just when it jumps.",
-  "Watch the main meter's power for unusual peaks.",
-  "Find readings that stopped changing.",
 ];
 
 /** Who answers a conversation, as the agent picker names it. */
@@ -87,15 +90,17 @@ function useConversation(id?: string) {
 
 function Message({ message, ...rest }: { message: MessageView } & Omit<Parameters<typeof MessageParts>[0], "message">) {
   const mine = message.author === "member";
-  return <li className={mine ? "nm-message nm-message-member" : "nm-message nm-message-agent"}>
-    {!mine && <span className="nm-author"><Bot size={14} aria-hidden="true" />{message.author_name}</span>}
-    <div className="nm-message-body"><MessageParts message={message} {...rest} /></div>
+  return <li className={mine ? "chat-message chat-message-member" : "chat-message chat-message-agent"}>
+    {!mine && <span className="chat-author"><Bot size={14} aria-hidden="true" />{message.author_name}</span>}
+    <div className="chat-message-body"><MessageParts message={message} {...rest} /></div>
   </li>;
 }
 
-/** New monitor: the member says what to watch, an agent designs and tests it, and the member starts it. */
-export function NewMonitor() {
+/** A chat with an agent that reads the same sources, readings and alarms as the member, and designs, tests and proposes monitors. */
+export function Chat() {
   const { conversationId } = useParams();
+  const [params] = useSearchParams();
+  const about = useMemo(() => [...new Set(params.getAll("reading").filter(Boolean))].slice(0, CHAT_READINGS), [params]);
   const navigate = useNavigate();
   const { can } = useAuth();
   const { assistant, agents } = useResponders();
@@ -109,7 +114,7 @@ export function NewMonitor() {
   const [pane, setPane] = useState<"chat" | "canvas">("chat");
   const list = useRef<HTMLOListElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  useDocumentTitle(conversation?.title ?? "New monitor");
+  useDocumentTitle(conversation?.title ?? "New chat");
 
   const fallback: Choice | undefined = assistant?.available ? { responder: "assistant" }
     : agents?.[0] ? { responder: "agent", agentId: agents[0].id } : undefined;
@@ -130,8 +135,8 @@ export function NewMonitor() {
   const count = messages.length;
   useEffect(() => { list.current?.lastElementChild?.scrollIntoView?.({ block: "end" }); }, [count, status]);
 
-  if (!can("manage_monitors")) return <main className="nm-page nm-page-empty" aria-label="New monitor">
-    <h1>New monitor</h1><p>Designing monitors needs the “Manage monitors” permission. Ask a member who manages members.</p>
+  if (!can("manage_monitors")) return <main className="chat-page chat-page-empty" aria-label="Chat">
+    <h1>New chat</h1><p>Chatting with an agent needs the “Manage monitors” permission. Ask a member who manages members.</p>
   </main>;
 
   const choose = async (next: Choice) => {
@@ -150,7 +155,10 @@ export function NewMonitor() {
     if (!words || !choice || !canWrite) return;
     setSending(true);
     setSendError("");
-    const message = { parts: [{ type: "text" as const, text: words }] };
+    const message = { parts: [
+      { type: "text" as const, text: words },
+      ...(!conversation && about.length ? [{ type: "readings" as const, reading_ids: about }] : []),
+    ] };
     try {
       if (!conversation) {
         const created = await conversationsApi.create({
@@ -159,7 +167,7 @@ export function NewMonitor() {
         });
         conversationsChanged();
         if (fromField) setText("");
-        navigate(`/new/${encodeURIComponent(created.id)}`, { replace: true });
+        navigate(`/chat/${encodeURIComponent(created.id)}`, { replace: true });
       } else {
         const posted = await conversationsApi.post(conversation.id, message);
         update(previous => ({ ...previous, state: "waiting", problem: null, messages: withNewer(previous.messages, [posted]) }));
@@ -181,61 +189,59 @@ export function NewMonitor() {
     : agents?.find(agent => choice?.responder === "agent" && agent.id === choice.agentId)?.name;
   const hasCanvas = !!design || !!test;
 
-  return <main className="nm-page" aria-label="New monitor" data-pane={pane}>
-    <div className="nm-panes" role="group" aria-label="Show">
+  return <main className="chat-page" aria-label="Chat" data-pane={pane} data-canvas={hasCanvas}>
+    {hasCanvas && <div className="chat-panes" role="group" aria-label="Show">
       <button type="button" aria-pressed={pane === "chat"} onClick={() => setPane("chat")}>Conversation</button>
       <button type="button" aria-pressed={pane === "canvas"} onClick={() => setPane("canvas")}>Design</button>
-    </div>
-    <section className="nm-chat" aria-label="Conversation">
-      <header className="nm-head">
-        <h1>{conversation?.title ?? "New monitor"}</h1>
+    </div>}
+    <section className="chat-thread" aria-label="Conversation">
+      <header className="chat-head">
+        <h1>{conversation?.title ?? "New chat"}</h1>
       </header>
-      {error ? <p className="nm-error" role="alert">{error}</p>
-        : loading ? <p className="nm-muted" role="status">Opening the conversation…</p>
-        : !conversation ? <div className="nm-intro">
-          <p>Say what you want watched, in your own words. The agent looks at your readings, designs a pipeline, tests it on
-            recorded history and hands it to you to start.</p>
-          <ul className="nm-starters" aria-label="Examples">{STARTERS.map(starter => <li key={starter}>
-            <button type="button" className="nm-choice" onClick={() => { setText(starter); field.current?.focus(); }}>{starter}</button>
+      {error ? <p className="chat-error" role="alert">{error}</p>
+        : loading ? <p className="chat-muted" role="status">Opening the conversation…</p>
+        : !conversation ? <div className="chat-intro">
+          {about.length > 0 && <div className="chat-about"><span>About</span><Readings ids={about} /></div>}
+          <p>Ask about your sources, readings and alarms, or say what you want watched. The agent reads the same recorded
+            data you see. When you want a monitor, it designs one, tests it on history and hands it to you to start.</p>
+          <ul className="chat-starters" aria-label="Examples">{STARTERS.map(starter => <li key={starter}>
+            <button type="button" className="chat-choice" onClick={() => { setText(starter); field.current?.focus(); }}>{starter}</button>
           </li>)}</ul>
+          <p className="chat-muted">Prefer to wire it yourself? <Link className="chat-inline-link" to={COMPOSER_HREF}>Open the composer</Link></p>
         </div>
-        : <ol ref={list} className="nm-messages" aria-label="Messages" role="log">
+        : <ol ref={list} className="chat-messages" aria-label="Messages" role="log">
           {messages.map((message, index) => <Message key={message.id} message={message} designMessage={design?.message}
             canChoose={canWrite && index === messages.length - 1} onChoose={option => void send(option, false)}
             onShowDesign={found => { setShown(found.id); setPane("canvas"); }} />)}
         </ol>}
-      {lost && <p className="nm-status nm-status-failed" role="alert">New messages could not be read: {lost} Reload the page to try again.</p>}
-      {status && <p className={conversation?.state === "failed" ? "nm-status nm-status-failed" : "nm-status"}
+      {lost && <p className="chat-status chat-status-failed" role="alert">New messages could not be read: {lost} Reload the page to try again.</p>}
+      {status && <p className={conversation?.state === "failed" ? "chat-status chat-status-failed" : "chat-status"}
         role="status">{status}</p>}
-      <form className="nm-composer" onSubmit={submit} aria-label="Write to the agent">
-        <label className="ex-sr-only" htmlFor="nm-field">Message</label>
-        <textarea id="nm-field" ref={field} value={text} rows={2} maxLength={20000}
-          placeholder={conversation ? "Reply, or point to another reading…" : "What should the monitor watch?"}
+      <form className="chat-composer" onSubmit={submit} aria-label="Write to the agent">
+        <label className="ex-sr-only" htmlFor="chat-field">Message</label>
+        <textarea id="chat-field" ref={field} value={text} rows={2} maxLength={20000}
+          placeholder={conversation ? "Reply…" : "Ask anything about your data, or say what to watch…"}
           onChange={event => setText(event.target.value)} onKeyDown={keys} />
-        <div className="nm-composer-row">
-          <button type="button" className="nm-responder" onClick={() => setConnecting(true)}
+        <div className="chat-composer-row">
+          <button type="button" className="chat-responder" onClick={() => setConnecting(true)}
             aria-label={who ? `Answered by ${who}. Choose who answers` : "Choose who answers"}>
             {choice?.responder === "agent" ? <Terminal size={14} aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{who ?? (assistant && agents ? "Choose who answers" : "Checking agents…")}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
-          <button type="submit" className="nm-send" disabled={!canWrite || !text.trim()} aria-label="Send">
+          <button type="submit" className="chat-send" disabled={!canWrite || !text.trim()} aria-label="Send">
             <ArrowUp size={16} aria-hidden="true" />
           </button>
         </div>
-        {sendError && <p className="nm-error" role="alert">{sendError}</p>}
-        {!choice && assistant && agents && <p className="nm-muted">No agent can answer yet.{" "}
-          <button type="button" className="nm-inline-link" onClick={() => setConnecting(true)}>See how to connect one</button></p>}
+        {sendError && <p className="chat-error" role="alert">{sendError}</p>}
+        {!choice && assistant && agents && <p className="chat-muted">No agent can answer yet.{" "}
+          <button type="button" className="chat-inline-link" onClick={() => setConnecting(true)}>See how to connect one</button></p>}
       </form>
     </section>
-    <aside className="nm-side" aria-label="Design and test">
-      {hasCanvas ? <>
-        {design && <DesignCanvas part={design.part} />}
-        {test && <TestSummary part={test} />}
-      </> : <div className="nm-side-empty">
-        <p>The design appears here once the agent shows one, with its test on history below it.</p>
-      </div>}
-    </aside>
+    {hasCanvas && <aside className="chat-side" aria-label="Design and test">
+      {design && <DesignCanvas part={design.part} />}
+      {test && <TestSummary part={test} />}
+    </aside>}
     <ConnectAgent open={connecting} assistant={assistant} agents={agents} chosen={choice}
       onChoose={next => void choose(next)} onClose={() => setConnecting(false)} />
   </main>;

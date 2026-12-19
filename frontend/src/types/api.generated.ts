@@ -629,14 +629,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -932,6 +932,17 @@ export type StatisticEvidence = {
   value: number | null;
   is_infinite: boolean;
   log_value: number | null;
+};
+
+export type Step = {
+  tool: string;
+  reading_id?: string | null;
+  failed: boolean;
+};
+
+export type StepsPart = {
+  type: "steps";
+  steps: Array<Step>;
 };
 
 export type StorageStatus = {

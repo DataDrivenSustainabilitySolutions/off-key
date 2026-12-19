@@ -18,7 +18,7 @@ from .base import Base
 
 
 class HostedAgent(Base):
-    """The agent the server runs itself to answer design conversations.
+    """The agent the server runs itself to answer chats.
 
     It has no key anyone holds: the server signs its calls in itself.
     """

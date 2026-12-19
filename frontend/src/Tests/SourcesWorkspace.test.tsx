@@ -12,7 +12,8 @@ import { formatTimeOfDay } from "@/lib/format-time";
 import type { SystemSnapshot } from "@/types/system";
 import { mqttConnection } from "./support/fixtures/system";
 
-vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthenticated: true, logout: vi.fn(), can: () => false }) }));
+const access = vi.hoisted(() => ({ permissions: [] as string[] }));
+vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthenticated: true, logout: vi.fn(), can: (permission: string) => access.permissions.includes(permission) }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
 vi.mock("@/features/charts/EChart", () => ({ EChart: () => <div role="img" aria-label="Received values" /> }));
 vi.mock("@/lib/api-client", async original => ({ ...await original<typeof import("@/lib/api-client")>(), apiUtils: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
@@ -31,7 +32,7 @@ beforeAll(async () => {
   await import("@/features/readings/ExplorerPreview");
 });
 beforeEach(() => {
-  clearNavigationDrafts(); saved = fixture();
+  clearNavigationDrafts(); saved = fixture(); access.permissions = [];
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(callback, 0));
   vi.stubGlobal("cancelAnimationFrame", (handle: number) => clearTimeout(handle));
@@ -46,6 +47,7 @@ beforeEach(() => {
 function mount(path = "/sources") {
   const router = createMemoryRouter([{ element: <ApplicationWorkspace />, children: [
     { path: "/sources", element: <SourcesWorkspace /> }, { path: "/", element: <h1>Monitoring home</h1> },
+    { path: "/chat", element: <h1>Chat</h1> },
   ] }], { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
@@ -197,6 +199,15 @@ describe("dedicated Sources configuration", () => {
     // A broker that records takes the reading back at its own rate.
     expect(apiUtils.put).toHaveBeenLastCalledWith("/v1/recording", expect.objectContaining({ rule_changes: [{
       scope: { kind: "reading", broker_id: "broker", reading_id: "power" }, operation: "inherit" }] }), expect.anything());
+  });
+
+  it("opens a chat about the readings of the open source", async () => {
+    access.permissions = ["manage_monitors"];
+    const router = mount("/sources?entity=room");
+    fireEvent.click(await screen.findByRole("button", { name: "Ask about this" }));
+    await screen.findByRole("heading", { name: "Chat" });
+    expect(router.state.location.pathname).toBe("/chat");
+    expect(new URLSearchParams(router.state.location.search).getAll("reading")).toEqual(["temperature", "power"]);
   });
 
   it("records readings added after recording started with one click", async () => {

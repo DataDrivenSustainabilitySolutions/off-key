@@ -1941,6 +1941,38 @@ async def get_monitor_alarms(api: Api, args: MonitorAlarms):
     return answer
 
 
+ALARMS_FOUND = 50
+
+
+class Alarms(Args):
+    since: datetime | None = None
+    reading_ids: list[str] | None = None
+
+
+@tool(Alarms)
+async def find_alarms(api: Api, args: Alarms):
+    """The newest 50 alarms; `count` is every match."""
+    query = args.model_dump(mode="json", exclude_none=True)
+    page = await api.post("/v1/alarms/query", query | {"limit": ALARMS_FOUND})
+    return {
+        "count": page["summary"]["count"],
+        "devices": page["summary"]["devices"],
+        "listed": [
+            {
+                "time": item["timestamp"],
+                "device": item.get("device_label"),
+                "readings": item.get("reading_labels") or {},
+                "kind": item["alarm_type"],
+                "value": item["value"],
+                "value_type": item.get("value_type"),
+                "monitor_id": item.get("monitor_id"),
+            }
+            for item in page["items"]
+        ],
+        "complete": page.get("next") is None,
+    }
+
+
 class ConversationRef(Args):
     conversation_id: str = Field(description="The `id` list_conversations gave.")
     after: int | None = Field(

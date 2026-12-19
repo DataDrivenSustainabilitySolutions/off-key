@@ -1841,7 +1841,13 @@ class MemberUpdate(TypedDict):
 
 class MessageCreate(TypedDict):
     parts: list[
-        TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart
+        TextPart
+        | ReadingsPart
+        | DesignPart
+        | TestPart
+        | ProposalPart
+        | ChoicesPart
+        | StepsPart
     ]
 
 
@@ -1850,7 +1856,13 @@ class MessageView(TypedDict):
     author: Literal["member", "agent"]
     author_name: str
     parts: list[
-        TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart
+        TextPart
+        | ReadingsPart
+        | DesignPart
+        | TestPart
+        | ProposalPart
+        | ChoicesPart
+        | StepsPart
     ]
     created_at: str
 
@@ -3707,6 +3719,15 @@ class StatisticEvidence(TypedDict):
     log_value: float | None
 
 
+class Step(TypedDict):
+    # The tool the agent called.
+    tool: str
+    # The reading it called it about, if one.
+    reading_id: NotRequired[str | None]
+    # Whether the call was refused.
+    failed: NotRequired[bool]
+
+
 class StepSample(TypedDict):
     """What one observation of a run looked like at every step."""
 
@@ -3717,6 +3738,13 @@ class StepSample(TypedDict):
     # By step: the values that went in and came out, at most the first eight features of
     # each, and why a step gave none.
     steps: dict[str, PipelineNodePreview]
+
+
+class StepsPart(TypedDict):
+    """What the agent did to answer, so the member can follow its work."""
+
+    type: NotRequired[Literal["steps"]]
+    steps: list[Step]
 
 
 class StorageStatus(TypedDict):

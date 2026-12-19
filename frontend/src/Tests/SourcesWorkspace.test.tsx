@@ -69,9 +69,8 @@ describe("dedicated Sources configuration", () => {
           sources: collectionRevision === 4 ? saved.runtime.ingress?.sources : {},
           readings: collectionRevision === 4 ? saved.runtime.ingress?.readings : {} } } };
     });
-    mount("/sources?broker=broker");
-    await screen.findByRole("radiogroup", { name: "Recording" });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search catalogue" }), { target: { value: "Remote reading" } });
+    mount("/sources");
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search catalogue" }), { target: { value: "Remote reading" } });
     const row = await screen.findByRole("button", { name: "Remote reading, preview" });
     expect(row.querySelector(".source-dot")?.hasAttribute("data-filled")).toBe(true);
     await act(async () => { vi.advanceTimersByTime(5000); });
@@ -97,8 +96,13 @@ describe("dedicated Sources configuration", () => {
 
   it("opens an overview without an automatic settings modal or MQTT connection", async () => {
     mount();
-    await screen.findByRole("button", { name: "Workshop broker, open" });
+    const broker = await screen.findByRole("button", { name: "Workshop broker, open" });
     expect(screen.getByRole("heading", { name: "Sources" })).toBeTruthy();
+    // The broker row is described by its reading count; its recording actions sit beside it, not inside it.
+    expect(document.getElementById(broker.getAttribute("aria-describedby")!)?.textContent).toMatch(/^\d+\/\d+ readings?$|^0 readings$/);
+    const record = screen.getByRole("button", { name: "Record Workshop broker" });
+    expect(broker.contains(record)).toBe(false);
+    expect(broker.closest(".ex-row-container")?.contains(record)).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(apiUtils.post).not.toHaveBeenCalled();
   });
@@ -288,9 +292,10 @@ describe("dedicated Sources configuration", () => {
     fireEvent.click(failedTrigger);
     expect((await screen.findByRole("tooltip")).textContent).toContain("Nothing accepts connections on this host and port.");
     expect(within(overview).getByRole("button", { name: "Recording" })).toBeTruthy();
-    expect(within(overview).getByText("Used broker").closest(".source-broker")?.className).toContain("source-broker--positive");
-    expect(within(overview).getByText("Workshop broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
-    expect(within(overview).getByText("Old broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
+    const tone = (broker: string) => within(overview).getByText(broker).closest(".ex-row-container")?.getAttribute("data-tone");
+    expect(tone("Used broker")).toBe("positive");
+    expect(tone("Workshop broker")).toBe("neutral");
+    expect(tone("Old broker")).toBe("neutral");
     expect(vi.mocked(apiUtils.post).mock.calls.map(([, body]) => body)).toEqual([{ broker_id: "broker" }, { broker_id: "old" }]);
   });
 

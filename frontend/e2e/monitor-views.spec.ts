@@ -45,7 +45,7 @@ async function openReading(page: Page, theme: "light" | "dark", monitors = MONIT
       sample_count: points.length, extent: [points[0]!.timestamp, points[points.length - 1]!.timestamp] });
     return route.fallback();
   });
-  await page.goto("/");
+  await page.goto("/sources");
   await page.getByRole("searchbox", { name: "Search catalogue" }).fill("Frequency");
   await page.getByRole("button", { name: "Frequency, preview", exact: true }).click();
   return page.getByRole("region", { name: "Reading preview", exact: true }).getByRole("region", { name: "History", exact: true });

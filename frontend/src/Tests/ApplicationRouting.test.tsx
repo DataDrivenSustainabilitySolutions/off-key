@@ -97,7 +97,8 @@ describe("application home", () => {
     // Dojo stays hidden from a member without the Dojo permission.
     expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["Monitoring", "Sources", "Reporting"]);
     expect(workspaces.getByRole("link", { name: "Reporting" }).getAttribute("aria-current")).toBe("page");
-    expect(sidebar.getByRole("navigation", { name: "Catalogue" })).toBeTruthy();
+    // The catalogue lives on Sources, not in the sidebar.
+    expect(sidebar.queryByRole("navigation", { name: "Catalogue" })).toBeNull();
     expect(sidebar.getByRole("button", { name: "Account menu" })).toBeTruthy();
     fireEvent.click(workspaces.getByRole("link", { name: "Monitoring" }));
     await screen.findByRole("heading", { name: "Monitoring home" });
@@ -148,7 +149,7 @@ describe("application home", () => {
     const trigger = screen.getByRole("button", { name: "Show sidebar" });
     fireEvent.click(trigger);
     let drawer = await screen.findByRole("dialog", { name: "Navigation" });
-    expect(within(drawer).getByRole("navigation", { name: "Catalogue" })).toBeTruthy();
+    expect(within(drawer).getByRole("navigation", { name: "Workspace" })).toBeTruthy();
     fireEvent.keyDown(drawer, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));

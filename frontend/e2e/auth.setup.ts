@@ -19,7 +19,7 @@ setup(
     );
 
     await expect(page.getByRole("heading", { name: "Monitoring", exact: true })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Search catalogue", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Workspace", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Account menu", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No monitors", exact: true })).toBeVisible();
 

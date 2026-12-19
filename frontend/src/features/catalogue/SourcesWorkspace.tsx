@@ -14,6 +14,9 @@ import { POLL_SECONDS, startRecording, stopRecording } from "./recordingEdits";
 import { BrokerCheckMark } from "./BrokerCheck";
 import { checkProblem, checkTone, outcomes, useBrokerChecks } from "./useBrokerChecks";
 import { useCatalogue } from "../workspace/catalogue-context";
+import type { CatalogueRow } from "../workspace/catalogue-tree";
+import type { RootRowParts } from "../workspace/ExplorerList";
+import { WorkspaceCatalogue } from "../workspace/WorkspaceCatalogue";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
 import { useReadingState } from "../workspace/use-reading-state";
 import { brokerRecording } from "@/domain/system/sourceState";
@@ -58,7 +61,7 @@ export function SourcesWorkspace({
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { system, document, index, selected, selectionMissing, streamIds, liveStreamIds, telemetry, history,
-    openEditor, selectSource, setExpanded, favourites, toggleFavourite } = useCatalogue();
+    openEditor, selectSource, favourites, toggleFavourite } = useCatalogue();
   const readingState = useReadingState(selected);
   const runtime = system.snapshot?.runtime;
   const scope = useMemo(() => scopeForNode(selected), [selected]);
@@ -194,9 +197,32 @@ export function SourcesWorkspace({
     </div>
   </>;
 
+  /** A broker in the catalogue shows its connection check, how many readings it records and what can be done to it. */
+  const brokerRow = (row: CatalogueRow): RootRowParts | undefined => {
+    const item = row.node.kind === "connection" ? document.brokers.find(broker => broker.id === row.node.connectionId) : undefined;
+    if (!item) return undefined;
+    const readings = document.readings.filter(stream => stream.broker_id === item.id).length;
+    const enabled = enabledReadings(document, runtime, item.id);
+    const source = sources?.[item.id];
+    const check = brokerChecks.checks[item.id];
+    const status = brokerStatus(source, enabled, item.protocol, source ? undefined : checkProblem(check));
+    const reason = status.reason ?? reconnects[item.id]?.error;
+    const checkLabel = check && !check.pending
+      ? (check.result ? outcomes[check.result.status] : "Check failed")
+      : undefined;
+    const statusLabel = reason && status.tone === "neutral" ? (checkLabel ?? "Unreachable") : status.label;
+    const problemTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
+    return {
+      mark: <BrokerCheckMark statusLabel={statusLabel} statusTone={status.tone} check={check} problem={reason} problemTone={problemTone} />,
+      meta: readings > 0 ? `${enabled}/${readings} ${readings === 1 ? "reading" : "readings"}` : "0 readings",
+      actions: rowActions(item.id, item.label) ?? undefined,
+      tone: status.tone,
+    };
+  };
+
   const overviewPending = !selected && recording.pending;
   const reconnectError = selectedBroker ? reconnects[selectedBroker]?.error : undefined;
-  return <main className="ex-main-content" aria-label="Sources workspace">
+  return <main className={`ex-main-content${selected || selectionMissing ? "" : " source-page-overview"}`} aria-label="Sources workspace">
     {/* A selected source's preview carries the page title; the heading row keeps only the way back. */}
     <div className="ex-workspace-heading">{selected || selectionMissing
       ? <WorkspaceBack label="Sources" />
@@ -241,39 +267,7 @@ export function SourcesWorkspace({
         {sourceContent}
       </Preview>
     </Suspense> : <section aria-label="Broker overview" className="source-overview">
-      {!document.brokers.length && <p>{system.status === "loading" ? "Loading sources…" : "No brokers configured yet."}</p>}
-      {document.brokers.map(item => {
-        const readings = document.readings.filter(stream => stream.broker_id === item.id).length;
-        const enabled = enabledReadings(document, runtime, item.id);
-        const source = sources?.[item.id];
-        const check = brokerChecks.checks[item.id];
-        const status = brokerStatus(source, enabled, item.protocol, source ? undefined : checkProblem(check));
-        const reason = status.reason ?? reconnects[item.id]?.error;
-        const node = index.nodes.get(index.objectKeys.get(item.id)![0]!)!;
-        const checkLabel = check && !check.pending
-          ? (check.result ? outcomes[check.result.status] : "Check failed")
-          : undefined;
-        const statusLabel = reason && status.tone === "neutral" ? (checkLabel ?? "Unreachable") : status.label;
-        const problemTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
-        const countLabel = readings > 0
-          ? `${enabled}/${readings} ${readings === 1 ? "reading" : "readings"}`
-          : "0 readings";
-        const actions = rowActions(item.id, item.label);
-        return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
-          <div className="source-broker-main">
-            <BrokerCheckMark statusLabel={statusLabel} statusTone={status.tone} check={check} problem={reason} problemTone={problemTone} />
-            <div className="source-broker-copy">
-              <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
-                <strong className="source-identity">{item.label}</strong>
-              </button>
-              <span className="source-broker-meta">{countLabel}</span>
-            </div>
-          </div>
-          {actions && <div className="source-broker-status">
-            <div className="source-broker-actions">{actions}</div>
-          </div>}
-        </div>;
-      })}
+      <WorkspaceCatalogue rootRow={brokerRow} />
     </section>}
     {selectedConnection && selectedConnection.protocol !== "push" && (
       <SourceDiscoveryDialog

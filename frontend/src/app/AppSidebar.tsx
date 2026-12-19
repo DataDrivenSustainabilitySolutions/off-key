@@ -3,7 +3,6 @@ import { X } from "lucide-react";
 import { WORKSPACE_PATHS } from "@/features/workspace/application-navigation";
 import { useCatalogue } from "@/features/workspace/catalogue-context";
 import { SavedNavigation } from "@/features/workspace/SavedNavigation";
-import { WorkspaceCatalogue } from "@/features/workspace/WorkspaceCatalogue";
 import { SidebarFooter } from "./SidebarFooter";
 import { SIDEBAR_ID, SidebarToggle } from "./SidebarToggle";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
@@ -15,14 +14,13 @@ type Props = {
   onNavigate?: () => void;
   drawer?: boolean;
   hideRef?: Ref<HTMLButtonElement>;
-  searchRef?: Ref<HTMLInputElement>;
 };
 
 /**
- * The application's one navigation spine: workspaces at the top, saved and
- * catalogue navigation in the middle, and the account menu at the bottom.
+ * The application's one navigation spine: workspaces at the top, pinned items
+ * in the middle, and the account menu at the bottom. The catalogue lives on Sources.
  */
-export function AppSidebar({ onHide, onNavigate, drawer, hideRef, searchRef }: Props) {
+export function AppSidebar({ onHide, onNavigate, drawer, hideRef }: Props) {
   const { sectionHref, selected, selectionMissing } = useCatalogue();
   return <div className="app-sidebar" id={SIDEBAR_ID}>
     <WorkspaceNavigation hrefs={Object.fromEntries(WORKSPACE_PATHS.map(path => [path, sectionHref(path)]))}
@@ -32,7 +30,6 @@ export function AppSidebar({ onHide, onNavigate, drawer, hideRef, searchRef }: P
         : <SidebarToggle ref={hideRef} open onClick={onHide} />} />
     <div className="app-sidebar-body">
       <SavedNavigation onNavigate={onNavigate} />
-      <WorkspaceCatalogue onDismiss={onNavigate} searchRef={searchRef} />
     </div>
     <SidebarFooter onNavigate={onNavigate} />
   </div>;

@@ -1,27 +1,26 @@
 # Workspace
 
-The web app is one page with a sidebar: four workspaces, your pinned items and the catalogue of everything Aberration can read.
+The web app is one page with a slim sidebar: four workspaces, your pinned items and your account. The catalogue of everything Aberration can read lives on **Sources**.
 
-![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-light.webp#only-light)
-![The Monitoring workspace with a reading chosen: workspace links, pinned items, collections and the catalogue tree on the left, the reading's chart and score on the right.](../assets/product/workspace-dark.webp#only-dark)
+![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-light.webp#only-light)
+![The Monitoring workspace with a reading chosen: the sidebar on the left, the reading's chart and score on the right. This screenshot predates the catalogue's move to Sources.](../assets/product/workspace-dark.webp#only-dark)
 
 ## Layout
 
 | Area | What it holds |
 | --- | --- |
 | **Monitoring** | Fleet-wide monitors, their phase and alarms, templates and proposals. |
-| **Sources** | Brokers and HTTP APIs overview, and the page for any source chosen in the catalogue. |
+| **Sources** | The catalogue: every broker and HTTP API with its connection check and recording, and the tree of its devices, topics and readings. Choosing a row opens its Source page. |
 | **Reporting** | Fleet-wide alarms, grouped by day, with filters by source, reading, time range and p-value. |
 | **Dojo** | Offline tests of detection designs on stored data. Shown to roles that may use it. |
 | **Pinned** | Your pinned readings, devices and monitors. They follow your account to every browser. |
-| **Catalogue** | Search, collection and active-only filters, and a tree of brokers, devices, topic levels and readings. |
 | **Settings**, account | At the bottom of the sidebar, always in view. |
 
 Drag the sidebar's right edge to resize it, and use **Hide sidebar** for the full width. On a phone it opens as a drawer.
 
 ## Choosing a source
 
-Select any catalogue row — or a pinned reading or device — from anywhere in the app to open its **Source** page. Every source has the same header, live chart (for readings) and sticky sections:
+Select a catalogue row on **Sources**, or a pinned reading or device from anywhere in the app, to open its **Source** page. Every source has the same header, live chart (for readings) and sticky sections:
 
 | Section | Shows for the chosen source |
 | --- | --- |
@@ -29,17 +28,17 @@ Select any catalogue row — or a pinned reading or device — from anywhere in 
 | **Recording** | Its recording policy, push tokens or device readings. |
 | **Anomalies** | Recent alarms involving its readings, with a link to open them in **Reporting**. |
 
-The source and active section are part of the URL (`/sources?source=…`), so links, reloads and the browser's Back button keep them, and switching between catalogue rows keeps your active section open. Selecting any workspace link (**Monitoring**, **Sources**, **Reporting**, **Dojo**) returns to that fleet-wide workspace. Opening or closing a branch with its chevron never opens a source.
+The source and active section are part of the URL (`/sources?source=…`), so links, reloads and the browser's Back button keep them. **Sources** above the page title returns to the catalogue with your search, open branches and scroll as you left them. Selecting any workspace link (**Monitoring**, **Sources**, **Reporting**, **Dojo**) returns to that fleet-wide workspace. Opening or closing a branch with its chevron never opens a source.
 
 ## Catalogue
 
 Brokers contain devices, devices may contain other devices, and below them come MQTT topic levels and readings. An HTTP API is listed like a broker, with the levels of its request paths. Hover a reading for its full name and address.
 
-Use the folder icon beside **Catalogue** to narrow the tree to a shared **Collection** without changing what the main page shows, and the filter icon to keep only readings that receive values.
+Use the folder icon beside the search to narrow the tree to a shared **Collection** without changing what the main page shows, and the filter icon to keep only readings that receive values.
 
 | Key | Action |
 | --- | --- |
-| ++ctrl+k++ / ++cmd+k++ | Open the sidebar and focus search. |
+| ++ctrl+k++ / ++cmd+k++ | Open **Sources** and focus search, from anywhere in the app. |
 | ++escape++ in search | Clear the search and return to the tree as you left it. |
 | ++arrow-up++ ++arrow-down++ | Move between rows. |
 | ++arrow-right++ ++arrow-left++ | Open or close a branch. |
@@ -59,7 +58,7 @@ Every reading shows one circle. The fill says whether values are arriving; the c
 | Red | Anomaly | A monitor raised an alarm on it in the last 24 hours. |
 | Outline, amber | Problem | A running monitor watches it, but no fresh value arrives. |
 
-A faint number beside a name counts the alarms of the last 24 hours. Devices, topics, brokers and collections show the sum over their readings, so an alarm never hides in a closed branch. The filter icon beside **Catalogue** keeps only readings that receive values.
+A faint number beside a name counts the alarms of the last 24 hours. Devices, topics, brokers and collections show the sum over their readings, so an alarm never hides in a closed branch. The filter icon beside the search keeps only readings that receive values.
 
 ## Account and access
 

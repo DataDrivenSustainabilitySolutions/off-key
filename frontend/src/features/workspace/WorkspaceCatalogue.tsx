@@ -1,14 +1,15 @@
-import { useDeferredValue, useMemo, type Ref } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { reportedNavigationIndex } from "@/domain/system/reportedNavigation";
 import { scopeReadingIds } from "@/domain/system/collectionRules";
 import { anomalyCount, readingWatchers } from "@/domain/system/sourceState";
 import { useMonitoringServices } from "@/domain/monitoring/useMonitoringServices";
 import { CatalogueBrowser } from "./CatalogueBrowser";
-import { catalogueRoots, catalogueSearchRows, catalogueTreeRows } from "./catalogue-tree";
+import type { RootRowParts } from "./ExplorerList";
+import { catalogueRoots, catalogueSearchRows, catalogueTreeRows, type CatalogueRow } from "./catalogue-tree";
 import { useCatalogue } from "./catalogue-context";
 
-/** The catalogue category of the sidebar, bound to the shared catalogue state. */
-export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () => void; searchRef?: Ref<HTMLInputElement> }) {
+/** The catalogue of the Sources page, bound to the shared catalogue state. */
+export function WorkspaceCatalogue({ rootRow }: { rootRow?: (row: CatalogueRow) => RootRowParts | undefined }) {
   const { document, index, system, telemetry, previewStreamIds, selected, query, setQuery, positions,
     preferences, setPreferences, expanded, setExpanded, collapseAll, collection, showCollection, selectSource, openEditor, editingLocked } = useCatalogue();
   const reportedOnly = preferences.reportedOnly ?? false;
@@ -46,28 +47,28 @@ export function WorkspaceCatalogue({ onDismiss, searchRef }: { onDismiss?: () =>
   const loading = system.status === "loading" && !system.document;
   const error = !system.document && system.status === "unavailable" ? `The catalogue could not be loaded. ${system.error}`.trim() : undefined;
   return <CatalogueBrowser rows={rows} viewKey={viewKey} query={query} resultsQuery={deferredQuery} selectedKey={selected?.key ?? null}
-    positions={positions} loading={loading} error={error} searchRef={searchRef}
+    positions={positions} loading={loading} error={error} rootRow={rootRow}
     collection={collection ? {
       label: collection.label,
       onClear: () => showCollection(null),
-      onEdit: system.canEdit && !system.saving && !editingLocked ? () => { openEditor("group", collection.id); onDismiss?.(); } : undefined,
+      onEdit: system.canEdit && !system.saving && !editingLocked ? () => openEditor("group", collection.id) : undefined,
     } : undefined}
     collections={collections.length ? {
       items: collections,
       canEdit: system.canEdit,
       editDisabled: system.saving || editingLocked,
       onSelect: id => { setQuery(""); showCollection(id); },
-      onEdit: id => { openEditor("group", id); onDismiss?.(); },
+      onEdit: id => openEditor("group", id),
     } : undefined}
     activity={activity} watchers={watchers} reportedOnly={reportedOnly}
     onReportedOnlyChange={value => { setPreferences(previous => ({ ...previous, reportedOnly: value })); }}
     onQuery={setQuery}
-    onOpen={node => { selectSource(node); onDismiss?.(); }}
+    onOpen={node => selectSource(node)}
     onToggle={row => setExpanded(row.node.key, !row.expanded)}
     onCollapseAll={collapseAll}
     emptyMessage={searching ? (reportedOnly ? "No matches have sent data." : "No matches.")
       : reportedOnly ? "No readings have sent data yet." : collection ? "This collection has no sources." : emptyCatalogue ? "No sources yet." : "No items here."}
     emptyAction={reportedOnly ? { label: "Show all topics", onClick: () => setPreferences(previous => ({ ...previous, reportedOnly: false })) }
-      : emptyCatalogue && !collection && !searching && system.canEdit ? { label: "Add broker", onClick: () => { onDismiss?.(); openEditor("connection"); } }
+      : emptyCatalogue && !collection && !searching && system.canEdit ? { label: "Add broker", onClick: () => openEditor("connection") }
         : undefined} />;
 }

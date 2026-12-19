@@ -332,4 +332,56 @@ describe("EChart lifecycle", () => {
     act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [] }));
     expect(echartsMock.drawn).toEqual([]);
   });
+
+  it("hides an open tooltip once when a chart switches from axis tooltips to crosshair-only mode", () => {
+    const withTooltip = (showContent: boolean) => ({
+      ...option("telemetry"),
+      tooltip: { trigger: "axis", showContent },
+    }) as TelemetryChartOption;
+    const { rerender } = render(<EChart option={withTooltip(true)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    const instance = echartsMock.instances[0]!;
+    instance.dispatchAction.mockClear();
+
+    rerender(<EChart option={withTooltip(false)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    expect(instance.dispatchAction).toHaveBeenCalledWith({ type: "hideTip" });
+
+    instance.dispatchAction.mockClear();
+    rerender(<EChart option={withTooltip(false)} resolvedTheme="light" accessibleDescription="Voltage" />);
+    expect(instance.dispatchAction).not.toHaveBeenCalledWith({ type: "hideTip" });
+  });
+
+  it("widens the left gutter for value crosshair labels and keeps the badge inside the canvas edge", () => {
+    const withCrosshair = {
+      ...option("telemetry"),
+      grid: [{ left: 40, top: 20 }],
+      dataZoom: [{ id: "slider", type: "slider" }],
+      valueCrosshair: {
+        lineColor: "#666", labelColor: "#111", labelBackground: "#fff", labelBorder: "#ddd",
+        panes: [{ gridIndex: 0, yAxisId: "telemetry-values", reach: 1_000, format: String, points: [[1_000, 234.3]] }],
+      },
+    } as TelemetryChartOption;
+    render(<EChart option={withCrosshair} resolvedTheme="light" accessibleDescription="Voltage" />);
+    const instance = echartsMock.instances[0]!;
+    // Integer ticks "230" (21px) only need a 40px gutter, but the framed "234.3" badge needs 56px.
+    instance.getModel.mockReturnValue({
+      eachComponent: (_type: string, visit: (axis: unknown) => void) => visit({
+        get: () => undefined,
+        axis: { getViewLabels: () => [{ formattedLabel: "230" }], getLabelModel: () => ({ getFont: () => "12px sans-serif" }) },
+      }),
+      getComponent: () => ({ coordinateSystem: { getRect: () => ({ x: 40, y: 20, width: 500, height: 200 }) } }),
+    });
+    instance.convertToPixel.mockReturnValue(100);
+
+    act(() => instance.handlers.get("finished")?.(undefined));
+    expect(instance.setOption).toHaveBeenLastCalledWith({
+      grid: [{ left: 56 }],
+      dataZoom: [{ id: "slider", left: 56 }],
+    }, { lazyUpdate: true });
+
+    // Even before a narrow grid (x=40) widens, the badge clamps inside x >= 1 instead of clipping.
+    act(() => instance.handlers.get("updateAxisPointer")?.({ axesInfo: [{ axisDim: "x", value: 1_000 }] }));
+    const textBadge = echartsMock.drawn.find(({ shape }) => shape === "text");
+    // "234.3" is 5 * 7 = 35px wide + 16px frame = 51px total; right edge must be >= 52px so left edge >= 1px.
+    expect(Number(textBadge?.options.x)).toBeGreaterThanOrEqual(52);
+  });
 });

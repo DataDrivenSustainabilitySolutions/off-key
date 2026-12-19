@@ -8,7 +8,7 @@ export interface ExplorerPreferences {
   version: 1;
   sidebarOpen: boolean;
   sidebarWidth?: number;
-  onlineOnly?: boolean;
+  reportedOnly?: boolean;
   /** Catalogue nodes whose children the sidebar tree shows. */
   expanded?: string[];
   /** The shared collection the catalogue tree is narrowed to. */
@@ -48,7 +48,7 @@ function validatedPreferences(value: unknown): ExplorerPreferences | undefined {
   return {
     version: 1,
     sidebarOpen: value.sidebarOpen,
-    ...(typeof value.onlineOnly === "boolean" ? { onlineOnly: value.onlineOnly } : {}),
+    ...(typeof value.reportedOnly === "boolean" ? { reportedOnly: value.reportedOnly } : {}),
     ...(Array.isArray(value.expanded) ? {
       expanded: [...new Set(value.expanded.filter(isScopeKey))].slice(-MAX_EXPANDED_NODES),
     } : {}),

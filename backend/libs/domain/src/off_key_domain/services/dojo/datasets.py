@@ -6,10 +6,14 @@ do not take the collection lock: a long import must not block catalogue edits.
 """
 
 import builtins
-from collections.abc import Iterable, Sequence
+import csv
+import heapq
+import io
+import itertools
+from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from asyncpg.exceptions import UniqueViolationError
@@ -24,8 +28,6 @@ from off_key_core.db.models import (
     DojoRun,
     DojoRunResult,
     DojoSeries,
-    DojoSuite,
-    DojoSuiteDataset,
     Telemetry,
     User,
 )
@@ -56,10 +58,18 @@ from sqlalchemy.exc import IntegrityError
 from ...errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from .csv_import import LabelRuns, read_points
 from .faults import kept, plan_faults, written_value
-from .labels import dataset_labels, dataset_row, dataset_series, labels_hidden
+from .labels import (
+    dataset_hides_labels,
+    dataset_labels,
+    dataset_row,
+    dataset_series,
+    labels_hidden,
+)
 from .owners import made_by, require_no_evidence
 
 COPY_BATCH = 20_000
+EXPORT_BATCH = 20_000
+EXPORT_CHUNK_ROWS = 1_000
 # Values a series profile reads, from the start of the series.
 PROFILE_POINTS = 200_000
 # Values a whole dataset's profile reads, shared among its series.
@@ -99,6 +109,66 @@ def _too_many_points() -> ValidationError:
 
 def _too_many_series() -> ValidationError:
     return ValidationError(f"A dataset holds at most {MAX_DATASET_SERIES} series")
+
+
+def _require_hide_labels_allowed(
+    hide_labels: bool, created_by_agent: Agent | None
+) -> None:
+    if created_by_agent is not None and hide_labels:
+        raise ForbiddenError(
+            "Only a member may hide a dataset's labels from agent keys"
+        )
+
+
+def _label_column_name(series_names: Sequence[str]) -> str:
+    used = set(series_names)
+    preferred = ("label", "anomaly", "_label")
+    fallbacks = (f"label_{index}" for index in itertools.count(len(series_names)))
+    return next(
+        name for name in itertools.chain(preferred, fallbacks) if name not in used
+    )
+
+
+class _SeriesCursor:
+    """Pages one series' points in timestamp order for wide CSV export."""
+
+    def __init__(self, session, series_id: str):
+        self.session = session
+        self.series_id = series_id
+        self.page: list[tuple[datetime, float]] = []
+        self.offset = 0
+        self.after: datetime | None = None
+        self.exhausted = False
+
+    async def next_point(self) -> tuple[datetime, float] | None:
+        if self.offset >= len(self.page) and (
+            self.exhausted or not await self._refill()
+        ):
+            return None
+        point = self.page[self.offset]
+        self.offset += 1
+        return point
+
+    async def _refill(self) -> bool:
+        stmt = select(DojoPoint.timestamp, DojoPoint.value).where(
+            DojoPoint.series_id == self.series_id
+        )
+        if self.after is not None:
+            stmt = stmt.where(DojoPoint.timestamp > self.after)
+        rows = (
+            await self.session.execute(
+                stmt.order_by(DojoPoint.timestamp).limit(EXPORT_BATCH)
+            )
+        ).all()
+        if not rows:
+            self.exhausted = True
+            return False
+        self.page = [(ts, val) for ts, val in rows]
+        self.offset = 0
+        self.after = rows[-1][0]
+        if len(rows) < EXPORT_BATCH:
+            self.exhausted = True
+        return True
 
 
 def _unique_names(labels: Iterable[str]) -> list[str]:
@@ -177,6 +247,13 @@ class DojoDatasets:
             row.name = self._name(change.name)
         if change.description is not None:
             row.description = change.description
+        if change.labels_hidden is not None:
+            source = dict(row.source or {})
+            if change.labels_hidden:
+                source["labels_hidden"] = True
+            else:
+                source.pop("labels_hidden", None)
+            row.source = source
         await self.session.commit()
         return await self.get(dataset_id)
 
@@ -198,20 +275,6 @@ class DojoDatasets:
         )
         if active:
             raise ConflictError("Cancel the dataset's runs before deleting it")
-        suites = (
-            await self.session.scalars(
-                select(DojoSuite.name)
-                .join(DojoSuiteDataset, DojoSuiteDataset.suite_id == DojoSuite.id)
-                .where(DojoSuiteDataset.dataset_id == row.id)
-                .order_by(DojoSuite.name)
-            )
-        ).all()
-        if suites:
-            # A suite's datasets never change, so its studies stay comparable.
-            raise ConflictError(
-                "The dataset belongs to the benchmark suite "
-                f"{', '.join(map(repr, suites[:3]))}; delete the suite first"
-            )
         # Points and results carry no foreign key, so they go first; the
         # runs themselves cascade with the dataset.
         await self.session.execute(
@@ -277,8 +340,109 @@ class DojoDatasets:
             next_after=items[-1].timestamp if len(rows) > query.limit else None,
         )
 
-    async def profile(self, dataset_id: str, series_id: str) -> SeriesProfile:
+    async def export_csv(
+        self,
+        dataset_id: str,
+        *,
+        include_labels: bool = False,
+        caller: User | Agent | None = None,
+    ) -> tuple[str, AsyncIterator[str]]:
+        """Stream a dataset as wide CSV (timestamp, then one column per series).
+
+        Validates existence and label visibility before streaming begins, so
+        404 and 403 errors answer normally. The output feeds both
+        ``POST /v1/dojo/datasets/csv`` and ``python -m off_key_radar.dojo.local``.
+        """
+        dataset = await dataset_row(self.session, dataset_id)
+        if include_labels and labels_hidden(dataset, caller):
+            raise ForbiddenError("Labels of this dataset are hidden from agent keys")
+        series = await dataset_series(self.session, dataset.id)
+        labels = await self._label_intervals(dataset.id) if include_labels else []
+        names = [item.name for item in series]
+        header = ["timestamp", *names]
+        if include_labels:
+            header.append(_label_column_name(names))
+        return (
+            f"dataset-{dataset.id}.csv",
+            self._stream_csv(header, series, labels, include_labels),
+        )
+
+    async def _stream_csv(
+        self,
+        header: builtins.list[str],
+        series: Sequence[DojoSeries],
+        labels: Sequence[tuple[datetime, datetime]],
+        include_labels: bool,
+    ) -> AsyncIterator[str]:
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(header)
+        if not series:
+            yield buf.getvalue()
+            return
+
+        cursors = [_SeriesCursor(self.session, item.id) for item in series]
+        heap: builtins.list[tuple[datetime, int, float]] = []
+        for index, cursor in enumerate(cursors):
+            point = await cursor.next_point()
+            if point is not None:
+                heapq.heappush(heap, (point[0], index, point[1]))
+
+        width = len(series)
+        label_idx = 0
+        written = 0
+        while heap:
+            ts, cells, touched = self._pop_timestamp_row(heap, width)
+            for index in touched:
+                point = await cursors[index].next_point()
+                if point is not None:
+                    heapq.heappush(heap, (point[0], index, point[1]))
+            row: builtins.list[Any] = [ts.isoformat(), *cells]
+            if include_labels:
+                marked, label_idx = self._label_flag(ts, labels, label_idx)
+                row.append(marked)
+            writer.writerow(row)
+            written += 1
+            if written >= EXPORT_CHUNK_ROWS:
+                yield buf.getvalue()
+                buf.seek(0)
+                buf.truncate(0)
+                written = 0
+        if buf.tell():
+            yield buf.getvalue()
+
+    @staticmethod
+    def _pop_timestamp_row(
+        heap: builtins.list[tuple[datetime, int, float]], width: int
+    ) -> tuple[datetime, builtins.list[Any], builtins.list[int]]:
+        ts = heap[0][0]
+        cells: builtins.list[Any] = [""] * width
+        touched: builtins.list[int] = []
+        while heap and heap[0][0] == ts:
+            _, index, val = heapq.heappop(heap)
+            cells[index] = val
+            touched.append(index)
+        return ts, cells, touched
+
+    @staticmethod
+    def _label_flag(
+        ts: datetime,
+        labels: Sequence[tuple[datetime, datetime]],
+        index: int,
+    ) -> tuple[int, int]:
+        while index < len(labels) and labels[index][1] < ts:
+            index += 1
+        marked = index < len(labels) and labels[index][0] <= ts <= labels[index][1]
+        return (1 if marked else 0), index
+
+    async def profile(
+        self,
+        dataset_id: str,
+        series_id: str,
+        caller: User | Agent | None = None,
+    ) -> SeriesProfile:
         """How a series moves and relates to its own past, from its first values."""
+        dataset = await dataset_row(self.session, dataset_id)
         series = await self.session.get(DojoSeries, series_id)
         if series is None or series.dataset_id != dataset_id:
             raise NotFoundError("Series not found")
@@ -288,10 +452,12 @@ class DojoDatasets:
             series.name,
             points,
             total=total,
-            labels=await self._label_intervals(dataset_id),
+            labels=await self._visible_label_intervals(dataset, caller),
         )
 
-    async def profile_dataset(self, dataset_id: str) -> DatasetProfile:
+    async def profile_dataset(
+        self, dataset_id: str, caller: User | Agent | None = None
+    ) -> DatasetProfile:
         """Every series of a dataset, how they move together, and its labels."""
         dataset = await dataset_row(self.session, dataset_id)
         rows = await dataset_series(self.session, dataset_id)
@@ -304,7 +470,7 @@ class DojoDatasets:
             dataset_id,
             dataset.name,
             series,
-            await self._label_intervals(dataset_id),
+            await self._visible_label_intervals(dataset, caller),
         )
 
     async def _profile_points(self, series_id: str, limit: int):
@@ -327,6 +493,16 @@ class DojoDatasets:
             for label in await dataset_labels(self.session, dataset_id)
         ]
 
+    async def _visible_label_intervals(
+        self, dataset: DojoDataset, caller: User | Agent | None
+    ):
+        if labels_hidden(dataset, caller):
+            return []
+        return [
+            (row.start_at, row.end_at)
+            for row in await dataset_labels(self.session, dataset.id)
+        ]
+
     async def import_csv(
         self,
         body: bytes,
@@ -336,6 +512,10 @@ class DojoDatasets:
         created_by_agent: Agent | None = None,
     ) -> DatasetView:
         await require_application_writes(self.session)
+        if created_by_agent is not None and query.hide_labels:
+            raise ForbiddenError(
+                "Only a member may hide a dataset's labels from agent keys"
+            )
         earlier = await self._earlier(
             query.request_id, "csv", created_by, created_by_agent
         )
@@ -363,6 +543,7 @@ class DojoDatasets:
                 "layout": query.layout,
                 "timestamp_column": query.timestamp_column,
                 **({"label_column": query.label_column} if labels else {}),
+                **({"labels_hidden": True} if query.hide_labels else {}),
             },
             created_by,
             created_by_agent,
@@ -484,6 +665,7 @@ class DojoDatasets:
         created_by_agent: Agent | None = None,
     ) -> DatasetView:
         await require_application_writes(self.session)
+        _require_hide_labels_allowed(request.hide_labels, created_by_agent)
         earlier = await self._earlier(
             request.request_id, "history", created_by, created_by_agent
         )
@@ -533,6 +715,7 @@ class DojoDatasets:
                 "end": request.end.isoformat(),
                 "has_delivery_order": True,
                 "collection_revision": snapshot.revision,
+                **({"labels_hidden": True} if request.hide_labels else {}),
             },
             created_by,
             created_by_agent,
@@ -581,18 +764,19 @@ class DojoDatasets:
         *,
         created_by: int | None,
         created_by_agent: Agent | None = None,
-        extras: Sequence[dict] | None = None,
-        source_extra: dict | None = None,
     ) -> DatasetView:
         """Copy a dataset with faults written in, each one a new label.
 
         The copy keeps the source's labels and readings, so a run on it is
-        scored on every known problem, injected or not. ``extras`` adds facts
-        to each fault's record, and ``source_extra`` to the copy's source,
-        such as a protocol suite's cell and role.
+        scored on every known problem, injected or not.
         """
         await require_application_writes(self.session)
         source = await dataset_row(self.session, dataset_id)
+        if labels_hidden(source, created_by_agent):
+            raise ForbiddenError(
+                "Cannot inject faults into a dataset whose labels are hidden "
+                "from agent keys"
+            )
         originals = await dataset_series(self.session, source.id)
         cut = request.end_at
         labels = [
@@ -630,11 +814,8 @@ class DojoDatasets:
                 "label_id": label_id,
                 "label_end": item.interval[1].isoformat(),
                 "note": note,
-                **(extras[number] if extras else {}),
             }
-            for number, (item, note, label_id) in enumerate(
-                zip(planned, notes, label_ids, strict=True)
-            )
+            for item, note, label_id in zip(planned, notes, label_ids, strict=True)
         ]
         dataset = self._dataset(
             request.name,
@@ -644,11 +825,10 @@ class DojoDatasets:
                 **{
                     key: value
                     for key, value in source.source.items()
-                    if key not in ("faults", "protocol")
+                    if key != "faults"
                 },
                 "copied_from": source.id,
                 "faults": faults,
-                **(source_extra or {}),
             },
             created_by,
             created_by_agent,
@@ -865,5 +1045,6 @@ class DojoDatasets:
             end_at=row.end_at,
             created_by=row.created_by,
             created_by_agent=row.created_by_agent,
+            labels_hidden=dataset_hides_labels(row),
             created_at=row.created_at,
         )

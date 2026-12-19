@@ -42,7 +42,6 @@ from off_key_domain.services.data import (
     FavoriteService,
 )
 from off_key_domain.services.data.alarm_actions import AlarmActions
-from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.deletions import DojoDeletions
 from off_key_domain.services.dojo.experiments import DojoExperiments
@@ -54,7 +53,6 @@ from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
 from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_domain.services.dojo.suites import DojoSuites
 from off_key_domain.services.orchestration.ended_monitors import (
     EndedMonitors,
 )
@@ -77,6 +75,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # the response, which answered a write before it was committed and let a read
 # sent right after it see the old state.
 RequestSession = Depends(get_db_async, scope="function")
+# Streaming responses read from the database after the route function returns,
+# so they explicitly use request scope and close once the stream finishes.
+StreamingSession = Depends(get_db_async, scope="request")
 
 
 def get_radar_orchestration_service(
@@ -208,16 +209,14 @@ def get_dojo_datasets(session: AsyncSession = RequestSession) -> DojoDatasets:
     return DojoDatasets(session)
 
 
-def get_dojo_benchmarks(session: AsyncSession = RequestSession) -> DojoBenchmarks:
-    return DojoBenchmarks(session)
+def get_dojo_datasets_streaming(
+    session: AsyncSession = StreamingSession,
+) -> DojoDatasets:
+    return DojoDatasets(session)
 
 
 def get_dojo_runs(session: AsyncSession = RequestSession) -> DojoRuns:
     return DojoRuns(session)
-
-
-def get_dojo_suites(session: AsyncSession = RequestSession) -> DojoSuites:
-    return DojoSuites(session)
 
 
 def get_dojo_experiments(session: AsyncSession = RequestSession) -> DojoExperiments:

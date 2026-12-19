@@ -23,9 +23,10 @@ type Props = {
  * catalogue navigation in the middle, and the account menu at the bottom.
  */
 export function AppSidebar({ onHide, onNavigate, drawer, hideRef, searchRef }: Props) {
-  const { sectionHref } = useCatalogue();
+  const { sectionHref, selected, selectionMissing } = useCatalogue();
   return <div className="app-sidebar" id={SIDEBAR_ID}>
-    <WorkspaceNavigation hrefs={Object.fromEntries(WORKSPACE_PATHS.map(path => [path, sectionHref(path)]))} onNavigate={onNavigate}
+    <WorkspaceNavigation hrefs={Object.fromEntries(WORKSPACE_PATHS.map(path => [path, sectionHref(path)]))}
+      hasSelectedSource={!!selected || selectionMissing} onNavigate={onNavigate}
       toggle={drawer
         ? <button ref={hideRef} type="button" className="app-sidebar-toggle" aria-label="Close navigation" onClick={onHide}><X size={16} aria-hidden="true" /></button>
         : <SidebarToggle ref={hideRef} open onClick={onHide} />} />

@@ -1,23 +1,26 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SystemLiveControls } from "./SystemLiveControls";
 import { scopeForNode, safeServiceReturn, policyLabel, recordingScopeReadingIds } from "@/domain/system/collectionRules";
+import { readingTargetId } from "@/domain/monitoring/serviceModel";
 import { useRecording } from "./useRecording";
 import { SourceRecordingInspector } from "./SourceRecordingInspector";
 import { PushTokensSection } from "./PushTokensSection";
 import { SourceDiscoveryDialog } from "./SourceDiscoveryDialog";
 import { POLL_SECONDS, startRecording, stopRecording } from "./recordingEdits";
 import { BrokerCheckMark } from "./BrokerCheck";
-import { checkProblem, checkTone, useBrokerChecks } from "./useBrokerChecks";
+import { checkProblem, checkTone, outcomes, useBrokerChecks } from "./useBrokerChecks";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
 import { useReadingState } from "../workspace/use-reading-state";
 import { brokerRecording } from "@/domain/system/sourceState";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { catalogueSelectionLabel, missingSelectionMessage } from "../workspace/catalogue-navigation";
+import { catalogueSelectionLabel, missingSelectionMessage, type SourceTab } from "../workspace/catalogue-navigation";
 import { systemApi } from "@/domain/system/systemApi";
+import type { ExplorerNode } from "@/domain/system/navigationIndex";
 import type { SystemConnection, SystemDocument, SystemRuntime, SystemStream } from "@/types/system";
 import "./sources.css";
 
@@ -39,9 +42,21 @@ const enabledReadings = (document: SystemDocument, runtime: SystemRuntime | unde
 
 /** Header actions for the selected source, given by the page so that this tab stays free of other tabs. */
 export type SourceActions = (scope: string, readings: SystemStream[]) => ReactNode;
+export type SourcePanelContext = { node: ExplorerNode; streamIds: string[]; readings: SystemStream[]; label: string };
 
-export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActions } = {}) {
-  const [params] = useSearchParams();
+export function SourcesWorkspace({
+  sourceActions,
+  monitoringPanel,
+  anomaliesPanel,
+}: {
+  sourceActions?: SourceActions;
+  monitoringPanel?: (context: SourcePanelContext) => ReactNode;
+  anomaliesPanel?: (context: SourcePanelContext) => ReactNode;
+} = {}) {
+  const { can } = useAuth();
+  const manageMonitors = can("manage_monitors");
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { system, document, index, selected, selectionMissing, streamIds, liveStreamIds, telemetry, history,
     openEditor, selectSource, setExpanded, favourites, toggleFavourite } = useCatalogue();
   const readingState = useReadingState(selected);
@@ -82,7 +97,8 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     const state = sources?.[id]?.state;
     const busy = recording.saving === id;
     const recorded = !!state || enabledReadings(document, runtime, id) > 0;
-    const stop = <Button variant={canRetry(state) ? "ghost" : "outline"} size="sm" disabled={busy}
+    const stop = <Button variant={canRetry(state) ? "ghost" : "outline"} size="sm"
+      className={canRetry(state) ? "source-broker-stop-ghost" : "source-broker-stop"} disabled={busy}
       title="Stop recording this broker. Stored history is kept." aria-label={`Stop recording ${label}`}
       onClick={() => void recording.save(stopRecording(id, runtime))}>{busy ? "Stopping…" : "Stop"}</Button>;
     if (canRetry(state)) {
@@ -103,12 +119,39 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       {busy ? "Starting…" : "Record"}</Button>;
   };
   const safeReturn = safeServiceReturn(params.get("returnTo"));
-  const favouriteReading = !!selected && favourites.some(item => item.kind === "reading" && item.id === selected.objectId);
+  const selectedLabel = catalogueSelectionLabel(document, selected);
+  const favouriteItem = !!selected && favourites.some(item =>
+    (selected.entityKind === "device" ? item.kind === "device" : item.kind === "reading") && item.id === selected.objectId);
   const previewReadings = useMemo(() => {
     const chosen = new Set(streamIds ?? []);
     return document.readings.filter(stream => chosen.has(stream.id));
   }, [document.readings, streamIds]);
-  useDocumentTitle(selectionMissing ? "Source not found" : catalogueSelectionLabel(document, selected), "Sources");
+  useDocumentTitle(selectionMissing ? "Source not found" : selectedLabel, "Sources");
+
+  const tabs = useMemo((): { id: SourceTab; label: string }[] => [
+    ...(monitoringPanel ? [{ id: "monitoring" as const, label: "Monitoring" }] : []),
+    { id: "recording" as const, label: "Recording" },
+    ...(anomaliesPanel ? [{ id: "anomalies" as const, label: "Anomalies" }] : []),
+  ], [monitoringPanel, anomaliesPanel]);
+  const defaultTab = tabs[0]!.id;
+  const requestedTab = params.get("tab");
+  const activeTab: SourceTab = tabs.some(item => item.id === requestedTab) ? requestedTab as SourceTab : defaultTab;
+  const chooseTab = (next: SourceTab) => setParams(previous => {
+    const updated = new URLSearchParams(previous);
+    if (next === defaultTab) updated.delete("tab"); else updated.set("tab", next);
+    return updated;
+  }, { replace: true });
+
+  const createMonitor = () => {
+    const inputs = streamIds ?? [];
+    const chosen = new Set(inputs);
+    const targets = [...new Set(document.readings.filter(stream => chosen.has(stream.id)).map(readingTargetId))];
+    const query = new URLSearchParams({ create: "monitoring" });
+    if (selected?.entityKind === "stream" && selected.objectId) query.set("reading", selected.objectId);
+    else if (inputs.length === 1 && inputs[0]) query.set("reading", inputs[0]);
+    else if (targets.length === 1 && targets[0]) query.set("target", targets[0]);
+    navigate(`/?${query}`);
+  };
 
   const rename = async (kind: Parameters<typeof system.rename>[0], id: string, label: string) => {
     if (!await system.rename(kind, id, label)) throw new Error("The name was not saved.");
@@ -118,7 +161,7 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
     {ids.length ? ids.flatMap(id => {
       const stream = document.readings.find(item => item.id === id);
       const node = index.nodes.get(index.objectKeys.get(id)?.[0] ?? "");
-      return stream && node ? <button key={id} className="source-broker" onClick={() => selectSource(node)}>
+      return stream && node ? <button key={id} className="source-broker" onClick={() => selectSource(node, { tab: "recording" })}>
         <strong>{stream.label}</strong><span>{stream.topic}</span><span>{policyLabel(runtime?.bindings?.[id]?.policy)}</span>
       </button> : [];
     }) : <p className="ex-muted">No readings registered for this device.</p>}
@@ -129,6 +172,28 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
       runtime={runtime} canEdit={system.canEdit} recording={recording} />
     {selectedBroker && selectedIsPush && <PushTokensSection key={selectedBroker} connectionId={selectedBroker} canEdit={system.canEdit} />}
   </> : readingLinks;
+
+  const panelContext = selected ? { node: selected, streamIds: streamIds ?? [], readings: previewReadings, label: selectedLabel ?? selected.label } : undefined;
+  const sourceContent = !panelContext ? null : tabs.length === 1 ? configuration : <>
+    <div className="source-tabs" role="tablist" aria-label="Source sections">
+      {tabs.map((item, position) => <button key={item.id} id={`source-tab-${item.id}`} type="button" role="tab"
+        aria-selected={activeTab === item.id} aria-controls={`source-panel-${item.id}`} tabIndex={activeTab === item.id ? 0 : -1}
+        onClick={() => chooseTab(item.id)} onKeyDown={event => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+            : (position + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+          chooseTab(tabs[next]!.id);
+          window.document.getElementById(`source-tab-${tabs[next]!.id}`)?.focus();
+        }}>{item.label}</button>)}
+    </div>
+    <div className="source-tab-panel" role="tabpanel" id={`source-panel-${activeTab}`} aria-labelledby={`source-tab-${activeTab}`}>
+      {activeTab === "monitoring" && monitoringPanel?.(panelContext)}
+      {activeTab === "recording" && configuration}
+      {activeTab === "anomalies" && anomaliesPanel?.(panelContext)}
+    </div>
+  </>;
+
   const overviewPending = !selected && recording.pending;
   const reconnectError = selectedBroker ? reconnects[selectedBroker]?.error : undefined;
   return <main className="ex-main-content" aria-label="Sources workspace">
@@ -146,10 +211,11 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         onClick={() => void retryBroker(selectedBroker)}>{reconnects[selectedBroker]?.pending ? "Reconnecting…" : "Reconnect recording"}</Button>}
       {selected && !selectedIsPush && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry} canStart={system.canEdit} canView={!!system.snapshot}
         disabled={system.saving} preview />}
+      {selected && manageMonitors && <Button size="sm" disabled={system.saving || !system.document} onClick={createMonitor}>Create monitor</Button>}
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>
         {brokerChecks.running ? "Checking…" : "Check connections"}</Button>}
-      {system.canEdit && <DropdownMenu><DropdownMenuTrigger asChild><Button>Add</Button></DropdownMenuTrigger>
+      {system.canEdit && !selected && <DropdownMenu><DropdownMenuTrigger asChild><Button>Add</Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="app-popover">
           <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("connection")}>Broker</DropdownMenuItem>
           <DropdownMenuItem className="app-menu-item" onSelect={() => openEditor("device")}>Device</DropdownMenuItem>
@@ -167,12 +233,12 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         <Button size="sm" variant="ghost" onClick={recording.cancel}>Cancel</Button></div>
     </div>}
     {selectionMissing ? <p role="alert">{missingSelectionMessage(params)}</p> : selected ? <Suspense fallback={<p role="status">Opening source…</p>}>
-      <Preview node={{ ...selected, streamIds: ids }} index={index} document={document} telemetry={telemetry} historyCache={history}
+      <Preview key={selected.key} node={{ ...selected, streamIds: ids }} index={index} document={document} telemetry={telemetry} historyCache={history}
         canEdit={system.canEdit} saving={system.saving} error={system.error} onRename={rename} onEdit={openEditor}
-        runtime={runtime} favourite={favouriteReading} onFavourite={id => toggleFavourite("reading", id)} readingState={readingState}
-        actions={sourceActions?.(catalogueSelectionLabel(document, selected) ?? selected.label, previewReadings)}
+        runtime={runtime} favourite={favouriteItem} onFavourite={(kind, id) => toggleFavourite(kind, id)} readingState={readingState}
+        actions={sourceActions?.(selectedLabel ?? selected.label, previewReadings)}
         connectionCheck={selectedBroker && !selectedState ? checkProblem(brokerChecks.checks[selectedBroker]) : undefined}>
-        {configuration}
+        {sourceContent}
       </Preview>
     </Suspense> : <section aria-label="Broker overview" className="source-overview">
       {!document.brokers.length && <p>{system.status === "loading" ? "Loading sources…" : "No brokers configured yet."}</p>}
@@ -184,16 +250,28 @@ export function SourcesWorkspace({ sourceActions }: { sourceActions?: SourceActi
         const status = brokerStatus(source, enabled, item.protocol, source ? undefined : checkProblem(check));
         const reason = status.reason ?? reconnects[item.id]?.error;
         const node = index.nodes.get(index.objectKeys.get(item.id)![0]!)!;
+        const checkLabel = check && !check.pending
+          ? (check.result ? outcomes[check.result.status] : "Check failed")
+          : undefined;
+        const statusLabel = reason && status.tone === "neutral" ? (checkLabel ?? "Unreachable") : status.label;
+        const problemTone = source || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger";
+        const countLabel = readings > 0
+          ? `${enabled}/${readings} ${readings === 1 ? "reading" : "readings"}`
+          : "0 readings";
+        const actions = rowActions(item.id, item.label);
         return <div key={item.id} className={`source-broker source-broker--${status.tone}`}>
-          <button type="button" className="source-broker-open" onClick={() => { selectSource(node); setExpanded(node.key, true); }}>
-            <strong className="source-identity">{item.label}<BrokerCheckMark check={check} problem={reason}
-              tone={status.reason || !check ? "danger" : checkTone(check) === "warning" ? "warning" : "danger"} /></strong></button>
-          {/* The reason shares the count's line, so a problem never makes its row taller. */}
-          <span className="source-broker-meta">{readings} {readings === 1 ? "reading" : "readings"}{enabled > 0 && readings > 1 ? ` · ${enabled} enabled` : ""}
-            {reason && <> · <span className="source-broker-reason" title={reason}>{reason}</span></>}</span>
-          <div className="source-broker-status">{/* A Record button already says that recording is off. */}
-            {!(status.tone === "neutral" && system.canEdit) && <span className={`mn-state mn-state--${status.tone}`}>{status.label}</span>}
-            <div className="source-broker-actions">{rowActions(item.id, item.label)}</div></div>
+          <div className="source-broker-main">
+            <BrokerCheckMark statusLabel={statusLabel} statusTone={status.tone} check={check} problem={reason} problemTone={problemTone} />
+            <div className="source-broker-copy">
+              <button type="button" className="source-broker-open" onClick={() => { selectSource(node, { tab: "recording" }); setExpanded(node.key, true); }}>
+                <strong className="source-identity">{item.label}</strong>
+              </button>
+              <span className="source-broker-meta">{countLabel}</span>
+            </div>
+          </div>
+          {actions && <div className="source-broker-status">
+            <div className="source-broker-actions">{actions}</div>
+          </div>}
         </div>;
       })}
     </section>}

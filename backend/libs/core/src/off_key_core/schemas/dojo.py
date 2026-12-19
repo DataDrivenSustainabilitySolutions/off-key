@@ -33,18 +33,7 @@ MAX_PENDING_LABELS = 1_000
 MAX_COMPARED_RUNS = 6
 # Faults one copy of a dataset may carry, each labelled as a known problem.
 MAX_FAULTS = 20
-MAX_FAULT_COPIES = 20
-# A protocol suite writes at most this many values across its copies.
-MAX_PROTOCOL_POINTS = 20_000_000
-# Benchmark series one import may add; each becomes a dataset of its own.
-MAX_BENCHMARK_IMPORT = 20
-MAX_BENCHMARK_PAGE = 250
-# A benchmark suite holds at most this many datasets; a study runs on each.
-MAX_SUITE_DATASETS = 100
-# A suite's view lists at most this many studies, the newest.
-MAX_SUITE_STUDIES = 100
-DatasetOrigin = Literal["csv", "history", "benchmark"]
-BenchmarkVariant = Literal["original", "distorted", "noise"]
+DatasetOrigin = Literal["csv", "history"]
 RunStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 CsvLayout = Literal["wide", "long"]
 LabelOutcomeKind = Literal["detected", "missed", "unscored"]
@@ -68,10 +57,6 @@ SHAPED_KINDS = ("step", "drift", "gain")
 # The values one spike fault moves at most.
 MAX_SPIKES = 1000
 FaultRecovery = Literal["sudden", "gradual", "none"]
-FaultProtocol = Literal["screening-v1", "full-v1"]
-FaultPurpose = Literal["practice", "test"]
-# Practice seeds lie below this; a test suite's seed is drawn above it.
-TEST_SEEDS = 1 << 31
 
 
 class DojoModel(BaseModel):
@@ -103,6 +88,10 @@ class DatasetSummary(DojoModel):
     created_by: int | None
     created_by_agent: str | None = Field(
         default=None, description="The agent whose key made the dataset, by name."
+    )
+    labels_hidden: bool = Field(
+        default=False,
+        description="True when the dataset hides its labels from agent keys.",
     )
     created_at: datetime
 
@@ -158,6 +147,10 @@ class CsvImportQuery(DojoModel):
         "that marks known anomalies. It is not stored as a series; each run of "
         "rows marked 1 becomes one label of the dataset.",
     )
+    hide_labels: bool = Field(
+        default=False,
+        description="Hide this dataset's labels from agent keys (members only).",
+    )
     request_id: UUID | None = Field(
         default=None,
         description="Send the same id again to retry a request whose answer was "
@@ -187,6 +180,10 @@ class DatasetFromHistory(DojoModel):
         description="Omit to copy everything stored, from the first recorded value.",
     )
     end: datetime
+    hide_labels: bool = Field(
+        default=False,
+        description="Hide this dataset's labels from agent keys (members only).",
+    )
     request_id: UUID | None = Field(
         default=None,
         description="Send the same id again to retry a request whose answer was "
@@ -332,87 +329,21 @@ class DatasetWithFaults(DojoModel):
         return self
 
 
-class BenchmarkCollectionView(DojoModel):
-    id: str
-    name: str
-    description: str
-    authors: str
-    citation: str = Field(description="Cite this when you report results.")
-    url: str
-    license: str
-    series_count: int
-    domains: list[str]
-
-
-class BenchmarkSeriesView(DojoModel):
-    id: str = Field(description="Pass it to the import, for example 'ucr-112'.")
-    collection: str
-    number: int
-    name: str
-    domain: str
-    variant: BenchmarkVariant = Field(
-        description="'original', or a 'distorted' or 'noise' copy the archive "
-        "made harder on purpose."
-    )
-    points: int
-    train_points: int = Field(
-        description="The first values, meant for training: free of anomalies."
-    )
-    anomaly_first: int = Field(description="Position of the first anomalous value.")
-    anomaly_last: int = Field(description="Position of the last anomalous value.")
-    train_holds_anomaly: bool = Field(
-        default=False,
-        description="The archive's training part reaches into the anomaly, a "
-        "known flaw of a single series: train on the values before it instead.",
-    )
-    dataset_id: str | None = Field(
-        default=None, description="The dataset it was imported as, if it was."
-    )
-
-
-class BenchmarkListQuery(DojoModel):
-    text: str = Field(
-        default="",
-        max_length=200,
-        description="Words that must all appear in the number, name, domain or "
-        "variant, for example 'ecg 120' or 'power'.",
-    )
-    domain: str | None = Field(default=None, max_length=60)
-    variant: BenchmarkVariant | None = None
-    limit: int = Field(default=50, ge=1, le=MAX_BENCHMARK_PAGE)
-    offset: int = Field(default=0, ge=0)
-
-
-class BenchmarkListPage(DojoModel):
-    collections: list[BenchmarkCollectionView]
-    items: list[BenchmarkSeriesView] = Field(max_length=MAX_BENCHMARK_PAGE)
-    total: int = Field(description="Series that match, on every page.")
-    next_offset: int | None = None
-
-
-class BenchmarkImport(DojoModel):
-    """Import benchmark series, each as a dataset with its anomaly as a label."""
-
-    series_ids: list[str] = Field(min_length=1, max_length=MAX_BENCHMARK_IMPORT)
-
-    @model_validator(mode="after")
-    def unique(self):
-        if len(set(self.series_ids)) != len(self.series_ids):
-            raise ValueError("Each series may appear only once")
-        return self
-
-
-class BenchmarkImportResult(DojoModel):
-    items: list[DatasetSummary] = Field(
-        description="One dataset per series, in the order asked. A series "
-        "imported before keeps its dataset; it is not imported twice."
-    )
-    imported: int = Field(description="How many of them are new.")
-
-
 class DatasetChange(DojoModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
+    labels_hidden: bool | None = Field(
+        default=None,
+        description="Hide or show this dataset's labels for agent keys.",
+    )
+
+
+class DatasetCsvExportQuery(DojoModel):
+    include_labels: bool = Field(
+        default=False,
+        description="Append a 0/1 label column marking labelled intervals. "
+        "Refused for agent keys when the dataset's labels are hidden.",
+    )
 
 
 class DatasetPointsQuery(DojoModel):
@@ -565,7 +496,7 @@ class RunAlignment(DojoModel):
     ``replay_order="delivery"`` replays recorded history in the exact committed
     ``log_seq`` order using server receipt timestamps as the monitor clock,
     reproducing live incidents faithfully. ``"event_time"`` (the default) orders
-    points by event timestamp for offline evaluation and CSV/benchmark datasets.
+    points by event timestamp for offline evaluation and CSV datasets.
     """
 
     hold_intervals: float = Field(default=3.0, ge=1, le=1000)
@@ -626,8 +557,8 @@ class RunSummary(DojoModel):
         description="The run also tries the other calibration methods on its "
         "scores; `GET /v1/dojo/runs/{run_id}/calibration` compares them.",
     )
-    study_id: str | None = Field(
-        default=None, description="The study that queued the run, if any."
+    experiment_id: str | None = Field(
+        default=None, description="The experiment that queued the run, if any."
     )
 
 
@@ -1301,8 +1232,8 @@ class ReportAlarms(DojoModel):
 class RunReport(DojoModel):
     """What a finished test found, as the caller may see it.
 
-    A copy made by a test suite keeps where its faults lie from keys: their
-    report leaves the labels out and calls no alarm false.
+    A dataset with hidden labels keeps where its anomalies lie from keys:
+    their report leaves the labels out and calls no alarm false.
     """
 
     run_id: str
@@ -1390,134 +1321,22 @@ class Comparison(DojoModel):
     runs: list[RunMetrics] = Field(max_length=MAX_COMPARED_RUNS)
 
 
-class SuiteCreate(DojoModel):
-    """Fix labelled datasets as a benchmark suite to test designs on.
-
-    The datasets never change, so every study of the suite is comparable. A
-    suite a key makes waits for a member's review before its leaderboard
-    counts as reviewed.
-    """
-
-    name: str = Field(min_length=1, max_length=120)
-    description: str = Field(default="", max_length=2000)
-    dataset_ids: list[str] = Field(min_length=1, max_length=MAX_SUITE_DATASETS)
-    derived_from: str | None = Field(
-        default=None, description="The suite this one changes, if any."
-    )
-
-    @model_validator(mode="after")
-    def distinct(self):
-        if len(set(self.dataset_ids)) != len(self.dataset_ids):
-            raise ValueError("Each dataset may appear only once")
-        return self
-
-
-class FaultSuiteCreate(DojoModel):
-    """Make a suite of labelled copies of one dataset, each with faults written
-    in at reproducible random places.
-
-    Recorded history rarely has labels. Copies with known faults let designs
-    be tested on the real background of a setup: the same ``seed`` and
-    settings always write the same faults.
-
-    With ``protocol`` the suite follows the fault-injection protocol instead:
-    one fault per copy from a fixed grid of shapes, sizes in short-term noise
-    and lengths in observations, plus one clean copy without faults, so a
-    study reports a detection profile per fault type against a false-alarm
-    budget. ``copies``, ``faults_per_copy``, ``kinds`` and ``clean_share``
-    are then not used.
-    """
-
-    dataset_id: str = Field(
-        description="The dataset to copy, such as a setup's history."
-    )
-    name: str = Field(min_length=1, max_length=120)
-    description: str = Field(default="", max_length=2000)
-    protocol: FaultProtocol | None = Field(
-        default=None,
-        description="'screening-v1' (48 faulted copies, for every proposal) or "
-        "'full-v1' (about 80, for studies); left out, faults are drawn freely.",
-    )
-    purpose: FaultPurpose = Field(
-        default="practice",
-        description="With a protocol: 'practice' to tune on, with your own "
-        "seed; 'test' to report on, with a seed the server draws and fault "
-        "places kept from keys until a member reviews the suite.",
-    )
-    warmup_values: int | None = Field(
-        default=None,
-        ge=1,
-        description="With a protocol: observations the design needs before it "
-        "scores (its training plus calibration window). Left out, 30% of the "
-        "values.",
-    )
-    window_values: int | None = Field(
-        default=None,
-        ge=4,
-        description="With a protocol: the design's calibration window in "
-        "observations, which sets the fault lengths and margins. Left out, 5% "
-        "of the values.",
-    )
-    copies: int = Field(default=8, ge=1, le=MAX_FAULT_COPIES)
-    faults_per_copy: int = Field(default=2, ge=1, le=5)
-    kinds: list[FaultKind] = Field(
-        default_factory=lambda: list(FAULT_KINDS[:2] + FAULT_KINDS[5:7]),
-        min_length=1,
-        description="The kinds to draw from.",
-    )
-    series: list[str] = Field(
-        default_factory=list,
-        description="Names of the series to write faults into; empty means all.",
-    )
-    clean_share: float = Field(
-        default=0.3,
-        ge=0,
-        le=0.8,
-        description="The share of the time span at the start left without "
-        "faults, for a design's warm-up.",
-    )
-    seed: int = Field(
-        default=0,
-        ge=0,
-        lt=TEST_SEEDS,
-        description="The same seed writes the same faults. A test suite "
-        "ignores it and draws its own.",
-    )
-
-    @model_validator(mode="after")
-    def distinct(self):
-        if len(set(self.kinds)) != len(self.kinds):
-            raise ValueError("Each kind may appear only once")
-        if self.purpose == "test" and self.protocol is None:
-            raise ValueError("A test suite follows a protocol")
-        return self
-
-
-class SuiteChange(DojoModel):
-    """Rename or describe a suite; its datasets never change."""
-
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    description: str | None = Field(default=None, max_length=2000)
-
-
 MAX_DELETION = 100
 
 
 class DojoDeletion(DojoModel):
-    """Suites, studies and datasets deleted in one request, which counts as one write.
+    """Experiments and datasets deleted in one request, which counts as one write.
 
-    Suites go first, then studies, then datasets, so a dataset freed by a suite
-    in the same request goes too. Each item is deleted on its own: one refused
-    item leaves the others deleted and is named in the answer.
+    Experiments go first, then datasets. Each item is deleted on its own: one
+    refused item leaves the others deleted and is named in the answer.
     """
 
-    suite_ids: list[str] = Field(default_factory=list, max_length=MAX_DELETION)
-    study_ids: list[str] = Field(default_factory=list, max_length=MAX_DELETION)
+    experiment_ids: list[str] = Field(default_factory=list, max_length=MAX_DELETION)
     dataset_ids: list[str] = Field(default_factory=list, max_length=MAX_DELETION)
 
 
 class DeletionRefusal(DojoModel):
-    kind: Literal["suite", "study", "dataset"]
+    kind: Literal["experiment", "dataset"]
     id: str
     reason: str
 
@@ -1527,371 +1346,13 @@ class DojoDeletionResult(DojoModel):
     refused: list[DeletionRefusal]
 
 
-class SuiteListQuery(DojoModel):
-    limit: int = Field(default=25, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
-    mine: bool = Field(
-        default=False,
-        description="Only what the caller made: a key's own, or the member's own.",
-    )
-
-
-class SuiteSummary(DojoModel):
-    id: str
-    name: str
-    description: str
-    derived_from: str | None
-    datasets: int
-    studies: int
-    created_by: int | None
-    created_by_agent: str | None = None
-    reviewed: bool = Field(
-        description="A member made or reviewed the suite. Only a reviewed "
-        "suite's results should back a claim or a proposal."
-    )
-    created_at: datetime
-
-
-class SuiteListPage(DojoModel):
-    items: list[SuiteSummary] = Field(max_length=100)
-    next_offset: int | None = None
-
-
-class SuiteDataset(DojoModel):
-    dataset_id: str
-    name: str
-    origin: DatasetOrigin
-    series_names: list[str] = Field(max_length=MAX_DATASET_SERIES)
-    point_count: int
-    labels: int = Field(description="Labels of the dataset now.")
-
-
-class StudyTotals(DojoModel):
-    """A study's finished runs taken together.
-
-    Means are over the runs that have the number, which the matching count
-    gives: a dataset without labels has no PR-AUC, for example.
-    """
-
-    runs_scored: int = Field(description="Finished runs with metrics.")
-    labels_scored: int
-    labels_detected: int
-    detection_rate: float | None
-    median_false_alarms_per_day: float | None
-    pr_auc: float | None
-    pr_auc_runs: int
-    vus_pr: float | None
-    vus_pr_runs: int
-    auroc: float | None
-    auroc_runs: int
-    top1_hits: int = Field(
-        description="Runs on one-label datasets whose most unusual score lay "
-        "at the label."
-    )
-    top1_runs: int = Field(description="Runs on one-label datasets.")
-
-
-class StudySummary(DojoModel):
-    id: str
-    suite_id: str
-    name: str
-    strategy: str
-    runs: dict[str, int] = Field(description="The study's runs by status.")
-    complete: bool = Field(
-        description="Every dataset of the suite has a finished run with "
-        "metrics. Only complete studies are ranked."
-    )
-    totals: StudyTotals
-    metrics_pending: int = Field(
-        description="Finished runs whose metrics are not calculated yet. Reading "
-        "the study calculates them; the totals leave them out until then."
-    )
-    created_by: int | None
-    created_by_agent: str | None = None
-    created_at: datetime
-
-
-class SuiteView(SuiteSummary):
-    items: list[SuiteDataset] = Field(max_length=MAX_SUITE_DATASETS)
-    leaderboard: list[StudySummary] = Field(
-        max_length=MAX_SUITE_STUDIES,
-        description="Complete studies, best first: by mean VUS-PR, then "
-        "PR-AUC, then detection rate.",
-    )
-    unfinished: list[StudySummary] = Field(
-        max_length=MAX_SUITE_STUDIES,
-        description="Studies still running, or with a failed run or metrics "
-        "still to calculate, newest first.",
-    )
-
-
-class StudyCreate(DojoModel):
-    """Replay one design over every dataset of a suite, one run each."""
-
-    suite_id: str
-    name: str = Field(default="", max_length=120)
-    definition: PipelineDefinition = Field(
-        description="The design, as the pipeline library stores a draft."
-    )
-    bindings: dict[str, str] = Field(
-        default_factory=dict,
-        max_length=MAX_DATASET_SERIES,
-        description="Input slot ids of the design mapped to a series name, "
-        "looked up in each dataset. A slot left out takes the series named "
-        "like its id or label, or a dataset's only series when the design "
-        "has one input.",
-    )
-    alignment: RunAlignment = Field(default_factory=RunAlignment)
-
-
-class StudyListQuery(DojoModel):
-    suite_id: str | None = None
-    limit: int = Field(default=25, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
-    mine: bool = Field(
-        default=False,
-        description="Only what the caller made: a key's own, or the member's own.",
-    )
-
-
-class StudyListPage(DojoModel):
-    items: list[StudySummary] = Field(max_length=100)
-    next_offset: int | None = None
-
-
-class StudyItem(DojoModel):
-    """One dataset of the study: its run and, once calculated, its metrics."""
-
-    dataset_id: str
-    dataset_name: str
-    run_id: str
-    status: RunStatus
-    error: str | None
-    metrics: RunMetrics | None = Field(
-        default=None,
-        description="Null until the run has finished and its metrics are calculated.",
-    )
-
-
-class ProtocolLevel(DojoModel):
-    """The faults of one family at one size."""
-
-    level: float | None = Field(
-        description="The size in short-term noise, the noise factor, or null "
-        "for a family without sizes."
-    )
-    faults: int
-    scored: int = Field(
-        description="Faults the design scored, leaving out confounded ones."
-    )
-    caught: int
-    confounded: int = Field(
-        description="Faults over a span where the clean copy alarmed too: "
-        "something in the history, not the fault, may have caused the alarm."
-    )
-    rate: float | None
-    low: float | None = Field(description="Lower end of the 95% Wilson interval.")
-    high: float | None = Field(description="Upper end of the 95% Wilson interval.")
-    simple_rules: int = Field(description="Faults the simple rules catch.")
-    separation: float | None = Field(
-        default=None,
-        description="How well the score alone tells a fault from the clean "
-        "copy, before any threshold or calibration: the chance that a score "
-        "inside the fault is more unusual than one drawn from the clean copy. "
-        "0.5 is no better than chance, 1 always more unusual. The median over "
-        "the faults.",
-    )
-
-
-class ProtocolFamily(DojoModel):
-    """How a design does on one family of planted faults."""
-
-    family: str
-    title: str
-    measure: Literal["sigmas", "factor", "values", "none"]
-    sanity: bool = Field(
-        description="Impossible values a general monitor should catch; a "
-        "general design that misses them lacks limits."
-    )
-    faults: int
-    scored: int
-    caught: int
-    chance_detections: float | None
-    adjusted_detection_rate: float | None = Field(
-        description="Catches beyond chance at the clean copy's alarm share: 0 "
-        "for chance or an alarm that never stops, 1 for every fault."
-    )
-    half: float | None = Field(
-        description="The size at which half the faults are caught, from a "
-        "monotone fit along log size; null if never."
-    )
-    ninety: float | None = Field(
-        description="The size at which nine in ten are caught; null if never."
-    )
-    median_delay_seconds: float | None
-    median_sigmas_at_detection: float | None = Field(
-        description="For faults that grow: how big they had grown, in "
-        "short-term noise, when first caught."
-    )
-    simple_rules_caught: int
-    caught_beyond_rules: int = Field(
-        description="Faults the design caught that the simple rules miss."
-    )
-    separation: float | None = Field(
-        default=None,
-        description="How well the score alone tells a fault from the clean "
-        "copy, before any threshold or calibration: the chance that a score "
-        "inside the fault is more unusual than one drawn from the clean copy. "
-        "0.5 is no better than chance, 1 always more unusual. The median over "
-        "the faults.",
-    )
-    levels: list[ProtocolLevel]
-
-
-class CleanScores(DojoModel):
-    """The score on the clean copy once the design scores: where a threshold
-    would start raising false alarms."""
-
-    unusual: Literal["high", "low"] = Field(
-        description="Which way is unusual: a static baseline scores p-values, "
-        "low the more unusual; other designs score high the more unusual."
-    )
-    count: int
-    p50: float
-    p90: float
-    p99: float
-    extreme: float = Field(description="The most unusual score on the clean copy.")
-
-
-class ProtocolReport(DojoModel):
-    """A study on a protocol suite: the false-alarm budget on the clean copy,
-    then a detection profile per fault family, catches counted only where the
-    clean copy stayed quiet."""
-
-    protocol: str
-    version: int
-    purpose: Literal["practice", "test"]
-    seed: int | None = Field(
-        description="Hidden from keys on a test suite until a member reviews it."
-    )
-    warmup_values: int | None
-    window_values: int | None
-    clean_run_id: str | None
-    false_alarms_per_day: float | None = Field(
-        description="Alarm onsets per day on the clean copy."
-    )
-    alarm_share: float | None = Field(
-        description="Share of the clean copy's scored results in alarm."
-    )
-    budget_per_day: float
-    budget_share: float
-    within_budget: bool | None = Field(
-        description="Both clean-copy numbers within the budget; null until "
-        "the clean run is scored. Catches of a design over budget say little."
-    )
-    adjusted_detection_rate: float | None = Field(
-        description="Mean of the families' chance-adjusted catch rates, each "
-        "family weighted equally, sanity faults left out."
-    )
-    faults: int
-    caught: int
-    simple_rules_caught: int = Field(
-        description="Faults that trivial rules catch: a value 4σ from the "
-        "recent median, 10 identical values, or a long silence."
-    )
-    simple_rules_false_alarms_per_day: float | None = Field(
-        description="Alarm onsets a day the same rules raise on the clean "
-        "copy after warm-up; null where the clean copy was not measured."
-    )
-    simple_rules_alarm_share: float | None = Field(
-        description="Share of the clean copy's values the rules alarm on."
-    )
-    simple_rules_within_budget: bool | None = Field(
-        description="The rules' own false alarms within the budget. Rules "
-        "over it catch faults by alarming often, so their catches are not a "
-        "bar a design held to the budget must clear."
-    )
-    caught_beyond_rules: int = Field(
-        description="Faults the design caught that the simple rules miss: "
-        "what it adds over them."
-    )
-    sanity_missed: int
-    untestable: list[str] = Field(
-        description="Grid cells that did not fit the history, by cell id."
-    )
-    clean_scores: CleanScores | None = Field(
-        default=None,
-        description="The score's spread on the clean copy; null until the "
-        "clean run is scored.",
-    )
-    families: list[ProtocolFamily]
-    headline: str = Field(description="One sentence for a proposal.")
-
-
-class StudyView(StudySummary):
-    definition: dict[str, Any] = Field(description="The compiled design.")
-    bindings: dict[str, str] = Field(
-        description="Input slot ids mapped to the series name each run used."
-    )
-    alignment: RunAlignment
-    items: list[StudyItem] = Field(max_length=MAX_SUITE_DATASETS)
-    protocol: ProtocolReport | None = Field(
-        default=None,
-        description="On a protocol suite: the detection profile, once the "
-        "clean run and the faulted runs are scored.",
-    )
-
-
-StudyMetric = Literal["vus_pr", "pr_auc", "auroc", "detection_rate"]
-
-
-class StudyComparisonQuery(DojoModel):
-    baseline: str = Field(description="The study to compare against.")
-    challenger: str
-    metric: StudyMetric = "vus_pr"
-
-
-class PairedDataset(DojoModel):
-    dataset_id: str
-    dataset_name: str
-    baseline: float | None
-    challenger: float | None
-    delta: float | None = Field(description="challenger - baseline.")
-
-
-class StudyComparison(DojoModel):
-    """Two studies of one suite, dataset by dataset.
-
-    The Wilcoxon signed-rank test asks whether the challenger's gains across
-    datasets could be chance (Demšar 2006). Datasets where either study has
-    no value are left out; ties count for neither.
-    """
-
-    suite_id: str
-    metric: StudyMetric
-    baseline: str
-    challenger: str
-    datasets: list[PairedDataset] = Field(max_length=MAX_SUITE_DATASETS)
-    compared: int = Field(description="Datasets where both have a value.")
-    wins: int
-    losses: int
-    ties: int
-    mean_delta: float | None
-    median_delta: float | None
-    p_value: float | None = Field(
-        description="Two-sided Wilcoxon signed-rank p-value; exact without "
-        "tied differences, else the normal approximation. Null with fewer "
-        "than two differences that are not zero."
-    )
-
-
-# An experiment replays at most this many designs, settings and suites; every
-# arm, repeat and suite together make one study each, at most MAX_EXPERIMENT_STUDIES.
+# An experiment replays at most this many designs, settings and datasets; every
+# arm, repeat and dataset together make one run each, at most MAX_EXPERIMENT_RUNS.
 MAX_EXPERIMENT_DESIGNS = 20
-MAX_EXPERIMENT_SUITES = 20
+MAX_EXPERIMENT_DATASETS = 100
 MAX_EXPERIMENT_GRID_KEYS = 6
 MAX_EXPERIMENT_GRID_VALUES = 20
-MAX_EXPERIMENT_STUDIES = 200
+MAX_EXPERIMENT_RUNS = 500
 # A design path names a setting (`settings.<name>`) or a step's setting
 # (`nodes.<step id>.params.<name>`).
 DESIGN_PATH = (
@@ -1906,15 +1367,17 @@ class ExperimentDesign(DojoModel):
     bindings: dict[str, str] = Field(
         default_factory=dict,
         max_length=MAX_DATASET_SERIES,
-        description="Input slot ids mapped to a series name, as a study takes them.",
+        description="Input slot ids mapped to a series name, looked up in each "
+        "dataset. A slot left out takes the series named like its id or label, "
+        "or a dataset's only series when the design has one input.",
     )
 
 
 class ExperimentCreate(DojoModel):
-    """Replay designs over suites, varying any settings, in one request.
+    """Replay designs over datasets, varying any settings, in one request.
 
     Every design runs with every combination of the ``grid``'s values, on every
-    suite, as one study each. A grid key is a path into the design:
+    dataset, as one run each. A grid key is a path into the design:
     ``settings.seed``, ``settings.learning`` or ``nodes.<step id>.params.<name>``.
     The keys in ``repeat_over`` are repeats, not alternatives: their values are
     folded into a spread, such as seeds of a detector. The other keys make arms
@@ -1926,7 +1389,7 @@ class ExperimentCreate(DojoModel):
     designs: list[ExperimentDesign] = Field(
         min_length=1, max_length=MAX_EXPERIMENT_DESIGNS
     )
-    suite_ids: list[str] = Field(min_length=1, max_length=MAX_EXPERIMENT_SUITES)
+    dataset_ids: list[str] = Field(min_length=1, max_length=MAX_EXPERIMENT_DATASETS)
     grid: dict[str, list[Any]] = Field(
         default_factory=dict,
         max_length=MAX_EXPERIMENT_GRID_KEYS,
@@ -1945,8 +1408,8 @@ class ExperimentCreate(DojoModel):
         names = [item.name for item in self.designs]
         if len(set(names)) != len(names):
             raise ValueError("Give every design its own name")
-        if len(set(self.suite_ids)) != len(self.suite_ids):
-            raise ValueError("Each suite may appear only once")
+        if len(set(self.dataset_ids)) != len(self.dataset_ids):
+            raise ValueError("Each dataset may appear only once")
         pattern = re.compile(DESIGN_PATH)
         for key, values in self.grid.items():
             if not pattern.match(key):
@@ -1964,24 +1427,23 @@ class ExperimentCreate(DojoModel):
         combinations = 1
         for values in self.grid.values():
             combinations *= len(values)
-        studies = len(self.designs) * combinations * len(self.suite_ids)
-        if studies > MAX_EXPERIMENT_STUDIES:
+        runs = len(self.designs) * combinations * len(self.dataset_ids)
+        if runs > MAX_EXPERIMENT_RUNS:
             raise ValueError(
-                f"The experiment makes {studies} studies; at most "
-                f"{MAX_EXPERIMENT_STUDIES} fit"
+                f"The experiment makes {runs} runs; at most {MAX_EXPERIMENT_RUNS} fit"
             )
         return self
 
 
 class ExperimentCell(DojoModel):
-    """One arm on one suite: one study per repeat."""
+    """One arm on one dataset: one run per repeat."""
 
     arm: str
-    suite_id: str
+    dataset_id: str
     repeat: dict[str, Any] = Field(
-        default_factory=dict, description="The repeat keys' values of this study."
+        default_factory=dict, description="The repeat keys' values of this run."
     )
-    study_id: str | None = Field(description="Null once the study was deleted.")
+    run_id: str | None = Field(description="Null once the run was deleted.")
 
 
 class ExperimentArm(DojoModel):
@@ -1997,8 +1459,7 @@ class ExperimentSummary(DojoModel):
     name: str
     description: str
     arms: int
-    suites: int
-    studies: int
+    datasets: int
     runs: dict[str, int] = Field(description="The experiment's runs by status.")
     complete: bool = Field(description="No run of the experiment waits or runs.")
     created_by: int | None
@@ -2008,7 +1469,7 @@ class ExperimentSummary(DojoModel):
 
 class ExperimentView(ExperimentSummary):
     arm_list: list[ExperimentArm]
-    suite_ids: list[str]
+    dataset_ids: list[str]
     grid: dict[str, list[Any]]
     repeat_over: list[str]
     cells: list[ExperimentCell]
@@ -2032,9 +1493,7 @@ class ExperimentTableQuery(DojoModel):
     metric: str = Field(
         default="scores.vus_pr",
         description="A number of a run's metrics by its path, such as "
-        "scores.vus_pr, false_alarms_per_day or alarm_regions.after. A "
-        "dataset's value is the run's; a study's is the mean over its "
-        "datasets.",
+        "scores.vus_pr, false_alarms_per_day or alarm_regions.after.",
     )
     baseline: str | None = Field(
         default=None, description="The arm the others are compared with; the first."
@@ -2053,13 +1512,13 @@ class Spread(DojoModel):
 
 class TableCell(DojoModel):
     arm: str
-    suite_id: str
+    dataset_id: str
     value: Spread
     pending: int = Field(description="Runs still waiting, running or unscored.")
 
 
 class ArmComparison(DojoModel):
-    """An arm against the baseline, paired by suite, dataset and repeat."""
+    """An arm against the baseline, paired by dataset and repeat."""
 
     arm: str
     compared: int
@@ -2072,22 +1531,22 @@ class ArmComparison(DojoModel):
     )
 
 
-class SuiteRef(DojoModel):
+class DatasetRef(DojoModel):
     id: str
     name: str
 
 
 class ExperimentTable(DojoModel):
-    """Arms as rows, suites as columns, one metric in each cell."""
+    """Arms as rows, datasets as columns, one metric in each cell."""
 
     experiment_id: str
     metric: str
     baseline: str
     arms: list[str]
-    suites: list[SuiteRef]
+    datasets: list[DatasetRef]
     cells: list[TableCell]
     overall: list[TableCell] = Field(
-        description="Per arm over every suite: the mean and spread of its cells."
+        description="Per arm over every dataset: the mean and spread of its cells."
     )
     comparisons: list[ArmComparison]
     complete: bool
@@ -2101,8 +1560,6 @@ class ExportedRun(DojoModel):
     design: str
     settings: dict[str, Any]
     repeat: dict[str, Any]
-    suite_id: str
-    study_id: str
     run_id: str
     dataset_id: str = Field(description="Datasets never change once made.")
     dataset_name: str
@@ -2214,7 +1671,7 @@ class FrontPoint(DojoModel):
     arm: str
     values: list[Spread] = Field(
         description="Per objective, in order: the mean and spread over every "
-        "suite and repeat."
+        "dataset and repeat."
     )
     constraint_values: list[Spread] = Field(description="Per constraint, in order.")
     feasible: bool = Field(description="Every constraint holds on the mean.")
@@ -2249,7 +1706,7 @@ ReviewVerdict = Literal["accept", "question", "reject"]
 _ENTRY_FIELDS: dict[str, set[str]] = {
     "protocol": set(),
     "note": set(),
-    "evidence": {"experiment_id", "study_id", "run_id", "objectives", "metric"},
+    "evidence": {"experiment_id", "run_id", "objectives", "metric"},
     "case": {"run_id", "start_at", "end_at", "reading"},
     "conclusion": {"proposal_id"},
     "review": {"verdict"},
@@ -2276,7 +1733,7 @@ class EntryCreate(DojoModel):
 
     - ``protocol``: what will be measured and how, before the evidence.
     - ``note``: reasoning, a dead end, a change of plan.
-    - ``evidence``: what one experiment, study or run shows. With
+    - ``evidence``: what one experiment or run shows. With
       ``objectives`` an experiment is drawn as its front, with ``metric`` as
       its table on that metric.
     - ``case``: a window of a run and what was seen there, with whether it
@@ -2289,7 +1746,6 @@ class EntryCreate(DojoModel):
     kind: EntryKind
     text: str = Field(min_length=1, max_length=8000)
     experiment_id: str | None = None
-    study_id: str | None = None
     run_id: str | None = None
     objectives: list[str] = Field(
         default_factory=list,
@@ -2334,9 +1790,9 @@ class EntryCreate(DojoModel):
         return self
 
     def _evidence(self) -> None:
-        cited = [self.experiment_id, self.study_id, self.run_id]
+        cited = [self.experiment_id, self.run_id]
         if sum(item is not None for item in cited) != 1:
-            raise ValueError("Evidence cites one experiment, study or run")
+            raise ValueError("Evidence cites one experiment or run")
         if (self.objectives or self.metric) and self.experiment_id is None:
             raise ValueError("Objectives and a metric belong to an experiment")
         if self.objectives and self.metric:
@@ -2364,7 +1820,6 @@ class InvestigationEntry(DojoModel):
     kind: EntryKind
     text: str
     experiment_id: str | None = None
-    study_id: str | None = None
     run_id: str | None = None
     objectives: list[str] = Field(default_factory=list)
     metric: str | None = None

@@ -311,7 +311,7 @@ class AlarmSummary(TypedDict):
 
 
 class ArmComparison(TypedDict):
-    """An arm against the baseline, paired by suite, dataset and repeat."""
+    """An arm against the baseline, paired by dataset and repeat."""
 
     arm: str
     compared: int
@@ -378,64 +378,6 @@ class BatchTrainingState(TypedDict):
     training_samples: int
     calibration_samples: int
     frozen: bool
-
-
-class BenchmarkCollectionView(TypedDict):
-    id: str
-    name: str
-    description: str
-    authors: str
-    # Cite this when you report results.
-    citation: str
-    url: str
-    license: str
-    series_count: int
-    domains: list[str]
-
-
-class BenchmarkImport(TypedDict):
-    """Import benchmark series, each as a dataset with its anomaly as a label."""
-
-    series_ids: list[str]
-
-
-class BenchmarkImportResult(TypedDict):
-    # One dataset per series, in the order asked. A series imported before keeps its
-    # dataset; it is not imported twice.
-    items: list[DatasetSummary]
-    # How many of them are new.
-    imported: int
-
-
-class BenchmarkListPage(TypedDict):
-    collections: list[BenchmarkCollectionView]
-    items: list[BenchmarkSeriesView]
-    # Series that match, on every page.
-    total: int
-    next_offset: NotRequired[int | None]
-
-
-class BenchmarkSeriesView(TypedDict):
-    # Pass it to the import, for example 'ucr-112'.
-    id: str
-    collection: str
-    number: int
-    name: str
-    domain: str
-    # 'original', or a 'distorted' or 'noise' copy the archive made harder on purpose.
-    variant: Literal["original", "distorted", "noise"]
-    points: int
-    # The first values, meant for training: free of anomalies.
-    train_points: int
-    # Position of the first anomalous value.
-    anomaly_first: int
-    # Position of the last anomalous value.
-    anomaly_last: int
-    # The archive's training part reaches into the anomaly, a known flaw of a single
-    # series: train on the values before it instead.
-    train_holds_anomaly: bool
-    # The dataset it was imported as, if it was.
-    dataset_id: NotRequired[str | None]
 
 
 class BrokerReconnect(TypedDict):
@@ -522,22 +464,6 @@ class ChartEvidence(TypedDict):
     muted: bool
     # When it was stored; part of the cursor.
     created: str
-
-
-class CleanScores(TypedDict):
-    """The score on the clean copy once the design scores: where a threshold
-    would start raising false alarms.
-    """
-
-    # Which way is unusual: a static baseline scores p-values, low the more unusual;
-    # other designs score high the more unusual.
-    unusual: Literal["high", "low"]
-    count: int
-    p50: float
-    p90: float
-    p99: float
-    # The most unusual score on the clean copy.
-    extreme: float
 
 
 class CollectionDiagnosis(TypedDict):
@@ -715,6 +641,8 @@ class Constraint(TypedDict):
 class DatasetChange(TypedDict):
     name: NotRequired[str | None]
     description: NotRequired[str | None]
+    # Hide or show this dataset's labels for agent keys.
+    labels_hidden: NotRequired[bool | None]
 
 
 class DatasetFromHistory(TypedDict):
@@ -726,6 +654,8 @@ class DatasetFromHistory(TypedDict):
     # Omit to copy everything stored, from the first recorded value.
     start: NotRequired[str | None]
     end: str
+    # Hide this dataset's labels from agent keys (members only).
+    hide_labels: NotRequired[bool]
     # Send the same id again to retry a request whose answer was lost: the dataset it
     # made is returned instead of a second copy.
     request_id: NotRequired[str | None]
@@ -766,6 +696,11 @@ class DatasetProfile(TypedDict):
     notes: list[str]
 
 
+class DatasetRef(TypedDict):
+    id: str
+    name: str
+
+
 class DatasetSeriesView(TypedDict):
     id: str
     position: int
@@ -782,7 +717,7 @@ class DatasetSummary(TypedDict):
     id: str
     name: str
     description: str
-    origin: Literal["csv", "history", "benchmark"]
+    origin: Literal["csv", "history"]
     point_count: int
     series_count: int
     start_at: str | None
@@ -790,6 +725,8 @@ class DatasetSummary(TypedDict):
     created_by: int | None
     # The agent whose key made the dataset, by name.
     created_by_agent: NotRequired[str | None]
+    # True when the dataset hides its labels from agent keys.
+    labels_hidden: bool
     created_at: str
 
 
@@ -797,7 +734,7 @@ class DatasetView(TypedDict):
     id: str
     name: str
     description: str
-    origin: Literal["csv", "history", "benchmark"]
+    origin: Literal["csv", "history"]
     point_count: int
     series_count: int
     start_at: str | None
@@ -805,6 +742,8 @@ class DatasetView(TypedDict):
     created_by: int | None
     # The agent whose key made the dataset, by name.
     created_by_agent: NotRequired[str | None]
+    # True when the dataset hides its labels from agent keys.
+    labels_hidden: bool
     created_at: str
     # Provenance: the uploaded file and layout, or the copied readings and time window.
     # A copy with faults adds `copied_from` and `faults`.
@@ -824,7 +763,7 @@ class DatasetWithFaults(TypedDict):
 
 
 class DeletionRefusal(TypedDict):
-    kind: Literal["suite", "study", "dataset"]
+    kind: Literal["experiment", "dataset"]
     id: str
     reason: str
 
@@ -925,15 +864,13 @@ class DiscoveryPathError(TypedDict):
 
 
 class DojoDeletion(TypedDict):
-    """Suites, studies and datasets deleted in one request, which counts as one write.
+    """Experiments and datasets deleted in one request, which counts as one write.
 
-    Suites go first, then studies, then datasets, so a dataset freed by a suite
-    in the same request goes too. Each item is deleted on its own: one refused
-    item leaves the others deleted and is named in the answer.
+    Experiments go first, then datasets. Each item is deleted on its own: one
+    refused item leaves the others deleted and is named in the answer.
     """
 
-    suite_ids: NotRequired[list[str]]
-    study_ids: NotRequired[list[str]]
+    experiment_ids: NotRequired[list[str]]
     dataset_ids: NotRequired[list[str]]
 
 
@@ -986,7 +923,7 @@ class EntryCreate(TypedDict):
 
     - ``protocol``: what will be measured and how, before the evidence.
     - ``note``: reasoning, a dead end, a change of plan.
-    - ``evidence``: what one experiment, study or run shows. With
+    - ``evidence``: what one experiment or run shows. With
       ``objectives`` an experiment is drawn as its front, with ``metric`` as
       its table on that metric.
     - ``case``: a window of a run and what was seen there, with whether it
@@ -999,7 +936,6 @@ class EntryCreate(TypedDict):
     kind: Literal["protocol", "note", "evidence", "case", "conclusion", "review"]
     text: str
     experiment_id: NotRequired[str | None]
-    study_id: NotRequired[str | None]
     run_id: NotRequired[str | None]
     # Evidence on an experiment: <metric>:max or :min, two or more.
     objectives: NotRequired[list[str]]
@@ -1059,21 +995,21 @@ class ExperimentArm(TypedDict):
 
 
 class ExperimentCell(TypedDict):
-    """One arm on one suite: one study per repeat."""
+    """One arm on one dataset: one run per repeat."""
 
     arm: str
-    suite_id: str
-    # The repeat keys' values of this study.
+    dataset_id: str
+    # The repeat keys' values of this run.
     repeat: dict[str, Any]
-    # Null once the study was deleted.
-    study_id: str | None
+    # Null once the run was deleted.
+    run_id: str | None
 
 
 class ExperimentCreate(TypedDict):
-    """Replay designs over suites, varying any settings, in one request.
+    """Replay designs over datasets, varying any settings, in one request.
 
     Every design runs with every combination of the ``grid``'s values, on every
-    suite, as one study each. A grid key is a path into the design:
+    dataset, as one run each. A grid key is a path into the design:
     ``settings.seed``, ``settings.learning`` or ``nodes.<step id>.params.<name>``.
     The keys in ``repeat_over`` are repeats, not alternatives: their values are
     folded into a spread, such as seeds of a detector. The other keys make arms
@@ -1083,7 +1019,7 @@ class ExperimentCreate(TypedDict):
     name: str
     description: NotRequired[str]
     designs: list[ExperimentDesign]
-    suite_ids: list[str]
+    dataset_ids: list[str]
     # Design paths mapped to the values to try, each applied to every design that has
     # the path.
     grid: NotRequired[dict[str, list[Any]]]
@@ -1096,7 +1032,9 @@ class ExperimentCreate(TypedDict):
 class ExperimentDesign(TypedDict):
     name: str
     definition: PipelineDefinition
-    # Input slot ids mapped to a series name, as a study takes them.
+    # Input slot ids mapped to a series name, looked up in each dataset. A slot left out
+    # takes the series named like its id or label, or a dataset's only series when the
+    # design has one input.
     bindings: NotRequired[dict[str, str]]
 
 
@@ -1130,8 +1068,7 @@ class ExperimentSummary(TypedDict):
     name: str
     description: str
     arms: int
-    suites: int
-    studies: int
+    datasets: int
     # The experiment's runs by status.
     runs: dict[str, int]
     # No run of the experiment waits or runs.
@@ -1142,15 +1079,15 @@ class ExperimentSummary(TypedDict):
 
 
 class ExperimentTable(TypedDict):
-    """Arms as rows, suites as columns, one metric in each cell."""
+    """Arms as rows, datasets as columns, one metric in each cell."""
 
     experiment_id: str
     metric: str
     baseline: str
     arms: list[str]
-    suites: list[SuiteRef]
+    datasets: list[DatasetRef]
     cells: list[TableCell]
-    # Per arm over every suite: the mean and spread of its cells.
+    # Per arm over every dataset: the mean and spread of its cells.
     overall: list[TableCell]
     comparisons: list[ArmComparison]
     complete: bool
@@ -1163,8 +1100,7 @@ class ExperimentView(TypedDict):
     name: str
     description: str
     arms: int
-    suites: int
-    studies: int
+    datasets: int
     # The experiment's runs by status.
     runs: dict[str, int]
     # No run of the experiment waits or runs.
@@ -1173,7 +1109,7 @@ class ExperimentView(TypedDict):
     created_by_agent: NotRequired[str | None]
     created_at: str
     arm_list: list[ExperimentArm]
-    suite_ids: list[str]
+    dataset_ids: list[str]
     grid: dict[str, list[Any]]
     repeat_over: list[str]
     cells: list[ExperimentCell]
@@ -1186,8 +1122,6 @@ class ExportedRun(TypedDict):
     design: str
     settings: dict[str, Any]
     repeat: dict[str, Any]
-    suite_id: str
-    study_id: str
     run_id: str
     # Datasets never change once made.
     dataset_id: str
@@ -1250,65 +1184,6 @@ class Fault(TypedDict):
     # isolated spikes; left out, only the first value.
     spike_every: NotRequired[int | None]
     # For 'noise': its draws.
-    seed: NotRequired[int]
-
-
-class FaultSuiteCreate(TypedDict):
-    """Make a suite of labelled copies of one dataset, each with faults written
-    in at reproducible random places.
-
-    Recorded history rarely has labels. Copies with known faults let designs
-    be tested on the real background of a setup: the same ``seed`` and
-    settings always write the same faults.
-
-    With ``protocol`` the suite follows the fault-injection protocol instead:
-    one fault per copy from a fixed grid of shapes, sizes in short-term noise
-    and lengths in observations, plus one clean copy without faults, so a
-    study reports a detection profile per fault type against a false-alarm
-    budget. ``copies``, ``faults_per_copy``, ``kinds`` and ``clean_share``
-    are then not used.
-    """
-
-    # The dataset to copy, such as a setup's history.
-    dataset_id: str
-    name: str
-    description: NotRequired[str]
-    # 'screening-v1' (48 faulted copies, for every proposal) or 'full-v1' (about 80, for
-    # studies); left out, faults are drawn freely.
-    protocol: NotRequired[Literal["screening-v1", "full-v1"] | None]
-    # With a protocol: 'practice' to tune on, with your own seed; 'test' to report on,
-    # with a seed the server draws and fault places kept from keys until a member
-    # reviews the suite.
-    purpose: NotRequired[Literal["practice", "test"]]
-    # With a protocol: observations the design needs before it scores (its training plus
-    # calibration window). Left out, 30% of the values.
-    warmup_values: NotRequired[int | None]
-    # With a protocol: the design's calibration window in observations, which sets the
-    # fault lengths and margins. Left out, 5% of the values.
-    window_values: NotRequired[int | None]
-    copies: NotRequired[int]
-    faults_per_copy: NotRequired[int]
-    # The kinds to draw from.
-    kinds: NotRequired[
-        list[
-            Literal[
-                "step",
-                "drift",
-                "gain",
-                "noise",
-                "spike",
-                "freeze",
-                "gap",
-                "out_of_range",
-            ]
-        ]
-    ]
-    # Names of the series to write faults into; empty means all.
-    series: NotRequired[list[str]]
-    # The share of the time span at the start left without faults, for a design's
-    # warm-up.
-    clean_share: NotRequired[float]
-    # The same seed writes the same faults. A test suite ignores it and draws its own.
     seed: NotRequired[int]
 
 
@@ -1427,7 +1302,7 @@ class ForgotPasswordRequest(TypedDict):
 
 class FrontPoint(TypedDict):
     arm: str
-    # Per objective, in order: the mean and spread over every suite and repeat.
+    # Per objective, in order: the mean and spread over every dataset and repeat.
     values: list[Spread]
     # Per constraint, in order.
     constraint_values: list[Spread]
@@ -1518,7 +1393,6 @@ class InvestigationEntry(TypedDict):
     kind: Literal["protocol", "note", "evidence", "case", "conclusion", "review"]
     text: str
     experiment_id: NotRequired[str | None]
-    study_id: NotRequired[str | None]
     run_id: NotRequired[str | None]
     objectives: list[str]
     metric: NotRequired[str | None]
@@ -2130,15 +2004,6 @@ class OutlineBucket(TypedDict):
     alarms: int
 
 
-class PairedDataset(TypedDict):
-    dataset_id: str
-    dataset_name: str
-    baseline: float | None
-    challenger: float | None
-    # challenger - baseline.
-    delta: float | None
-
-
 class PasswordReset(TypedDict):
     token: str
     new_password: str
@@ -2284,9 +2149,9 @@ class PipelineBlockCreate(TypedDict):
     # What the block computes and when to reach for it.
     description: NotRequired[str]
     steps: list[PipelineBlockStep]
-    # A finished Dojo study whose design ran these steps in this order. A key saves a
+    # A finished Dojo run whose design ran these steps in this order. A key saves a
     # block only with one; the library shows what it found.
-    study_id: NotRequired[str | None]
+    run_id: NotRequired[str | None]
 
 
 class PipelineBlockList(TypedDict):
@@ -2312,9 +2177,9 @@ class PipelineBlockView(TypedDict):
     # The member or agent who saved it.
     author: NotRequired[str | None]
     author_kind: NotRequired[Literal["member", "agent"] | None]
-    # The Dojo study that tested its steps.
-    study_id: NotRequired[str | None]
-    # What that study found, as it read when saved.
+    # The Dojo run that tested its steps.
+    run_id: NotRequired[str | None]
+    # What that run found, as it read when saved.
     evidence: NotRequired[str | None]
     created_at: str
 
@@ -2910,121 +2775,6 @@ class ProposalTest(TypedDict):
     faults: list[ProposalFault]
 
 
-class ProtocolFamily(TypedDict):
-    """How a design does on one family of planted faults."""
-
-    family: str
-    title: str
-    measure: Literal["sigmas", "factor", "values", "none"]
-    # Impossible values a general monitor should catch; a general design that misses
-    # them lacks limits.
-    sanity: bool
-    faults: int
-    scored: int
-    caught: int
-    chance_detections: float | None
-    # Catches beyond chance at the clean copy's alarm share: 0 for chance or an alarm
-    # that never stops, 1 for every fault.
-    adjusted_detection_rate: float | None
-    # The size at which half the faults are caught, from a monotone fit along log size;
-    # null if never.
-    half: float | None
-    # The size at which nine in ten are caught; null if never.
-    ninety: float | None
-    median_delay_seconds: float | None
-    # For faults that grow: how big they had grown, in short-term noise, when first
-    # caught.
-    median_sigmas_at_detection: float | None
-    simple_rules_caught: int
-    # Faults the design caught that the simple rules miss.
-    caught_beyond_rules: int
-    # How well the score alone tells a fault from the clean copy, before any threshold
-    # or calibration: the chance that a score inside the fault is more unusual than one
-    # drawn from the clean copy. 0.5 is no better than chance, 1 always more unusual.
-    # The median over the faults.
-    separation: NotRequired[float | None]
-    levels: list[ProtocolLevel]
-
-
-class ProtocolLevel(TypedDict):
-    """The faults of one family at one size."""
-
-    # The size in short-term noise, the noise factor, or null for a family without
-    # sizes.
-    level: float | None
-    faults: int
-    # Faults the design scored, leaving out confounded ones.
-    scored: int
-    caught: int
-    # Faults over a span where the clean copy alarmed too: something in the history, not
-    # the fault, may have caused the alarm.
-    confounded: int
-    rate: float | None
-    # Lower end of the 95% Wilson interval.
-    low: float | None
-    # Upper end of the 95% Wilson interval.
-    high: float | None
-    # Faults the simple rules catch.
-    simple_rules: int
-    # How well the score alone tells a fault from the clean copy, before any threshold
-    # or calibration: the chance that a score inside the fault is more unusual than one
-    # drawn from the clean copy. 0.5 is no better than chance, 1 always more unusual.
-    # The median over the faults.
-    separation: NotRequired[float | None]
-
-
-class ProtocolReport(TypedDict):
-    """A study on a protocol suite: the false-alarm budget on the clean copy,
-    then a detection profile per fault family, catches counted only where the
-    clean copy stayed quiet.
-    """
-
-    protocol: str
-    version: int
-    purpose: Literal["practice", "test"]
-    # Hidden from keys on a test suite until a member reviews it.
-    seed: int | None
-    warmup_values: int | None
-    window_values: int | None
-    clean_run_id: str | None
-    # Alarm onsets per day on the clean copy.
-    false_alarms_per_day: float | None
-    # Share of the clean copy's scored results in alarm.
-    alarm_share: float | None
-    budget_per_day: float
-    budget_share: float
-    # Both clean-copy numbers within the budget; null until the clean run is scored.
-    # Catches of a design over budget say little.
-    within_budget: bool | None
-    # Mean of the families' chance-adjusted catch rates, each family weighted equally,
-    # sanity faults left out.
-    adjusted_detection_rate: float | None
-    faults: int
-    caught: int
-    # Faults that trivial rules catch: a value 4σ from the recent median, 10 identical
-    # values, or a long silence.
-    simple_rules_caught: int
-    # Alarm onsets a day the same rules raise on the clean copy after warm-up; null
-    # where the clean copy was not measured.
-    simple_rules_false_alarms_per_day: float | None
-    # Share of the clean copy's values the rules alarm on.
-    simple_rules_alarm_share: float | None
-    # The rules' own false alarms within the budget. Rules over it catch faults by
-    # alarming often, so their catches are not a bar a design held to the budget must
-    # clear.
-    simple_rules_within_budget: bool | None
-    # Faults the design caught that the simple rules miss: what it adds over them.
-    caught_beyond_rules: int
-    sanity_missed: int
-    # Grid cells that did not fit the history, by cell id.
-    untestable: list[str]
-    # The score's spread on the clean copy; null until the clean run is scored.
-    clean_scores: NotRequired[CleanScores | None]
-    families: list[ProtocolFamily]
-    # One sentence for a proposal.
-    headline: str
-
-
 class PushIngestResponse(TypedDict):
     """Ack returned strictly after durable PostgreSQL commit."""
 
@@ -3254,7 +3004,7 @@ class RunAlignment(TypedDict):
     ``replay_order="delivery"`` replays recorded history in the exact committed
     ``log_seq`` order using server receipt timestamps as the monitor clock,
     reproducing live incidents faithfully. ``"event_time"`` (the default) orders
-    points by event timestamp for offline evaluation and CSV/benchmark datasets.
+    points by event timestamp for offline evaluation and CSV datasets.
     """
 
     hold_intervals: NotRequired[float]
@@ -3431,8 +3181,8 @@ class RunPromotion(TypedDict):
 class RunReport(TypedDict):
     """What a finished test found, as the caller may see it.
 
-    A copy made by a test suite keeps where its faults lie from keys: their
-    report leaves the labels out and calls no alarm false.
+    A dataset with hidden labels keeps where its anomalies lie from keys:
+    their report leaves the labels out and calls no alarm false.
     """
 
     run_id: str
@@ -3491,8 +3241,8 @@ class RunSummary(TypedDict):
     # The run also tries the other calibration methods on its scores; `GET
     # /v1/dojo/runs/{run_id}/calibration` compares them.
     compares_calibration: bool
-    # The study that queued the run, if any.
-    study_id: NotRequired[str | None]
+    # The experiment that queued the run, if any.
+    experiment_id: NotRequired[str | None]
 
 
 class RunView(TypedDict):
@@ -3515,8 +3265,8 @@ class RunView(TypedDict):
     # The run also tries the other calibration methods on its scores; `GET
     # /v1/dojo/runs/{run_id}/calibration` compares them.
     compares_calibration: bool
-    # The study that queued the run, if any.
-    study_id: NotRequired[str | None]
+    # The experiment that queued the run, if any.
+    experiment_id: NotRequired[str | None]
     # The compiled design.
     definition: dict[str, Any]
     bindings: list[RunBinding]
@@ -3862,134 +3612,6 @@ class StorageStatus(TypedDict):
     checked_at: str
 
 
-class StudyComparison(TypedDict):
-    """Two studies of one suite, dataset by dataset.
-
-    The Wilcoxon signed-rank test asks whether the challenger's gains across
-    datasets could be chance (Demšar 2006). Datasets where either study has
-    no value are left out; ties count for neither.
-    """
-
-    suite_id: str
-    metric: Literal["vus_pr", "pr_auc", "auroc", "detection_rate"]
-    baseline: str
-    challenger: str
-    datasets: list[PairedDataset]
-    # Datasets where both have a value.
-    compared: int
-    wins: int
-    losses: int
-    ties: int
-    mean_delta: float | None
-    median_delta: float | None
-    # Two-sided Wilcoxon signed-rank p-value; exact without tied differences, else the
-    # normal approximation. Null with fewer than two differences that are not zero.
-    p_value: float | None
-
-
-class StudyCreate(TypedDict):
-    """Replay one design over every dataset of a suite, one run each."""
-
-    suite_id: str
-    name: NotRequired[str]
-    # The design, as the pipeline library stores a draft.
-    definition: PipelineDefinition
-    # Input slot ids of the design mapped to a series name, looked up in each dataset. A
-    # slot left out takes the series named like its id or label, or a dataset's only
-    # series when the design has one input.
-    bindings: NotRequired[dict[str, str]]
-    alignment: NotRequired[RunAlignment]
-
-
-class StudyItem(TypedDict):
-    """One dataset of the study: its run and, once calculated, its metrics."""
-
-    dataset_id: str
-    dataset_name: str
-    run_id: str
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    error: str | None
-    # Null until the run has finished and its metrics are calculated.
-    metrics: NotRequired[RunMetrics | None]
-
-
-class StudyListPage(TypedDict):
-    items: list[StudySummary]
-    next_offset: NotRequired[int | None]
-
-
-class StudySummary(TypedDict):
-    id: str
-    suite_id: str
-    name: str
-    strategy: str
-    # The study's runs by status.
-    runs: dict[str, int]
-    # Every dataset of the suite has a finished run with metrics. Only complete studies
-    # are ranked.
-    complete: bool
-    totals: StudyTotals
-    # Finished runs whose metrics are not calculated yet. Reading the study calculates
-    # them; the totals leave them out until then.
-    metrics_pending: int
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-
-
-class StudyTotals(TypedDict):
-    """A study's finished runs taken together.
-
-    Means are over the runs that have the number, which the matching count
-    gives: a dataset without labels has no PR-AUC, for example.
-    """
-
-    # Finished runs with metrics.
-    runs_scored: int
-    labels_scored: int
-    labels_detected: int
-    detection_rate: float | None
-    median_false_alarms_per_day: float | None
-    pr_auc: float | None
-    pr_auc_runs: int
-    vus_pr: float | None
-    vus_pr_runs: int
-    auroc: float | None
-    auroc_runs: int
-    # Runs on one-label datasets whose most unusual score lay at the label.
-    top1_hits: int
-    # Runs on one-label datasets.
-    top1_runs: int
-
-
-class StudyView(TypedDict):
-    id: str
-    suite_id: str
-    name: str
-    strategy: str
-    # The study's runs by status.
-    runs: dict[str, int]
-    # Every dataset of the suite has a finished run with metrics. Only complete studies
-    # are ranked.
-    complete: bool
-    totals: StudyTotals
-    # Finished runs whose metrics are not calculated yet. Reading the study calculates
-    # them; the totals leave them out until then.
-    metrics_pending: int
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    # The compiled design.
-    definition: dict[str, Any]
-    # Input slot ids mapped to the series name each run used.
-    bindings: dict[str, str]
-    alignment: RunAlignment
-    items: list[StudyItem]
-    # On a protocol suite: the detection profile, once the clean run and the faulted
-    # runs are scored.
-    protocol: NotRequired[ProtocolReport | None]
-
-
 class SuggestedLag(TypedDict):
     """A lag the partial autocorrelation says carries information of its own."""
 
@@ -3999,84 +3621,6 @@ class SuggestedLag(TypedDict):
     seconds: float
     # Partial autocorrelation at this lag, from -1 to 1.
     partial: float
-
-
-class SuiteChange(TypedDict):
-    """Rename or describe a suite; its datasets never change."""
-
-    name: NotRequired[str | None]
-    description: NotRequired[str | None]
-
-
-class SuiteCreate(TypedDict):
-    """Fix labelled datasets as a benchmark suite to test designs on.
-
-    The datasets never change, so every study of the suite is comparable. A
-    suite a key makes waits for a member's review before its leaderboard
-    counts as reviewed.
-    """
-
-    name: str
-    description: NotRequired[str]
-    dataset_ids: list[str]
-    # The suite this one changes, if any.
-    derived_from: NotRequired[str | None]
-
-
-class SuiteDataset(TypedDict):
-    dataset_id: str
-    name: str
-    origin: Literal["csv", "history", "benchmark"]
-    series_names: list[str]
-    point_count: int
-    # Labels of the dataset now.
-    labels: int
-
-
-class SuiteListPage(TypedDict):
-    items: list[SuiteSummary]
-    next_offset: NotRequired[int | None]
-
-
-class SuiteRef(TypedDict):
-    id: str
-    name: str
-
-
-class SuiteSummary(TypedDict):
-    id: str
-    name: str
-    description: str
-    derived_from: str | None
-    datasets: int
-    studies: int
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    # A member made or reviewed the suite. Only a reviewed suite's results should back a
-    # claim or a proposal.
-    reviewed: bool
-    created_at: str
-
-
-class SuiteView(TypedDict):
-    id: str
-    name: str
-    description: str
-    derived_from: str | None
-    datasets: int
-    studies: int
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    # A member made or reviewed the suite. Only a reviewed suite's results should back a
-    # claim or a proposal.
-    reviewed: bool
-    created_at: str
-    items: list[SuiteDataset]
-    # Complete studies, best first: by mean VUS-PR, then PR-AUC, then detection rate.
-    leaderboard: list[StudySummary]
-    # Studies still running, or with a failed run or metrics still to calculate, newest
-    # first.
-    unfinished: list[StudySummary]
 
 
 class SwitchedOffStep(TypedDict):
@@ -4199,7 +3743,7 @@ class SystemStream(TypedDict):
 
 class TableCell(TypedDict):
     arm: str
-    suite_id: str
+    dataset_id: str
     value: Spread
     # Runs still waiting, running or unscored.
     pending: int
@@ -4852,8 +4396,8 @@ class Operations:
 
         `steps` are in order, each feeding the next; a block holds steps that
         take features and give features, and may end in a detector, so that it
-        scores. A key passes `study_id`, a finished Dojo study whose design ran
-        these steps; the block keeps what the study found. Answers 409 for a name
+        scores. A key passes `run_id`, a finished Dojo run whose design ran
+        these steps; the block keeps what the run found. Answers 409 for a name
         that is taken or once the library holds 100 blocks.
 
         `POST /v1/pipeline-blocks` · agent keys: any
@@ -5553,6 +5097,7 @@ class Operations:
         value_column: str | None = None,
         delimiter: Literal[",", ";", "\t", "|"] | None = None,
         label_column: str | None = None,
+        hide_labels: bool | None = None,
         request_id: str | None = None,
     ) -> DatasetView:
         """Create a dataset from a CSV sent as the request body.
@@ -5563,9 +5108,11 @@ class Operations:
         `value` columns. Timestamps are ISO 8601 or Unix epoch seconds or
         milliseconds; without a zone they are UTC. The delimiter (`,` `;` tab `|`)
         is detected from the header, and with `;` or tab a decimal comma is
-        accepted. Empty cells are skipped. Limits: 64 series, 5,000,000 values.
+        accepted. Empty cells are skipped. Pass `hide_labels=true` (members only)
+        to keep the dataset's labels hidden from agent keys. Limits: 64 series,
+        5,000,000 values.
 
-        `POST /v1/dojo/datasets/csv` · members only, not agent keys
+        `POST /v1/dojo/datasets/csv` · agent keys: any
         """
         return self._call(
             "POST",
@@ -5580,6 +5127,7 @@ class Operations:
                 "value_column": value_column,
                 "delimiter": delimiter,
                 "label_column": label_column,
+                "hide_labels": hide_labels,
                 "request_id": request_id,
             },
             body=body,
@@ -5598,50 +5146,6 @@ class Operations:
         """
         return self._call("POST", "/v1/dojo/datasets/history", body=body)
 
-    def list_dojo_benchmarks(
-        self,
-        *,
-        text: str | None = None,
-        domain: str | None = None,
-        variant: Literal["original", "distorted", "noise"] | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-    ) -> BenchmarkListPage:
-        """Series of public benchmark collections the Dojo can import.
-
-        Today this is the UCR Time Series Anomaly Archive: 250 univariate series,
-        each with one labelled anomaly after an anomaly-free training part.
-        `text` matches every word against the number, name, domain and variant;
-        `dataset_id` names the dataset a series was imported as. Cite the
-        collection's `citation` when you report results.
-
-        `GET /v1/dojo/benchmarks` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/benchmarks",
-            query={
-                "text": text,
-                "domain": domain,
-                "variant": variant,
-                "limit": limit,
-                "offset": offset,
-            },
-        )
-
-    def import_dojo_benchmarks(self, body: BenchmarkImport) -> BenchmarkImportResult:
-        """Import benchmark series, each as a dataset with its anomaly as a label.
-
-        The file is downloaded from the collection's pinned mirror and checked
-        against its recorded SHA-256. Value i is stored at 2021-01-01T00:00:00Z
-        plus i seconds. The dataset's `source` keeps the series, the training
-        part (`train_points`, `train_end_at`) and the citation. A series imported
-        before returns its existing dataset.
-
-        `POST /v1/dojo/benchmarks/import` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/benchmarks/import", body=body)
-
     def inject_dojo_faults(
         self, dataset_id: str, body: DatasetWithFaults
     ) -> DatasetView:
@@ -5659,15 +5163,16 @@ class Operations:
         )
 
     def get_dojo_dataset(self, dataset_id: str) -> DatasetView:
-        """One dataset with its series, their units and time spans. A copy made
-        by a test suite keeps where its faults lie from keys.
+        """One dataset with its series, their units and time spans. A dataset with
+        hidden labels keeps where its faults lie from keys.
 
         `GET /v1/dojo/datasets/{dataset_id}` · agent keys: any
         """
         return self._call("GET", f"/v1/dojo/datasets/{_segment(dataset_id)}")
 
     def change_dojo_dataset(self, dataset_id: str, body: DatasetChange) -> DatasetView:
-        """Rename a dataset or change its description.
+        """Rename a dataset, change its description, or toggle whether its labels
+        are hidden from agent keys.
 
         `PATCH /v1/dojo/datasets/{dataset_id}` · members only, not agent keys
         """
@@ -5686,12 +5191,30 @@ class Operations:
         """
         return self._call("DELETE", f"/v1/dojo/datasets/{_segment(dataset_id)}")
 
-    def delete_dojo_items(self, body: DojoDeletion) -> DojoDeletionResult:
-        """Delete several suites, studies and datasets at once. This cannot be undone.
+    def export_dojo_dataset_csv(
+        self, dataset_id: str, *, include_labels: bool | None = None
+    ) -> str:
+        """Stream a dataset as wide CSV (`timestamp` and one column per series).
 
-        Suites go first, then studies, then datasets. Each item follows the rules
-        of its own delete, and one that is refused is named with its reason while
-        the others are deleted.
+        The output can be replayed locally with `off_key_radar.dojo.local` or
+        re-imported with `POST /v1/dojo/datasets/csv`. Pass `include_labels=true`
+        to append a `0`/`1` label column; agent keys are refused when the
+        dataset's labels are hidden.
+
+        `GET /v1/dojo/datasets/{dataset_id}/csv` · agent keys: any
+        """
+        return self._call(
+            "GET",
+            f"/v1/dojo/datasets/{_segment(dataset_id)}/csv",
+            query={"include_labels": include_labels},
+        )
+
+    def delete_dojo_items(self, body: DojoDeletion) -> DojoDeletionResult:
+        """Delete several experiments and datasets at once. This cannot be undone.
+
+        Experiments go first, then datasets. Each item follows the rules of its
+        own delete, and one that is refused is named with its reason while the
+        others are deleted.
 
         `POST /v1/dojo/deletions` · agent keys: any
         """
@@ -5741,8 +5264,7 @@ class Operations:
 
     def list_dojo_labels(self, dataset_id: str) -> LabelList:
         """The dataset's labels, each a time interval with a known problem,
-        ordered by start. A copy made by a test suite keeps the labels of its
-        faults from keys.
+        ordered by start. A dataset with hidden labels keeps them from keys.
 
         `GET /v1/dojo/datasets/{dataset_id}/labels` · agent keys: any
         """
@@ -6022,9 +5544,9 @@ class Operations:
         results around the first few.
 
         With labels, each alarm says whether it was false, and false alarms are
-        listed first. A copy made by a test suite keeps where its faults lie from
-        keys: their report leaves the labels out. Only a run with status
-        `succeeded` has a report.
+        listed first. A dataset with hidden labels keeps them from keys: their
+        report leaves the labels out. Only a run with status `succeeded` has a
+        report.
 
         `GET /v1/dojo/runs/{run_id}/report` · agent keys: any
         """
@@ -6108,168 +5630,6 @@ class Operations:
         """
         return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}/steps")
 
-    def list_dojo_suites(
-        self,
-        *,
-        limit: int | None = None,
-        offset: int | None = None,
-        mine: bool | None = None,
-    ) -> SuiteListPage:
-        """Benchmark suites, newest first. `mine=true` keeps the caller's own.
-
-        `GET /v1/dojo/suites` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/suites",
-            query={"limit": limit, "offset": offset, "mine": mine},
-        )
-
-    def create_dojo_suite(self, body: SuiteCreate) -> SuiteView:
-        """Fix up to 50 labelled datasets as a benchmark suite.
-
-        A suite's datasets never change, so its studies stay comparable; to
-        change the list, create a new suite with `derived_from`. A dataset in a
-        suite cannot be deleted while the suite exists. A suite a key makes
-        counts as `reviewed` only once a member reviews it.
-
-        `POST /v1/dojo/suites` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/suites", body=body)
-
-    def create_dojo_fault_suite(self, body: FaultSuiteCreate) -> SuiteView:
-        """Make a suite of labelled copies of one dataset with faults written in.
-
-        Each copy gets `faults_per_copy` faults of the given `kinds` at places
-        drawn from `seed`, after the `clean_share` of the span kept for warm-up,
-        apart from each other and from the dataset's labels. A step or drift
-        moves its series two to five standard deviations. The same request makes
-        the same faults again.
-
-        `POST /v1/dojo/suites/faults` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/suites/faults", body=body)
-
-    def get_dojo_suite(self, suite_id: str) -> SuiteView:
-        """A suite with its datasets and its leaderboard.
-
-        `leaderboard` ranks the complete studies, those with a finished, scored
-        run on every dataset, by mean VUS-PR, then PR-AUC, then detection rate.
-        `unfinished` lists the others. Metrics are calculated when a study is
-        read with `GET /v1/dojo/studies/{study_id}`.
-
-        `GET /v1/dojo/suites/{suite_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/suites/{_segment(suite_id)}")
-
-    def change_dojo_suite(self, suite_id: str, body: SuiteChange) -> SuiteView:
-        """Rename a suite or change its description; its datasets stay.
-
-        `PATCH /v1/dojo/suites/{suite_id}` · members only, not agent keys
-        """
-        return self._call("PATCH", f"/v1/dojo/suites/{_segment(suite_id)}", body=body)
-
-    def delete_dojo_suite(self, suite_id: str) -> None:
-        """Delete a suite with its studies and their runs. This cannot be undone.
-
-        A run a proposal or a monitor names as its test stays on its dataset.
-        A key deletes only a suite it made, holding only its own studies.
-
-        `DELETE /v1/dojo/suites/{suite_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/dojo/suites/{_segment(suite_id)}")
-
-    def review_dojo_suite(self, suite_id: str) -> SuiteView:
-        """Vouch for a suite a key made, so its results count as reviewed.
-
-        `POST /v1/dojo/suites/{suite_id}/review` · members only, not agent keys
-        """
-        return self._call("POST", f"/v1/dojo/suites/{_segment(suite_id)}/review")
-
-    def compare_dojo_studies(
-        self,
-        suite_id: str,
-        *,
-        baseline: str,
-        challenger: str,
-        metric: Literal["vus_pr", "pr_auc", "auroc", "detection_rate"] | None = None,
-    ) -> StudyComparison:
-        """Two studies of a suite, dataset by dataset.
-
-        For `metric` (default `vus_pr`) each dataset gets the baseline's value,
-        the challenger's and their difference; `wins`, `losses` and `ties` count
-        the datasets, and `p_value` is the two-sided Wilcoxon signed-rank test of
-        the differences.
-
-        `GET /v1/dojo/suites/{suite_id}/comparison` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/suites/{_segment(suite_id)}/comparison",
-            query={"baseline": baseline, "challenger": challenger, "metric": metric},
-        )
-
-    def list_dojo_studies(
-        self,
-        *,
-        suite_id: str | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-        mine: bool | None = None,
-    ) -> StudyListPage:
-        """Studies, newest first, optionally of one suite.
-
-        `GET /v1/dojo/studies` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/studies",
-            query={
-                "suite_id": suite_id,
-                "limit": limit,
-                "offset": offset,
-                "mine": mine,
-            },
-        )
-
-    def create_dojo_study(self, body: StudyCreate) -> StudyView:
-        """Queue one design over every dataset of a suite, one run each.
-
-        `bindings` maps input slot ids to a series name looked up in every
-        dataset; a slot left out takes the series named like the slot, or a
-        dataset's only series when the design has one input. Every dataset must
-        bind, or nothing is queued. The study's runs take one place among the 20
-        that may wait or run at once, and the worker runs single runs first.
-
-        `POST /v1/dojo/studies` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/studies", body=body)
-
-    def get_dojo_study(self, study_id: str) -> StudyView:
-        """A study with each dataset's run and metrics.
-
-        Reading it calculates the metrics of finished runs for a few seconds;
-        `metrics_pending` counts those still to come, so read it again until it
-        is 0.
-
-        `GET /v1/dojo/studies/{study_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/studies/{_segment(study_id)}")
-
-    def delete_dojo_study(self, study_id: str) -> None:
-        """Delete a study and its runs. A key deletes only a study it queued.
-
-        `DELETE /v1/dojo/studies/{study_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/dojo/studies/{_segment(study_id)}")
-
-    def cancel_dojo_study(self, study_id: str) -> StudyView:
-        """Cancel the study's waiting and running runs.
-
-        `POST /v1/dojo/studies/{study_id}/cancel` · agent keys: any
-        """
-        return self._call("POST", f"/v1/dojo/studies/{_segment(study_id)}/cancel")
-
     def list_dojo_experiments(
         self,
         *,
@@ -6288,12 +5648,12 @@ class Operations:
         )
 
     def create_dojo_experiment(self, body: ExperimentCreate) -> ExperimentView:
-        """Queue designs over suites with settings varied, one study per cell.
+        """Queue designs over datasets with settings varied, one run per cell.
 
         `grid` maps a setting's path (`settings.<name>` or
         `nodes.<step id>.params.<name>`) to the values to try. Keys named in
         `repeat_over` are repeats, such as a seed, and fold into a mean and
-        spread; the other keys make arms beside the designs. Every study is
+        spread; the other keys make arms beside the designs. Every run is
         queued, or none is, and the whole experiment takes one place among the
         20 that may wait or run at once.
 
@@ -6302,15 +5662,15 @@ class Operations:
         return self._call("POST", "/v1/dojo/experiments", body=body)
 
     def get_dojo_experiment(self, experiment_id: str) -> ExperimentView:
-        """An experiment's arms, suites, grid and the study of every cell.
+        """An experiment's arms, datasets, grid and the run of every cell.
 
         `GET /v1/dojo/experiments/{experiment_id}` · agent keys: any
         """
         return self._call("GET", f"/v1/dojo/experiments/{_segment(experiment_id)}")
 
     def delete_dojo_experiment(self, experiment_id: str) -> None:
-        """Delete an experiment with its studies and runs. A key deletes only an
-        experiment it made.
+        """Delete an experiment with its runs. A key deletes only an experiment
+        it made.
 
         `DELETE /v1/dojo/experiments/{experiment_id}` · agent keys: any
         """
@@ -6324,7 +5684,7 @@ class Operations:
         baseline: str | None = None,
     ) -> ExperimentTable:
         """One metric, named by its path in a run's metrics, for every arm on
-        every suite: the mean and spread over repeats, and each arm against the
+        every dataset: the mean and spread over repeats, and each arm against the
         baseline dataset by dataset under a Wilcoxon signed-rank test.
 
         `metrics` lists every path that can be read. Reading the table calculates
@@ -6345,7 +5705,7 @@ class Operations:
         objective: list[str],
         constraint: list[str] | None = None,
     ) -> ExperimentFront:
-        """The arms over several metrics at once, each over every suite and
+        """The arms over several metrics at once, each over every dataset and
         repeat. An arm that breaks a constraint stays off the front; the others
         are ranked by non-dominated sorting, rank 1 being the Pareto front, and
         each names the arms that beat it on every objective.

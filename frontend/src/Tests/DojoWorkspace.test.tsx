@@ -9,7 +9,6 @@ import { DOJO_LIMITS } from "@/types/dojo.generated";
 import { fromLocalInput, toLocalInput } from "@/features/dojo/model";
 
 const access = vi.hoisted(() => ({ allowed: true, monitors: false, guest: false }));
-const selectSource = vi.hoisted(() => vi.fn());
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthenticated: !access.guest, isGuest: access.guest,
   can: (permission: string) => !access.guest && access.allowed && (permission === "use_dojo" || access.monitors && permission === "manage_monitors") }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
@@ -23,29 +22,35 @@ vi.mock("@/features/charts/EChart", () => ({
 }));
 vi.mock("@/features/workspace/catalogue-context", () => ({
   useCatalogue: () => ({
-    selected: { key: "pump", kind: "device", entityKind: "device", label: "Pump 1", streamIds: ["r1", "r2", "r3"] },
-    streamIds: ["r1", "r2", "r3"],
-    selectSource,
-    document: { readings: [
-      { id: "r1", label: "Voltage", unit: "V", value_type: "number", device_id: "pump-1", broker_id: "b" },
-      { id: "r2", label: "Current", unit: "A", value_type: "number", device_id: "pump-1", broker_id: "b" },
-      { id: "r3", label: "Mode", value_type: "text", device_id: "pump-1", broker_id: "b" },
-    ] },
+    document: {
+      brokers: [{ id: "b", label: "Site broker" }],
+      devices: [
+        { id: "pump-1", label: "Pump 1", kind: "pump", broker_id: "b" },
+        { id: "valve-2", label: "Valve 2", kind: "valve", broker_id: "b" },
+      ],
+      readings: [
+        { id: "r1", label: "Voltage", unit: "V", value_type: "number", device_id: "pump-1", broker_id: "b" },
+        { id: "r2", label: "Current", unit: "A", value_type: "number", device_id: "pump-1", broker_id: "b" },
+        { id: "r3", label: "Mode", value_type: "text", device_id: "pump-1", broker_id: "b" },
+        { id: "r4", label: "Position", unit: "%", value_type: "number", device_id: "valve-2", broker_id: "b" },
+      ],
+      groups: [],
+    },
   }),
 }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
-  datasets: vi.fn(), dataset: vi.fn(), importCsv: vi.fn(), importHistory: vi.fn(), benchmarks: vi.fn(), importBenchmarks: vi.fn(), changeDataset: vi.fn(), deleteDataset: vi.fn(),
+  datasets: vi.fn(), dataset: vi.fn(), exportDatasetCsv: vi.fn(), importCsv: vi.fn(), importHistory: vi.fn(), changeDataset: vi.fn(), deleteDataset: vi.fn(),
   points: vi.fn(), labels: vi.fn(), labelSuggestions: vi.fn(), createLabel: vi.fn(), createLabels: vi.fn(), changeLabel: vi.fn(), deleteLabel: vi.fn(), runs: vi.fn(), run: vi.fn(),
   pendingLabels: vi.fn(), proposeLabelsByRule: vi.fn(), acceptPendingLabels: vi.fn(), dismissPendingLabels: vi.fn(),
   createRun: vi.fn(), cancelRun: vi.fn(), deleteRun: vi.fn(), promoteRun: vi.fn(), results: vi.fn(), metrics: vi.fn(), compare: vi.fn(),
-  calibration: vi.fn(), suites: vi.fn(), experiments: vi.fn(), investigations: vi.fn(),
+  calibration: vi.fn(), experiments: vi.fn(), investigations: vi.fn(),
 } }));
 vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { catalog: vi.fn(), list: vi.fn(), get: vi.fn() } }));
 
 const T0 = "2024-01-01T00:00:00Z";
 const dataset: DatasetView = {
   id: "d1", name: "Pump trips", description: "", origin: "history", point_count: 240, series_count: 2,
-  start_at: T0, end_at: "2024-01-01T02:00:00Z", created_by: 1, created_at: T0, source: {},
+  start_at: T0, end_at: "2024-01-01T02:00:00Z", created_by: 1, labels_hidden: false, created_at: T0, source: {},
   series: [
     { id: "s1", position: 0, name: "Voltage", unit: "V", reading_id: "r1", point_count: 120, start_at: T0, end_at: T0 },
     { id: "s2", position: 1, name: "Current", unit: "A", reading_id: "r2", point_count: 120, start_at: T0, end_at: T0 },
@@ -86,7 +91,6 @@ beforeEach(() => {
   access.monitors = false;
   access.guest = false;
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [dataset], next_offset: null });
-  vi.mocked(dojoApi.suites).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.investigations).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.dataset).mockResolvedValue(dataset);
@@ -203,50 +207,22 @@ describe("Dojo workspace", () => {
     await waitFor(() => expect(dojoApi.createRun).toHaveBeenCalledWith(expect.objectContaining({ definition: b, name: "B" })));
   });
 
-  it("shows the catalogue selection with a link to its readings page and a way to clear it", async () => {
-    mount("/dojo");
-    const scope = await screen.findByLabelText("Selected source");
-    within(scope).getByText("Pump 1");
-    expect(within(scope).getByRole("link", { name: "Device readings" }).getAttribute("href")).toBe("/details/pump-1?source=pump");
-    fireEvent.click(within(scope).getByRole("button", { name: "Show all sources" }));
-    expect(selectSource).toHaveBeenCalledWith(null);
-  });
-
-  it("lists datasets and copies the selected entity's numeric readings", async () => {
-    vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Pump 1" });
+  it("lets members pick a source directly inside Copy recorded readings without a sidebar selection bar", async () => {
+    vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Valve 2" });
     const router = mount("/dojo");
     expect((await screen.findByRole("link", { name: "Pump trips" })).getAttribute("href")).toBe("/dojo?dataset=d1");
+    expect(screen.queryByLabelText("Selected source")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy recorded readings" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     expect(within(dialog).queryByText("Mode")).toBeNull();
+    // Switching source in the dialog updates the reading list and default name.
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Source" }), { target: { value: "device:valve-2" } });
+    expect(within(dialog).getByRole("checkbox", { name: /Position/ })).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Source" }), { target: { value: "device:pump-1" } });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Current/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(dojoApi.importHistory).toHaveBeenCalledWith(expect.objectContaining({ name: "Pump 1", reading_ids: ["r1"] })));
     await waitFor(() => expect(router.state.location.search).toBe("?dataset=d2"));
-  });
-
-  it("searches a benchmark collection and opens the one series it imports", async () => {
-    const series = (number: number, name: string, extra = {}) => ({ id: `ucr-${number}`, collection: "ucr-anomaly-2021", number, name,
-      domain: "ECG", variant: "original" as const, points: 11000, train_points: 2500, anomaly_first: 5400, anomaly_last: 5599, ...extra });
-    vi.mocked(dojoApi.benchmarks).mockResolvedValue({
-      collections: [{ id: "ucr-anomaly-2021", name: "UCR Time Series Anomaly Archive", description: "250 series.", authors: "R. Wu and E. Keogh",
-        citation: "Wu and Keogh, TKDE 2021", url: "https://example.org/ucr", license: "No stated licence.", series_count: 250, domains: ["ECG", "Power demand"] }],
-      items: [series(112, "BIDMC1"), series(120, "ECG2", { dataset_id: "d9" })], total: 2, next_offset: null,
-    });
-    vi.mocked(dojoApi.importBenchmarks).mockResolvedValue({ items: [{ ...dataset, id: "d3", origin: "benchmark", series_count: 1 }], imported: 1 });
-    vi.mocked(dojoApi.dataset).mockResolvedValue({ ...dataset, id: "d3" });
-    const router = mount("/dojo?view=benchmarks");
-    fireEvent.click(await screen.findByRole("button", { name: "Add public series" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add public series" });
-    expect(await within(dialog).findByText(/Cite: Wu and Keogh, TKDE 2021/)).toBeTruthy();
-    expect(within(dialog).getByText("Imported")).toBeTruthy();
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Domain" }), { target: { value: "ECG" } });
-    await waitFor(() => expect(dojoApi.benchmarks).toHaveBeenLastCalledWith(
-      expect.objectContaining({ domain: "ECG", variant: "original" }), expect.anything()));
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /112 · BIDMC1/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Import series" }));
-    await waitFor(() => expect(dojoApi.importBenchmarks).toHaveBeenCalledWith({ series_ids: ["ucr-112"] }));
-    await waitFor(() => expect(router.state.location.search).toBe("?view=benchmarks&dataset=d3"));
   });
 
   it("copies everything stored by default and a chosen window on request", async () => {
@@ -557,6 +533,73 @@ describe("Dojo workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start a monitor" }));
     await waitFor(() => expect(next.state.location.pathname).toBe("/"));
     expect(next.state.location.search).toBe("?pipeline=p9&bind=voltage%3Ar1");
+  });
+
+  it("exports dataset CSV and toggles hidden labels for agents", async () => {
+    vi.mocked(dojoApi.exportDatasetCsv).mockResolvedValue(new Blob(["timestamp,Voltage\n"]));
+    vi.mocked(dojoApi.changeDataset).mockResolvedValue({ ...dataset, labels_hidden: true });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:dataset");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      mount("/dojo?dataset=d1");
+      await screen.findByRole("heading", { name: "Pump trips" });
+      fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+      await waitFor(() => expect(dojoApi.exportDatasetCsv).toHaveBeenCalledWith("d1", true));
+      expect(click).toHaveBeenCalled();
+
+      const toggle = screen.getByRole("button", { name: "Hide labels from agents" });
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(toggle);
+      await waitFor(() => expect(dojoApi.changeDataset).toHaveBeenCalledWith("d1", { labels_hidden: true }));
+      const hidden = await screen.findByRole("button", { name: "Labels hidden from agents" });
+      expect(hidden.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByText(/· labels hidden from agents/)).toBeTruthy();
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  it("lets guests export CSV while hiding the holdout toggle, and marks holdout datasets in the list", async () => {
+    vi.mocked(dojoApi.datasets).mockResolvedValue({
+      items: [{ ...dataset, labels_hidden: true }], next_offset: null,
+    });
+    access.guest = true;
+    mount("/dojo");
+    await screen.findByRole("link", { name: "Pump trips" });
+    expect(screen.getByText(/labels hidden/)).toBeTruthy();
+    cleanup();
+    mount("/dojo?dataset=d1");
+    await screen.findByRole("heading", { name: "Pump trips" });
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /labels from agents/i })).toBeNull();
+  });
+
+  it("passes hide_labels from CSV and recorded-history import dialogs", async () => {
+    vi.mocked(dojoApi.importCsv).mockResolvedValue({ ...dataset, id: "csv-1", labels_hidden: true });
+    vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "hist-1", labels_hidden: true });
+    mount("/dojo");
+    fireEvent.click(await screen.findByRole("button", { name: "Upload CSV" }));
+    const csvDialog = await screen.findByRole("dialog", { name: "Upload CSV" });
+    const fileInput = csvDialog.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [new File(["t,a\n1,2\n"], "holdout.csv", { type: "text/csv" })] } });
+    fireEvent.click(within(csvDialog).getByRole("checkbox", { name: "Hide labels from agent keys" }));
+    fireEvent.click(within(csvDialog).getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(dojoApi.importCsv).toHaveBeenCalledWith(
+      expect.any(File), expect.objectContaining({ name: "holdout", hide_labels: true }),
+    ));
+
+    cleanup();
+    mount("/dojo");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy recorded readings" }));
+    const historyDialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
+    fireEvent.click(within(historyDialog).getByRole("checkbox", { name: "Hide labels from agent keys" }));
+    fireEvent.click(within(historyDialog).getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(dojoApi.importHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ hide_labels: true }),
+    ));
   });
 
   it("explains the missing permission instead of showing datasets", async () => {

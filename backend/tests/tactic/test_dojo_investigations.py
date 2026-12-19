@@ -69,10 +69,10 @@ def test_each_kind_takes_its_own_fields():
         SchemaError, match="An evidence entry takes no reading: reading belongs to case"
     ):
         entry("evidence", run_id="r", reading="supports")
-    with pytest.raises(SchemaError, match="one experiment, study or run"):
+    with pytest.raises(SchemaError, match="one experiment or run"):
         entry("evidence")
-    with pytest.raises(SchemaError, match="one experiment, study or run"):
-        entry("evidence", run_id="r", study_id="s")
+    with pytest.raises(SchemaError, match="one experiment or run"):
+        entry("evidence", run_id="r", experiment_id="e")
     with pytest.raises(SchemaError, match="belong to an experiment"):
         entry("evidence", run_id="r", metric="scores.vus_pr")
     with pytest.raises(SchemaError, match="two objectives"):

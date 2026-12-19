@@ -96,11 +96,11 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     await expect(page).toHaveURL(/\/$/);
 
     // A collection narrows the tree to its members without choosing a source.
-    const collections = sidebar.getByRole("region", { name: "Collections", exact: true });
-    const choose = collections.getByRole("button", { name: "Show collection North site", exact: true });
+    const filterButton = tree.getByRole("button", { name: "Filter by collection", exact: true });
     const before = page.url();
-    await choose.click();
-    await expect(choose).toHaveAttribute("aria-pressed", "true");
+    await filterButton.click();
+    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection North site", exact: true }).click();
+    await expect(filterButton).toHaveAttribute("aria-pressed", "true");
     await expect(tree.getByText("In North site", { exact: true })).toBeVisible();
     await expect(emptyBroker).toHaveCount(0);
     expect(page.url()).toBe(before);
@@ -108,7 +108,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const source = new URL(page.url()).searchParams.get("source");
     expect(source).toBeTruthy();
     await tree.getByRole("button", { name: "Show every source", exact: true }).click();
-    await expect(choose).toHaveAttribute("aria-pressed", "false");
+    await expect(filterButton).toHaveAttribute("aria-pressed", "false");
     expect(new URL(page.url()).searchParams.get("source")).toBe(source);
     // The chosen room stays revealed, inside its open broker.
     await expect(brokerRow).toHaveAttribute("aria-expanded", "true");
@@ -136,7 +136,8 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const buttonBox = await drawerCollapse.boundingBox();
     expect(buttonBox!.width).toBeGreaterThanOrEqual(44);
     expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
-    await drawer.getByRole("button", { name: "Show collection North site", exact: true }).click();
+    await drawer.getByRole("button", { name: "Filter by collection", exact: true }).click();
+    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection North site", exact: true }).click();
     await expect(drawer.getByText("In North site", { exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: testInfo.outputPath("catalogue-tree-mobile.png"), animations: "disabled" });
@@ -192,19 +193,19 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
     const readsBeforeNavigation = catalogueReads;
     const offset = await viewport.evaluate(element => element.scrollTop);
     expect(offset).toBeGreaterThan(100);
-    const unchanged = async () => {
+    const unchanged = async (expectSelected = true) => {
       expect(await sidebarHandle!.evaluate(element => element.isConnected)).toBe(true);
       expect(await listHandle!.evaluate(element => element.isConnected)).toBe(true);
       await expect(search).toHaveValue("North value");
-      await expect(selected).toHaveAttribute("aria-current", "true");
+      if (expectSelected) await expect(selected).toHaveAttribute("aria-current", "true");
       expect(await viewport.evaluate(element => element.scrollTop)).toBeCloseTo(offset, 0);
-      expect(new URL(page.url()).searchParams.get("source")).toBe(source);
+      if (expectSelected) expect(new URL(page.url()).searchParams.get("source")).toBe(source);
       await expect(resize).toHaveAttribute("aria-valuenow", String(initialWidth + 16));
       expect(catalogueReads).toBe(readsBeforeNavigation);
       expect(previewStarts).toBe(1);
       expect(previewStops).toBe(0);
     };
-    await navigation.getByRole("link", { name: "Sources", exact: true }).click();
+    await page.getByRole("tab", { name: "Recording", exact: true }).click();
     const recording = page.getByRole("radiogroup", { name: "Recording", exact: true });
     await expect(recording).toBeVisible();
     await unchanged();
@@ -212,13 +213,15 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
     await navigation.getByRole("link", { name: "Reporting", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Reporting", exact: true })).toBeVisible();
-    await unchanged();
+    await unchanged(false);
     await page.goBack();
     await expect(recording.getByRole("radio", { name: "Same as above", exact: true })).toBeChecked();
     await unchanged();
     await navigation.getByRole("link", { name: "Monitoring", exact: true }).click();
-    // With a source selected, Monitoring shows the same source header as Sources.
-    await expect(page.getByRole("button", { name: "Monitoring", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Monitoring", exact: true })).toBeVisible();
+    await unchanged(false);
+    await page.goBack();
+    await expect(page.getByRole("region", { name: "Reading preview", exact: true })).toBeVisible();
     await unchanged();
     await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
     await expect(page.getByRole("button", { name: "Show sidebar", exact: true })).toBeFocused();
@@ -236,17 +239,13 @@ test("keeps the catalogue DOM, selection, search and scroll while navigating and
       await expect(navigation.getByRole("link", { name: section, exact: true })).toBeInViewport();
       await navigation.getByRole("link", { name: section, exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toHaveCount(0);
-      // With a source selected, Sources and Monitoring are titled by that source.
-      await expect(section === "Reporting" ? page.getByRole("heading", { name: section, exact: true })
-        : page.getByRole("main", { name: section + " workspace", exact: true })).toBeVisible();
-      expect(new URL(page.url()).searchParams.get("source")).toBe(source);
+      await expect(page.getByRole("heading", { name: section, exact: true })).toBeVisible();
       await expectNoHorizontalScroll(page);
     }
     await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     await expect(search).toHaveValue("North value");
-    await expect(selected).toHaveAttribute("aria-current", "true");
-    await page.getByRole("button", { name: "Close navigation", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Show sidebar", exact: true })).toBeFocused();
+    await selected.click();
+    await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("workspace-mobile.png") });
     expect(catalogueReads).toBe(readsBeforeNavigation);
     await expect(page.locator(".ex-history-latest strong")).toHaveText("42");
@@ -298,7 +297,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await page.reload();
     const sidebar = page.getByRole("navigation", { name: "Catalogue", exact: true });
     const search = sidebar.getByRole("searchbox", { name: "Search catalogue", exact: true });
-    const toggle = sidebar.getByRole("button", { name: "Active only", exact: true });
+    const toggle = sidebar.getByRole("button", { name: "Only readings with data", exact: true });
     const collapseAll = sidebar.getByRole("button", { name: "Collapse all", exact: true });
     const active = sidebar.getByRole("button", { name: "North value 01, preview", exact: true });
     const quiet = sidebar.getByRole("button", { name: "North value 02, preview", exact: true });
@@ -325,31 +324,26 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => {
       const entry = Object.entries(localStorage).find(([key]) => key.startsWith("aberration:explorer:v1:"));
-      return entry ? (JSON.parse(entry[1]) as { onlineOnly?: boolean }).onlineOnly : false;
+      return entry ? (JSON.parse(entry[1]) as { reportedOnly?: boolean }).reportedOnly : false;
     })).toBe(true);
     await page.reload();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Show collection " + collection.label, exact: true }).click();
+    await sidebar.getByRole("button", { name: "Filter by collection", exact: true }).click();
+    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection " + collection.label, exact: true }).click();
     await expect(sidebar.getByText("In " + collection.label, { exact: true })).toBeVisible();
     await expect(active).toBeVisible();
     await expect(quiet).toHaveCount(0);
     for (const appearance of ["Light", "Dark"] as const) {
       await setAppearance(page, appearance);
-      await sidebar.screenshot({ path: testInfo.outputPath("online-topics-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
+      await sidebar.screenshot({ path: testInfo.outputPath("reported-topics-" + appearance.toLowerCase() + ".png"), animations: "disabled" });
     }
     await toggle.click();
     await expect(quiet).toBeVisible();
     await toggle.click();
     clearInterval(publishTimer); publishTimer = undefined;
-    await expect(sidebar.getByText("No recently active topics.", { exact: true })).toBeVisible({ timeout: 150_000 });
-    const showAll = sidebar.getByRole("button", { name: "Show all topics", exact: true });
-    await expect(showAll).toHaveCSS("text-decoration-line", "underline");
-    await sidebar.locator(".ex-list-empty").screenshot({ path: testInfo.outputPath("no-active-topics.png") });
-    await showAll.focus(); await showAll.press("Enter");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(quiet).toBeVisible();
-    await toggle.click();
-    await expect(sidebar.getByText("No recently active topics.", { exact: true })).toBeVisible();
+    await expect(active.locator(".source-dot")).not.toHaveAttribute("data-filled", { timeout: 150_000 });
+    await expect(active).toBeVisible();
+    await expect(quiet).toHaveCount(0);
     await publisher.publishAsync(fixture.streams[0]!.topic, "24", { qos: 1 });
     await expect(active.locator(".source-dot")).toHaveAttribute("data-filled", "true");
     await page.setViewportSize({ width: 320, height: 844 });
@@ -370,7 +364,7 @@ test("filters online topics and their paths as real MQTT traffic starts and expi
   }
 });
 
-test("filters real recorded reports by device and reading across the shared sidebar", async ({ page }) => {
+test("filters real recorded reports by device and reading across the Source page and Reporting", async ({ page }) => {
   const fixture = await createFixture(page, 2);
   const anomalies: string[] = [];
   let publisher: MqttClient | undefined;
@@ -411,24 +405,25 @@ test("filters real recorded reports by device and reading across the shared side
     expect((await response.json() as { items: unknown[] }).items).toEqual(expect.arrayContaining(
       anomalies.map(alarm_id => expect.objectContaining({ alarm_id })),
     ));
-    const navigation = page.getByRole("navigation", { name: "Workspace", exact: true });
     const search = page.getByRole("searchbox", { name: "Search catalogue", exact: true });
     await search.fill(fixture.north);
     await page.getByRole("button", { name: "North room " + fixture.north.slice(-8) + ", open", exact: true }).click();
+    await page.getByRole("tab", { name: "Anomalies", exact: true }).click();
     await expect(page.getByRole("link", { name: names[0], exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: names[1], exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: names[2], exact: true })).toHaveCount(0);
-    await navigation.getByRole("link", { name: "Sources", exact: true }).click();
+    await page.getByRole("tab", { name: "Recording", exact: true }).click();
     const entityReadings = page.getByRole("region", { name: "Device readings", exact: true });
     await expect(entityReadings).toBeVisible();
     await expect(page.getByRole("radiogroup", { name: "Recording", exact: true })).toHaveCount(0);
     await entityReadings.getByRole("button", { name: /North value 01/ }).click();
     await expect(page.getByRole("radio", { name: "Every message", exact: true })).toBeChecked();
-    await navigation.getByRole("link", { name: "Reporting", exact: true }).click();
+    await page.getByRole("tab", { name: "Anomalies", exact: true }).click();
+    await page.getByRole("link", { name: "Open in Reporting", exact: true }).click();
     await expect(page.getByRole("link", { name: names[0], exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: names[1], exact: true })).toHaveCount(0);
     await expect(page.getByRole("link", { name: names[2], exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Show all sources", exact: true }).click();
+    await page.getByRole("button", { name: "Clear filters", exact: true }).click();
     for (const name of names) await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
   } finally {
     await publisher?.endAsync();

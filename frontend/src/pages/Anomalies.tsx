@@ -8,10 +8,10 @@ import { Button } from '@/components/ui/button';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { dayKey, formatDay, formatExactDateTime } from '@/lib/format-time';
+import { scopeReadingIds } from '@/domain/system/collectionRules';
 import { useCatalogue } from '@/features/workspace/catalogue-context';
 import { catalogueSelectionLabel } from '@/features/workspace/catalogue-navigation';
 import { selectedSource } from '@/features/workspace/reporting-scope';
-import { SelectedSourceBar } from '@/features/workspace/SelectedSourceBar';
 import { AnomalyRow } from '@/features/reporting/AnomalyRow';
 import { ReportingFilter } from '@/features/reporting/ReportingFilter';
 import { useAlarmEvents } from '@/features/reporting/useAlarmEvents';
@@ -30,9 +30,15 @@ const EMPTY_SELECTION = { key: '', all: false, ids: new Set<string>() };
 
 export default function AnomalyTable() {
   const { can } = useAuth();
-  const { streamIds, system, selected, selectionMissing } = useCatalogue();
+  const { index, system } = useCatalogue();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const document = system.snapshot?.document;
+  const scopeKey = params.get('scope') ?? 'any';
+  const scopedNode = scopeKey !== 'any' ? index.nodes.get(scopeKey) : undefined;
+  const scopeMissing = !!document && scopeKey !== 'any' && !scopedNode;
+  const streamIds = useMemo(() => scopedNode ? [...new Set(scopeReadingIds(index, scopedNode))]
+    : scopeKey !== 'any' ? [] : undefined, [index, scopedNode, scopeKey]);
   const reading = params.get('filterReading') ?? 'any';
   const range = ranges.find(item => item.id === params.get('range')) ?? ranges[0]!;
   const probability = probabilities.find(item => item.id === params.get('p')) ?? probabilities[0]!;
@@ -69,20 +75,36 @@ export default function AnomalyTable() {
     }
     return groups;
   }, [items, now]);
-  const document = system.snapshot?.document;
-  const scopeLabel = (document && catalogueSelectionLabel(document, selected)) ?? (selectionMissing ? 'Unavailable selection' : 'All sources');
+  const scopeLabel = (document && catalogueSelectionLabel(document, scopedNode)) ?? (scopeMissing ? 'Unavailable source' : 'All sources');
   const scopedSource = selectedSource(streamIds, document);
-  const filtering = reading !== 'any' || range.id !== 'any' || probability.id !== 'any';
+  const filtering = scopeKey !== 'any' || reading !== 'any' || range.id !== 'any' || probability.id !== 'any';
   const setFilter = (key: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous);
     if (value === 'any') next.delete(key); else next.set(key, value);
+    if (key === 'scope') next.delete('filterReading');
     return next;
   });
   const clearFilters = () => setParams(previous => {
     const next = new URLSearchParams(previous);
-    for (const key of ['filterReading', 'range', 'p']) next.delete(key);
+    for (const key of ['scope', 'filterReading', 'range', 'p']) next.delete(key);
     return next;
   });
+  const sourceOptions = useMemo(() => {
+    if (!document) return [];
+    const multipleBrokers = document.brokers.length > 1;
+    const brokerLabels = new Map(document.brokers.map(item => [item.id, item.label]));
+    const devices = document.devices.flatMap(device => {
+      const key = index.objectKeys.get(device.id)?.[0];
+      if (!key) return [];
+      const broker = device.broker_id ? brokerLabels.get(device.broker_id) : undefined;
+      return [{ id: key, label: multipleBrokers && broker ? `${device.label} · ${broker}` : device.label }];
+    }).sort((a, b) => a.label.localeCompare(b.label, LOCALE));
+    const brokers = document.brokers.flatMap(broker => {
+      const key = index.objectKeys.get(broker.id)?.[0];
+      return key ? [{ id: key, label: broker.label }] : [];
+    }).sort((a, b) => a.label.localeCompare(b.label, LOCALE));
+    return [...devices, ...brokers];
+  }, [document, index]);
   const readingOptions = useMemo(() => (page?.readings ?? []).map(item => ({ id: item.reading_id,
     label: `${item.label}${!scopedSource && item.device_label ? ` · ${item.device_label}` : ''}` }))
     .sort((a, b) => a.label.localeCompare(b.label, LOCALE)), [page, scopedSource]);
@@ -107,14 +129,17 @@ export default function AnomalyTable() {
           {busy ? 'Updating…' : result ? updatedText(compactRecency(result.updatedAt, now)) : 'Refresh'}</Button>
       </div>
     </header>
-    <SelectedSourceBar disabled={locked} />
     {system.error && <p role="alert" className="rp-error">Catalogue status unavailable: {system.error}
       <Button variant="link" onClick={() => void system.refresh()}>Retry catalogue</Button></p>}
-    {selectionMissing && <p role="alert" className="rp-error">This source is no longer in the catalogue. Show all sources to see other events.</p>}
+    {scopeMissing && <p role="alert" className="rp-error">This source is no longer in the catalogue. Clear filters to see other events.</p>}
     {error && <p role="alert" className="rp-error">Anomalies could not be updated: {error}. {page && 'Showing the last loaded results.'}
       <Button variant="outline" size="sm" disabled={busy || locked} onClick={() => void events.load()}>Retry</Button></p>}
     <section className="rp-events" aria-label="Anomaly events" aria-busy={busy}>
       <div className="rp-filters" role="group" aria-label="Filter events">
+        {sourceOptions.length > 0 && <ReportingFilter label="Source" value={scopeKey} active={scopeKey !== 'any'} disabled={locked}
+          onChange={value => setFilter('scope', value)}
+          options={[{ id: 'any', label: 'All sources' }, ...(scopeKey !== 'any' && !sourceOptions.some(item => item.id === scopeKey)
+            ? [{ id: scopeKey, label: scopeLabel }] : []), ...sourceOptions]} />}
         <ReportingFilter label="Reading" value={reading} active={reading !== 'any'} disabled={locked} onChange={value => setFilter('filterReading', value)}
           options={[{ id: 'any', label: 'All readings' }, ...(reading !== 'any' && !readingOptions.some(item => item.id === reading)
             ? [{ id: reading, label: 'Selected reading (no results)' }] : []), ...readingOptions]} />
@@ -148,7 +173,7 @@ export default function AnomalyTable() {
           </HelpTooltip></span></th><th scope="col"><span className="sr-only">Actions</span></th>
         </tr></thead>
         {!page && busy ? <tbody><tr className="rp-message"><td colSpan={columns}>Loading anomalies…</td></tr></tbody>
-          : !days.length ? <tbody><tr className="rp-message"><td colSpan={columns}>{error ? 'Events are unavailable.' : filtering || selected || selectionMissing
+          : !days.length ? <tbody><tr className="rp-message"><td colSpan={columns}>{error ? 'Events are unavailable.' : filtering || scopeMissing
             ? 'No events match this scope and these filters.' : 'No anomalies recorded.'}</td></tr></tbody>
           : days.map(day => <tbody key={day.key}><tr className="rp-day"><th colSpan={columns} scope="rowgroup"><span>{day.label}</span></th></tr>
             {day.rows.map(alarm => <AnomalyRow key={alarm.alarm_id} alarm={alarm} selected={isSelected(alarm.alarm_id)} canDelete={canDelete}

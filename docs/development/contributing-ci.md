@@ -41,7 +41,9 @@ and the locked backend sync). Test lanes select their tests by pytest marker; se
 ### Pull requests and main
 
 Every push to a pull request runs only the fast suites of its plan: `lint`,
-`backend (3.14)`, `frontend`, `frontend browser` and `contracts`. The heavy suites
+`backend (3.14)`, `components`, `frontend`, `frontend browser` and `contracts`.
+`components` builds, lints and tests the Rust components and replays their
+fixtures under Wasmtime (`python3 dev/check.py --components`). The heavy suites
 (`images`, both `deployment-smoke` lanes, `radar`, `collection`, `infrastructure`
 and `worker observability`) and `backend (3.12)` run on the `main` push after
 merging; a release deploys only when they pass. `lint` type checks against
@@ -92,7 +94,7 @@ cases, including a landing push following a cancelled backend run.
 
 A root-Markdown-only `main` run succeeds without publishing or rehearsing images,
 so it keeps no release evidence; [production release selection](../operations/production.md)
-skips it. Cheap checks run first: backend, infrastructure, collection,
+skips it. Cheap checks run first: backend, components, infrastructure, collection,
 observability, image and RADAR jobs wait for `lint`, and the deployment rehearsals
 also wait for `frontend`. The independently required `frontend browser` job verifies
 and unpacks that run's checked build using its SHA-256 output, then runs mocked

@@ -8,6 +8,7 @@ unstaged) and runs them in CI's order. `--all` runs every fast suite.
     make check                # what this branch touched
     make check ARGS=--all     # every fast suite
     make check ARGS=--browser # also the route-mocked browser journeys (Docker)
+    python3 dev/check.py --components  # only the components suite, as CI runs it
 
 The route-mocked browser journeys run only with --browser, because they need
 Docker and the Playwright image; CI runs them on every pull request.
@@ -239,12 +240,23 @@ def main():
         action="store_true",
         help="also run the route-mocked browser journeys (needs Docker)",
     )
+    parser.add_argument(
+        "--components",
+        action="store_true",
+        help="run only the components suite (Rust, WebAssembly, fixtures)",
+    )
     args = parser.parse_args()
+    if args.components:
+        return run(COMPONENTS)
     paths = changed()
     if not paths and not (args.all or args.browser):
         print("Nothing changed since origin/main.")
         return 0
-    for step in suites(paths, args.all, args.browser):
+    return run(suites(paths, args.all, args.browser))
+
+
+def run(steps):
+    for step in steps:
         print("+", " ".join(step), flush=True)
         env_dir = {"cwd": "infra/tests"} if "unittest" in step else {}
         if subprocess.run(step, check=False, **env_dir).returncode:

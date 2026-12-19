@@ -301,6 +301,63 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(state["replicas"], replicas)
                 self.assertFalse((work / "stack/recovery-pending.json").exists())
 
+    def test_wait_stopped_retries_when_swarm_prunes_a_task_between_ps_and_inspect(self):
+        replicas = {"off-key_postgres": 1, "off-key_api": 1, "radar-runtime": 2}
+        stop = ["service", "scale", "--detach=true", "off-key_api=0", "radar-runtime=0"]
+        for task_states in ([None, "shutdown"], [None]):
+            with (
+                self.subTest(task_states=task_states),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                work, roles = self.cutover_with_a_short_retry_budget(
+                    Path(directory),
+                    "persistence_switch",
+                    "wait_stopped.yml",
+                    lambda tasks: tasks[0],
+                )
+                (work / "state.json").write_text(
+                    json.dumps(
+                        {
+                            "replicas": replicas,
+                            "deployed": False,
+                            "persistent": False,
+                            "task_state_sequences": {"off-key_api": task_states},
+                        }
+                    )
+                )
+                result, state, commands = self.run_cutover(work, **roles)
+                stopped = commands.index(stop)
+                if task_states[-1] == "shutdown":
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
+                    backup = next(
+                        index
+                        for index, command in enumerate(commands)
+                        if "pg_dumpall" in command or "pg_dump" in command
+                    )
+                    looks = [
+                        command
+                        for command in commands[stopped:backup]
+                        if command[:3] == ["inspect", "--type", "task"]
+                        and command[-1] == "off-key_api-task"
+                    ]
+                    self.assertEqual(len(looks), 2)
+                    continue
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Wait for every task to stop", result.stdout)
+                self.assertIn("original writers resumed", result.stdout)
+                self.assertFalse(
+                    any(
+                        "pg_dump" in command
+                        or "pg_dumpall" in command
+                        or command[:2] == ["stack", "deploy"]
+                        for command in commands
+                    )
+                )
+                self.assertEqual(state["replicas"], replicas)
+                self.assertFalse((work / "stack/recovery-pending.json").exists())
+
     def test_a_resumed_backend_that_does_not_converge_stops_the_deployment(self):
         check = "Wait for the intended backend images without accepting rollbacks"
         with tempfile.TemporaryDirectory() as directory:

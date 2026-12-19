@@ -227,49 +227,6 @@ export type BatchTrainingState = {
   frozen: boolean;
 };
 
-export type BenchmarkCollectionView = {
-  id: string;
-  name: string;
-  description: string;
-  authors: string;
-  citation: string;
-  url: string;
-  license: string;
-  series_count: number;
-  domains: Array<string>;
-};
-
-export type BenchmarkImport = {
-  series_ids: Array<string>;
-};
-
-export type BenchmarkImportResult = {
-  items: Array<DatasetSummary>;
-  imported: number;
-};
-
-export type BenchmarkListPage = {
-  collections: Array<BenchmarkCollectionView>;
-  items: Array<BenchmarkSeriesView>;
-  total: number;
-  next_offset?: number | null;
-};
-
-export type BenchmarkSeriesView = {
-  id: string;
-  collection: string;
-  number: number;
-  name: string;
-  domain: string;
-  variant: "original" | "distorted" | "noise";
-  points: number;
-  train_points: number;
-  anomaly_first: number;
-  anomaly_last: number;
-  train_holds_anomaly: boolean;
-  dataset_id?: string | null;
-};
-
 export type BrokerReconnect = {
   broker_id: string;
 };
@@ -329,15 +286,6 @@ export type ChartEvidence = {
   alarm: boolean;
   muted: boolean;
   created: string;
-};
-
-export type CleanScores = {
-  unusual: "high" | "low";
-  count: number;
-  p50: number;
-  p90: number;
-  p99: number;
-  extreme: number;
 };
 
 export type CollectionDiagnosis = {
@@ -444,6 +392,7 @@ export type Constraint = {
 export type DatasetChange = {
   name?: string | null;
   description?: string | null;
+  labels_hidden?: boolean | null;
 };
 
 export type DatasetFromHistory = {
@@ -452,6 +401,7 @@ export type DatasetFromHistory = {
   reading_ids: Array<string>;
   start?: string | null;
   end: string;
+  hide_labels?: boolean;
   request_id?: string | null;
 };
 
@@ -482,6 +432,11 @@ export type DatasetProfile = {
   notes: Array<string>;
 };
 
+export type DatasetRef = {
+  id: string;
+  name: string;
+};
+
 export type DatasetSeriesView = {
   id: string;
   position: number;
@@ -497,13 +452,14 @@ export type DatasetSummary = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden: boolean;
   created_at: string;
 };
 
@@ -511,13 +467,14 @@ export type DatasetView = {
   id: string;
   name: string;
   description: string;
-  origin: "csv" | "history" | "benchmark";
+  origin: "csv" | "history";
   point_count: number;
   series_count: number;
   start_at: string | null;
   end_at: string | null;
   created_by: number | null;
   created_by_agent?: string | null;
+  labels_hidden: boolean;
   created_at: string;
   source: Record<string, unknown>;
   series: Array<DatasetSeriesView>;
@@ -531,7 +488,7 @@ export type DatasetWithFaults = {
 };
 
 export type DeletionRefusal = {
-  kind: "suite" | "study" | "dataset";
+  kind: "experiment" | "dataset";
   id: string;
   reason: string;
 };
@@ -600,8 +557,7 @@ export type DiscoveryPathError = {
 };
 
 export type DojoDeletion = {
-  suite_ids?: Array<string>;
-  study_ids?: Array<string>;
+  experiment_ids?: Array<string>;
   dataset_ids?: Array<string>;
 };
 
@@ -636,7 +592,6 @@ export type EntryCreate = {
   kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
   text: string;
   experiment_id?: string | null;
-  study_id?: string | null;
   run_id?: string | null;
   objectives?: Array<string>;
   metric?: string | null;
@@ -681,16 +636,16 @@ export type ExperimentArm = {
 
 export type ExperimentCell = {
   arm: string;
-  suite_id: string;
+  dataset_id: string;
   repeat: Record<string, unknown>;
-  study_id: string | null;
+  run_id: string | null;
 };
 
 export type ExperimentCreate = {
   name: string;
   description?: string;
   designs: Array<ExperimentDesign>;
-  suite_ids: Array<string>;
+  dataset_ids: Array<string>;
   grid?: Record<string, Array<unknown>>;
   repeat_over?: Array<string>;
   alignment?: RunAlignment;
@@ -731,8 +686,7 @@ export type ExperimentSummary = {
   name: string;
   description: string;
   arms: number;
-  suites: number;
-  studies: number;
+  datasets: number;
   runs: Record<string, number>;
   complete: boolean;
   created_by: number | null;
@@ -745,7 +699,7 @@ export type ExperimentTable = {
   metric: string;
   baseline: string;
   arms: Array<string>;
-  suites: Array<SuiteRef>;
+  datasets: Array<DatasetRef>;
   cells: Array<TableCell>;
   overall: Array<TableCell>;
   comparisons: Array<ArmComparison>;
@@ -758,15 +712,14 @@ export type ExperimentView = {
   name: string;
   description: string;
   arms: number;
-  suites: number;
-  studies: number;
+  datasets: number;
   runs: Record<string, number>;
   complete: boolean;
   created_by: number | null;
   created_by_agent?: string | null;
   created_at: string;
   arm_list: Array<ExperimentArm>;
-  suite_ids: Array<string>;
+  dataset_ids: Array<string>;
   grid: Record<string, Array<unknown>>;
   repeat_over: Array<string>;
   cells: Array<ExperimentCell>;
@@ -777,8 +730,6 @@ export type ExportedRun = {
   design: string;
   settings: Record<string, unknown>;
   repeat: Record<string, unknown>;
-  suite_id: string;
-  study_id: string;
   run_id: string;
   dataset_id: string;
   dataset_name: string;
@@ -803,22 +754,6 @@ export type Fault = {
   noise_factor?: number | null;
   value?: number | null;
   spike_every?: number | null;
-  seed?: number;
-};
-
-export type FaultSuiteCreate = {
-  dataset_id: string;
-  name: string;
-  description?: string;
-  protocol?: "screening-v1" | "full-v1" | null;
-  purpose?: "practice" | "test";
-  warmup_values?: number | null;
-  window_values?: number | null;
-  copies?: number;
-  faults_per_copy?: number;
-  kinds?: Array<"step" | "drift" | "gain" | "noise" | "spike" | "freeze" | "gap" | "out_of_range">;
-  series?: Array<string>;
-  clean_share?: number;
   seed?: number;
 };
 
@@ -967,7 +902,6 @@ export type InvestigationEntry = {
   kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
   text: string;
   experiment_id?: string | null;
-  study_id?: string | null;
   run_id?: string | null;
   objectives: Array<string>;
   metric?: string | null;
@@ -1381,14 +1315,6 @@ export type OutlineBucket = {
   alarms: number;
 };
 
-export type PairedDataset = {
-  dataset_id: string;
-  dataset_name: string;
-  baseline: number | null;
-  challenger: number | null;
-  delta: number | null;
-};
-
 export type PasswordReset = {
   token: string;
   new_password: string;
@@ -1484,7 +1410,7 @@ export type PipelineBlockCreate = {
   name: string;
   description?: string;
   steps: Array<PipelineBlockStep>;
-  study_id?: string | null;
+  run_id?: string | null;
 };
 
 export type PipelineBlockList = {
@@ -1505,7 +1431,7 @@ export type PipelineBlockView = {
   steps: Array<PipelineBlockStep>;
   author?: string | null;
   author_kind?: "member" | "agent" | null;
-  study_id?: string | null;
+  run_id?: string | null;
   evidence?: string | null;
   created_at: string;
 };
@@ -1963,67 +1889,6 @@ export type ProposalTest = {
   faults: Array<ProposalFault>;
 };
 
-export type ProtocolFamily = {
-  family: string;
-  title: string;
-  measure: "sigmas" | "factor" | "values" | "none";
-  sanity: boolean;
-  faults: number;
-  scored: number;
-  caught: number;
-  chance_detections: number | null;
-  adjusted_detection_rate: number | null;
-  half: number | null;
-  ninety: number | null;
-  median_delay_seconds: number | null;
-  median_sigmas_at_detection: number | null;
-  simple_rules_caught: number;
-  caught_beyond_rules: number;
-  separation?: number | null;
-  levels: Array<ProtocolLevel>;
-};
-
-export type ProtocolLevel = {
-  level: number | null;
-  faults: number;
-  scored: number;
-  caught: number;
-  confounded: number;
-  rate: number | null;
-  low: number | null;
-  high: number | null;
-  simple_rules: number;
-  separation?: number | null;
-};
-
-export type ProtocolReport = {
-  protocol: string;
-  version: number;
-  purpose: "practice" | "test";
-  seed: number | null;
-  warmup_values: number | null;
-  window_values: number | null;
-  clean_run_id: string | null;
-  false_alarms_per_day: number | null;
-  alarm_share: number | null;
-  budget_per_day: number;
-  budget_share: number;
-  within_budget: boolean | null;
-  adjusted_detection_rate: number | null;
-  faults: number;
-  caught: number;
-  simple_rules_caught: number;
-  simple_rules_false_alarms_per_day: number | null;
-  simple_rules_alarm_share: number | null;
-  simple_rules_within_budget: boolean | null;
-  caught_beyond_rules: number;
-  sanity_missed: number;
-  untestable: Array<string>;
-  clean_scores?: CleanScores | null;
-  families: Array<ProtocolFamily>;
-  headline: string;
-};
-
 export type PushIngestResponse = {
   accepted: number;
   deduplicated: number;
@@ -2306,7 +2171,7 @@ export type RunSummary = {
   started_at: string | null;
   finished_at: string | null;
   compares_calibration: boolean;
-  study_id?: string | null;
+  experiment_id?: string | null;
 };
 
 export type RunView = {
@@ -2326,7 +2191,7 @@ export type RunView = {
   started_at: string | null;
   finished_at: string | null;
   compares_calibration: boolean;
-  study_id?: string | null;
+  experiment_id?: string | null;
   definition: Record<string, unknown>;
   bindings: Array<RunBinding>;
   alignment: RunAlignment;
@@ -2541,156 +2406,10 @@ export type StorageStatus = {
   checked_at: string;
 };
 
-export type StudyComparison = {
-  suite_id: string;
-  metric: "vus_pr" | "pr_auc" | "auroc" | "detection_rate";
-  baseline: string;
-  challenger: string;
-  datasets: Array<PairedDataset>;
-  compared: number;
-  wins: number;
-  losses: number;
-  ties: number;
-  mean_delta: number | null;
-  median_delta: number | null;
-  p_value: number | null;
-};
-
-export type StudyCreate = {
-  suite_id: string;
-  name?: string;
-  definition: PipelineDefinition;
-  bindings?: Record<string, string>;
-  alignment?: RunAlignment;
-};
-
-export type StudyItem = {
-  dataset_id: string;
-  dataset_name: string;
-  run_id: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  error: string | null;
-  metrics?: RunMetrics | null;
-};
-
-export type StudyListPage = {
-  items: Array<StudySummary>;
-  next_offset?: number | null;
-};
-
-export type StudySummary = {
-  id: string;
-  suite_id: string;
-  name: string;
-  strategy: string;
-  runs: Record<string, number>;
-  complete: boolean;
-  totals: StudyTotals;
-  metrics_pending: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-};
-
-export type StudyTotals = {
-  runs_scored: number;
-  labels_scored: number;
-  labels_detected: number;
-  detection_rate: number | null;
-  median_false_alarms_per_day: number | null;
-  pr_auc: number | null;
-  pr_auc_runs: number;
-  vus_pr: number | null;
-  vus_pr_runs: number;
-  auroc: number | null;
-  auroc_runs: number;
-  top1_hits: number;
-  top1_runs: number;
-};
-
-export type StudyView = {
-  id: string;
-  suite_id: string;
-  name: string;
-  strategy: string;
-  runs: Record<string, number>;
-  complete: boolean;
-  totals: StudyTotals;
-  metrics_pending: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  definition: Record<string, unknown>;
-  bindings: Record<string, string>;
-  alignment: RunAlignment;
-  items: Array<StudyItem>;
-  protocol?: ProtocolReport | null;
-};
-
 export type SuggestedLag = {
   observations: number;
   seconds: number;
   partial: number;
-};
-
-export type SuiteChange = {
-  name?: string | null;
-  description?: string | null;
-};
-
-export type SuiteCreate = {
-  name: string;
-  description?: string;
-  dataset_ids: Array<string>;
-  derived_from?: string | null;
-};
-
-export type SuiteDataset = {
-  dataset_id: string;
-  name: string;
-  origin: "csv" | "history" | "benchmark";
-  series_names: Array<string>;
-  point_count: number;
-  labels: number;
-};
-
-export type SuiteListPage = {
-  items: Array<SuiteSummary>;
-  next_offset?: number | null;
-};
-
-export type SuiteRef = {
-  id: string;
-  name: string;
-};
-
-export type SuiteSummary = {
-  id: string;
-  name: string;
-  description: string;
-  derived_from: string | null;
-  datasets: number;
-  studies: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  reviewed: boolean;
-  created_at: string;
-};
-
-export type SuiteView = {
-  id: string;
-  name: string;
-  description: string;
-  derived_from: string | null;
-  datasets: number;
-  studies: number;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  reviewed: boolean;
-  created_at: string;
-  items: Array<SuiteDataset>;
-  leaderboard: Array<StudySummary>;
-  unfinished: Array<StudySummary>;
 };
 
 export type SwitchedOffStep = {
@@ -2799,7 +2518,7 @@ export type SystemStream = {
 
 export type TableCell = {
   arm: string;
-  suite_id: string;
+  dataset_id: string;
   value: Spread;
   pending: number;
 };
@@ -3439,8 +3158,8 @@ export class Client {
    *
    * `steps` are in order, each feeding the next; a block holds steps that
    * take features and give features, and may end in a detector, so that it
-   * scores. A key passes `study_id`, a finished Dojo study whose design ran
-   * these steps; the block keeps what the study found. Answers 409 for a name
+   * scores. A key passes `run_id`, a finished Dojo run whose design ran
+   * these steps; the block keeps what the run found. Answers 409 for a name
    * that is taken or once the library holds 100 blocks.
    *
    * `POST /v1/pipeline-blocks` · agent keys: any
@@ -4155,11 +3874,13 @@ export class Client {
    * `value` columns. Timestamps are ISO 8601 or Unix epoch seconds or
    * milliseconds; without a zone they are UTC. The delimiter (`,` `;` tab `|`)
    * is detected from the header, and with `;` or tab a decimal comma is
-   * accepted. Empty cells are skipped. Limits: 64 series, 5,000,000 values.
+   * accepted. Empty cells are skipped. Pass `hide_labels=true` (members only)
+   * to keep the dataset's labels hidden from agent keys. Limits: 64 series,
+   * 5,000,000 values.
    *
-   * `POST /v1/dojo/datasets/csv` · members only, not agent keys
+   * `POST /v1/dojo/datasets/csv` · agent keys: any
    */
-  import_dojo_csv(body: string | Blob, query: { name: string; description?: string; filename?: string | null; layout?: "wide" | "long"; timestamp_column?: string | null; series_column?: string; value_column?: string; delimiter?: "," | ";" | "\t" | "|" | null; label_column?: string | null; request_id?: string | null }): Promise<DatasetView> {
+  import_dojo_csv(body: string | Blob, query: { name: string; description?: string; filename?: string | null; layout?: "wide" | "long"; timestamp_column?: string | null; series_column?: string; value_column?: string; delimiter?: "," | ";" | "\t" | "|" | null; label_column?: string | null; hide_labels?: boolean; request_id?: string | null }): Promise<DatasetView> {
     return this.call("POST", `/v1/dojo/datasets/csv`, { query, body, media: "text/csv" });
   }
 
@@ -4178,36 +3899,6 @@ export class Client {
   }
 
   /**
-   * Series of public benchmark collections the Dojo can import.
-   *
-   * Today this is the UCR Time Series Anomaly Archive: 250 univariate series,
-   * each with one labelled anomaly after an anomaly-free training part.
-   * `text` matches every word against the number, name, domain and variant;
-   * `dataset_id` names the dataset a series was imported as. Cite the
-   * collection's `citation` when you report results.
-   *
-   * `GET /v1/dojo/benchmarks` · agent keys: any
-   */
-  list_dojo_benchmarks(query: { text?: string; domain?: string | null; variant?: "original" | "distorted" | "noise" | null; limit?: number; offset?: number } = {}): Promise<BenchmarkListPage> {
-    return this.call("GET", `/v1/dojo/benchmarks`, { query });
-  }
-
-  /**
-   * Import benchmark series, each as a dataset with its anomaly as a label.
-   *
-   * The file is downloaded from the collection's pinned mirror and checked
-   * against its recorded SHA-256. Value i is stored at 2021-01-01T00:00:00Z
-   * plus i seconds. The dataset's `source` keeps the series, the training
-   * part (`train_points`, `train_end_at`) and the citation. A series imported
-   * before returns its existing dataset.
-   *
-   * `POST /v1/dojo/benchmarks/import` · agent keys: any
-   */
-  import_dojo_benchmarks(body: BenchmarkImport): Promise<BenchmarkImportResult> {
-    return this.call("POST", `/v1/dojo/benchmarks/import`, { body });
-  }
-
-  /**
    * Copy a dataset with faults written in, to test what a design catches.
    *
    * Each fault is a step, a drift, a frozen value or a gap on one series
@@ -4222,8 +3913,8 @@ export class Client {
   }
 
   /**
-   * One dataset with its series, their units and time spans. A copy made
-   * by a test suite keeps where its faults lie from keys.
+   * One dataset with its series, their units and time spans. A dataset with
+   * hidden labels keeps where its faults lie from keys.
    *
    * `GET /v1/dojo/datasets/{dataset_id}` · agent keys: any
    */
@@ -4232,7 +3923,8 @@ export class Client {
   }
 
   /**
-   * Rename a dataset or change its description.
+   * Rename a dataset, change its description, or toggle whether its labels
+   * are hidden from agent keys.
    *
    * `PATCH /v1/dojo/datasets/{dataset_id}` · members only, not agent keys
    */
@@ -4254,11 +3946,25 @@ export class Client {
   }
 
   /**
-   * Delete several suites, studies and datasets at once. This cannot be undone.
+   * Stream a dataset as wide CSV (`timestamp` and one column per series).
    *
-   * Suites go first, then studies, then datasets. Each item follows the rules
-   * of its own delete, and one that is refused is named with its reason while
-   * the others are deleted.
+   * The output can be replayed locally with `off_key_radar.dojo.local` or
+   * re-imported with `POST /v1/dojo/datasets/csv`. Pass `include_labels=true`
+   * to append a `0`/`1` label column; agent keys are refused when the
+   * dataset's labels are hidden.
+   *
+   * `GET /v1/dojo/datasets/{dataset_id}/csv` · agent keys: any
+   */
+  export_dojo_dataset_csv(dataset_id: string, query: { include_labels?: boolean } = {}): Promise<string> {
+    return this.call("GET", `/v1/dojo/datasets/${segment(dataset_id)}/csv`, { query });
+  }
+
+  /**
+   * Delete several experiments and datasets at once. This cannot be undone.
+   *
+   * Experiments go first, then datasets. Each item follows the rules of its
+   * own delete, and one that is refused is named with its reason while the
+   * others are deleted.
    *
    * `POST /v1/dojo/deletions` · agent keys: any
    */
@@ -4300,8 +4006,7 @@ export class Client {
 
   /**
    * The dataset's labels, each a time interval with a known problem,
-   * ordered by start. A copy made by a test suite keeps the labels of its
-   * faults from keys.
+   * ordered by start. A dataset with hidden labels keeps them from keys.
    *
    * `GET /v1/dojo/datasets/{dataset_id}/labels` · agent keys: any
    */
@@ -4543,9 +4248,9 @@ export class Client {
    * results around the first few.
    *
    * With labels, each alarm says whether it was false, and false alarms are
-   * listed first. A copy made by a test suite keeps where its faults lie from
-   * keys: their report leaves the labels out. Only a run with status
-   * `succeeded` has a report.
+   * listed first. A dataset with hidden labels keeps them from keys: their
+   * report leaves the labels out. Only a run with status `succeeded` has a
+   * report.
    *
    * `GET /v1/dojo/runs/{run_id}/report` · agent keys: any
    */
@@ -4623,157 +4328,6 @@ export class Client {
   }
 
   /**
-   * Benchmark suites, newest first. `mine=true` keeps the caller's own.
-   *
-   * `GET /v1/dojo/suites` · agent keys: any
-   */
-  list_dojo_suites(query: { limit?: number; offset?: number; mine?: boolean } = {}): Promise<SuiteListPage> {
-    return this.call("GET", `/v1/dojo/suites`, { query });
-  }
-
-  /**
-   * Fix up to 50 labelled datasets as a benchmark suite.
-   *
-   * A suite's datasets never change, so its studies stay comparable; to
-   * change the list, create a new suite with `derived_from`. A dataset in a
-   * suite cannot be deleted while the suite exists. A suite a key makes
-   * counts as `reviewed` only once a member reviews it.
-   *
-   * `POST /v1/dojo/suites` · agent keys: any
-   */
-  create_dojo_suite(body: SuiteCreate): Promise<SuiteView> {
-    return this.call("POST", `/v1/dojo/suites`, { body });
-  }
-
-  /**
-   * Make a suite of labelled copies of one dataset with faults written in.
-   *
-   * Each copy gets `faults_per_copy` faults of the given `kinds` at places
-   * drawn from `seed`, after the `clean_share` of the span kept for warm-up,
-   * apart from each other and from the dataset's labels. A step or drift
-   * moves its series two to five standard deviations. The same request makes
-   * the same faults again.
-   *
-   * `POST /v1/dojo/suites/faults` · agent keys: any
-   */
-  create_dojo_fault_suite(body: FaultSuiteCreate): Promise<SuiteView> {
-    return this.call("POST", `/v1/dojo/suites/faults`, { body });
-  }
-
-  /**
-   * A suite with its datasets and its leaderboard.
-   *
-   * `leaderboard` ranks the complete studies, those with a finished, scored
-   * run on every dataset, by mean VUS-PR, then PR-AUC, then detection rate.
-   * `unfinished` lists the others. Metrics are calculated when a study is
-   * read with `GET /v1/dojo/studies/{study_id}`.
-   *
-   * `GET /v1/dojo/suites/{suite_id}` · agent keys: any
-   */
-  get_dojo_suite(suite_id: string): Promise<SuiteView> {
-    return this.call("GET", `/v1/dojo/suites/${segment(suite_id)}`);
-  }
-
-  /**
-   * Rename a suite or change its description; its datasets stay.
-   *
-   * `PATCH /v1/dojo/suites/{suite_id}` · members only, not agent keys
-   */
-  change_dojo_suite(suite_id: string, body: SuiteChange): Promise<SuiteView> {
-    return this.call("PATCH", `/v1/dojo/suites/${segment(suite_id)}`, { body });
-  }
-
-  /**
-   * Delete a suite with its studies and their runs. This cannot be undone.
-   *
-   * A run a proposal or a monitor names as its test stays on its dataset.
-   * A key deletes only a suite it made, holding only its own studies.
-   *
-   * `DELETE /v1/dojo/suites/{suite_id}` · agent keys: any
-   */
-  delete_dojo_suite(suite_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/dojo/suites/${segment(suite_id)}`);
-  }
-
-  /**
-   * Vouch for a suite a key made, so its results count as reviewed.
-   *
-   * `POST /v1/dojo/suites/{suite_id}/review` · members only, not agent keys
-   */
-  review_dojo_suite(suite_id: string): Promise<SuiteView> {
-    return this.call("POST", `/v1/dojo/suites/${segment(suite_id)}/review`);
-  }
-
-  /**
-   * Two studies of a suite, dataset by dataset.
-   *
-   * For `metric` (default `vus_pr`) each dataset gets the baseline's value,
-   * the challenger's and their difference; `wins`, `losses` and `ties` count
-   * the datasets, and `p_value` is the two-sided Wilcoxon signed-rank test of
-   * the differences.
-   *
-   * `GET /v1/dojo/suites/{suite_id}/comparison` · agent keys: any
-   */
-  compare_dojo_studies(suite_id: string, query: { baseline: string; challenger: string; metric?: "vus_pr" | "pr_auc" | "auroc" | "detection_rate" }): Promise<StudyComparison> {
-    return this.call("GET", `/v1/dojo/suites/${segment(suite_id)}/comparison`, { query });
-  }
-
-  /**
-   * Studies, newest first, optionally of one suite.
-   *
-   * `GET /v1/dojo/studies` · agent keys: any
-   */
-  list_dojo_studies(query: { suite_id?: string | null; limit?: number; offset?: number; mine?: boolean } = {}): Promise<StudyListPage> {
-    return this.call("GET", `/v1/dojo/studies`, { query });
-  }
-
-  /**
-   * Queue one design over every dataset of a suite, one run each.
-   *
-   * `bindings` maps input slot ids to a series name looked up in every
-   * dataset; a slot left out takes the series named like the slot, or a
-   * dataset's only series when the design has one input. Every dataset must
-   * bind, or nothing is queued. The study's runs take one place among the 20
-   * that may wait or run at once, and the worker runs single runs first.
-   *
-   * `POST /v1/dojo/studies` · agent keys: any
-   */
-  create_dojo_study(body: StudyCreate): Promise<StudyView> {
-    return this.call("POST", `/v1/dojo/studies`, { body });
-  }
-
-  /**
-   * A study with each dataset's run and metrics.
-   *
-   * Reading it calculates the metrics of finished runs for a few seconds;
-   * `metrics_pending` counts those still to come, so read it again until it
-   * is 0.
-   *
-   * `GET /v1/dojo/studies/{study_id}` · agent keys: any
-   */
-  get_dojo_study(study_id: string): Promise<StudyView> {
-    return this.call("GET", `/v1/dojo/studies/${segment(study_id)}`);
-  }
-
-  /**
-   * Delete a study and its runs. A key deletes only a study it queued.
-   *
-   * `DELETE /v1/dojo/studies/{study_id}` · agent keys: any
-   */
-  delete_dojo_study(study_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/dojo/studies/${segment(study_id)}`);
-  }
-
-  /**
-   * Cancel the study's waiting and running runs.
-   *
-   * `POST /v1/dojo/studies/{study_id}/cancel` · agent keys: any
-   */
-  cancel_dojo_study(study_id: string): Promise<StudyView> {
-    return this.call("POST", `/v1/dojo/studies/${segment(study_id)}/cancel`);
-  }
-
-  /**
    * Experiments, newest first.
    *
    * `GET /v1/dojo/experiments` · agent keys: any
@@ -4783,12 +4337,12 @@ export class Client {
   }
 
   /**
-   * Queue designs over suites with settings varied, one study per cell.
+   * Queue designs over datasets with settings varied, one run per cell.
    *
    * `grid` maps a setting's path (`settings.<name>` or
    * `nodes.<step id>.params.<name>`) to the values to try. Keys named in
    * `repeat_over` are repeats, such as a seed, and fold into a mean and
-   * spread; the other keys make arms beside the designs. Every study is
+   * spread; the other keys make arms beside the designs. Every run is
    * queued, or none is, and the whole experiment takes one place among the
    * 20 that may wait or run at once.
    *
@@ -4799,7 +4353,7 @@ export class Client {
   }
 
   /**
-   * An experiment's arms, suites, grid and the study of every cell.
+   * An experiment's arms, datasets, grid and the run of every cell.
    *
    * `GET /v1/dojo/experiments/{experiment_id}` · agent keys: any
    */
@@ -4808,8 +4362,8 @@ export class Client {
   }
 
   /**
-   * Delete an experiment with its studies and runs. A key deletes only an
-   * experiment it made.
+   * Delete an experiment with its runs. A key deletes only an experiment
+   * it made.
    *
    * `DELETE /v1/dojo/experiments/{experiment_id}` · agent keys: any
    */
@@ -4819,7 +4373,7 @@ export class Client {
 
   /**
    * One metric, named by its path in a run's metrics, for every arm on
-   * every suite: the mean and spread over repeats, and each arm against the
+   * every dataset: the mean and spread over repeats, and each arm against the
    * baseline dataset by dataset under a Wilcoxon signed-rank test.
    *
    * `metrics` lists every path that can be read. Reading the table calculates
@@ -4832,7 +4386,7 @@ export class Client {
   }
 
   /**
-   * The arms over several metrics at once, each over every suite and
+   * The arms over several metrics at once, each over every dataset and
    * repeat. An arm that breaks a constraint stays off the front; the others
    * are ranked by non-dominated sorting, rank 1 being the Pareto front, and
    * each names the arms that beat it on every objective.

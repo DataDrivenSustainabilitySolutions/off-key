@@ -4,7 +4,9 @@ import { isActiveApplicationPath, workspaceNavItems } from "../features/workspac
 import { useDojoAccess } from "../features/dojo/access";
 
 /** The workspace destinations, at the top of the sidebar. */
-export function WorkspaceNavigation({ hrefs, onNavigate, toggle }: { hrefs?: Record<string, string>; onNavigate?: () => void; toggle: ReactNode }) {
+export function WorkspaceNavigation({ hrefs, hasSelectedSource = false, onNavigate, toggle }: {
+  hrefs?: Record<string, string>; hasSelectedSource?: boolean; onNavigate?: () => void; toggle: ReactNode;
+}) {
   const { pathname } = useLocation();
   const dojo = useDojoAccess();
   const heading = useId();
@@ -16,7 +18,7 @@ export function WorkspaceNavigation({ hrefs, onNavigate, toggle }: { hrefs?: Rec
     <ul className="app-sidebar-items">
       {workspaceNavItems.filter(item => !item.dojo || dojo).map(item => <li key={item.href}>
         <Link className="app-sidebar-item" to={hrefs?.[item.href] ?? item.href} onClick={onNavigate}
-          aria-current={isActiveApplicationPath(pathname, item.href) ? "page" : undefined}>
+          aria-current={!(item.href === "/sources" && hasSelectedSource) && isActiveApplicationPath(pathname, item.href) ? "page" : undefined}>
           <item.icon size={16} strokeWidth={1.6} aria-hidden="true" /><span>{item.label}</span>
         </Link>
       </li>)}

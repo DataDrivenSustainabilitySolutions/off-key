@@ -9,32 +9,33 @@ The web app is one page with a sidebar: four workspaces, your pinned items and t
 
 | Area | What it holds |
 | --- | --- |
-| **Monitoring** | Monitors, their phase and alarms, and a preview of the chosen reading. |
-| **Sources** | Brokers, HTTP APIs, devices and readings, and what is recorded. |
-| **Reporting** | Alarms, grouped by day, with the evidence behind each. |
+| **Monitoring** | Fleet-wide monitors, their phase and alarms, templates and proposals. |
+| **Sources** | Brokers and HTTP APIs overview, and the page for any source chosen in the catalogue. |
+| **Reporting** | Fleet-wide alarms, grouped by day, with filters by source, reading, time range and p-value. |
 | **Dojo** | Offline tests of detection designs on stored data. Shown to roles that may use it. |
-| **Pinned** | Your pinned readings and devices. They follow your account to every browser. |
-| **Collections** | Shared groups of sources. Choosing one narrows the catalogue to its members. |
-| **Catalogue** | Search and a tree of brokers, devices, topic levels and readings. |
+| **Pinned** | Your pinned readings, devices and monitors. They follow your account to every browser. |
+| **Catalogue** | Search, collection and active-only filters, and a tree of brokers, devices, topic levels and readings. |
 | **Settings**, account | At the bottom of the sidebar, always in view. |
 
 Drag the sidebar's right edge to resize it, and use **Hide sidebar** for the full width. On a phone it opens as a drawer.
 
 ## Choosing a source
 
-Select a catalogue row or a pinned item to choose that broker, device, topic or reading as the source for the current workspace.
+Select any catalogue row — or a pinned reading or device — from anywhere in the app to open its **Source** page. Every source has the same header, live chart (for readings) and sticky sections:
 
-| Workspace | Shows for the chosen source |
+| Section | Shows for the chosen source |
 | --- | --- |
-| Monitoring | Its monitors and a preview of the reading. |
-| Sources | Its metadata and recording configuration. |
-| Reporting | The alarms that involve it. |
+| **Monitoring** | Monitors watching its readings, and **Create monitor** pre-bound to it. |
+| **Recording** | Its recording policy, push tokens or device readings. |
+| **Anomalies** | Recent alarms involving its readings, with a link to open them in **Reporting**. |
 
-The source is part of the URL, so links, reloads and the browser's Back button keep it, and it carries over from one workspace to the next. **Show all sources** clears it. Opening or closing a branch with its chevron never changes the chosen source.
+The source and active section are part of the URL (`/sources?source=…`), so links, reloads and the browser's Back button keep them, and switching between catalogue rows keeps your active section open. Selecting any workspace link (**Monitoring**, **Sources**, **Reporting**, **Dojo**) returns to that fleet-wide workspace. Opening or closing a branch with its chevron never opens a source.
 
 ## Catalogue
 
 Brokers contain devices, devices may contain other devices, and below them come MQTT topic levels and readings. An HTTP API is listed like a broker, with the levels of its request paths. Hover a reading for its full name and address.
+
+Use the folder icon beside **Catalogue** to narrow the tree to a shared **Collection** without changing what the main page shows, and the filter icon to keep only readings that receive values.
 
 | Key | Action |
 | --- | --- |
@@ -44,7 +45,7 @@ Brokers contain devices, devices may contain other devices, and below them come 
 | ++arrow-right++ ++arrow-left++ | Open or close a branch. |
 | ++enter++ | Choose the row. |
 
-Search matches names, identifiers, units and full MQTT paths. It never changes the chosen source.
+Search matches names, identifiers, units and full MQTT paths. It never changes the open page.
 
 ## Activity
 
@@ -75,7 +76,7 @@ A faint number beside a name counts the alarms of the last 24 hours. Devices, to
 | Manage sources | Catalogue, brokers, recording and live views. |
 | Manage monitors | Designs, templates, monitors and proposals. |
 | Manage alarms | Recording and deleting alarms. |
-| Use the Dojo | Datasets, labels, runs and studies. |
+| Use the Dojo | Datasets, labels, runs and experiments. |
 | Manage members | Invitations, roles, access and agent keys. |
 
 **Administrator** holds every permission. See [Single organization](../single-organization.md) for the full access model.

@@ -765,7 +765,8 @@ class PullRequestDeferralTests(unittest.TestCase):
         self.assertEqual(mode, "full")
         self.assertEqual(selected(jobs), selected(FULL_NON_PUSH) - plan.HEAVY)
         self.assertEqual(
-            selected(jobs), {"lint", "backend", "frontend", "frontend-browser"}
+            selected(jobs),
+            {"lint", "backend", "components", "frontend", "frontend-browser"},
         )
         self.assertIn("main push", reason)
         frontend = plan.plan_for("frontend", "pull_request")

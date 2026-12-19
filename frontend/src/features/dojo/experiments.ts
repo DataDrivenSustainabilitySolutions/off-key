@@ -15,6 +15,12 @@ export function formatDelta(value: number | null | undefined) {
   return `${shown > 0 ? "+" : ""}${shown}`;
 }
 
+/** A p-value in words that do not overstate it. */
+export function describePValue(value: number | null | undefined) {
+  if (value == null) return "Too few datasets differ to test";
+  return value < 0.05 ? `p = ${value.toPrecision(2)}, unlikely to be chance` : `p = ${value.toPrecision(2)}, could be chance`;
+}
+
 /** How many of an experiment's runs are in each state, in words. */
 export function experimentProgress(experiment: Pick<ExperimentSummary, "runs" | "complete">) {
   const count = (status: string) => experiment.runs[status] ?? 0;

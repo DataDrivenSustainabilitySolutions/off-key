@@ -6,19 +6,17 @@ Open to members whose role grants `use_dojo`, reads included.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from off_key_core.auth.agents import OPEN_TO_AGENTS
 from off_key_core.auth.permissions import Permission
 from off_key_core.db.models import Agent, User
 from off_key_core.schemas.dojo import (
     MAX_UPLOAD_BYTES,
-    BenchmarkImport,
-    BenchmarkImportResult,
-    BenchmarkListPage,
-    BenchmarkListQuery,
     Comparison,
     ComparisonQuery,
     CsvImportQuery,
     DatasetChange,
+    DatasetCsvExportQuery,
     DatasetFromHistory,
     DatasetListPage,
     DatasetListQuery,
@@ -40,7 +38,6 @@ from off_key_core.schemas.dojo import (
     ExperimentTable,
     ExperimentTableQuery,
     ExperimentView,
-    FaultSuiteCreate,
     InvestigationCreate,
     InvestigationListPage,
     InvestigationListQuery,
@@ -73,19 +70,7 @@ from off_key_core.schemas.dojo import (
     RunSteps,
     RunView,
     SeriesProfile,
-    StudyComparison,
-    StudyComparisonQuery,
-    StudyCreate,
-    StudyListPage,
-    StudyListQuery,
-    StudyView,
-    SuiteChange,
-    SuiteCreate,
-    SuiteListPage,
-    SuiteListQuery,
-    SuiteView,
 )
-from off_key_domain.services.dojo.benchmarks import DojoBenchmarks
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.deletions import DojoDeletions
 from off_key_domain.services.dojo.experiments import (
@@ -100,11 +85,10 @@ from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
 from off_key_domain.services.dojo.report import DojoReports
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_domain.services.dojo.suites import DojoSuites
 
 from ...providers import (
-    get_dojo_benchmarks,
     get_dojo_datasets,
+    get_dojo_datasets_streaming,
     get_dojo_deletions,
     get_dojo_experiments,
     get_dojo_investigations,
@@ -113,7 +97,6 @@ from ...providers import (
     get_dojo_pending_labels,
     get_dojo_reports,
     get_dojo_runs,
-    get_dojo_suites,
 )
 from ..access import agent_of, caller_key, member_id, require_permission
 from ..errors import DomainErrorRoute
@@ -164,18 +147,19 @@ async def list_dojo_datasets(
     response_model=DatasetView,
     status_code=201,
     openapi_extra={
+        **OPEN_TO_AGENTS,
         "requestBody": {
             "required": True,
             "description": "The CSV file itself, UTF-8, at most 100 MB.",
             "content": {"text/csv": {"schema": {"type": "string"}}},
-        }
+        },
     },
 )
 @upload_limit
 async def import_dojo_csv(
     request: Request,
     query: Annotated[CsvImportQuery, Query()],
-    user: User = Depends(use_dojo),
+    caller: User | Agent = Depends(use_dojo),
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
     """Create a dataset from a CSV sent as the request body.
@@ -186,7 +170,9 @@ async def import_dojo_csv(
     `value` columns. Timestamps are ISO 8601 or Unix epoch seconds or
     milliseconds; without a zone they are UTC. The delimiter (`,` `;` tab `|`)
     is detected from the header, and with `;` or tab a decimal comma is
-    accepted. Empty cells are skipped. Limits: 64 series, 5,000,000 values.
+    accepted. Empty cells are skipped. Pass `hide_labels=true` (members only)
+    to keep the dataset's labels hidden from agent keys. Limits: 64 series,
+    5,000,000 values.
     """
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
@@ -194,7 +180,12 @@ async def import_dojo_csv(
     body = await request.body()
     if len(body) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Upload at most 100 MB of CSV")
-    return await datasets.import_csv(body, query, created_by=user.id)
+    return await datasets.import_csv(
+        body,
+        query,
+        created_by=member_id(caller),
+        created_by_agent=agent_of(caller),
+    )
 
 
 @router.post(
@@ -218,53 +209,6 @@ async def import_dojo_history(
     catalogue edits do not change it.
     """
     return await datasets.import_history(
-        change, created_by=member_id(caller), created_by_agent=agent_of(caller)
-    )
-
-
-@router.get(
-    "/benchmarks", response_model=BenchmarkListPage, openapi_extra=OPEN_TO_AGENTS
-)
-@read_limit
-async def list_dojo_benchmarks(
-    request: Request,
-    query: Annotated[BenchmarkListQuery, Query()],
-    caller: User | Agent = Depends(use_dojo),
-    benchmarks: DojoBenchmarks = Depends(get_dojo_benchmarks),
-):
-    """Series of public benchmark collections the Dojo can import.
-
-    Today this is the UCR Time Series Anomaly Archive: 250 univariate series,
-    each with one labelled anomaly after an anomaly-free training part.
-    `text` matches every word against the number, name, domain and variant;
-    `dataset_id` names the dataset a series was imported as. Cite the
-    collection's `citation` when you report results.
-    """
-    return await benchmarks.list(query)
-
-
-@router.post(
-    "/benchmarks/import",
-    response_model=BenchmarkImportResult,
-    status_code=201,
-    openapi_extra=OPEN_TO_AGENTS,
-)
-@upload_limit
-async def import_dojo_benchmarks(
-    request: Request,
-    change: BenchmarkImport,
-    caller: User | Agent = Depends(use_dojo),
-    benchmarks: DojoBenchmarks = Depends(get_dojo_benchmarks),
-):
-    """Import benchmark series, each as a dataset with its anomaly as a label.
-
-    The file is downloaded from the collection's pinned mirror and checked
-    against its recorded SHA-256. Value i is stored at 2021-01-01T00:00:00Z
-    plus i seconds. The dataset's `source` keeps the series, the training
-    part (`train_points`, `train_end_at`) and the citation. A series imported
-    before returns its existing dataset.
-    """
-    return await benchmarks.import_series(
         change, created_by=member_id(caller), created_by_agent=agent_of(caller)
     )
 
@@ -308,9 +252,40 @@ async def get_dojo_dataset(
     caller: User | Agent = Depends(use_dojo),
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
-    """One dataset with its series, their units and time spans. A copy made
-    by a test suite keeps where its faults lie from keys."""
+    """One dataset with its series, their units and time spans. A dataset with
+    hidden labels keeps where its faults lie from keys."""
     return await datasets.get(dataset_id, caller)
+
+
+@router.get(
+    "/datasets/{dataset_id}/csv",
+    response_class=StreamingResponse,
+    openapi_extra=OPEN_TO_AGENTS,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+@read_limit
+async def export_dojo_dataset_csv(
+    request: Request,
+    dataset_id: str,
+    query: Annotated[DatasetCsvExportQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
+    datasets: DojoDatasets = Depends(get_dojo_datasets_streaming),
+):
+    """Stream a dataset as wide CSV (`timestamp` and one column per series).
+
+    The output can be replayed locally with `off_key_radar.dojo.local` or
+    re-imported with `POST /v1/dojo/datasets/csv`. Pass `include_labels=true`
+    to append a `0`/`1` label column; agent keys are refused when the
+    dataset's labels are hidden.
+    """
+    filename, stream = await datasets.export_csv(
+        dataset_id, include_labels=query.include_labels, caller=caller
+    )
+    return StreamingResponse(
+        stream,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.patch("/datasets/{dataset_id}", response_model=DatasetView)
@@ -321,7 +296,8 @@ async def change_dojo_dataset(
     change: DatasetChange,
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
-    """Rename a dataset or change its description."""
+    """Rename a dataset, change its description, or toggle whether its labels
+    are hidden from agent keys."""
     return await datasets.change(dataset_id, change)
 
 
@@ -353,11 +329,11 @@ async def delete_dojo_items(
     caller: User | Agent = Depends(use_dojo),
     deletions: DojoDeletions = Depends(get_dojo_deletions),
 ):
-    """Delete several suites, studies and datasets at once. This cannot be undone.
+    """Delete several experiments and datasets at once. This cannot be undone.
 
-    Suites go first, then studies, then datasets. Each item follows the rules
-    of its own delete, and one that is refused is named with its reason while
-    the others are deleted.
+    Experiments go first, then datasets. Each item follows the rules of its
+    own delete, and one that is refused is named with its reason while the
+    others are deleted.
     """
     return await deletions.remove(body, caller)
 
@@ -392,11 +368,12 @@ async def list_dojo_points(
 async def profile_dojo_dataset(
     request: Request,
     dataset_id: str,
+    caller: User | Agent = Depends(use_dojo),
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
     """A whole dataset at a glance: each series' course, values, level change
     and cycles, which series move together, and where the labels lie."""
-    return await datasets.profile_dataset(dataset_id)
+    return await datasets.profile_dataset(dataset_id, caller)
 
 
 @router.get(
@@ -409,11 +386,12 @@ async def profile_dojo_series(
     request: Request,
     dataset_id: str,
     series_id: str,
+    caller: User | Agent = Depends(use_dojo),
     datasets: DojoDatasets = Depends(get_dojo_datasets),
 ):
     """One series in full: its values, course and level change, and how it
     relates to its own past: autocorrelation, suggested lags and cycles."""
-    return await datasets.profile(dataset_id, series_id)
+    return await datasets.profile(dataset_id, series_id, caller)
 
 
 @router.get(
@@ -429,8 +407,7 @@ async def list_dojo_labels(
     labels: DojoLabels = Depends(get_dojo_labels),
 ):
     """The dataset's labels, each a time interval with a known problem,
-    ordered by start. A copy made by a test suite keeps the labels of its
-    faults from keys."""
+    ordered by start. A dataset with hidden labels keeps them from keys."""
     return await labels.list(dataset_id, caller)
 
 
@@ -444,6 +421,7 @@ async def suggest_dojo_labels(
     request: Request,
     dataset_id: str,
     query: Annotated[LabelSuggestionQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
     labels: DojoLabels = Depends(get_dojo_labels),
 ):
     """Alarms live monitors recorded on the readings the dataset was copied
@@ -453,7 +431,7 @@ async def suggest_dojo_labels(
     stored: add a suggestion with `POST .../labels`. An uploaded dataset has
     no recorded readings and gets none.
     """
-    return await labels.suggestions(dataset_id, query)
+    return await labels.suggestions(dataset_id, query, caller)
 
 
 @router.post("/datasets/{dataset_id}/labels", response_model=LabelView, status_code=201)
@@ -504,11 +482,12 @@ async def create_dojo_labels(
 async def list_dojo_pending_labels(
     request: Request,
     dataset_id: str,
+    caller: User | Agent = Depends(use_dojo),
     pending: DojoPendingLabels = Depends(get_dojo_pending_labels),
 ):
     """Labels members and agents proposed, waiting for a member to add or
     dismiss them. They score no run until added."""
-    return await pending.list(dataset_id)
+    return await pending.list(dataset_id, caller)
 
 
 @router.post(
@@ -795,9 +774,9 @@ async def get_dojo_run_report(
     results around the first few.
 
     With labels, each alarm says whether it was false, and false alarms are
-    listed first. A copy made by a test suite keeps where its faults lie from
-    keys: their report leaves the labels out. Only a run with status
-    `succeeded` has a report.
+    listed first. A dataset with hidden labels keeps them from keys: their
+    report leaves the labels out. Only a run with status `succeeded` has a
+    report.
     """
     return await reports.run(run_id, caller)
 
@@ -811,6 +790,7 @@ async def get_dojo_run_report(
 async def compare_dojo_run_calibration(
     request: Request,
     run_id: str,
+    caller: User | Agent = Depends(use_dojo),
     metrics: DojoMetrics = Depends(get_dojo_metrics),
 ):
     """Calibration methods side by side on the scores of one finished run.
@@ -828,7 +808,7 @@ async def compare_dojo_run_calibration(
     scores says why in `failed`. A run started without the comparison answers
     409.
     """
-    return await metrics.calibration(run_id)
+    return await metrics.calibration(run_id, caller)
 
 
 @router.get(
@@ -897,234 +877,6 @@ async def sample_dojo_run_steps(
     return await runs.steps(run_id)
 
 
-@router.get("/suites", response_model=SuiteListPage, openapi_extra=OPEN_TO_AGENTS)
-@read_limit
-async def list_dojo_suites(
-    request: Request,
-    query: Annotated[SuiteListQuery, Query()],
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Benchmark suites, newest first. `mine=true` keeps the caller's own."""
-    return await suites.list_suites(query, caller)
-
-
-@router.post(
-    "/suites", response_model=SuiteView, status_code=201, openapi_extra=OPEN_TO_AGENTS
-)
-@write_limit
-async def create_dojo_suite(
-    request: Request,
-    suite: SuiteCreate,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Fix up to 50 labelled datasets as a benchmark suite.
-
-    A suite's datasets never change, so its studies stay comparable; to
-    change the list, create a new suite with `derived_from`. A dataset in a
-    suite cannot be deleted while the suite exists. A suite a key makes
-    counts as `reviewed` only once a member reviews it.
-    """
-    return await suites.create_suite(
-        suite, created_by=member_id(caller), created_by_agent=agent_of(caller)
-    )
-
-
-@router.post(
-    "/suites/faults",
-    response_model=SuiteView,
-    status_code=201,
-    openapi_extra=OPEN_TO_AGENTS,
-)
-@write_limit
-async def create_dojo_fault_suite(
-    request: Request,
-    suite: FaultSuiteCreate,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Make a suite of labelled copies of one dataset with faults written in.
-
-    Each copy gets `faults_per_copy` faults of the given `kinds` at places
-    drawn from `seed`, after the `clean_share` of the span kept for warm-up,
-    apart from each other and from the dataset's labels. A step or drift
-    moves its series two to five standard deviations. The same request makes
-    the same faults again.
-    """
-    return await suites.create_fault_suite(
-        suite, created_by=member_id(caller), created_by_agent=agent_of(caller)
-    )
-
-
-@router.get(
-    "/suites/{suite_id}", response_model=SuiteView, openapi_extra=OPEN_TO_AGENTS
-)
-@read_limit
-async def get_dojo_suite(
-    request: Request,
-    suite_id: str,
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """A suite with its datasets and its leaderboard.
-
-    `leaderboard` ranks the complete studies, those with a finished, scored
-    run on every dataset, by mean VUS-PR, then PR-AUC, then detection rate.
-    `unfinished` lists the others. Metrics are calculated when a study is
-    read with `GET /v1/dojo/studies/{study_id}`.
-    """
-    return await suites.get_suite(suite_id)
-
-
-@router.patch("/suites/{suite_id}", response_model=SuiteView)
-@write_limit
-async def change_dojo_suite(
-    request: Request,
-    suite_id: str,
-    change: SuiteChange,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Rename a suite or change its description; its datasets stay."""
-    return await suites.change_suite(suite_id, change, caller)
-
-
-@router.post("/suites/{suite_id}/review", response_model=SuiteView)
-@write_limit
-async def review_dojo_suite(
-    request: Request,
-    suite_id: str,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Vouch for a suite a key made, so its results count as reviewed."""
-    if isinstance(caller, Agent):
-        raise HTTPException(status_code=403, detail="Only a member reviews a suite")
-    return await suites.review_suite(suite_id, reviewed_by=caller.id)
-
-
-@router.delete("/suites/{suite_id}", status_code=204, openapi_extra=OPEN_TO_AGENTS)
-@write_limit
-async def delete_dojo_suite(
-    request: Request,
-    suite_id: str,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Delete a suite with its studies and their runs. This cannot be undone.
-
-    A run a proposal or a monitor names as its test stays on its dataset.
-    A key deletes only a suite it made, holding only its own studies.
-    """
-    await suites.remove_suite(suite_id, caller)
-    return Response(status_code=204)
-
-
-@router.get(
-    "/suites/{suite_id}/comparison",
-    response_model=StudyComparison,
-    openapi_extra=OPEN_TO_AGENTS,
-)
-@read_limit
-async def compare_dojo_studies(
-    request: Request,
-    suite_id: str,
-    query: Annotated[StudyComparisonQuery, Query()],
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Two studies of a suite, dataset by dataset.
-
-    For `metric` (default `vus_pr`) each dataset gets the baseline's value,
-    the challenger's and their difference; `wins`, `losses` and `ties` count
-    the datasets, and `p_value` is the two-sided Wilcoxon signed-rank test of
-    the differences.
-    """
-    return await suites.compare_studies(suite_id, query)
-
-
-@router.get("/studies", response_model=StudyListPage, openapi_extra=OPEN_TO_AGENTS)
-@read_limit
-async def list_dojo_studies(
-    request: Request,
-    query: Annotated[StudyListQuery, Query()],
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Studies, newest first, optionally of one suite."""
-    return await suites.list_studies(query, caller)
-
-
-@router.post(
-    "/studies", response_model=StudyView, status_code=201, openapi_extra=OPEN_TO_AGENTS
-)
-@write_limit
-async def create_dojo_study(
-    request: Request,
-    study: StudyCreate,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Queue one design over every dataset of a suite, one run each.
-
-    `bindings` maps input slot ids to a series name looked up in every
-    dataset; a slot left out takes the series named like the slot, or a
-    dataset's only series when the design has one input. Every dataset must
-    bind, or nothing is queued. The study's runs take one place among the 20
-    that may wait or run at once, and the worker runs single runs first.
-    """
-    return await suites.create_study(
-        study, created_by=member_id(caller), created_by_agent=agent_of(caller)
-    )
-
-
-@router.get(
-    "/studies/{study_id}", response_model=StudyView, openapi_extra=OPEN_TO_AGENTS
-)
-@read_limit
-async def get_dojo_study(
-    request: Request,
-    study_id: str,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """A study with each dataset's run and metrics.
-
-    Reading it calculates the metrics of finished runs for a few seconds;
-    `metrics_pending` counts those still to come, so read it again until it
-    is 0.
-    """
-    return await suites.get_study(study_id, calculate=True, caller=caller)
-
-
-@router.post(
-    "/studies/{study_id}/cancel",
-    response_model=StudyView,
-    openapi_extra=OPEN_TO_AGENTS,
-)
-@write_limit
-async def cancel_dojo_study(
-    request: Request,
-    study_id: str,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Cancel the study's waiting and running runs."""
-    return await suites.cancel_study(study_id, caller)
-
-
-@router.delete("/studies/{study_id}", status_code=204, openapi_extra=OPEN_TO_AGENTS)
-@write_limit
-async def delete_dojo_study(
-    request: Request,
-    study_id: str,
-    caller: User | Agent = Depends(use_dojo),
-    suites: DojoSuites = Depends(get_dojo_suites),
-):
-    """Delete a study and its runs. A key deletes only a study it queued."""
-    await suites.remove_study(study_id, caller)
-    return Response(status_code=204)
-
-
 @router.get(
     "/experiments", response_model=ExperimentListPage, openapi_extra=OPEN_TO_AGENTS
 )
@@ -1152,12 +904,12 @@ async def create_dojo_experiment(
     caller: User | Agent = Depends(use_dojo),
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
-    """Queue designs over suites with settings varied, one study per cell.
+    """Queue designs over datasets with settings varied, one run per cell.
 
     `grid` maps a setting's path (`settings.<name>` or
     `nodes.<step id>.params.<name>`) to the values to try. Keys named in
     `repeat_over` are repeats, such as a seed, and fold into a mean and
-    spread; the other keys make arms beside the designs. Every study is
+    spread; the other keys make arms beside the designs. Every run is
     queued, or none is, and the whole experiment takes one place among the
     20 that may wait or run at once.
     """
@@ -1177,7 +929,7 @@ async def get_dojo_experiment(
     experiment_id: str,
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
-    """An experiment's arms, suites, grid and the study of every cell."""
+    """An experiment's arms, datasets, grid and the run of every cell."""
     return await experiments.get(experiment_id)
 
 
@@ -1191,16 +943,17 @@ async def get_dojo_experiment_table(
     request: Request,
     experiment_id: str,
     query: Annotated[ExperimentTableQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
     """One metric, named by its path in a run's metrics, for every arm on
-    every suite: the mean and spread over repeats, and each arm against the
+    every dataset: the mean and spread over repeats, and each arm against the
     baseline dataset by dataset under a Wilcoxon signed-rank test.
 
     `metrics` lists every path that can be read. Reading the table calculates
     missing metrics for a few seconds; `pending` counts those still to come.
     """
-    return await experiments.table(experiment_id, query)
+    return await experiments.table(experiment_id, query, caller)
 
 
 @router.get(
@@ -1213,13 +966,14 @@ async def get_dojo_experiment_front(
     request: Request,
     experiment_id: str,
     query: Annotated[ExperimentFrontQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
-    """The arms over several metrics at once, each over every suite and
+    """The arms over several metrics at once, each over every dataset and
     repeat. An arm that breaks a constraint stays off the front; the others
     are ranked by non-dominated sorting, rank 1 being the Pareto front, and
     each names the arms that beat it on every objective."""
-    return await experiments.front(experiment_id, query)
+    return await experiments.front(experiment_id, query, caller)
 
 
 @router.get(
@@ -1233,11 +987,12 @@ async def export_dojo_experiment(
     request: Request,
     experiment_id: str,
     query: Annotated[ExperimentExportQuery, Query()],
+    caller: User | Agent = Depends(use_dojo),
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
     """Every run with every metric, the dataset and its size, the design's
     fingerprint and the code that replayed it, as JSON or as CSV."""
-    export = await experiments.export(experiment_id)
+    export = await experiments.export(experiment_id, caller)
     if query.format == "csv":
         return Response(
             export_csv(export),
@@ -1277,8 +1032,8 @@ async def delete_dojo_experiment(
     caller: User | Agent = Depends(use_dojo),
     experiments: DojoExperiments = Depends(get_dojo_experiments),
 ):
-    """Delete an experiment with its studies and runs. A key deletes only an
-    experiment it made."""
+    """Delete an experiment with its runs. A key deletes only an experiment
+    it made."""
     await experiments.remove(experiment_id, caller)
     return Response(status_code=204)
 

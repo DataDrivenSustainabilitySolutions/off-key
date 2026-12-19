@@ -121,7 +121,7 @@ describe("dedicated Sources configuration", () => {
     const target = new URL(monitoring.getAttribute("href")!, "https://workspace.invalid");
     expect(target.searchParams.get("create")).toBe("monitoring");
     expect(target.searchParams.get("reading")).toBe("temperature");
-    expect(target.searchParams.has("source")).toBe(true);
+    expect(target.searchParams.has("source")).toBe(false);
     fireEvent.click(monitoring);
     await screen.findByRole("heading", { name: "Monitoring home" });
     expect(new URLSearchParams(router.state.location.search).get("reading")).toBe("temperature");
@@ -280,12 +280,14 @@ describe("dedicated Sources configuration", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Check connections" }));
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(await within(overview).findByRole("img", { name: /^Reachable · Checked at/ })).toBeTruthy();
-    // A failed check marks the name with "!" and puts its reason on the count's line.
-    expect(await within(overview).findByRole("img",
-      { name: /^Nothing accepts connections on this host and port\. · Unreachable · Checked at/ })).toBeTruthy();
-    expect(within(overview).getByText("Recording")).toBeTruthy();
-    expect(within(overview).getAllByText("Nothing accepts connections on this host and port.", { selector: ".source-broker-reason" })).toHaveLength(1);
+    expect(await within(overview).findByRole("button", { name: /^Not recorded · Reachable · Checked at/ })).toBeTruthy();
+    // A failed check turns the leading circle red and opens the full reason in a tooltip.
+    const failedTrigger = await within(overview).findByRole("button",
+      { name: /^Unreachable: Nothing accepts connections on this host and port\. · Unreachable · Checked at/ });
+    expect(failedTrigger.querySelector(".source-dot")?.getAttribute("data-tone")).toBe("anomaly");
+    fireEvent.click(failedTrigger);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("Nothing accepts connections on this host and port.");
+    expect(within(overview).getByRole("button", { name: "Recording" })).toBeTruthy();
     expect(within(overview).getByText("Used broker").closest(".source-broker")?.className).toContain("source-broker--positive");
     expect(within(overview).getByText("Workshop broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
     expect(within(overview).getByText("Old broker").closest(".source-broker")?.className).toContain("source-broker--neutral");
@@ -308,10 +310,10 @@ describe("dedicated Sources configuration", () => {
     });
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText("Unreachable")).toBeTruthy();
+    expect(within(overview).getByRole("button", { name: `Unreachable: ${message}` })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check connections" }));
-    // The recording's own reason stays on the "!", with the check's outcome after it.
-    expect(await within(overview).findByRole("img", { name: `${message} · Reachable · Checked at ${formatTimeOfDay(now)}` })).toBeTruthy();
+    // The recording's own reason stays on the leading status dot, with the check's outcome after it.
+    expect(await within(overview).findByRole("button", { name: `Unreachable: ${message} · Reachable · Checked at ${formatTimeOfDay(now)}` })).toBeTruthy();
     // A broker still retrying reports its own state and is not checked.
     expect(vi.mocked(apiUtils.post).mock.calls.map(([, body]) => body)).toEqual([{ broker_id: "broker" }]);
 
@@ -337,13 +339,20 @@ describe("dedicated Sources configuration", () => {
     });
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText(message, { selector: ".source-broker-reason" })).toBeTruthy();
+    const recordingError = within(overview).getByRole("button", { name: `Unreachable: ${message}` });
+    fireEvent.click(recordingError);
+    expect((await screen.findByRole("tooltip")).textContent).toContain(message);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
     expect(within(overview).getByRole("button", { name: "Stop recording Used broker" })).toBeTruthy();
     fireEvent.click(within(overview).getByRole("button", { name: "Reconnect recording for Used broker" }));
     await waitFor(() => expect(apiUtils.post).toHaveBeenCalledWith("/v1/brokers/used/reconnect", undefined, undefined));
     fireEvent.click(screen.getByRole("button", { name: "Check connections" }));
-    expect(await within(overview).findByRole("img", { name: /^The broker did not answer within 15 seconds\. · No response · Checked at/ })).toBeTruthy();
-    expect(within(overview).getByText("The broker did not answer within 15 seconds.", { selector: ".source-broker-reason" })).toBeTruthy();
+    const timeoutTrigger = await within(overview).findByRole("button",
+      { name: /^No response: The broker did not answer within 15 seconds\. · No response · Checked at/ });
+    expect(timeoutTrigger.querySelector(".source-dot")?.getAttribute("data-tone")).toBe("problem");
+    fireEvent.click(timeoutTrigger);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("The broker did not answer within 15 seconds.");
     expect(within(overview).getByRole("button", { name: "Record Workshop broker" })).toBeTruthy();
     expect(within(overview).queryByRole("button", { name: /^Connect/ })).toBeNull();
     expect(apiUtils.post).not.toHaveBeenCalledWith(expect.stringMatching(/\/leases$/), expect.anything(), expect.anything());
@@ -393,7 +402,8 @@ describe("dedicated Sources configuration", () => {
 
     const router = mount();
     const overview = await screen.findByRole("region", { name: "Broker overview" });
-    expect(within(overview).getByText("Recording")).toBeTruthy();
+    expect(within(overview).getByRole("button", { name: "Recording" })).toBeTruthy();
+    expect(within(overview).getByText("1/1 reading")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check connections" })).toBeNull();
 
     await act(() => router.navigate("/sources?broker=edge-push"));

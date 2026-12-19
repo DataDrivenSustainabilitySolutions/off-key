@@ -3225,6 +3225,9 @@ class ReplayCreate(TypedDict):
     days: NotRequired[int]
     # Settings by name; the card's defaults fill in.
     settings: NotRequired[dict[str, Any]]
+    # Hold each input port's latest fresh value across ticks until it is older than this
+    # many milliseconds; unset leaves missing cells empty.
+    max_stale_ms: NotRequired[int | None]
 
 
 class ReplayFailure(TypedDict):

@@ -918,6 +918,7 @@ export type ReplayCreate = {
   bindings?: Record<string, string> | null;
   days?: number;
   settings?: Record<string, unknown>;
+  max_stale_ms?: number | null;
 };
 
 export type ReplayFailure = {

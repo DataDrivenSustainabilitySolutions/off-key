@@ -115,6 +115,48 @@ CI = [
     ],
 ]
 
+COMPONENTS = [
+    ["cargo", "fmt", "--manifest-path", "components/Cargo.toml", "--all", "--check"],
+    [
+        "cargo",
+        "clippy",
+        "--manifest-path",
+        "components/Cargo.toml",
+        "--workspace",
+        "--all-targets",
+        "--quiet",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    [
+        "cargo",
+        "clippy",
+        "--manifest-path",
+        "components/Cargo.toml",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--package",
+        "rolling-mean",
+        "--package",
+        "zscore-rule",
+        "--package",
+        "template",
+        "--quiet",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "components/Cargo.toml",
+        "--workspace",
+        "--quiet",
+    ],
+]
+
 
 # CI's frontend-browser job: the checked build behind `vite preview`, journeys
 # in the Playwright image the chart pixel comparisons were recorded with.
@@ -171,14 +213,17 @@ def suites(paths, everything, browser=False):
         for p in paths
     )
     backend = everything or any(
-        not p.startswith(("frontend/", "docs/")) and not p.endswith(".md")
+        not p.startswith(("frontend/", "docs/", "components/"))
+        and not p.endswith(".md")
         for p in paths
     )
+    components = everything or any(p.startswith("components/") for p in paths)
     steps = [
         SYNC,
         ["uv", "run", "--project", "backend", "pre-commit", "run", "--all-files"],
     ]
     steps += BACKEND if backend else []
+    steps += COMPONENTS if components else []
     steps += FRONTEND if frontend or browser else []
     steps += [["bash", "-c", BROWSER]] if browser else []
     steps += CI if ci else []

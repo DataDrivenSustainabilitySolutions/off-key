@@ -1,0 +1,193 @@
+/// The contract every Aberration component meets.
+///
+/// A component is a small typed stream function: it describes itself with a
+/// card, is set up once from its settings, and is then handed one observation
+/// at a time. It imports nothing, so it has no clock, files, network or
+/// randomness beyond what a tick hands in.
+package aberration:component@0.1.0;
+
+interface types {
+    /// What flows along a wire. The host only connects ports whose types fit.
+    enum port-type {
+        /// One number per tick, such as a source reading.
+        value,
+        /// A named vector of numbers.
+        features,
+        /// How unusual this tick looks; higher is worse.
+        score,
+        /// A calibrated probability in 0 to 1.
+        p-value,
+        /// Something happened, with a reason.
+        event,
+        /// An event the member will see, with evidence.
+        alarm,
+    }
+
+    /// How a port sees the features on its wire.
+    enum shape {
+        /// The component sees one number; on a wire of n features the host
+        /// runs one instance per feature and gives back n numbers.
+        per-feature,
+        /// The component sees the whole vector at once.
+        joint,
+    }
+
+    /// What a component is for: where the composer puts it and which port
+    /// types it may take and give.
+    enum role {
+        transform,
+        model,
+        calibrator,
+        rule,
+        post-processing,
+    }
+
+    record port {
+        name: string,
+        description: string,
+        port-type: port-type,
+        shape: shape,
+    }
+
+    record integer-range {
+        min: s64,
+        max: s64,
+        default: s64,
+    }
+
+    record number-range {
+        min: f64,
+        max: f64,
+        default: f64,
+    }
+
+    record choices {
+        options: list<string>,
+        default: string,
+    }
+
+    variant setting-kind {
+        integer(integer-range),
+        number(number-range),
+        boolean(bool),
+        choice(choices),
+    }
+
+    /// One entry of the settings form: what the composer draws and what an
+    /// agent may change.
+    record setting-spec {
+        name: string,
+        description: string,
+        kind: setting-kind,
+    }
+
+    variant setting-value {
+        integer(s64),
+        number(f64),
+        boolean(bool),
+        choice(string),
+    }
+
+    record setting {
+        name: string,
+        value: setting-value,
+    }
+
+    /// What the composer shows and another agent reads first.
+    record card {
+        title: string,
+        description: string,
+        role: role,
+        /// The method, such as "rolling-mean" or "zscore".
+        category: string,
+        version: string,
+        inputs: list<port>,
+        outputs: list<port>,
+        settings: list<setting-spec>,
+        /// Whether `learn` changes state; the host never calls it otherwise.
+        learns: bool,
+    }
+
+    record event {
+        /// Plain words for the member, such as "z = 4.1 is above 3".
+        reason: string,
+        /// The number the decision rested on. Finite, like every number a
+        /// component gives.
+        strength: f64,
+    }
+
+    record alarm {
+        event: event,
+        /// The ticks, as times in milliseconds, that the evidence covers.
+        evidence-from: s64,
+        evidence-to: s64,
+    }
+
+    /// A value on a port. Its meaning comes from the port's type:
+    /// `number` carries a value, score or p-value, or one feature of a
+    /// per-feature port; `vector` carries the features of a joint port.
+    variant port-value {
+        number(f64),
+        vector(list<f64>),
+        event(event),
+        alarm(alarm),
+    }
+
+    /// One observation: its time, and one entry per input port in the order
+    /// of the card. A missing entry means the input has no value this tick;
+    /// a reading that is not a finite number arrives as a missing entry.
+    record tick {
+        time: s64,
+        inputs: list<option<port-value>>,
+    }
+
+    /// One entry per output port in the order of the card. A missing entry
+    /// means nothing this tick, such as during warm-up or when a rule does
+    /// not fire.
+    type outputs = list<option<port-value>>;
+
+    /// What a member or a later stage said about a tick, for `learn`.
+    enum verdict {
+        normal,
+        anomaly,
+    }
+
+    /// Why a call failed, as a short code and plain words. After a failed
+    /// `step` or `learn` the host drops the instance: its state is undefined.
+    record failure {
+        reason: string,
+        message: string,
+    }
+}
+
+interface runtime {
+    use types.{card, setting, tick, outputs, verdict, failure};
+
+    /// The component's card. Pure: the same build always gives the same card.
+    describe: func() -> card;
+
+    /// A running component and the state it keeps between observations.
+    resource instance {
+        /// Handle one observation and give its outputs.
+        step: func(tick: tick) -> result<outputs, failure>;
+        /// Update on what a tick turned out to be. Only called when the card
+        /// says the component learns.
+        learn: func(tick: tick, verdict: verdict) -> result<_, failure>;
+        /// The whole state as bytes, so a replay can start from here. A
+        /// snapshot names the component version and settings it was taken
+        /// with, and only restores into those.
+        snapshot: func() -> list<u8>;
+    }
+
+    /// init(settings) -> state. Missing settings take their defaults.
+    init: func(settings: list<setting>) -> result<instance, failure>;
+
+    /// Rebuild an instance from the same settings and a snapshot it gave.
+    restore: func(settings: list<setting>, snapshot: list<u8>) -> result<instance, failure>;
+}
+
+/// A component imports nothing, so the host cannot hand it a clock, files,
+/// network or randomness by mistake.
+world component {
+    export runtime;
+}

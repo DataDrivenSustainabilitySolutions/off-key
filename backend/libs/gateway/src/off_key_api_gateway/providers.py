@@ -288,5 +288,7 @@ def get_conversation_service(
 def get_component_library(
     session: AsyncSession = RequestSession,
 ) -> ComponentLibrary:
-    """The component library and its build sandbox."""
-    return ComponentLibrary(session)
+    """The component library, its build sandbox and its automated reviewer."""
+    from .api.component_reviewer import get_component_reviewer
+
+    return ComponentLibrary(session, reviewer=get_component_reviewer())

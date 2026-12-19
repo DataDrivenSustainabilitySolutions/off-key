@@ -127,7 +127,8 @@ pub mod export {
 
     pub struct Instance<C> {
         state: RefCell<C>,
-        outputs: usize,
+        inputs: Vec<Port>,
+        outputs: Vec<Port>,
         origin: Origin,
     }
 
@@ -143,8 +144,9 @@ pub mod export {
     fn started<C: Component>(card: Card, settings: &Settings, state: C) -> Instance<C> {
         Instance {
             state: RefCell::new(state),
-            outputs: card.outputs.len(),
             origin: origin(&card, settings),
+            inputs: card.inputs,
+            outputs: card.outputs,
         }
     }
 
@@ -186,34 +188,77 @@ pub mod export {
         Ok(started(card, &settings, state))
     }
 
-    /// One observation. Non-finite input numbers arrive as missing values,
-    /// and every number a component gives must be finite.
-    pub fn step<C: Component>(instance: &Instance<C>, mut tick: Tick) -> Result<Outputs, Failure> {
-        for input in tick.inputs.iter_mut() {
+    /// Whether a value is what a port of this type and shape carries.
+    fn fits(port: &Port, value: &PortValue) -> bool {
+        match (port.port_type, value) {
+            (PortType::Event, PortValue::Event(_)) | (PortType::Alarm, PortValue::Alarm(_)) => true,
+            (PortType::Features, PortValue::Vector(_)) => port.shape == Shape::Joint,
+            (PortType::Event | PortType::Alarm, _) => false,
+            (PortType::Features, PortValue::Number(_)) => port.shape == Shape::PerFeature,
+            (_, PortValue::Number(_)) => true,
+            _ => false,
+        }
+    }
+
+    /// The tick as a component sees it: one entry per input port, each of
+    /// its port's kind, with non-finite numbers made missing.
+    fn checked<C>(instance: &Instance<C>, mut tick: Tick) -> Result<Tick, Failure> {
+        if tick.inputs.len() != instance.inputs.len() {
+            return Err(failure(
+                "wrong-inputs",
+                format!(
+                    "the tick has {} inputs; the card has {} input ports",
+                    tick.inputs.len(),
+                    instance.inputs.len()
+                ),
+            ));
+        }
+        for (port, input) in instance.inputs.iter().zip(tick.inputs.iter_mut()) {
             if matches!(input, Some(PortValue::Number(x)) if !x.is_finite()) {
                 *input = None;
             }
+            if let Some(value) = input
+                && !fits(port, value)
+            {
+                return Err(failure(
+                    "wrong-input",
+                    format!("input {} does not carry what its port takes", port.name),
+                ));
+            }
         }
+        Ok(tick)
+    }
+
+    /// One observation. Non-finite input numbers arrive as missing values,
+    /// and every value a component gives must fit its port and be finite.
+    pub fn step<C: Component>(instance: &Instance<C>, tick: Tick) -> Result<Outputs, Failure> {
+        let tick = checked(instance, tick)?;
         let outputs = instance.state.borrow_mut().step(&tick)?;
-        let expected = instance.outputs;
+        let expected = instance.outputs.len();
         if outputs.len() != expected {
             return Err(failure(
                 "wrong-outputs",
                 format!("gave {} outputs for {expected} ports", outputs.len()),
             ));
         }
-        for (index, output) in outputs.iter().enumerate() {
-            let finite = match output {
-                None => true,
-                Some(PortValue::Number(x)) => x.is_finite(),
-                Some(PortValue::Vector(xs)) => xs.iter().all(|x| x.is_finite()),
-                Some(PortValue::Event(event)) => event.strength.is_finite(),
-                Some(PortValue::Alarm(alarm)) => alarm.event.strength.is_finite(),
+        for (port, output) in instance.outputs.iter().zip(&outputs) {
+            let Some(value) = output else { continue };
+            if !fits(port, value) {
+                return Err(failure(
+                    "wrong-output",
+                    format!("output {} does not carry what its port gives", port.name),
+                ));
+            }
+            let finite = match value {
+                PortValue::Number(x) => x.is_finite(),
+                PortValue::Vector(xs) => xs.iter().all(|x| x.is_finite()),
+                PortValue::Event(event) => event.strength.is_finite(),
+                PortValue::Alarm(alarm) => alarm.event.strength.is_finite(),
             };
             if !finite {
                 return Err(failure(
                     "not-finite",
-                    format!("output {index} is not a finite number"),
+                    format!("output {} is not a finite number", port.name),
                 ));
             }
         }
@@ -225,6 +270,7 @@ pub mod export {
         tick: Tick,
         verdict: Verdict,
     ) -> Result<(), Failure> {
+        let tick = checked(instance, tick)?;
         instance.state.borrow_mut().learn(&tick, verdict)
     }
 

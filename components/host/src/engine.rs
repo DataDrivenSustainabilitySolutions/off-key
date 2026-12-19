@@ -19,6 +19,9 @@ pub use aberration::component::types::{
 const MEMORY_LIMIT: usize = 16 << 20;
 /// The most entries a component's tables may hold.
 const TABLE_LIMIT: usize = 10_000;
+/// Fuel for the calls that are not per tick: describe, init, restore and
+/// snapshot.
+const SETUP_FUEL: u64 = 100_000_000;
 
 pub struct Host {
     engine: Engine,
@@ -64,17 +67,23 @@ pub struct Running {
     outputs: usize,
 }
 
+/// The Wasmtime engine every component of a run shares: fuel on, NaN bits
+/// canonical.
+pub fn engine() -> Result<Engine> {
+    let mut config = Config::new();
+    config.consume_fuel(true);
+    config.cranelift_nan_canonicalization(true);
+    Engine::new(&config)
+}
+
 impl Host {
-    pub fn load(path: &Path) -> Result<Host> {
-        let mut config = Config::new();
-        config.consume_fuel(true);
-        config.cranelift_nan_canonicalization(true);
-        let engine = Engine::new(&config)?;
+    pub fn load(engine: &Engine, path: &Path) -> Result<Host> {
+        let engine = engine.clone();
         let wasm = Wasm::from_file(&engine, path)
             .with_context(|| format!("{} is not a component", path.display()))?;
         let mut linker = Linker::new(&engine);
         linker.instance("aberration:component/types@0.1.0")?;
-        let fuel = 100_000_000;
+        let fuel = SETUP_FUEL;
         let mut store = store(&engine, fuel)?;
         let bindings = instantiate(&mut store, &wasm, &linker)?;
         let card = bindings
@@ -111,10 +120,10 @@ impl Host {
             &mut Store<Limits>,
         ) -> Result<Result<ResourceAny, Failure>>,
     ) -> Result<Running> {
-        let mut store = store(&self.engine, fuel)?;
+        let mut store = store(&self.engine, SETUP_FUEL)?;
         let bindings = instantiate(&mut store, &self.wasm, &self.linker)?;
         let instance = call(bindings.aberration_component_runtime(), &mut store)
-            .map_err(|error| stopped(error, &store, fuel))?
+            .map_err(|error| stopped(error, &store, SETUP_FUEL))?
             .map_err(refused)?;
         Ok(Running {
             store,
@@ -127,7 +136,7 @@ impl Host {
 }
 
 impl Running {
-    /// One observation, within the fuel budget for one call.
+    /// One observation, within the fuel budget for one tick.
     /// Gives one value or none per output port of the card.
     pub fn step(&mut self, tick: &Tick) -> Result<Vec<Option<PortValue>>> {
         self.store.set_fuel(self.fuel)?;
@@ -147,11 +156,11 @@ impl Running {
     }
 
     pub fn snapshot(&mut self) -> Result<Vec<u8>> {
-        self.store.set_fuel(self.fuel)?;
+        self.store.set_fuel(SETUP_FUEL)?;
         let runtime = self.bindings.aberration_component_runtime().instance();
         runtime
             .call_snapshot(&mut self.store, self.instance)
-            .map_err(|error| stopped(error, &self.store, self.fuel))
+            .map_err(|error| stopped(error, &self.store, SETUP_FUEL))
     }
 
     /// Fuel the last call used.

@@ -5,7 +5,10 @@
 #   ./component build <crate-dir>       -> dist/<crate>.wasm
 #   ./component describe <crate>        the card as JSON
 #   ./component replay <crate> <readings.csv> [host options]
+#   ./component pin <graph.json>        the graph with each node's digest from dist/
+#   ./component record <graph.json> <readings.csv> [host options]
 #   ./component check                   build the built-ins, replay fixtures/checks.tsv
+#                                       and record fixtures/graph-checks.tsv
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 target="${CARGO_TARGET_DIR:-$here/target}"
@@ -69,18 +72,39 @@ TOML
     shift 2
     "$host" replay "$here/dist/$name.wasm" "$@"
     ;;
+  pin)
+    ensure_host
+    "$host" pin "${2:?give the graph's .json file}" --library "$here/dist"
+    ;;
+  record)
+    ensure_host
+    graph="${2:?give the graph's .json file}"
+    shift 2
+    "$host" record "$graph" "$@" --library "$here/dist"
+    ;;
   check)
     ensure_host
+    for crate in "$here"/builtin/*/; do
+      "$0" build "$crate" > /dev/null
+    done
     while IFS=$'\t' read -r name settings expected options; do
-      "$0" build "$here/builtin/$name" > /dev/null
       echo "$name $settings $options"
       read -r -a extra <<< "$options"
       "$host" replay "$here/dist/$name.wasm" "$here/fixtures/readings.csv" \
         --settings "$settings" --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/checks.tsv"
+    mkdir -p "$target/graphs"
+    while IFS=$'\t' read -r graph readings expected options; do
+      echo "$graph $readings $options"
+      read -r -a extra <<< "$options"
+      pinned="$target/graphs/$(basename "$graph")"
+      "$host" pin "$here/fixtures/graphs/$graph" --library "$here/dist" > "$pinned"
+      "$host" record "$pinned" "$here/fixtures/$readings" --library "$here/dist" \
+        --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
+    done < "$here/fixtures/graph-checks.tsv"
     ;;
   *)
-    sed -n '2,8p' "$0"
+    sed -n '2,11p' "$0"
     exit 1
     ;;
 esac

@@ -5,9 +5,9 @@ in Rust and compiled to a WebAssembly component. The contract is
 [`wit/component.wit`](wit/component.wit). The same `.wasm` file runs on the
 server under Wasmtime and in the browser, and gives the same outputs to the bit.
 
-This is step 1 of the component format work: the contract, two built-in
-components, a host that replays recorded readings, and the browser check.
-The host that runs a graph of components comes next.
+The host runs one component on a CSV (`replay`, for writing a component) or a
+graph of components on recorded readings (`record`, the Dojo engine), and
+records every port at every tick.
 
 ## Layout
 
@@ -15,8 +15,9 @@ The host that runs a graph of components comes next.
 - `guest/`: the `Component` trait and `component!` macro every Rust component uses.
 - `builtin/rolling-mean`, `builtin/zscore-rule`: the first built-in components.
 - `template/`: what `./component new` copies.
-- `host/`: `aberration-host`, which describes a component and replays a CSV through it under Wasmtime,
-  with a fuel budget per call, a 16 MiB memory cap and NaN canonicalisation, and no imports at all.
+- `host/`: `aberration-host`, which describes a component, replays a CSV through it, and runs
+  graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance and NaN
+  canonicalisation, and no imports at all.
 - `browser/`: runs the same component in Chromium and Node through jco and checks every output against Wasmtime.
 - `fixtures/`: recorded-looking readings and outputs from an independent Python version of each built-in.
 
@@ -79,6 +80,75 @@ An empty cell is no value. A replay writes one JSON line per tick:
 reasons are not compared). `--format bits` writes numbers as their 64-bit patterns, which is what the
 browser check compares. `--restart-at N` snapshots after N ticks and goes on from a restored instance.
 
+## Graphs
+
+A pipeline is a graph of component versions (`aberration.graph/1`):
+
+```json
+{
+  "format": "aberration.graph/1",
+  "title": "Spikes in the smoothed oven temperatures",
+  "inputs": [
+    {"id": "temp", "readings": [
+      {"source": "oven-1", "entity": "sensor", "field": "temperature"},
+      {"source": "oven-1", "entity": "sensor", "field": "door-temperature"}
+    ]}
+  ],
+  "nodes": [
+    {"id": "smooth", "component": "rolling-mean@0.1.0", "digest": "sha256:…", "settings": {"size": 10}},
+    {"id": "spike", "component": "zscore-rule@0.1.0", "digest": "sha256:…", "settings": {"size": 30}}
+  ],
+  "wires": [
+    {"from": "temp", "to": "smooth.x"},
+    {"from": "smooth.mean", "to": "spike.x"}
+  ]
+}
+```
+
+```sh
+./component pin graph.json > pinned.json      # fill in each node's digest from dist/
+./component record pinned.json readings.csv    # the recording, one JSON line per tick
+```
+
+- `component` is `name@version`: the library file `name.wasm`, whose card has that version.
+  `digest` is `sha256:` and the hex sha256 of that file, so a later build never changes a graph.
+- Ids of inputs and nodes are unique and contain no `.`. A graph input names one `reading`
+  (a `value` wire of width 1) or several `readings` (a `features` wire of width n).
+- A wire goes from a graph input `id` or an output `node.port` to an input `node.port`. Every
+  input port gets exactly one wire. The graph has no loops; nodes run in dependency order,
+  and otherwise in the order of `nodes`.
+- A wire fits when both ports have the same type, or a `value` goes into `features`.
+- A per-feature input on a wire of n features runs the node as n instances, instance i seeing
+  feature i; a wire of width 1 broadcasts to all. Two widths above 1 on one node are refused.
+  Per-feature outputs have the node's width.
+- A joint `features` input sees the wire as one vector, and only when every feature has a value.
+  A joint input of another type takes a wire of width 1. A joint output has width 1 and is
+  refused on a node that runs as several instances; a joint `features` output is a vector whose
+  length is only known when it runs, so it may only feed joint ports.
+- The host checks every value a component gives against its port: the right kind, every number
+  finite, a p-value in 0 to 1. Anything else stops the replay.
+
+The readings CSV has `time` (milliseconds, increasing) and a column per reading: the input's `id`,
+or `id[0]`, `id[1]`, … for several readings. An empty or non-finite cell is no value.
+
+The recording (`aberration.recording/1`) is a header line and one line per tick:
+
+```json
+{"format":"aberration.recording/1","from":1766000000000,"graph":"sha256:…","host":"0.1.0","ticks":2000,"to":1766001999000}
+{"ports":{"smooth.mean":[42.18378,20.11],"spike.fired":[{"reason":"x = 42.18378 is 15.76 standard deviations above the mean of the last 30 values","strength":15.76},null],"temp":[45.6763,20.1142]},"time":1766000900000}
+```
+
+- `ports` has every graph input and every `node.port` output. A port of width 1 carries a value
+  or `null`; a port of width n > 1 is always a list of n values or `null`s; a joint `features`
+  output is a list or `null`.
+- `graph` is the sha256 of the graph file's canonical JSON (RFC 8785: keys sorted, no whitespace,
+  numbers as JavaScript writes them), so `JSON.stringify` with sorted keys gives the same digest.
+- When a component fails, runs out of fuel or memory, or gives a value its port does not carry,
+  the recording ends with `{"failure":{"node","instance","tick","time","reason"}}` and the host
+  exits with an error that names the node, tick and reason. `instance` is the feature it ran on.
+- `--expect recording.jsonl` compares instead of writing, ignoring the header's `graph`
+  (it changes with every build of the components) and reasons the expected file leaves out.
+
 ## Checks
 
 `make check` runs these when `components/` changes:
@@ -86,7 +156,8 @@ browser check compares. `--restart-at N` snapshots after N ticks and goes on fro
 ```sh
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                 # unit tests, natively
-./component check                      # build the built-ins, replay fixtures/checks.tsv
+./component check                      # build the built-ins, replay fixtures/checks.tsv,
+                                       # record fixtures/graph-checks.tsv
 ```
 
 The browser check needs a Chromium that Playwright can launch, so it runs by hand. It builds a built-in first, transpiles it with jco, and compares Chromium and Node with Wasmtime:

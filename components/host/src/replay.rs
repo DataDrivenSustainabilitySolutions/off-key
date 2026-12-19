@@ -116,7 +116,7 @@ pub fn run(host: &Host, readings: &Path, options: &Options) -> Result<()> {
 }
 
 /// Settings from JSON, typed by the card. The component checks the ranges.
-fn settings(card: &Card, given: &Map<String, Value>) -> Result<Vec<Setting>> {
+pub fn settings(card: &Card, given: &Map<String, Value>) -> Result<Vec<Setting>> {
     given
         .iter()
         .map(|(name, value)| {
@@ -219,6 +219,25 @@ fn number(x: f64, bits: bool) -> Value {
     }
 }
 
+/// A port's value as JSON: a number, a list of numbers, an event or alarm
+/// object, or null.
+pub fn value_json(value: &Option<PortValue>, bits: bool) -> Value {
+    match value {
+        None => Value::Null,
+        Some(PortValue::Number(x)) => number(*x, bits),
+        Some(PortValue::Vector(xs)) => xs.iter().map(|x| number(*x, bits)).collect(),
+        Some(PortValue::Event(event)) => {
+            json!({"reason": event.reason, "strength": number(event.strength, bits)})
+        }
+        Some(PortValue::Alarm(alarm)) => json!({
+            "reason": alarm.event.reason,
+            "strength": number(alarm.event.strength, bits),
+            "evidence_from": alarm.evidence_from,
+            "evidence_to": alarm.evidence_to,
+        }),
+    }
+}
+
 fn outputs_json(
     card: &Card,
     time: i64,
@@ -227,26 +246,12 @@ fn outputs_json(
 ) -> Result<Value> {
     let mut map = Map::new();
     for (port, value) in card.outputs.iter().zip(outputs) {
-        let value = match value {
-            None => Value::Null,
-            Some(PortValue::Number(x)) => number(*x, bits),
-            Some(PortValue::Vector(xs)) => xs.iter().map(|x| number(*x, bits)).collect(),
-            Some(PortValue::Event(event)) => {
-                json!({"reason": event.reason, "strength": number(event.strength, bits)})
-            }
-            Some(PortValue::Alarm(alarm)) => json!({
-                "reason": alarm.event.reason,
-                "strength": number(alarm.event.strength, bits),
-                "evidence_from": alarm.evidence_from,
-                "evidence_to": alarm.evidence_to,
-            }),
-        };
-        map.insert(port.name.clone(), value);
+        map.insert(port.name.clone(), value_json(value, bits));
     }
     Ok(json!({"time": time, "outputs": map}))
 }
 
-fn read_expected(path: &Path) -> Result<Vec<Value>> {
+pub fn read_expected(path: &Path) -> Result<Vec<Value>> {
     std::fs::read_to_string(path)
         .with_context(|| format!("cannot read {}", path.display()))?
         .lines()
@@ -259,6 +264,17 @@ fn read_expected(path: &Path) -> Result<Vec<Value>> {
 /// relative tolerance. An event's reason is compared only where the
 /// expected line has one.
 fn differs(want: &Value, got: &Value, tolerance: f64) -> Option<String> {
+    if want["time"] != got["time"] {
+        return Some(format!(
+            "time: expected {}, got {}",
+            want["time"], got["time"]
+        ));
+    }
+    differs_at("outputs", &want["outputs"], &got["outputs"], tolerance)
+}
+
+/// Where two JSON values differ, if they do, as for [`differs`].
+pub fn differs_at(path: &str, want: &Value, got: &Value, tolerance: f64) -> Option<String> {
     fn walk(path: &str, want: &Value, got: &Value, tolerance: f64) -> Option<String> {
         match (want, got) {
             (Value::Number(a), Value::Number(b)) => {
@@ -287,13 +303,7 @@ fn differs(want: &Value, got: &Value, tolerance: f64) -> Option<String> {
             (a, b) => Some(format!("{path}: expected {a}, got {b}")),
         }
     }
-    if want["time"] != got["time"] {
-        return Some(format!(
-            "time: expected {}, got {}",
-            want["time"], got["time"]
-        ));
-    }
-    walk("outputs", &want["outputs"], &got["outputs"], tolerance)
+    walk(path, want, got, tolerance)
 }
 
 /// The card as JSON, for people and agents to read.
@@ -305,7 +315,7 @@ pub fn card_json(card: &Card) -> Value {
                 json!({
                     "name": port.name,
                     "description": port.description,
-                    "type": port_type_name(port.port_type),
+                    "type": crate::graph::type_name(port.port_type),
                     "shape": match port.shape { Shape::PerFeature => "per-feature", Shape::Joint => "joint" },
                 })
             })
@@ -347,15 +357,4 @@ pub fn card_json(card: &Card) -> Value {
         "settings": settings,
         "learns": card.learns,
     })
-}
-
-fn port_type_name(port_type: PortType) -> &'static str {
-    match port_type {
-        PortType::Value => "value",
-        PortType::Features => "features",
-        PortType::Score => "score",
-        PortType::PValue => "p-value",
-        PortType::Event => "event",
-        PortType::Alarm => "alarm",
-    }
 }

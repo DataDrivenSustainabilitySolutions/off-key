@@ -4,13 +4,20 @@
 //! aberration-host describe <component.wasm>
 //! aberration-host replay <component.wasm> <readings.csv> [--settings JSON]
 //!     [--format json|bits] [--restart-at N] [--expect outputs.jsonl] [--tolerance T]
+//! aberration-host pin <graph.json> [--library DIR]
+//! aberration-host record <graph.json> <readings.csv> [--library DIR] [--fuel N]
+//!     [--format json|bits] [--expect recording.jsonl] [--tolerance T]
 //! ```
 //!
-//! A replay reads a CSV whose header is `time` and one column per input port,
-//! named as on the card; an empty cell is no value that tick. It writes one
-//! JSON line per tick with each output port's value or null.
+//! `replay` runs one component: its CSV has `time` and one column per input
+//! port, named as on the card, and it writes one JSON line per tick with each
+//! output port's value or null. `record` runs a graph of components and writes
+//! the replay recording, every port at every tick. `pin` fills in each node's
+//! digest from the library. The formats are in `components/README.md`.
 
 mod engine;
+mod graph;
+mod record;
 mod replay;
 
 use std::path::PathBuf;
@@ -23,16 +30,26 @@ fn main() {
     }
 }
 
+fn bits(format: &str) -> Result<bool> {
+    match format {
+        "bits" => Ok(true),
+        "json" => Ok(false),
+        other => bail!("--format is json or bits, not {other}"),
+    }
+}
+
 fn run() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let command = args.next().context("say what to do: describe or replay")?;
-    let component: PathBuf = args
+    let command = args
         .next()
-        .context("give the component's .wasm file")?
-        .into();
+        .context("say what to do: describe, replay, pin or record")?;
     match command.as_str() {
         "describe" => {
-            let host = engine::Host::load(&component)?;
+            let component: PathBuf = args
+                .next()
+                .context("give the component's .wasm file")?
+                .into();
+            let host = engine::Host::load(&engine::engine()?, &component)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&replay::card_json(host.card()))?
@@ -40,19 +57,17 @@ fn run() -> Result<()> {
             Ok(())
         }
         "replay" => {
+            let component: PathBuf = args
+                .next()
+                .context("give the component's .wasm file")?
+                .into();
             let readings: PathBuf = args.next().context("give the readings CSV")?.into();
             let mut options = replay::Options::default();
             while let Some(flag) = args.next() {
                 let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
                 match flag.as_str() {
                     "--settings" => options.settings = serde_json::from_str(&value()?)?,
-                    "--format" => {
-                        options.bits = match value()?.as_str() {
-                            "bits" => true,
-                            "json" => false,
-                            other => bail!("--format is json or bits, not {other}"),
-                        }
-                    }
+                    "--format" => options.bits = bits(&value()?)?,
                     "--restart-at" => options.restart_at = Some(value()?.parse()?),
                     "--expect" => options.expect = Some(value()?.into()),
                     "--tolerance" => options.tolerance = value()?.parse()?,
@@ -60,9 +75,40 @@ fn run() -> Result<()> {
                     other => bail!("unknown option {other}"),
                 }
             }
-            let host = engine::Host::load(&component)?;
+            let host = engine::Host::load(&engine::engine()?, &component)?;
             replay::run(&host, &readings, &options)
         }
-        other => bail!("unknown command {other}; use describe or replay"),
+        "pin" => {
+            let graph: PathBuf = args.next().context("give the graph's .json file")?.into();
+            let mut library = PathBuf::from("dist");
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "--library" => library = args.next().context("--library needs a value")?.into(),
+                    other => bail!("unknown option {other}"),
+                }
+            }
+            let pinned = record::pin(&graph, &library)?;
+            println!("{}", serde_json::to_string_pretty(&pinned)?);
+            Ok(())
+        }
+        "record" => {
+            let graph: PathBuf = args.next().context("give the graph's .json file")?.into();
+            let readings: PathBuf = args.next().context("give the readings CSV")?.into();
+            let mut options = record::Options::default();
+            while let Some(flag) = args.next() {
+                let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
+                match flag.as_str() {
+                    "--library" => options.library = value()?.into(),
+                    "--fuel" => options.fuel = value()?.parse()?,
+                    "--format" => options.bits = bits(&value()?)?,
+                    "--expect" => options.expect = Some(value()?.into()),
+                    "--tolerance" => options.tolerance = value()?.parse()?,
+                    other => bail!("unknown option {other}"),
+                }
+            }
+            let loaded = record::load(&graph, &options.library)?;
+            record::record(&loaded, &readings, &options)
+        }
+        other => bail!("unknown command {other}; use describe, replay, pin or record"),
     }
 }

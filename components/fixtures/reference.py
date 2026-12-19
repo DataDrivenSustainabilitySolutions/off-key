@@ -27,6 +27,18 @@ def readings(n=2000, start=1_766_000_000_000):
     return rows
 
 
+def second_readings(n=2000, start=1_766_000_000_000):
+    """A second reading of the same oven: another wave, a drop and its own gap."""
+    rng = random.Random(8)
+    rows = []
+    for i in range(n):
+        y = 20.0 + 0.5 * math.cos(i / 80) + rng.gauss(0, 0.1)
+        if i == 1300:
+            y -= 3.0
+        rows.append((start + 1000 * i, None if 400 <= i < 406 else round(y, 4)))
+    return rows
+
+
 def rolling_mean(rows, size):
     window, out = [], []
     for _, x in rows:
@@ -64,13 +76,70 @@ def write(name, rows, outputs):
         )
 
 
+def cell(x):
+    return "" if x is None else x
+
+
+def smooth_then_spike(series, start, to):
+    """The recording of graphs/smooth-then-spike.json: a rolling mean of 10
+    on each of two readings, and a z-score rule of 30 on each mean."""
+    header = {
+        "format": "aberration.recording/1",
+        "host": "0.1.0",
+        "from": start,
+        "to": to,
+        "ticks": len(series[0]),
+    }
+    means = [rolling_mean(rows, 10) for rows in series]
+    fired = [
+        zscore_rule([(time, m["mean"]) for (time, _), m in zip(rows, mean)], 30, 3.0)
+        for rows, mean in zip(series, means)
+    ]
+    lines = [header]
+    for t, (time, _) in enumerate(series[0]):
+        lines.append(
+            {
+                "time": time,
+                "ports": {
+                    "temp": [rows[t][1] for rows in series],
+                    "smooth.mean": [mean[t]["mean"] for mean in means],
+                    "spike.fired": [f[t]["fired"] for f in fired],
+                },
+            }
+        )
+    return lines
+
+
+def write_lines(name, lines):
+    with open(HERE / name, "w") as file:
+        file.writelines(json.dumps(line) + "\n" for line in lines)
+
+
 def main():
     rows = readings()
     with open(HERE / "readings.csv", "w") as file:
         file.write("time,x\n")
-        file.writelines(f"{time},{'' if x is None else x}\n" for time, x in rows)
+        file.writelines(f"{time},{cell(x)}\n" for time, x in rows)
     write("rolling-mean.size-10.jsonl", rows, rolling_mean(rows, 10))
     write("zscore-rule.size-30.jsonl", rows, zscore_rule(rows, 30, 3.0))
+
+    second = second_readings()
+    with open(HERE / "oven.csv", "w") as file:
+        file.write("time,temp[0],temp[1]\n")
+        file.writelines(
+            f"{time},{cell(x)},{cell(y)}\n" for (time, x), (_, y) in zip(rows, second)
+        )
+    lines = smooth_then_spike([rows, second], rows[0][0], rows[-1][0])
+    write_lines("smooth-then-spike.recording.jsonl", lines)
+    # With 5,000 fuel a tick, judging a value fits but writing the reason for
+    # the first event (tick 56, the first reading) does not.
+    tick = 56
+    assert lines[1 + tick]["ports"]["spike.fired"][0] is not None
+    failure = {"node": "spike", "instance": 0, "tick": tick, "time": rows[tick][0]}
+    write_lines(
+        "smooth-then-spike.fuel-5000.recording.jsonl",
+        lines[: 1 + tick] + [{"failure": failure}],
+    )
 
 
 if __name__ == "__main__":

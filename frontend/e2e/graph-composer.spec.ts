@@ -19,7 +19,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`the graph composer draws typed ports and refuses wires that do not fit (${theme})`, async ({ page }, info) => {
     await installSidebarMockApi(page, { theme });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto("/dojo?view=graphs");
+    await page.goto("/designs?view=graphs");
     const composer = page.getByRole("region", { name: "Graph composer" });
     await expect(composer).toBeVisible();
     await expect(node(page, "smooth")).toContainText("Rolling mean");
@@ -62,7 +62,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(composer.locator(".cp-wire-label", { hasText: "3 features" })).toHaveCount(3);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/dojo?view=graphs");
+    await page.goto("/designs?view=graphs");
     await expect(node(page, "smooth")).toBeVisible();
     await page.locator(".cp-canvas").scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`composer-${theme}-phone.png`) });
@@ -76,7 +76,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`the replay scrubber shows each port's value and where events fire (${theme})`, async ({ page }, info) => {
     await installSidebarMockApi(page, { theme });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto("/dojo?view=graphs");
+    await page.goto("/designs?view=graphs");
     await page.getByRole("button", { name: "Replay example" }).click();
     const replay = page.getByRole("region", { name: "Replay" });
     // It opens at the first tick where something fired.

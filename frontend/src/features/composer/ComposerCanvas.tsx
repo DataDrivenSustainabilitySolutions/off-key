@@ -11,6 +11,7 @@ import { ComposerEdge, type ComposerFlowEdge } from "./ComposerEdge";
 import { ComposerNode, type ComposerFlowNode, type NodePort } from "./ComposerNode";
 import { ConnectingContext, inHandle, outHandle, type Connecting } from "./connecting";
 import type { Positions } from "./layout";
+import { arriving, fired, shortValue, type PortValue } from "./recording";
 import "@xyflow/react/dist/style.css";
 
 const nodeTypes = { composer: ComposerNode };
@@ -33,12 +34,14 @@ type Props = {
   issues: GraphIssue[];
   positions: Positions;
   selected?: string;
+  /** Every port's value at the replay's current tick, keyed as the recording keys them. */
+  values?: Record<string, PortValue>;
   onChange: (graph: Graph) => void;
   onMove: (positions: Positions) => void;
   onSelect: (id?: string) => void;
 };
 
-export function ComposerCanvas({ graph, library, issues, positions, selected, onChange, onMove, onSelect }: Props) {
+export function ComposerCanvas({ graph, library, issues, positions, selected, values, onChange, onMove, onSelect }: Props) {
   const { resolvedTheme } = useTheme();
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [start, setStart] = useState<OnConnectStartParams>();
@@ -55,26 +58,32 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, on
         selected: selected === input.id,
         data: {
           kind: "input", title, family: many ? `${input.readings.length} readings` : "Reading", inputs: [],
-          outputs: [{ name: input.id, type, title: `${portTitle("Output", { name: input.id, type, shape: many ? "joint" : "per-feature" })}` }],
+          outputs: [{ name: input.id, type, title: `${portTitle("Output", { name: input.id, type, shape: many ? "joint" : "per-feature" })}`,
+            ...(values && { value: shortValue(values[input.id]) }) }],
           issues: 0,
         },
       };
     }),
     ...graph.nodes.map((node): ComposerFlowNode => {
       const entry = library.get(node.component);
+      const valueAt = (port: Port, direction: "Input" | "Output") => direction === "Output"
+        ? values?.[portRef(node.id, port.name)]
+        : arriving(port, values?.[graph.wires.find(wire => wire.to === portRef(node.id, port.name))?.from ?? ""]);
       const ports = (list: Port[], direction: "Input" | "Output"): NodePort[] =>
-        list.map(port => ({ name: port.name, type: port.type, title: portTitle(direction, port) }));
+        list.map(port => ({ name: port.name, type: port.type, title: portTitle(direction, port),
+          ...(values && { value: shortValue(valueAt(port, direction)), fired: fired(valueAt(port, direction)) }) }));
+      const outputs = entry ? ports(entry.card.outputs, "Output") : [];
       return {
         id: node.id, type: "composer", position: positions[node.id] ?? { x: 0, y: 0 }, measured: sizes[node.id],
         selected: selected === node.id,
         data: entry ? {
           kind: "component", title: entry.card.title, family: ROLE_NAMES[entry.card.role], role: entry.card.role,
-          agent: entry.author.kind === "agent", inputs: ports(entry.card.inputs, "Input"), outputs: ports(entry.card.outputs, "Output"),
-          issues: issues.filter(issue => issue.node === node.id).length,
+          agent: entry.author.kind === "agent", inputs: ports(entry.card.inputs, "Input"), outputs,
+          issues: issues.filter(issue => issue.node === node.id).length, fired: outputs.some(port => port.fired),
         } : { kind: "component", title: node.component, family: "Component", unknown: true, inputs: [], outputs: [], issues: 1 },
       };
     }),
-  ], [graph, library, issues, positions, sizes, selected]);
+  ], [graph, library, issues, positions, sizes, selected, values]);
 
   const edges = useMemo<ComposerFlowEdge[]>(() => graph.wires.flatMap((wire): ComposerFlowEdge[] => {
     const from = splitRef(wire.from);
@@ -86,9 +95,9 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, on
       id, type: "composer", source: from.node, target: to.node, selected: id === chosenWire,
       sourceHandle: outHandle(from.port ?? from.node), targetHandle: inHandle(to.port),
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: `var(--cp-${outlet?.type === "value" ? "features" : outlet?.type ?? "features"})` },
-      data: { wire, type: outlet?.type, label: outlet && shapeLabel(outlet) },
+      data: { wire, type: outlet?.type, label: outlet && shapeLabel(outlet), fired: fired(values?.[wire.from]) },
     }];
-  }), [graph, outlets, chosenWire]);
+  }), [graph, outlets, chosenWire, values]);
 
   const issueFor = useCallback((connection: { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null }) => {
     if (!connection.sourceHandle || !connection.targetHandle) return "Pick a port.";

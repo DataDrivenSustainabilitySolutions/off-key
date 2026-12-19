@@ -6,6 +6,7 @@ import {
 import libraryText from "@/features/composer/fixtures/library.json?raw";
 import graphText from "@/features/composer/fixtures/oven.graph.json?raw";
 import recordingText from "@/features/composer/fixtures/oven.recording.jsonl?raw";
+import { anyFirings, firings, fullValue, parseRecording, shortValue } from "@/features/composer/recording";
 
 const entries = JSON.parse(libraryText) as LibraryEntry[];
 const library = libraryOf(entries);
@@ -123,4 +124,47 @@ describe("what keeps a graph from running", () => {
 it("takes the graph's digest as the recording that was made for it names it", async () => {
   const header = JSON.parse(recordingText.slice(0, recordingText.indexOf("\n"))) as { graph: string };
   expect(await graphDigest(oven)).toBe(header.graph);
+});
+
+describe("the replay recording", () => {
+  const recording = parseRecording(recordingText);
+
+  it("has a value or null for every output port and input of its graph, at every tick", () => {
+    const keys = [...oven.inputs.map(input => input.id), ...oven.nodes.flatMap(node =>
+      library.get(node.component)!.card.outputs.map(port => `${node.id}.${port.name}`))].sort();
+    expect(recording.ticks).toHaveLength(recording.header.ticks);
+    for (const tick of recording.ticks) expect(Object.keys(tick.ports).sort()).toEqual(keys);
+  });
+
+  it("finds where each port fired, and words values short and in full", () => {
+    expect(firings(recording, "spike.fired").slice(0, 3)).toEqual([555, 632, 700]);
+    expect(anyFirings(recording)[0]).toBe(555);
+    const spike = recording.ticks[555]!.ports["spike.fired"];
+    expect(shortValue(spike)).toBe("– · fired · –");
+    expect(fullValue(spike)[1]).toMatch(/^Feature 2: fired, x = 183.857 is 4.96 standard deviations/);
+    expect(shortValue(recording.ticks[0]!.ports.zones)).toBe("179.6 · 184.1 · 188.3");
+    expect(fullValue(null)).toEqual(["Nothing this tick"]);
+  });
+
+  it("refuses a file in another format, and a recording cut short", () => {
+    expect(() => parseRecording('{"format": "other"}')).toThrow("not a recording");
+    const cut = recordingText.split("\n").slice(0, 10).join("\n");
+    expect(() => parseRecording(cut)).toThrow("should have 1000 ticks but has 9");
+  });
+
+  it("ends at a failure, even on its first tick", () => {
+    const lines = recordingText.split("\n");
+    const failure = JSON.stringify({ failure: { node: "spike", instance: 1, tick: 2, time: 1, reason: "boom" } });
+    expect(parseRecording(`${lines.slice(0, 3).join("\n")}\n${failure}\n`).failure?.node).toBe("spike");
+    expect(parseRecording(`${lines[0]}\n${failure}\n`).ticks).toEqual([]);
+    expect(() => parseRecording(`${lines[0]}\n${failure}\n${lines[1]}\n`)).toThrow("goes on after a failure");
+  });
+
+  it("names the line at fault", () => {
+    const lines = recordingText.split("\n");
+    expect(() => parseRecording(`${lines[0]}\n${lines[1]}\n{not json\n`)).toThrow("Line 3 of this recording is not JSON.");
+    expect(() => parseRecording(`${lines[0]}\n{"time": "soon"}\n`)).toThrow("Line 2 of this recording is not a tick.");
+    expect(() => parseRecording('{"format": "aberration.recording/1"}')).toThrow("lacks its graph, host, from, to, ticks or every");
+    expect(() => parseRecording(lines[0]!)).toThrow("should have 1000 ticks but has 0");
+  });
 });

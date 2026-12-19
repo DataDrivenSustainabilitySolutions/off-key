@@ -169,3 +169,12 @@ typed ports. It does not run live monitors; the pipeline editor above still does
 
 `features/composer/graph.ts` owns these rules; the host checks them again when it
 runs the graph.
+
+**Replay.** A recording (`aberration.recording/1`) opens above the canvas as a
+scrubber: a tick slider with a mark at every tick where something fired, steps
+of one tick or to the previous or next event, and play. Each port then shows
+its value at the current tick under its name; a port that fired, the wire it
+leaves on and its node are drawn in the event colour. The selected step lists
+every port's full value and an event's reason under **At this tick**. A
+recording names the digest of the graph it was made for; after an edit, the
+scrubber says the values belong to another version of the graph.

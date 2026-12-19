@@ -1,4 +1,4 @@
-{"format":"aberration.recording/1","graph":"sha256:b6320adae0cfbd023e901a05b71b964c4b99a688bf6e2dc272c3a6c4ef991d6f","host":"0.1.0","from":1766000000000,"to":1766000999000,"ticks":1000}
+{"format":"aberration.recording/1","graph":"sha256:b6320adae0cfbd023e901a05b71b964c4b99a688bf6e2dc272c3a6c4ef991d6f","host":"0.1.0","from":1766000000000,"to":1766000999000,"ticks":1000,"every":250}
 {"time":1766000000000,"ports":{"zones":[179.633,184.113,188.298],"exhaust":61.795,"smooth.mean":[null,null,null],"spike.fired":[null,null,null],"drift.drift":null,"strange.score":null}}
 {"time":1766000001000,"ports":{"zones":[179.618,183.997,188.16],"exhaust":62.439,"smooth.mean":[null,null,null],"spike.fired":[null,null,null],"drift.drift":null,"strange.score":null}}
 {"time":1766000002000,"ports":{"zones":[179.669,183.645,188.245],"exhaust":62.19,"smooth.mean":[null,null,null],"spike.fired":[null,null,null],"drift.drift":null,"strange.score":null}}

@@ -71,3 +71,55 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`card-${theme}-phone.png`) });
   });
 }
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the replay scrubber shows each port's value and where events fire (${theme})`, async ({ page }, info) => {
+    await installSidebarMockApi(page, { theme });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/dojo?view=graphs");
+    await page.getByRole("button", { name: "Replay example" }).click();
+    const replay = page.getByRole("region", { name: "Replay" });
+    // It opens at the first tick where something fired.
+    await expect(replay).toContainText("Tick 556 of 1000");
+    await expect(node(page, "spike").locator(".cp-node")).toHaveClass(/is-fired/);
+    await expect(node(page, "spike").locator(".cp-port--output")).toContainText("– · fired · –");
+    await expect(node(page, "drift").locator(".cp-node")).not.toHaveClass(/is-fired/);
+    await node(page, "spike").click();
+    const details = page.getByRole("complementary", { name: "Details" });
+    await expect(details.getByRole("region", { name: "At this tick" })).toContainText("Feature 2: fired, x = 183.857 is 4.96 standard deviations");
+    await page.screenshot({ path: info.outputPath(`replay-${theme}-desktop.png`) });
+    await page.getByRole("button", { name: "Next event" }).click();
+    await expect(replay).toContainText("Tick 593 of 1000");
+    await expect(node(page, "drift").locator(".cp-node")).toHaveClass(/is-fired/);
+    await expect(node(page, "drift").locator(".cp-port.is-fired")).toContainText("fired");
+
+    await page.getByRole("slider", { name: "Tick" }).fill("0");
+    await expect(replay).toContainText("Tick 1 of 1000");
+    await expect(node(page, "smooth").locator(".cp-port--input")).toContainText("179.6 · 184.1 · 188.3");
+    await expect(node(page, "smooth").locator(".cp-port--output")).toContainText("– · – · –");
+
+    // Play stops at the last tick and stays stopped when stepping back.
+    await page.getByRole("slider", { name: "Tick" }).fill("997");
+    await replay.getByRole("button", { name: "Play" }).click();
+    await expect(replay).toContainText("Tick 1000 of 1000");
+    await expect(replay.getByRole("button", { name: "Play" })).toBeDisabled();
+    await replay.getByRole("button", { name: "Previous tick" }).click();
+    await expect(replay).toContainText("Tick 999 of 1000");
+    await expect(replay.getByRole("button", { name: "Play" })).toBeEnabled();
+    await page.getByRole("slider", { name: "Tick" }).fill("0");
+
+    // A file that is not a recording says which line is at fault and keeps the replay open.
+    await page.getByLabel("Recording file").setInputFiles({ name: "broken.jsonl", mimeType: "application/jsonl",
+      buffer: Buffer.from('{"format": "aberration.recording/1"}\n') });
+    await expect(page.getByRole("alert")).toContainText("lacks its graph, host, from, to, ticks or every");
+    await expect(replay).toContainText("Tick 1 of 1000");
+
+    // Editing the graph keeps the replay, but says it was made for another version.
+    await details.getByRole("spinbutton", { name: "threshold" }).fill("5");
+    await expect(replay).toContainText("made for another version of this graph");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await replay.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`replay-${theme}-phone.png`) });
+  });
+}

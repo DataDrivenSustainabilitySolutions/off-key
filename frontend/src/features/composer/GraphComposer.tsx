@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getErrorMessage } from "@/lib/errors";
 import { CardView } from "./CardView";
 import { ComponentLibrary } from "./ComponentLibrary";
 import { ComposerCanvas } from "./ComposerCanvas";
 import { NodePanel } from "./NodePanel";
-import { addNode, GRAPH_FORMAT, graphIssues, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
+import { ReplayScrubber } from "./ReplayScrubber";
+import { anyFirings, parseRecording, type Recording } from "./recording";
+import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
 import libraryText from "./fixtures/library.json?raw";
 import exampleText from "./fixtures/oven.graph.json?raw";
@@ -39,12 +41,32 @@ export function GraphComposer() {
   const [preview, setPreview] = useState<string>();
   const [error, setError] = useState("");
   const [canvasKey, setCanvasKey] = useState(0);
+  const [recording, setRecording] = useState<Recording>();
+  const [tick, setTick] = useState(0);
+  const [digest, setDigest] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
+  const opened = useRef(0);
+  const recordingFile = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let current = true;
+    void graphDigest(graph).then(value => { if (current) setDigest(value); });
+    return () => { current = false; };
+  }, [graph]);
+  const events = useMemo(() => recording ? anyFirings(recording) : [], [recording]);
+  const values = recording?.ticks[Math.min(tick, recording.ticks.length - 1)]?.ports;
+  const showRecording = useCallback((next: Recording) => {
+    setRecording(next);
+    setError("");
+    setTick(anyFirings(next)[0] ?? 0);
+  }, []);
+  const notice = recording && digest && recording.header.graph !== digest
+    ? "This recording was made for another version of this graph. Ports it does not know show no value." : undefined;
   const issues = useMemo(() => graphIssues(graph, library), [graph, library]);
   const selected = chosen && [...graph.inputs, ...graph.nodes].some(item => item.id === chosen) ? chosen : undefined;
 
   const open = (next: Graph) => {
-    setGraph(next); setPositions(placeAll(next)); setSelected(undefined); setPreview(undefined); setError("");
+    opened.current += 1;
+    setGraph(next); setPositions(placeAll(next)); setSelected(undefined); setPreview(undefined); setError(""); setRecording(undefined);
     setCanvasKey(key => key + 1);
   };
   const remove = (id: string) => { setGraph(removeItem(graph, id)); setSelected(undefined); };
@@ -72,6 +94,22 @@ export function GraphComposer() {
         <button type="button" onClick={() => file.current?.click()}>Open file</button>
         <button type="button" onClick={() => download(graph)}>Save file</button>
         <button type="button" onClick={addInput}>Add reading</button>
+        <button type="button" onClick={() => {
+          open(EXAMPLE);
+          const request = opened.current;
+          void import("./fixtures/oven.recording.jsonl?raw")
+            .then(module => { if (opened.current === request) showRecording(parseRecording(module.default)); })
+            .catch(reason => setError(getErrorMessage(reason)));
+        }}>Replay example</button>
+        <button type="button" onClick={() => recordingFile.current?.click()}>Open recording</button>
+        {recording && <button type="button" onClick={() => setRecording(undefined)}>Close replay</button>}
+        <input ref={recordingFile} type="file" accept=".jsonl,.json" hidden aria-label="Recording file"
+          onChange={event => {
+            const chosen = event.target.files?.[0];
+            event.target.value = "";
+            if (!chosen) return;
+            void chosen.text().then(text => showRecording(parseRecording(text))).catch(reason => setError(getErrorMessage(reason)));
+          }} />
         <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Graph file"
           onChange={event => {
             const chosen = event.target.files?.[0];
@@ -92,9 +130,10 @@ export function GraphComposer() {
         : "This graph is complete: every input has a wire and every setting is in range."}
       {issues.some(issue => !issue.node) && ` ${issues.filter(issue => !issue.node).map(issue => issue.message).join(" ")}`}
     </p>
+    {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} />}
     <div className={`cp-workspace${previewed || selected ? " has-panel" : ""}`}>
       <ComponentLibrary entries={ENTRIES} open={preview} onOpen={component => { setPreview(component); setSelected(undefined); }} />
-      <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected}
+      <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected} values={values}
         onChange={setGraph} onMove={setPositions} onSelect={id => { setSelected(id); if (id) setPreview(undefined); }} />
       {(previewed || selected) && <aside className="cp-panel" aria-label="Details">
         {previewed ? <section className="cp-panel-section" aria-label="Library card">
@@ -103,7 +142,7 @@ export function GraphComposer() {
             <button type="button" className="is-primary" onClick={() => add(previewed)}>Add to graph</button>
           </div>
         </section>
-          : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} onChange={setGraph} onRemove={remove} />}
+          : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} onChange={setGraph} onRemove={remove} />}
       </aside>}
     </div>
   </section>;

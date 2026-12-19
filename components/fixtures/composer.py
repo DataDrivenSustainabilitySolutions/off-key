@@ -176,6 +176,7 @@ def main():
         "from": START,
         "to": START + 1000 * (TICKS - 1),
         "ticks": TICKS,
+        "every": 250,
     }
     lines = [header]
     for i in range(TICKS):

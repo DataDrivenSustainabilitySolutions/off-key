@@ -266,3 +266,46 @@
   .cp-library { order: 3; border-right: 0; border-top: 1px solid hsl(var(--border)); }
   .cp-composer button { min-height: 44px; }
 }
+
+/* A replay: the scrubber above the canvas, and each port's value at the current tick on its node. */
+.cp-replay {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+}
+.cp-replay-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.cp-replay-notice { margin: 0; font-size: var(--text-caption); color: var(--cp-event); }
+.cp-replay-track { position: relative; padding-bottom: 8px; }
+.cp-replay-track input { width: 100%; accent-color: hsl(var(--primary)); }
+.cp-replay-marks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 6px; pointer-events: none; }
+.cp-replay-marks span { position: absolute; width: 2px; height: 6px; margin-left: -1px; background: var(--cp-event); }
+.cp-replay-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.cp-port-value {
+  flex-basis: 100%;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  color: hsl(var(--foreground));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-port { flex-wrap: wrap; row-gap: 0; }
+.cp-port.is-fired .cp-port-name, .cp-port.is-fired .cp-port-value { color: var(--cp-event); font-weight: 600; }
+.cp-node.is-fired { box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-event) 55%, transparent); }
+.cp-wire.is-fired { stroke: var(--cp-event) !important; stroke-width: 3px; }
+
+.cp-tick { display: grid; gap: 6px; padding: 10px; border-radius: var(--radius-control); background: hsl(var(--muted)); }
+.cp-tick h3 { margin: 0; font-size: var(--text-caption); font-weight: 600; }
+.cp-tick dl { margin: 0; display: grid; gap: 6px; font-size: var(--text-caption); }
+.cp-tick dd { margin: 0; overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); }
+.cp-panel > .cp-tick { margin: 14px 14px 0; }
+.cp-node .cp-dot { top: 11px; }
+.cp-node-ports ul, .cp-port { min-width: 0; }
+.cp-port-value { max-width: 100%; }
+.cp-node[data-kind="input"] .cp-node-ports { grid-template-columns: minmax(0, 1fr); }
+.cp-node-ports ul:empty { display: none; }

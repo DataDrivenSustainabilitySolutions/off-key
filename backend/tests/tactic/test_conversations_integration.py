@@ -259,7 +259,7 @@ async def test_a_member_sees_only_their_own_conversations(conversations):
         )
         mine = created.json()["id"]
         assert created.json()["state"] == "idle"
-        assert created.json()["title"] == "New monitor"
+        assert created.json()["title"] == "New chat"
         listed = await client.get(PATH, headers=by["stranger"])
         assert listed.json() == []
         for method, path, body in (
@@ -665,3 +665,24 @@ async def test_the_assistant_takes_a_free_name(conversations):
         hosted = await ConversationService(session).hosted_agent()
         await session.commit()
     assert hosted.name == "Aberration assistant 2"
+
+
+@pytest.mark.asyncio
+async def test_only_an_agent_lists_the_steps_it_took(conversations):
+    by = conversations.headers
+    steps = {"type": "steps", "steps": [{"tool": "find_alarms"}]}
+    async with asgi_client(conversations.app) as client:
+        refused = await client.post(
+            PATH,
+            json={"responder": "agent", "agent_id": 10, "message": {"parts": [steps]}},
+            headers=by["member"],
+        )
+        assert refused.status_code == 422
+        created = await client.post(
+            PATH, json={"responder": "agent", "agent_id": 10}, headers=by["member"]
+        )
+        path = f"{PATH}/{created.json()['id']}/messages"
+        member = await client.post(path, json={"parts": [steps]}, headers=by["member"])
+        assert member.status_code == 422
+        agent = await client.post(path, json={"parts": [steps]}, headers=by["key"])
+        assert agent.status_code == 201, agent.text

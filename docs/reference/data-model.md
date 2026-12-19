@@ -75,7 +75,7 @@ The tables behind the API: entities, relationships and time-series storage.
 | `dojo_investigations` | `id` | A question answered with evidence: the question, its context and who opened it; an agent's keeps its name and id like a dataset |
 | `dojo_investigation_entries` | `id` | One entry of an investigation's record, numbered in the order written and never changed: its kind, text, author and what it cites in `body` (an experiment, run, window, metric, objectives, pipeline proposal or verdict) |
 
-### Design conversations
+### Chats
 
 | Entity | Primary key | Purpose |
 | --- | --- | --- |

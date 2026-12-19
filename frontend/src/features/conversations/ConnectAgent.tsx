@@ -22,7 +22,7 @@ export function ConnectAgent({ open, assistant, agents, chosen, onChoose, onClos
         <header><Dialog.Title>Choose who answers</Dialog.Title>
           <Dialog.Close className="ex-icon-button" aria-label="Close"><X size={18} aria-hidden="true" /></Dialog.Close></header>
         <Dialog.Description className="ex-form-dialog-description">
-          The agent reads your sources, designs a pipeline and tests it on history. It proposes the design; you start it.
+          The agent reads your sources, readings and alarms. When you want a monitor, it designs and tests one and proposes it; you start it.
         </Dialog.Description>
 
         <h3 className="chat-connect-group">On the server</h3>

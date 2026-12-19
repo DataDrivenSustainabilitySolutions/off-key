@@ -1,4 +1,4 @@
-"""Design conversations as the web app, the hosted assistant and agent keys see them.
+"""Chats as the web app, the hosted assistant and agent keys see them.
 
 A message is a list of parts. Text is what was said; the other parts point at
 what the app shows beside it: the readings in question, a design on the
@@ -78,7 +78,7 @@ class Step(_Part):
     reading_id: Identifier | None = Field(
         default=None, description="The reading it called it about, if one."
     )
-    failed: bool = Field(default=False, description="Whether the call was refused.")
+    failed: bool = Field(default=False, description="Whether the call failed.")
 
 
 class StepsPart(_Part):

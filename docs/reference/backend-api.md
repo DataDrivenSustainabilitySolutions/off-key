@@ -678,7 +678,7 @@ it. Calculations have a 30-second request deadline and a 25-second database
 statement deadline. These protections use built-in defaults and need no new
 environment variables.
 
-### Design conversations
+### Chats
 
 A member works out a monitor in a conversation with an agent. The agent is the
 hosted assistant, which the server runs when `ANTHROPIC_API_KEY` is set, or an
@@ -700,7 +700,7 @@ A message is a list of `parts`, each with a `type`: `text`, `readings`
 (reading ids), `design` (a definition with its layout and bindings), `test`
 (a Dojo run id), `proposal` (a proposal id), `choices` (a question with 2
 to 6 options) and `steps` (the tools an agent called to answer, each with the
-reading it was about and whether it was refused, up to 40). A conversation's `state` is `waiting` after the member wrote,
+reading it was about and whether it failed, up to 40). A conversation's `state` is `waiting` after the member wrote,
 `working` while the hosted assistant answers, `idle` once an agent answered,
 and `failed` with a `problem` in plain words when the reply could not be
 written. A member sees only their own conversations; a key sees those that
@@ -735,7 +735,7 @@ hold open and any replica answers any request.
 | `get_dataset`, `get_dataset_values`, `profile_series`, `propose_labels` | Labels a Dojo dataset on request: reads its series, labels and waiting labels, pages through a series' values, profiles the whole dataset or how one series relates to its own past, and proposes labels where a condition holds or as intervals it chose, which wait for a member to add or dismiss | `GET /dojo/datasets`, `GET /dojo/datasets/{dataset_id}` and its `/labels`, `/pending-labels`, `/profile`, `/series/{series_id}/points` and `/series/{series_id}/profile`, `POST /dojo/datasets/{dataset_id}/pending-labels` and `/by-rule` |
 | `run_experiment`, `get_experiment` | Runs designs × setting values × datasets as one run per cell, with repeats such as seeds folded into a spread, and reads the table on any metric by path, each arm against a baseline with a Wilcoxon p-value, waiting while runs are left; with `objectives` (and optional `constraints`) also the Pareto front and a line per arm on what it trades | `POST /dojo/experiments`, `GET /dojo/experiments/{experiment_id}/table`, `GET /dojo/experiments/{experiment_id}/front` |
 | `find_alarms` | Reads the newest 50 alarms of the installation, optionally since a time or about some readings, and how many match in all | `POST /alarms/query` |
-| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal, choices or its steps | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
+| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
 | `start_monitor`, `get_start` | Starts a monitor without a member's decision, in shadow with `shadow` set | `POST /pipelines/apply`, `GET /pipeline-activations/{activation_id}` |
 
 `start_monitor` and `get_start` exist only for a key whose `starts` is `shadow`

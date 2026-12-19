@@ -107,7 +107,7 @@ describe("the conversation model", () => {
   it("says each step of an agent's work in plain words", () => {
     expect(stepLine({ tool: "profile_reading", reading_id: "pump/flow", failed: false }, "Pump flow")).toBe("Profiled Pump flow");
     expect(stepLine({ tool: "find_alarms", failed: false })).toBe("Read the alarms");
-    expect(stepLine({ tool: "get_monitor", failed: true })).toBe("Read a monitor (refused)");
+    expect(stepLine({ tool: "get_monitor", failed: true })).toBe("Read a monitor (failed)");
     expect(stepLine({ tool: "new_tool", failed: false })).toBe("New tool");
   });
 });
@@ -129,7 +129,7 @@ describe("Chat", () => {
 
   it("starts about the readings the member came from, without a design pane", async () => {
     api.create.mockResolvedValue(conversation({ id: "c9" }));
-    visit("/chat?reading=pump%2Fflow&reading=pump%2Fflow&reading=pump%2Fpower");
+    visit(`/chat?reading=pump%2Fflow&reading=pump%2Fflow&reading=pump%2Fpower&reading=${"x".repeat(201)}`);
     const page = await screen.findByRole("main", { name: "Chat" });
     expect(page.getAttribute("data-canvas")).toBe("false");
     expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();

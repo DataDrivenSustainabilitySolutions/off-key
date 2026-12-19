@@ -5,7 +5,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { isActiveApplicationPath, NEW_CHAT_HREF, workspaceNavItems } from "../features/workspace/application-navigation";
 import { useDojoAccess } from "../features/dojo/access";
 
-/** The workspace destinations, at the top of the sidebar, below the way to start a new monitor. */
+/** The workspace destinations, at the top of the sidebar, below the way to start a new chat. */
 export function WorkspaceNavigation({ hrefs, hasSelectedSource = false, onNavigate, toggle }: {
   hrefs?: Record<string, string>; hasSelectedSource?: boolean; onNavigate?: () => void; toggle: ReactNode;
 }) {

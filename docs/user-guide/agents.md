@@ -46,6 +46,30 @@ An agent that speaks the Model Context Protocol needs the address, which stands 
 
 The tools are listed under [MCP server for agents](../reference/backend-api.md#mcp-server-for-agents). The same key works on the HTTP API under `/v1`.
 
+## Design a monitor in a conversation
+
+A member who may manage monitors opens a conversation and says what they want
+watched. One of two agents answers:
+
+- **The assistant** runs on the server with the operator's Anthropic API key
+  (`ANTHROPIC_API_KEY`). Without a key it is not offered, and the conversation
+  says so. It may read, design, test and propose, like a key that proposes
+  only; the member starts what it proposes, in shadow or live.
+- **An agent of your own**, such as Claude Code on your computer, connected with
+  a key over MCP. It finds the conversations that name its key with
+  `list_conversations`, reads the newest messages with `read_conversation` and
+  answers with `reply_to_conversation`.
+
+A reply can carry more than text: readings to look at, a design to see on the
+canvas, a test with its alarms, a proposal to start, and a question with
+answers to tap. A member sees only their own conversations, and a key only those
+that name it. Deleting a conversation keeps the designs, tests and proposals it
+led to.
+
+Signing in with a ChatGPT or Claude subscription is not offered: neither lets
+another app use a subscription for its own calls. Use an API key on the server,
+or connect your own agent.
+
 ## Script it with the SDK
 
 An agent that can run code can write one script for work of many steps, such as testing three designs on the same week and keeping the best. Only what the script prints comes back to the agent, not every series it read. The same key works, and so do the same limits: the API decides what a key may do.
@@ -80,6 +104,6 @@ Both clients are generated from the API's schema and change with it.
 | Trace | Where |
 | --- | --- |
 | Proposals | **Proposals** on the Monitoring page, with the reason, evidence and limits the agent gave. |
-| Tests | Runs and experiments in the [Dojo](dojo.md). |
+| Tests | Runs and experiments in [Designs](dojo.md). |
 | Blocks | Scoring blocks in **Add step**, each with the run that tested it. |
 | Investigations | The record of how a question was answered, for a member to review. |

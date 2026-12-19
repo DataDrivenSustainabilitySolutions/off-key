@@ -413,7 +413,7 @@ export function PipelineProposalBrief({ proposal, canDecide, replaced, onOpenTes
     {onOpenTest && <div className="pl-brief-test">
       <button type="button" onClick={onOpenTest}>
         {proposal.test_run_id ? "Open the test" : "Test on history"}</button>
-      {proposal.test_run_id && <Link to={testRunHref(proposal.test_run_id)}>See the run in the Dojo</Link>}
+      {proposal.test_run_id && <Link to={testRunHref(proposal.test_run_id)}>See the run in Designs</Link>}
     </div>}
     <ProposalSections proposal={proposal} compact />
   </div>;

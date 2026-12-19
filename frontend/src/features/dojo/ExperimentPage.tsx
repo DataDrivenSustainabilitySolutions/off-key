@@ -31,7 +31,7 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirm, confirmation] = useConfirm();
-  useDetailDocumentTitle(experiment?.name ?? "Experiment", "Dojo");
+  useDetailDocumentTitle(experiment?.name ?? "Experiment", "Designs");
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const [view, next] = await Promise.all([dojoApi.experiment(id, signal),
@@ -44,7 +44,7 @@ export function ExperimentPage({ id, listHref, onDeleted }: { id: string; listHr
   const pending = !table || !table.complete;
   const { reload } = usePollingLoop(load, { startImmediately: true, intervalMs: pending ? POLL_MS : undefined,
     schedule: "after-completion", pauseWhenHidden: true, resumeOnVisible: true });
-  const back = [{ label: "Dojo", onClick: () => navigate("/dojo") }, { label: "Experiments", onClick: () => navigate(listHref) }];
+  const back = [{ label: "Designs", onClick: () => navigate("/designs") }, { label: "Experiments", onClick: () => navigate(listHref) }];
   const act = async (action: () => Promise<unknown>) => {
     setActionError("");
     try { await action(); await reload(); } catch (reason) { setActionError(getErrorMessage(reason)); }

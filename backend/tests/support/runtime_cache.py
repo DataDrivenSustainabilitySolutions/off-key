@@ -5,6 +5,7 @@ does not become part of the production ``off_key_core.config`` API.
 """
 
 from off_key_api_gateway.settings import get_app_settings
+from off_key_core.config.assistant import get_assistant_settings
 from off_key_core.config.auth import get_auth_settings
 from off_key_core.config.database import get_database_settings
 from off_key_core.config.email import get_email_settings
@@ -20,6 +21,7 @@ from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 # Every cached settings getter, so a test reads the environment it set up.
 SETTINGS_GETTERS = (
     get_app_settings,
+    get_assistant_settings,
     get_auth_settings,
     get_database_settings,
     get_email_settings,

@@ -1,20 +1,26 @@
-.source-overview { display: grid; margin-top: 24px; border-top: 1px solid hsl(var(--border)); }
+/* The overview is the catalogue: it fills the page below the heading and scrolls in place. */
+.ex-main-content.source-page-overview { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0; }
+.source-overview { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 24px; }
+.source-catalogue { flex: 1; }
+.source-catalogue-tools { display: flex; align-items: center; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid hsl(var(--border)); }
+.source-catalogue-tools .ex-search { flex: 0 1 420px; margin: 0 8px 0 0; height: 34px; }
+.source-catalogue .ex-list-scroll { padding: 0 0 24px; }
+.source-catalogue .ex-search-summary, .source-catalogue .ex-list-empty, .source-catalogue .ex-search-hint { padding-inline: 4px; }
+.source-catalogue .app-sidebar-filter { margin: 8px 0 0; }
+.source-catalogue .ex-row-container.is-root { height: auto; min-height: 52px; border-radius: 0; border-top: 1px solid hsl(var(--border)); }
+.source-catalogue li[data-index="0"] .ex-row-container.is-root { border-top: 0; }
+.source-catalogue .is-root .ex-row-text { flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 0; }
+.source-catalogue .is-root .ex-row-label { font-weight: 500; max-width: 100%; }
+.source-catalogue .ex-row-meta { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-catalogue .is-root[data-tone="positive"] .ex-row-meta { color: color-mix(in srgb, hsl(var(--foreground)) 55%, hsl(var(--muted-foreground))); }
+.source-catalogue .ex-row-mark { flex-shrink: 0; display: inline-flex; width: 16px; justify-content: center; }
+.source-catalogue .ex-row-actions { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding-left: 12px; }
+.source-catalogue .ex-row-actions > button { min-width: 72px; }
 .ex-main-content .source-broker { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0,1fr) auto; text-align: left; gap: 4px 20px; margin-top: 8px; padding: 14px 4px; border-bottom: 1px solid hsl(var(--border)); }
-.ex-main-content .source-overview .source-broker { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 0; padding: 7px 4px; min-height: 46px; }
 .source-broker strong { font-weight: 500; }
 .source-broker span { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }
 .source-broker .mn-state { color: hsl(var(--foreground)); }
 button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-self: center; }
-.source-broker-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
-.source-broker-copy { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1 1 auto; }
-/* The name opens the broker; its hit area covers the whole row, under the leading dot and actions. */
-.ex-main-content .source-broker-open { min-width: 0; max-width: 100%; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-main-content .source-broker-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.ex-main-content .source-broker .source-broker-meta { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ex-main-content .source-broker--positive .source-broker-meta { color: color-mix(in srgb, hsl(var(--foreground)) 55%, hsl(var(--muted-foreground))); }
-.source-broker-status { position: relative; z-index: 1; flex-shrink: 0; display: flex; align-items: center; gap: 12px; }
-.source-broker-actions { display: flex; align-items: center; gap: 8px; }
-.ex-main-content .source-broker-actions > button { min-width: 72px; }
 .ex-main-content .source-broker-stop { color: hsl(var(--destructive)); border-color: hsl(var(--destructive) / .32); background: hsl(var(--destructive) / .06); }
 .ex-main-content .source-broker-stop:hover:not(:disabled) { color: hsl(var(--destructive)); border-color: hsl(var(--destructive) / .52); background: hsl(var(--destructive) / .12); }
 .ex-main-content .source-broker-stop-ghost { color: hsl(var(--destructive)); }
@@ -65,12 +71,9 @@ button.source-broker > span:last-child { grid-column: 2; grid-row: 1 / 3; align-
 .source-anomalies-actions { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 760px) {
   button.source-broker > span:last-child { grid-column: 1; grid-row: auto; }
-  .ex-main-content .source-overview .source-broker { gap: 12px; padding: 9px 4px; }
-  .source-broker-main { gap: 6px; }
-  .source-broker-copy { flex-direction: column; align-items: flex-start; gap: 1px; }
-  .ex-main-content .source-broker-open { white-space: normal; }
-  .source-broker-status { gap: 8px; }
-  .source-broker-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .source-catalogue-tools { flex-wrap: wrap; }
+  .source-catalogue-tools .ex-search { flex: 1 0 100%; margin: 0 0 4px; height: 40px; font-size: 16px; }
+  .source-catalogue .ex-row-actions { padding-left: 8px; }
   .source-check-slot, .ex-main-content .source-check-trigger { width: 30px; height: 30px; margin-left: -6px; }
   .source-recording select, .source-recording input { font-size: 16px; }
   .source-recording-choice { display: grid; width: 100%; }

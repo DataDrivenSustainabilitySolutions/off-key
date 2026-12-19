@@ -40,7 +40,7 @@ const view: InvestigationView = { ...summary, context: "Seen on pump 3", record:
 const run = { id: "r1", dataset_id: "d1", name: "Learning on", bindings: [{ slot_id: "value", series_id: "s1", series_name: "Power" }] } as RunView;
 
 function mount(path: string) {
-  const router = createMemoryRouter([{ path: "/dojo", element: <DojoWorkspace /> }], { initialEntries: [path] });
+  const router = createMemoryRouter([{ path: "/designs", element: <DojoWorkspace /> }], { initialEntries: [path] });
   render(<RouterProvider router={router} />);
 }
 
@@ -61,14 +61,14 @@ afterEach(cleanup);
 
 describe("Dojo investigations", () => {
   it("lists investigations with their status and opens one", async () => {
-    mount("/dojo?view=investigations");
+    mount("/designs?view=investigations");
     const list = await screen.findByRole("table", { name: "Investigations" });
     expect(within(list).getByText("Waiting for review")).toBeTruthy();
-    expect(within(list).getByRole("link", { name: summary.question }).getAttribute("href")).toBe("/dojo?investigation=in1");
+    expect(within(list).getByRole("link", { name: summary.question }).getAttribute("href")).toBe("/designs?investigation=in1");
   });
 
   it("shows the conclusion, how the cases lean and the record in order, and takes a review", async () => {
-    mount("/dojo?investigation=in1");
+    mount("/designs?investigation=in1");
     const conclusion = await screen.findByRole("region", { name: "Latest conclusion" });
     expect(within(conclusion).getByText("Learning from alarms hides faults; keep it off.")).toBeTruthy();
     expect(screen.getByRole("img", { name: "1 supports the answer, 1 contradicts the answer" })).toBeTruthy();

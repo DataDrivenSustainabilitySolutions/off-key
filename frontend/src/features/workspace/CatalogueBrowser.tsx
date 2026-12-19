@@ -1,14 +1,15 @@
-import { useId, useState, type Ref } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronsDownUp, Folder, ListFilter, Pencil, Search, X } from "lucide-react";
 import { AnomalyCount } from "@/components/source-state/SourceDot";
 import type { ExplorerNode } from "@/domain/system/navigationIndex";
 import type { ReadingActivitySource } from "@/domain/system/readingActivity";
 import type { ReadingWatchers } from "@/domain/system/sourceState";
-import { ExplorerList, type ListPosition } from "./ExplorerList";
+import { ExplorerList, type ListPosition, type RootRowParts } from "./ExplorerList";
 import type { CatalogueRow } from "./catalogue-tree";
+import { wantsSearchFocus } from "./catalogueSearchFocus";
 
-const CATALOGUE_SEARCH_ID = "catalogue-search";
 const SEARCH_LIMIT = 100;
 
 type CollectionChoice = {
@@ -50,21 +51,42 @@ type Props = {
   onReportedOnlyChange?: (value: boolean) => void;
   emptyMessage?: string;
   emptyAction?: { label: string; onClick: () => void };
-  searchRef?: Ref<HTMLInputElement>;
+  rootRow?: (row: CatalogueRow) => RootRowParts | undefined;
 };
 
 const spokenAnomalies = (count: number) => count ? `, ${count === 1 ? "1 anomaly" : `${count} anomalies`}` : "";
 
-/** The sidebar's catalogue category: search, then brokers, devices, topics and readings as a tree. */
-export function CatalogueBrowser({ searchRef, ...props }: Props) {
+/** The catalogue on the Sources page: search and filters, then brokers, devices, topics and readings as a tree. */
+export function CatalogueBrowser(props: Props) {
   const { rows, query, selectedKey, positions, reportedOnly = false, collections } = props;
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const heading = useId();
   const resultsQuery = props.resultsQuery ?? query;
   const searching = !!resultsQuery.trim();
-  return <nav id="catalogue-browser" className="ex-sidebar app-sidebar-catalogue" aria-labelledby={heading}>
-    <div className="app-sidebar-heading-row">
-      <h2 id={heading} className="app-sidebar-heading">Catalogue</h2>
+  const search = useRef<HTMLInputElement>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const focusRequested = wantsSearchFocus(location.state);
+  useEffect(() => {
+    if (!focusRequested) return;
+    search.current?.focus();
+    search.current?.select();
+    void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [focusRequested, location.pathname, location.search, navigate]);
+  return <nav id="catalogue-browser" className="ex-sidebar source-catalogue" aria-labelledby={heading}>
+    <h2 id={heading} className="ex-sr-only">Catalogue</h2>
+    <div className="source-catalogue-tools">
+      <div className="ex-search"><Search size={14} aria-hidden="true" />
+        <input ref={search} type="search" aria-label="Search catalogue" placeholder="Search readings, devices and topics"
+          value={query} aria-keyshortcuts="Control+K Meta+K" autoComplete="off" spellCheck={false}
+          onChange={(event) => props.onQuery(event.target.value)} onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              event.currentTarget.closest("nav")?.querySelector<HTMLButtonElement>("[data-row][tabindex='0']")?.focus();
+            }
+            if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); props.onQuery(""); }
+          }} />
+      </div>
       {collections && collections.items.length > 0 && <Popover.Root open={collectionsOpen} onOpenChange={setCollectionsOpen}>
         <Popover.Trigger asChild>
           <button type="button" className="app-sidebar-tool" aria-label="Filter by collection" title="Filter by collection"
@@ -109,17 +131,6 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
         <ChevronsDownUp size={14} aria-hidden="true" />
       </button>
     </div>
-    <div className="ex-search"><Search size={14} aria-hidden="true" />
-      <input ref={searchRef} id={CATALOGUE_SEARCH_ID} type="search" aria-label="Search catalogue" placeholder="Search catalogue"
-        value={query} aria-keyshortcuts="Control+K Meta+K" autoComplete="off" spellCheck={false}
-        onChange={(event) => props.onQuery(event.target.value)} onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            event.currentTarget.closest("nav")?.querySelector<HTMLButtonElement>("[data-row][tabindex='0']")?.focus();
-          }
-          if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); props.onQuery(""); }
-        }} />
-    </div>
     {props.collection && !searching && <div className="app-sidebar-filter">
       <span title={props.collection.label}>In {props.collection.label}</span>
       {props.collection.onEdit && <button type="button" className="app-sidebar-tool" aria-label={`Edit collection ${props.collection.label}`}
@@ -137,7 +148,7 @@ export function CatalogueBrowser({ searchRef, ...props }: Props) {
       : props.error ? <div className="ex-list-empty" role="alert">{props.error}</div>
         : <ExplorerList rows={rows} viewKey={props.viewKey} positions={positions} selectedKey={selectedKey}
           onOpen={props.onOpen} onToggle={searching ? undefined : props.onToggle} activity={props.activity} watchers={props.watchers}
-          emptyMessage={props.emptyMessage} emptyAction={props.emptyAction} />}
+          emptyMessage={props.emptyMessage} emptyAction={props.emptyAction} rootRow={searching ? undefined : props.rootRow} />}
     {searching && rows.length === SEARCH_LIMIT && <p className="ex-search-hint">Refine your search to see more matches.</p>}
   </nav>;
 }

@@ -23,12 +23,12 @@ export function CopyToDojo({ scope, readings, compact = false }: {
   const [open, setOpen] = useState(false);
   if (!allowed || !readings.some(item => item.value_type === "number")) return null;
   const trigger = compact
-    ? <button type="button" className="ex-icon-button" aria-label="Copy to Dojo" title="Copy to Dojo"
+    ? <button type="button" className="ex-icon-button" aria-label="Copy to Designs" title="Copy to Designs"
       onClick={() => setOpen(true)}><FlaskConical size={17} /></button>
-    : <Button type="button" variant="outline" onClick={() => setOpen(true)}>Copy to Dojo</Button>;
+    : <Button type="button" variant="outline" onClick={() => setOpen(true)}>Copy to Designs</Button>;
   return <>
     {trigger}
     {open && <HistoryImportDialog open onOpenChange={setOpen} scope={scope} readings={readings}
-      onCreated={dataset => navigate(`/dojo?dataset=${encodeURIComponent(dataset.id)}`)} />}
+      onCreated={dataset => navigate(`/designs?dataset=${encodeURIComponent(dataset.id)}`)} />}
   </>;
 }

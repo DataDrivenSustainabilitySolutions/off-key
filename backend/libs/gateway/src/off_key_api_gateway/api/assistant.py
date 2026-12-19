@@ -1,0 +1,486 @@
+"""The hosted assistant: Claude answers design conversations from the server.
+
+It runs with the operator's Anthropic API key, as its own agent: the agent
+tools (`mcp_tools`) call the gateway's routes in process, signed in through
+the ASGI scope, so the routes decide what it may do as they do for any key.
+It may read, design, test and propose; a member starts what it proposes.
+"""
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import anthropic
+import httpx2
+from anthropic.types.beta import (
+    BetaMessageParam,
+    BetaToolParam,
+    BetaToolResultBlockParam,
+)
+from fastapi import FastAPI
+from off_key_core.auth.agents import AgentStarts
+from off_key_core.config.assistant import AssistantSettings
+from off_key_core.config.logs import correlation_headers
+from off_key_core.db.base import get_async_session_local
+from off_key_core.db.models import DesignMessage
+from off_key_core.schemas.agents import AgentProfile
+from off_key_core.schemas.conversations import (
+    AssistantStatus,
+    ChoicesPart,
+    MessageCreate,
+    ReadingsPart,
+)
+from off_key_domain.services.pipelines.conversations import ConversationService
+from pydantic import ValidationError
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .hosted_scope import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
+from .mcp_tools import INSTRUCTIONS, TOOLS, Api, ApiRefusal, Tool
+
+logger = logging.getLogger(__name__)
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MAX_TOKENS = 16_000
+# A tool answer longer than this is cut, so one listing cannot fill the context.
+MAX_RESULT = 60_000
+# The assistant answers in the conversation itself; these are for agent keys.
+CONVERSATION_TOOLS = {
+    "list_conversations",
+    "read_conversation",
+    "reply_to_conversation",
+}
+
+ATTACH: BetaToolParam = {
+    "name": "attach_to_reply",
+    "description": (
+        "Show the member readings as chips, or ask them to choose, beside your "
+        "next reply. The design you last changed or tested, the test and a "
+        "proposal are attached for you."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "reading_ids": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 200},
+                "maxItems": 64,
+            },
+            "question": {"type": "string", "minLength": 1, "maxLength": 500},
+            "options": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 120},
+                "minItems": 2,
+                "maxItems": 6,
+            },
+        },
+        "additionalProperties": False,
+    },
+}
+
+SYSTEM = (
+    INSTRUCTIONS
+    + """
+
+You answer a member in a design conversation of the web app, who wants a new \
+monitor. Work with the tools, then reply in a few short plain sentences: what \
+you found, what you did and what the member should decide. Use their words, \
+not tool names. Ask before you guess at what the member wants watched; \
+attach_to_reply offers them choices to tap. Your key may not start monitors: \
+once a design is tested, propose it, and the member starts it in shadow or \
+live from your reply."""
+)
+
+
+def as_hosted_agent(app: ASGIApp, agent_id: int, member_id: int) -> ASGIApp:
+    """The app, with every request signed in as the hosted assistant answering
+    ``member_id``: it may do only what that member may."""
+
+    async def signed_in(scope: Scope, receive: Receive, send: Send) -> None:
+        await app(
+            {**scope, HOSTED_AGENT_SCOPE: agent_id, HOSTED_MEMBER_SCOPE: member_id},
+            receive,
+            send,
+        )
+
+    return signed_in
+
+
+def said(message: DesignMessage) -> str:
+    """A message as plain text for the model: text, and what was shown beside it."""
+    lines: list[str] = []
+    for part in message.parts:
+        kind = part.get("type")
+        if kind == "text":
+            lines.append(part["text"])
+        elif kind == "readings":
+            lines.append(f"[Readings shown: {', '.join(part['reading_ids'])}]")
+        elif kind == "design":
+            shown = {
+                key: part[key]
+                for key in ("definition", "layout", "bindings")
+                if key in part
+            }
+            lines.append(f"[Design shown: {json.dumps(shown, separators=(',', ':'))}]")
+        elif kind == "test":
+            lines.append(f"[Test shown: run_id {part['run_id']}]")
+        elif kind == "proposal":
+            lines.append(f"[Proposal handed over: {part['proposal_id']}]")
+        elif kind == "choices":
+            lines.append(
+                f"[Asked: {part['question']} Options: {' | '.join(part['options'])}]"
+            )
+    return "\n".join(lines) or "(empty)"
+
+
+def conversation_messages(history: list[DesignMessage]) -> list[BetaMessageParam]:
+    """The conversation as alternating user and assistant turns."""
+    turns: list[tuple[str, str]] = []
+    for message in history:
+        role = "user" if message.author == "member" else "assistant"
+        if turns and turns[-1][0] == role:
+            turns[-1] = (role, turns[-1][1] + "\n\n" + said(message))
+        else:
+            turns.append((role, said(message)))
+    return [
+        {"role": "user", "content": content}
+        if role == "user"
+        else {"role": "assistant", "content": content}
+        for role, content in turns
+    ]
+
+
+class Shown:
+    """What a reply attaches, gathered from the tools the assistant called."""
+
+    def __init__(self) -> None:
+        self.readings: list[str] = []
+        self.choices: dict[str, Any] | None = None
+        self.design: dict[str, Any] | None = None
+        self.run_id: str | None = None
+        self.proposal_id: str | None = None
+
+    def saw(self, name: str, arguments: Mapping[str, Any], answer: Any) -> None:
+        answered = answer if isinstance(answer, Mapping) else {}
+        if name in {"edit_design", "get_design"} and "definition" in answered:
+            self._design(
+                answered, arguments.get("bindings") or answered.get("bindings")
+            )
+        elif name in {"test_design", "propose_design"}:
+            self._design(arguments, arguments.get("bindings"))
+            if name == "test_design" and answered.get("run_id"):
+                self.run_id = str(answered["run_id"])
+            if name == "propose_design" and answered.get("id"):
+                self.proposal_id = str(answered["id"])
+
+    def attach(self, arguments: Mapping[str, Any]) -> str | None:
+        """Keep what the reply shows beside its text; the problem, if it is wrong.
+
+        Each call replaces what it names and keeps the rest.
+        """
+        readings = arguments.get("reading_ids")
+        question, options = arguments.get("question"), arguments.get("options")
+        try:
+            if readings:
+                readings = ReadingsPart.model_validate(
+                    {"reading_ids": readings}
+                ).reading_ids
+            if question or options:
+                choices = ChoicesPart.model_validate(
+                    {"question": question, "options": options}
+                )
+        except ValidationError as error:
+            return str(error.errors(include_url=False, include_input=False))
+        if readings:
+            self.readings = readings
+        if question or options:
+            self.choices = choices.model_dump(exclude={"type"})
+        return None
+
+    def _design(self, source: Mapping[str, Any], bindings: Any) -> None:
+        design: dict[str, Any] = {"type": "design", "definition": source["definition"]}
+        if source.get("layout") is not None:
+            design["layout"] = source["layout"]
+        if isinstance(bindings, Mapping) and bindings:
+            design["bindings"] = dict(bindings)
+        self.design = design
+
+    def parts(self, text: str) -> list[dict[str, Any]]:
+        parts: list[dict[str, Any]] = [{"type": "text", "text": text[:20_000]}]
+        if self.readings:
+            parts.append({"type": "readings", "reading_ids": self.readings})
+        if self.design is not None:
+            parts.append(self.design)
+        if self.run_id:
+            parts.append({"type": "test", "run_id": self.run_id})
+        if self.proposal_id:
+            parts.append({"type": "proposal", "proposal_id": self.proposal_id})
+        if self.choices:
+            parts.append({"type": "choices", **self.choices})
+        return parts
+
+
+def _result(answer: Any) -> str:
+    text = (
+        answer if isinstance(answer, str) else json.dumps(answer, separators=(",", ":"))
+    )
+    if len(text) > MAX_RESULT:
+        return text[:MAX_RESULT] + " … (cut: ask for less, e.g. a shorter time range)"
+    return text
+
+
+def _problem(error: Exception) -> str:
+    if isinstance(
+        error, anthropic.AuthenticationError | anthropic.PermissionDeniedError
+    ):
+        return "The Anthropic API key was refused. Ask your operator to check it."
+    if isinstance(error, anthropic.RateLimitError):
+        return (
+            "Anthropic is rate limiting the assistant. "
+            "Send your message again in a minute."
+        )
+    if isinstance(error, anthropic.APIConnectionError):
+        return "The assistant could not reach Anthropic. Send your message again later."
+    if isinstance(error, anthropic.APIStatusError):
+        return (
+            f"Anthropic answered with an error ({error.status_code}). "
+            "Send your message again later."
+        )
+    return "The assistant stopped with an error. Send your message again."
+
+
+Sessions = Callable[[], Any]
+SHARED_KEY_TOOLS = frozenset(
+    {"delete_mine", "withdraw_proposal", "list_my_tests"}
+    | {tool.name for tool in TOOLS.values() if tool.deletes}
+)
+
+
+class Assistant:
+    """Runs one reply at a time per conversation, in this process."""
+
+    def __init__(
+        self,
+        app: FastAPI,
+        settings: AssistantSettings,
+        sessions: Sessions | None = None,
+        client: anthropic.AsyncAnthropic | None = None,
+    ):
+        self._app = app
+        self._settings = settings
+        self._sessions = sessions or (lambda: get_async_session_local()())
+        key = settings.ANTHROPIC_API_KEY.get_secret_value()
+        self._client = client or (
+            anthropic.AsyncAnthropic(api_key=key) if key else None
+        )
+        self._running: set[asyncio.Task] = set()
+
+    def status(self) -> AssistantStatus:
+        if self._client is None:
+            return AssistantStatus(
+                available=False,
+                model=None,
+                reason=(
+                    "No Anthropic API key is set on the server. Ask your operator "
+                    "to add ANTHROPIC_API_KEY, or connect an agent of your own."
+                ),
+            )
+        return AssistantStatus(
+            available=True, model=self._settings.ASSISTANT_MODEL, reason=None
+        )
+
+    def reply(self, conversation_id: str) -> None:
+        """Start answering the conversation's latest message, in the background."""
+        task = asyncio.create_task(self.answer(conversation_id))
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
+    async def drained(self) -> None:
+        """Wait until every reply in progress has been written or has failed."""
+        await asyncio.gather(*self._running, return_exceptions=True)
+
+    async def close(self) -> None:
+        for task in list(self._running):
+            task.cancel()
+        await asyncio.gather(*self._running, return_exceptions=True)
+        if self._client is not None:
+            await self._client.close()
+
+    async def answer(self, conversation_id: str) -> None:
+        try:
+            async with self._sessions() as session:
+                started = await ConversationService(session).start_run(
+                    conversation_id, self._settings.ASSISTANT_RUN_MINUTES
+                )
+        except Exception as error:
+            logger.warning("Assistant run did not start: %s", type(error).__name__)
+            async with self._sessions() as session:
+                await ConversationService(session).fail_waiting(
+                    conversation_id, _problem(error)
+                )
+            return
+        if started is None:
+            return
+        problem: str | None = None
+        try:
+            async with self._sessions() as session:
+                service = ConversationService(session)
+                agent = AgentProfile.model_validate(await service.hosted_agent())
+                await session.commit()
+                member_id = await service.member_of(conversation_id)
+                history = await service.history(conversation_id)
+            if self._client is None:
+                problem = self.status().reason
+                return
+            minutes = self._settings.ASSISTANT_RUN_MINUTES
+            try:
+                async with asyncio.timeout(minutes * 60):
+                    text, shown = await self._think(
+                        self._client, agent, member_id, conversation_messages(history)
+                    )
+            except TimeoutError:
+                problem = (
+                    f"The assistant took longer than {minutes} minutes and stopped. "
+                    "Tell it which part to go on with."
+                )
+                return
+            async with self._sessions() as session:
+                await ConversationService(session).post_reply(
+                    conversation_id,
+                    started,
+                    MessageCreate.model_validate({"parts": shown.parts(text)}),
+                )
+        except asyncio.CancelledError:
+            problem = (
+                "The server restarted while the assistant was answering. "
+                "Send your message again."
+            )
+            raise
+        except Exception as error:
+            logger.warning("Assistant run failed: %s", type(error).__name__)
+            problem = _problem(error)
+        finally:
+            async with self._sessions() as session:
+                await ConversationService(session).finish_run(
+                    conversation_id, started, problem
+                )
+
+    async def _think(
+        self,
+        client: anthropic.AsyncAnthropic,
+        agent: AgentProfile,
+        member_id: int,
+        messages: list[BetaMessageParam],
+    ) -> tuple[str, Shown]:
+        tools = [tool for tool in TOOLS.values() if self._offered(tool, agent)]
+        schemas: list[BetaToolParam] = [
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": tool.schema(),
+            }
+            for tool in tools
+        ] + [ATTACH]
+        by_name = {tool.name: tool for tool in tools}
+        shown = Shown()
+        transport = httpx2.ASGITransport(
+            app=as_hosted_agent(self._app, agent.id, member_id),
+            raise_app_exceptions=False,
+        )
+        async with httpx2.AsyncClient(
+            transport=transport,
+            base_url="http://gateway",
+            trust_env=False,
+            headers={"Accept-Encoding": "identity", **correlation_headers()},
+        ) as http:
+            api = Api(http, {}, agent)
+            for _ in range(self._settings.ASSISTANT_MAX_STEPS):
+                response = await client.beta.messages.create(
+                    model=self._settings.ASSISTANT_MODEL,
+                    max_tokens=MAX_TOKENS,
+                    system=SYSTEM,
+                    tools=schemas,
+                    messages=messages,
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": self._settings.ASSISTANT_EFFORT},
+                    cache_control={"type": "ephemeral"},
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                )
+                said_now = "\n\n".join(
+                    block.text for block in response.content if block.type == "text"
+                ).strip()
+                if response.stop_reason == "refusal":
+                    return (
+                        "I can't help with this request. "
+                        "Try describing the monitor differently.",
+                        shown,
+                    )
+                if response.stop_reason == "max_tokens":
+                    return (
+                        said_now
+                        or "My answer ran too long. Ask for one step at a time.",
+                        shown,
+                    )
+                messages.append({"role": "assistant", "content": response.content})
+                if response.stop_reason == "pause_turn":
+                    continue
+                calls = [
+                    block for block in response.content if block.type == "tool_use"
+                ]
+                if response.stop_reason != "tool_use" or not calls:
+                    return (said_now or "Done.", shown)
+                results: list[BetaToolResultBlockParam] = []
+                for call in calls:
+                    content, failed = await self._call(
+                        api, by_name, shown, call.name, call.input
+                    )
+                    results.append(
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": call.id,
+                            "content": content,
+                            "is_error": failed,
+                        }
+                    )
+                messages.append({"role": "user", "content": results})
+        return (
+            "I took more steps than I may for one reply and stopped. "
+            "Tell me which part to go on with.",
+            shown,
+        )
+
+    @staticmethod
+    def _offered(tool: Tool, agent: AgentProfile) -> bool:
+        """Every member shares the assistant's key, so it is not offered what
+        acts on everything that key made, for whichever member."""
+        if tool.name in CONVERSATION_TOOLS or tool.name in SHARED_KEY_TOOLS:
+            return False
+        return agent.starts != AgentStarts.nothing or not tool.starts
+
+    @staticmethod
+    async def _call(
+        api: Api, tools: Mapping[str, Tool], shown: Shown, name: str, arguments: Any
+    ) -> tuple[str, bool]:
+        arguments = arguments if isinstance(arguments, Mapping) else {}
+        if name == ATTACH["name"]:
+            problem = shown.attach(arguments)
+            if problem:
+                return _result({"error": problem}), True
+            return "Attached to your reply.", False
+        tool = tools.get(name)
+        if tool is None:
+            return f"There is no tool called {name}", True
+        try:
+            parsed = tool.arguments.model_validate(arguments)
+        except ValidationError as error:
+            return _result(
+                {"error": str(error.errors(include_url=False, include_input=False))}
+            ), True
+        try:
+            answer = await tool.call(api, parsed)
+        except ApiRefusal as refusal:
+            return _result({"error": refusal.detail}), True
+        shown.saw(name, parsed.model_dump(mode="json", exclude_none=True), answer)
+        return _result(answer), False

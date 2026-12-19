@@ -6,7 +6,7 @@ import { loadExplorerPreferences } from "@/features/workspace/preferences";
 
 const { captureRouter, auth } = vi.hoisted(() => ({
   captureRouter: vi.fn<(routes: RouteObject[]) => unknown>(),
-  auth: { isAuthenticated: true, isLoading: false, can: () => false },
+  auth: { isAuthenticated: true, isLoading: false, can: ((): boolean => false) as (permission: string) => boolean },
 }));
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),
@@ -87,6 +87,21 @@ describe("application home", () => {
       expect(router.state.location.pathname).toBe("/");
     });
 
+  it("starts a new monitor from the sidebar for members who may manage monitors, and calls the Dojo Designs", async () => {
+    const can = auth.can;
+    auth.can = (permission: string) => permission === "manage_monitors" || permission === "use_dojo";
+    try {
+      const router = visit("/anomalies");
+      await screen.findByRole("heading", { name: "Reporting" });
+      const workspaces = within(screen.getByRole("navigation", { name: "Workspace" }));
+      expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
+      expect(workspaces.getByRole("link", { name: "Designs" }).getAttribute("href")).toBe("/designs");
+      fireEvent.click(workspaces.getByRole("link", { name: "New monitor" }));
+      await screen.findByRole("heading", { name: "Monitoring home" });
+      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe("/?create=monitoring");
+    } finally { auth.can = can; }
+  });
+
   it("lists the workspaces in the sidebar instead of a top navigation bar and marks the current one", async () => {
     const router = visit("/anomalies");
     await screen.findByRole("heading", { name: "Reporting" });
@@ -97,7 +112,8 @@ describe("application home", () => {
     // Dojo stays hidden from a member without the Dojo permission.
     expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["Monitoring", "Sources", "Reporting"]);
     expect(workspaces.getByRole("link", { name: "Reporting" }).getAttribute("aria-current")).toBe("page");
-    expect(sidebar.getByRole("navigation", { name: "Catalogue" })).toBeTruthy();
+    // The catalogue lives on Sources, not in the sidebar.
+    expect(sidebar.queryByRole("navigation", { name: "Catalogue" })).toBeNull();
     expect(sidebar.getByRole("button", { name: "Account menu" })).toBeTruthy();
     fireEvent.click(workspaces.getByRole("link", { name: "Monitoring" }));
     await screen.findByRole("heading", { name: "Monitoring home" });
@@ -148,7 +164,7 @@ describe("application home", () => {
     const trigger = screen.getByRole("button", { name: "Show sidebar" });
     fireEvent.click(trigger);
     let drawer = await screen.findByRole("dialog", { name: "Navigation" });
-    expect(within(drawer).getByRole("navigation", { name: "Catalogue" })).toBeTruthy();
+    expect(within(drawer).getByRole("navigation", { name: "Workspace" })).toBeTruthy();
     fireEvent.keyDown(drawer, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));

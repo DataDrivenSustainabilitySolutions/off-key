@@ -447,7 +447,7 @@ describe("the test panel", () => {
     expect(values().value).toBe("window:week");
     expect(within(values()).getAllByRole("option").map(item => item.textContent)).toEqual(["Last 24 hours", "Last 7 days", "Last 30 days"]);
     await screen.findByRole("option", { name: "Bench" });
-    expect(screen.getByText(/copied into a Dojo dataset first/)).toBeTruthy();
+    expect(screen.getByText(/copied into a dataset in Designs first/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Run test" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -509,7 +509,7 @@ describe("the test panel", () => {
     expect(figure(result, "Learning")).toBe("1.5 d");
     expect(figure(result, "Scored")).toBe("5.5 d");
     expect(result.getByText(/These values have no labels yet/)).toBeTruthy();
-    expect(result.getByRole("link", { name: "Open in the Dojo" }).getAttribute("href")).toBe("/dojo?dataset=copy");
+    expect(result.getByRole("link", { name: "Open in Designs" }).getAttribute("href")).toBe("/designs?dataset=copy");
     // Alarms and scores are read summed up over time, in one request.
     const strip = await result.findByRole("img", { name: /^Alarms between/ });
     expect(Array.from(strip.querySelectorAll("i"), item => item.style.left)).toEqual(["64.5%"]);
@@ -533,7 +533,7 @@ describe("the test panel", () => {
     let result = within(await screen.findByRole("region", { name: "Test result" }));
     expect(figure(result, "Labels detected")).toBe("1 of 2");
     expect(figure(result, "Median delay")).toBe("2.5 min");
-    expect(result.getByRole("link", { name: "Compare runs in the Dojo" }).getAttribute("href")).toBe("/dojo?dataset=copy&tab=runs");
+    expect(result.getByRole("link", { name: "Compare runs in Designs" }).getAttribute("href")).toBe("/designs?dataset=copy&tab=runs");
     expect(result.queryByText(/has changed since/)).toBeNull();
     const changed = { ...definition, nodes: [...definition.nodes, { ...definition.nodes[0]!, id: "other" }] };
     view.rerender(<MemoryRouter><Panel changed={changed} /></MemoryRouter>);

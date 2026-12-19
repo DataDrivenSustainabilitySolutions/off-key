@@ -84,7 +84,7 @@ export function CsvImportDialog({ open, onOpenChange, onCreated }: {
     }
   };
   return <ImportDialog open={open} onOpenChange={reset} title="Upload CSV" busy={busy} error={error}
-    description={`Values are copied into the Dojo once; editing the file later changes nothing. At most ${
+    description={`Values are copied into a dataset once; editing the file later changes nothing. At most ${
       megabytes(DOJO_LIMITS.uploadBytes)} MB, ${DOJO_LIMITS.series} series and ${DOJO_LIMITS.points.toLocaleString(LOCALE)} values.`}
     submitLabel="Upload" canSubmit={!!file && !tooLarge && !!name.trim()} onSubmit={() => void submit()}>
     <label className="dj-field">File

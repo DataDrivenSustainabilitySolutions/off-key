@@ -41,7 +41,7 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   const navigate = useNavigate();
   const name = dataset?.name ?? "Dataset";
   const tabLabel = TABS.find(item => item.id === tab)!.label;
-  useDetailDocumentTitle(name, tab !== "values" && tabLabel, "Dojo");
+  useDetailDocumentTitle(name, tab !== "values" && tabLabel, "Designs");
 
   const loadDataset = useCallback(async (signal: AbortSignal) => {
     try {
@@ -109,7 +109,7 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
   };
 
   if (!dataset) return <section className="dj-page">
-    <Breadcrumb steps={[{ label: "Dojo", onClick: () => navigate("/dojo") }]} current="Dataset" />
+    <Breadcrumb steps={[{ label: "Designs", onClick: () => navigate("/designs") }]} current="Dataset" />
     {error ? <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void datasetLoop.reload()}>Retry</button></p>
       : <p className="dj-loading" role="status">Loading dataset…</p>}
   </section>;
@@ -120,7 +120,7 @@ export function DatasetDetail({ id, tab, run, listHref, onTab, onDeleted }: {
     ...(faults ? [`injected faults ${faults}`] : []),
     ...(dataset.labels_hidden ? ["labels hidden from agents"] : [])];
   return <section className="dj-page dj-detail" aria-label={`Dataset ${dataset.name}`}>
-    <Breadcrumb steps={[{ label: "Dojo", onClick: () => navigate("/dojo") },
+    <Breadcrumb steps={[{ label: "Designs", onClick: () => navigate("/designs") },
       { label: "Datasets", onClick: () => navigate(listHref) }]} current={dataset.name} />
     <div className="dj-detail-header">
       <div><h1><InlineName value={dataset.name} onSave={rename} editable={editable} ariaLabel="Rename dataset" /></h1>

@@ -1,6 +1,7 @@
 """What the API lets an agent's key do."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -278,5 +279,8 @@ async def test_members_manage_keys_and_have_no_agent_profile(
 
 
 def test_an_agent_never_shares_a_members_rate_limit():
-    assert access.caller_key(member(id=4)) == "4"
-    assert access.caller_key(agent()) == "agent-4"
+    request = SimpleNamespace(state=SimpleNamespace())
+    assert access.caller_key(member(id=4), request) == "4"
+    assert access.caller_key(agent(), request) == "agent-4"
+    request.state.acting_for = access.ActingFor(7, frozenset())
+    assert access.caller_key(agent(), request) == "agent-4-for-7"

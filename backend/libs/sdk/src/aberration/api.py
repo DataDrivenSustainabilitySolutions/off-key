@@ -325,6 +325,15 @@ class ArmComparison(TypedDict):
     p_value: float | None
 
 
+class AssistantStatus(TypedDict):
+    # Whether the server can run the assistant now.
+    available: bool
+    # The Claude model it runs.
+    model: str | None
+    # Why it is not available, in plain words.
+    reason: str | None
+
+
 class Autocorrelation(TypedDict):
     """How a series relates to its own past, on an even grid of time.
 
@@ -464,6 +473,13 @@ class ChartEvidence(TypedDict):
     muted: bool
     # When it was stored; part of the cursor.
     created: str
+
+
+class ChoicesPart(TypedDict):
+    type: NotRequired[Literal["choices"]]
+    question: str
+    # What the member can tap.
+    options: list[str]
 
 
 class CollectionDiagnosis(TypedDict):
@@ -638,6 +654,56 @@ class Constraint(TypedDict):
     value: float
 
 
+class ConversationCreate(TypedDict):
+    # Left out, the first words of the message name it.
+    title: NotRequired[str | None]
+    # `assistant` for the assistant the server runs with its Anthropic API key, or
+    # `agent` for the agent key named by `agent_id`.
+    responder: NotRequired[Literal["assistant", "agent"]]
+    # The agent key that answers, with `agent`.
+    agent_id: NotRequired[int | None]
+    # The member's first message.
+    message: NotRequired[MessageCreate | None]
+
+
+class ConversationSummary(TypedDict):
+    id: str
+    title: str
+    responder: Literal["assistant", "agent"]
+    # The agent that answers.
+    agent_name: str | None
+    # `idle` waits for the member, `waiting` for the agent, `working` while the
+    # assistant runs, `failed` when its last run stopped short.
+    state: Literal["idle", "waiting", "working", "failed"]
+    # Why the last run stopped short.
+    problem: str | None
+    created_at: str
+    updated_at: str
+
+
+class ConversationUpdate(TypedDict):
+    title: NotRequired[str | None]
+    responder: NotRequired[Literal["assistant", "agent"] | None]
+    agent_id: NotRequired[int | None]
+
+
+class ConversationView(TypedDict):
+    id: str
+    title: str
+    responder: Literal["assistant", "agent"]
+    # The agent that answers.
+    agent_name: str | None
+    # `idle` waits for the member, `waiting` for the agent, `working` while the
+    # assistant runs, `failed` when its last run stopped short.
+    state: Literal["idle", "waiting", "working", "failed"]
+    # Why the last run stopped short.
+    problem: str | None
+    created_at: str
+    updated_at: str
+    # Oldest first; with `after`, only the newer ones.
+    messages: list[MessageView]
+
+
 class DatasetChange(TypedDict):
     name: NotRequired[str | None]
     description: NotRequired[str | None]
@@ -800,6 +866,17 @@ class DesignEditResult(TypedDict):
     # follows a new calibration step.
     also: list[str]
     report: PipelineValidationReport
+
+
+class DesignPart(TypedDict):
+    type: NotRequired[Literal["design"]]
+    name: NotRequired[str | None]
+    # The design, as get_design or edit_design returned its `definition`.
+    definition: dict[str, Any]
+    # Its `layout`, so it opens well on the canvas.
+    layout: NotRequired[dict[str, Any] | None]
+    # The reading each input slot monitors.
+    bindings: NotRequired[dict[str, str] | None]
 
 
 class DetectorInputs(TypedDict):
@@ -1749,6 +1826,22 @@ class MemberUpdate(TypedDict):
 
     role: NotRequired[str | None]
     is_active: NotRequired[bool | None]
+
+
+class MessageCreate(TypedDict):
+    parts: list[
+        TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart
+    ]
+
+
+class MessageView(TypedDict):
+    id: int
+    author: Literal["member", "agent"]
+    author_name: str
+    parts: list[
+        TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart
+    ]
+    created_at: str
 
 
 class MethodComparison(TypedDict):
@@ -2749,6 +2842,12 @@ class ProposalFault(TypedDict):
     delay_seconds: float | None
 
 
+class ProposalPart(TypedDict):
+    type: NotRequired[Literal["proposal"]]
+    # The proposal propose_design made, for the member to start.
+    proposal_id: str
+
+
 class ProposalReading(TypedDict):
     """A reading a proposal binds, named as the catalogue names it."""
 
@@ -2842,6 +2941,12 @@ class ReadingProfile(TypedDict):
     autocorrelation: list[Autocorrelation]
     # Why a figure is null, and where the profile saw less than asked.
     notes: list[str]
+
+
+class ReadingsPart(TypedDict):
+    type: NotRequired[Literal["readings"]]
+    # The readings this is about.
+    reading_ids: list[str]
 
 
 class RecentValues(TypedDict):
@@ -3749,6 +3854,18 @@ class TableCell(TypedDict):
     pending: int
 
 
+class TestPart(TypedDict):
+    type: NotRequired[Literal["test"]]
+    # The `run_id` test_design answered with.
+    run_id: str
+
+
+class TextPart(TypedDict):
+    type: NotRequired[Literal["text"]]
+    # Markdown.
+    text: str
+
+
 class TrackerResult(TypedDict):
     """One martingale tracker's statistics and alarm state at an observation."""
 
@@ -4486,6 +4603,72 @@ class Operations:
         """
         return self._call(
             "POST", f"/v1/pipeline-proposals/{_segment(proposal_id)}/withdraw"
+        )
+
+    def assistant_status(self) -> AssistantStatus:
+        """Whether the server can run the assistant, and which model it runs.
+
+        `GET /v1/conversations/assistant` · members only, not agent keys
+        """
+        return self._call("GET", "/v1/conversations/assistant")
+
+    def list_conversations(self) -> list[ConversationSummary]:
+        """The member's own conversations, or a key's to answer, newest first.
+
+        `GET /v1/conversations` · agent keys: any
+        """
+        return self._call("GET", "/v1/conversations")
+
+    def create_conversation(self, body: ConversationCreate) -> ConversationView:
+        """Start a conversation, answered by the hosted assistant or an agent key.
+
+        With a first message, the hosted assistant starts its reply at once.
+
+        `POST /v1/conversations` · members only, not agent keys
+        """
+        return self._call("POST", "/v1/conversations", body=body)
+
+    def get_conversation(
+        self, conversation_id: str, *, after: int | None = None
+    ) -> ConversationView:
+        """A conversation and its messages.
+
+        `GET /v1/conversations/{conversation_id}` · agent keys: any
+        """
+        return self._call(
+            "GET",
+            f"/v1/conversations/{_segment(conversation_id)}",
+            query={"after": after},
+        )
+
+    def update_conversation(
+        self, conversation_id: str, body: ConversationUpdate
+    ) -> ConversationView:
+        """Rename a conversation or change the agent that answers it.
+
+        `PATCH /v1/conversations/{conversation_id}` · members only, not agent keys
+        """
+        return self._call(
+            "PATCH", f"/v1/conversations/{_segment(conversation_id)}", body=body
+        )
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        """Delete a conversation and its messages. Designs it led to stay.
+
+        `DELETE /v1/conversations/{conversation_id}` · members only, not agent keys
+        """
+        return self._call("DELETE", f"/v1/conversations/{_segment(conversation_id)}")
+
+    def post_message(self, conversation_id: str, body: MessageCreate) -> MessageView:
+        """Add a message as the member, or as the agent the conversation names.
+
+        A member's message to the hosted assistant starts its reply. 409 while the
+        assistant is still answering.
+
+        `POST /v1/conversations/{conversation_id}/messages` · agent keys: any
+        """
+        return self._call(
+            "POST", f"/v1/conversations/{_segment(conversation_id)}/messages", body=body
         )
 
     def list_forecast_models(self) -> ForecastModelCatalog:

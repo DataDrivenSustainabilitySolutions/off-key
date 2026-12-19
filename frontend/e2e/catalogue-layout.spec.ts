@@ -56,21 +56,22 @@ async function expectNoSidebarOverflow(page: Page) {
   }
 }
 
-test("one sidebar holds workspaces, saved items, the catalogue tree and account controls", async ({ page }, testInfo) => {
+test("the sidebar holds workspaces, saved items and account controls while Sources holds the catalogue tree", async ({ page }, testInfo) => {
   const api = await installSidebarMockApi(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/sources");
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
   const workspaces = sidebar.getByRole("navigation", { name: "Workspace", exact: true });
-  const catalogue = sidebar.getByRole("navigation", { name: "Catalogue", exact: true });
+  const catalogue = page.getByRole("main", { name: "Sources workspace", exact: true }).getByRole("navigation", { name: "Catalogue", exact: true });
   const main = page.locator(".app-main");
   const footer = sidebar.locator(".app-sidebar-footer");
   await expect(catalogue.getByRole("button", { name: "Building broker, open", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("navigation", { name: "Catalogue", exact: true })).toHaveCount(0);
 
   // No horizontal navigation bar competes with the sidebar.
   await expect(page.getByTestId("application-header")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Primary navigation", exact: true })).toHaveCount(0);
-  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["Monitoring", "Sources", "Reporting", "Dojo"]);
+  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
   await expect(workspaces.getByRole("link", { name: "Sources", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toBeVisible();
   await expect(catalogue.getByRole("button", { name: "Filter by collection", exact: true })).toBeVisible();
@@ -80,7 +81,7 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   expect(sidebarRow.height).toBeGreaterThanOrEqual(32);
   expect(sidebarRow.height).toBeLessThanOrEqual(36);
 
-  // A long branch scrolls inside the catalogue; the footer stays in view.
+  // A long branch scrolls inside the catalogue; the page and the sidebar footer stay put.
   await catalogue.getByRole("button", { name: "Expand Laboratory broker with a deliberately long name for truncation", exact: true }).click();
   await catalogue.getByRole("button", { name: "Expand lab/benches", exact: true }).click();
   const list = catalogue.locator(".ex-list-scroll");
@@ -91,6 +92,8 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
     return last.isVisible();
   }).toBe(true);
   expect(await catalogue.locator("li").count()).toBeLessThan(60);
+  const listBox = await bounds(list);
+  expect(listBox.y + listBox.height).toBeLessThanOrEqual(800);
   const footerBox = await bounds(footer);
   expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(800);
   await expect(footer.getByRole("button", { name: "Account menu", exact: true })).toBeInViewport();
@@ -109,22 +112,22 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   await expect(result).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/sources\?source=/);
-  await expect(search).toHaveValue("lab/benches/120");
-  await search.focus();
-  await page.keyboard.press("Escape");
-  await expect(search).toHaveValue("");
-  // The tree returns as it was left, with the chosen reading revealed among its siblings.
-  await expect(catalogue.getByRole("list", { name: "Catalogue items", exact: true })).toBeVisible();
-  await expect(catalogue.getByRole("button", { name: "Bench 120 supply voltage, preview", exact: true })).toHaveAttribute("aria-current", "true");
-  await expect(catalogue.getByRole("button", { name: "Bench 119 supply voltage, preview", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Reading preview", exact: true })).toBeVisible();
 
-  // Back restores the earlier selection; the sidebar stays mounted.
+  // Back returns to the catalogue with the search kept; the sidebar stays mounted.
   const sidebarHandle = await sidebar.elementHandle();
   await page.goBack();
   await expect(page).toHaveURL(url);
   expect(await sidebarHandle!.evaluate(element => element.isConnected)).toBe(true);
+  await expect(search).toHaveValue("lab/benches/120");
+  await search.focus();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  // The tree returns as it was left: branches open and scrolled to the end of the benches.
+  await expect(catalogue.getByRole("list", { name: "Catalogue items", exact: true })).toBeVisible();
+  await expect(catalogue.getByRole("button", { name: /^Bench 2\d\d supply voltage, preview$/ }).first()).toBeVisible();
 
-  // Width and visibility persist for the account.
+  // Width and visibility persist for the account, and the tree keeps its open branches.
   const edge = page.getByRole("separator", { name: "Resize sidebar", exact: true });
   await edge.focus();
   await page.keyboard.press("Shift+ArrowRight");
@@ -141,7 +144,7 @@ test("one sidebar holds workspaces, saved items, the catalogue tree and account 
   for (const appearance of ["Light", "Dark"] as const) {
     await setAppearance(page, appearance);
     await catalogue.locator(".ex-list-scroll").evaluate(element => { element.scrollTop = 0; });
-    await capture(page, testInfo, `sidebar-desktop-${appearance.toLowerCase()}`);
+    await capture(page, testInfo, `sources-desktop-${appearance.toLowerCase()}`);
   }
 
   const expandedMain = await bounds(main);
@@ -177,8 +180,8 @@ test("a chosen source opens its canonical Source page with tabs while workspaces
   await expect(page).toHaveURL(/\/sources\?source=/);
   const preview = page.getByRole("region", { name: "Reading preview", exact: true });
   await expect(preview).toBeVisible();
-  // The tree row shows the selection; no workspace link competes with it.
-  await expect(sidebar.getByRole("button", { name: "Air temperature, preview", exact: true })).toHaveAttribute("aria-current", "true");
+  // The source page replaces the catalogue; no workspace link competes with it.
+  await expect(page.getByRole("navigation", { name: "Catalogue", exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "Sources", exact: true })).not.toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("tab", { name: "Monitoring", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Recording", exact: true })).toBeVisible();
@@ -186,20 +189,23 @@ test("a chosen source opens its canonical Source page with tabs while workspaces
   const sidebarBox = await bounds(sidebar);
   expect((await bounds(preview)).x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width);
   await expectNoSidebarOverflow(page);
-  // Collections narrow the tree from the Catalogue header without changing what the page shows.
-  const url = page.url();
-  await sidebar.getByRole("button", { name: "Filter by collection", exact: true }).click();
+  await capture(page, testInfo, "sources-reading-light");
+  // Collections narrow the tree on Sources without changing the address.
+  await page.getByRole("button", { name: "Sources", exact: true }).click();
+  await expect(page).toHaveURL(/\/sources$/);
+  const catalogue = page.getByRole("navigation", { name: "Catalogue", exact: true });
+  await catalogue.getByRole("button", { name: "Filter by collection", exact: true }).click();
   await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection Lab benches", exact: true }).click();
-  await expect(sidebar.getByText("In Lab benches")).toBeVisible();
-  expect(page.url()).toBe(url);
-  await capture(page, testInfo, "sidebar-selection-collection");
-  await sidebar.getByRole("button", { name: "Show every source", exact: true }).click();
+  await expect(catalogue.getByText("In Lab benches")).toBeVisible();
+  await expect(page).toHaveURL(/\/sources$/);
+  await capture(page, testInfo, "sources-collection");
+  await catalogue.getByRole("button", { name: "Show every source", exact: true }).click();
   // Workspace links open fleet-wide views without carrying ?source=.
   await sidebar.getByRole("link", { name: "Reporting", exact: true }).click();
   await expect(page).toHaveURL(/\/anomalies$/);
-  await sidebar.getByRole("link", { name: "Dojo", exact: true }).click();
-  await expect(page.getByRole("main", { name: "Dojo workspace", exact: true })).toBeVisible();
-  expect((await bounds(page.getByRole("main", { name: "Dojo workspace", exact: true }))).x).toBeGreaterThanOrEqual(sidebarBox.width);
+  await sidebar.getByRole("link", { name: "Designs", exact: true }).click();
+  await expect(page.getByRole("main", { name: "Designs workspace", exact: true })).toBeVisible();
+  expect((await bounds(page.getByRole("main", { name: "Designs workspace", exact: true }))).x).toBeGreaterThanOrEqual(sidebarBox.width);
   expect(api.writes).toEqual([]);
 });
 
@@ -228,6 +234,7 @@ test("phones use one focus-trapped drawer that closes on navigation and returns 
     expect(drawerBox.x + drawerBox.width).toBeLessThan(width);
     expect(await bounds(main)).toEqual(initialMain);
     await expect(drawer.getByRole("button", { name: "Account menu", exact: true })).toBeInViewport();
+    await expect(drawer.getByRole("navigation", { name: "Catalogue", exact: true })).toHaveCount(0);
     const close = drawer.getByRole("button", { name: "Close navigation", exact: true });
     await close.focus();
     await page.keyboard.press("Shift+Tab");
@@ -236,11 +243,12 @@ test("phones use one focus-trapped drawer that closes on navigation and returns 
     await expect(drawer).toHaveCount(0);
     await expect(show).toBeFocused();
 
+    // The search shortcut opens Sources instead of the drawer.
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(drawer.getByRole("searchbox", { name: "Search catalogue", exact: true })).toBeFocused();
-    await close.click();
+    await expect(page).toHaveURL(/\/sources$/);
+    await expect(page.getByRole("searchbox", { name: "Search catalogue", exact: true })).toBeFocused();
     await expect(drawer).toHaveCount(0);
-    await expect(show).toBeFocused();
+    await expectNoHorizontalScroll(page);
     await show.click();
     await drawer.getByRole("link", { name: "Reporting", exact: true }).click();
     await expect(drawer).toHaveCount(0);
@@ -251,23 +259,23 @@ test("phones use one focus-trapped drawer that closes on navigation and returns 
     await setAppearance(page, appearance);
     await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Navigation", exact: true });
-    const expand = drawer.getByRole("button", { name: "Expand Building broker", exact: true });
-    if (await expand.count()) await expand.click();
-    // The drawer's middle scrolls as one, bringing the catalogue up under saved items.
-    await drawer.locator(".app-sidebar-body").evaluate(element => { element.scrollTop = element.scrollHeight; });
     await expect(drawer.getByRole("button", { name: "Account menu", exact: true })).toBeInViewport();
     await capture(page, testInfo, `sidebar-mobile-${appearance.toLowerCase()}`);
-    await page.keyboard.press("Escape");
+    await drawer.getByRole("link", { name: "Sources", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Building broker, open", exact: true })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await capture(page, testInfo, `sources-mobile-${appearance.toLowerCase()}`);
+    await page.goto("/anomalies");
   }
   await setAppearance(page, "Light");
 });
 
-test("read-only, empty and unavailable catalogues keep a coherent sidebar", async ({ page, browser }, testInfo) => {
+test("read-only, empty and unavailable catalogues keep a coherent Sources page", async ({ page, browser }, testInfo) => {
   await installSidebarMockApi(page, { role: "viewer", favourites: [] });
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/sources");
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
-  await expect(sidebar.getByRole("button", { name: "Building broker, open", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Building broker, open", exact: true })).toBeVisible();
   expect(await sidebar.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link").allTextContents())
     .toEqual(["Monitoring", "Sources", "Reporting"]);
   await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toHaveCount(0);
@@ -276,19 +284,19 @@ test("read-only, empty and unavailable catalogues keep a coherent sidebar", asyn
   const empty = await browser.newPage();
   await installSidebarMockApi(empty, { catalogue: null, favourites: [] });
   await empty.setViewportSize({ width: 1280, height: 720 });
-  await empty.goto("/");
-  const emptySidebar = empty.getByRole("complementary", { name: "Sidebar", exact: true });
-  await expect(emptySidebar.getByText("No sources yet.")).toBeVisible();
-  await expect(emptySidebar.getByRole("region", { name: "Collections", exact: true })).toHaveCount(0);
-  await capture(empty, testInfo, "sidebar-empty-catalogue");
-  await emptySidebar.getByRole("button", { name: "Add broker", exact: true }).click();
+  await empty.goto("/sources");
+  const overview = empty.getByRole("region", { name: "Broker overview", exact: true });
+  await expect(overview.getByText("No sources yet.")).toBeVisible();
+  await expect(empty.getByRole("region", { name: "Collections", exact: true })).toHaveCount(0);
+  await capture(empty, testInfo, "sources-empty-catalogue");
+  await overview.getByRole("button", { name: "Add broker", exact: true }).click();
   await expect(empty.getByRole("dialog", { name: "Edit catalogue", exact: true })).toBeVisible();
   await empty.close();
 
   const failing = await browser.newPage();
   await installSidebarMockApi(failing, { catalogueError: true });
-  await failing.goto("/");
-  await expect(failing.getByRole("complementary", { name: "Sidebar", exact: true }).getByRole("alert")).toContainText("could not be loaded");
+  await failing.goto("/sources");
+  await expect(failing.getByRole("region", { name: "Broker overview", exact: true }).getByRole("alert")).toContainText("could not be loaded");
   await expect(failing.getByRole("button", { name: "Account menu", exact: true })).toBeVisible();
   await failing.close();
 });
@@ -328,7 +336,7 @@ test("dense source history offers automatic means and immediate raw readings", a
     })), interval_ms: raw ? 0 : interval, sample_count: visible.length,
     extent: visible.length ? [visible[0]!.timestamp, visible[visible.length - 1]!.timestamp] : null } });
   });
-  await page.goto("/");
+  await page.goto("/sources");
   await page.getByRole("searchbox", { name: "Search catalogue" }).fill("Voltage DC");
   await page.getByRole("button", { name: "Voltage DC, preview", exact: true }).click();
   const preview = page.getByRole("region", { name: "Reading preview", exact: true });

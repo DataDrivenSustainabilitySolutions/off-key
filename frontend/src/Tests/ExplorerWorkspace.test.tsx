@@ -63,14 +63,32 @@ const mount = (path = "/") => {
   const router = makeRouter(path);
   return { ...render(<RouterProvider router={router} />), router };
 };
+/** The shared catalogue has loaded, whichever workspace is open. */
 async function loaded() {
+  await waitFor(() => expect(vi.mocked(apiUtils.get).mock.calls.some(([path]) => path === "/v1/catalogue")).toBe(true));
+  await screen.findByRole("navigation", { name: "Workspace" });
+  await act(async () => {});
+}
+/** The catalogue is the Sources overview: open it from the sidebar unless it is showing. */
+async function openCatalogue() {
+  if (!screen.queryByRole("navigation", { name: "Catalogue" })) {
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Sources" }));
+  }
   await screen.findByRole("button", { name: "Building broker, open" });
 }
+/** Opens a branch of the catalogue unless it is open already. */
+async function expand(label: string) {
+  const closed = screen.queryByRole("button", { name: `Expand ${label}` });
+  if (closed) fireEvent.click(closed);
+  await screen.findByRole("button", { name: `Collapse ${label}` });
+}
 async function enterReadings() {
-  await loaded();
-  fireEvent.click(screen.getByRole("button", { name: "Expand Building broker" }));
-  fireEvent.click(screen.getByRole("button", { name: "Expand Room station" }));
-  fireEvent.click(screen.getByRole("button", { name: "Expand weather" }));
+  await openCatalogue();
+  for (const branch of ["Building broker", "Room station", "weather"]) await expand(branch);
+}
+/** From a source page, back to the catalogue. */
+function backToSources() {
+  fireEvent.click(screen.getByRole("button", { name: "Sources" }));
 }
 async function selectTemperature() {
   await enterReadings();
@@ -252,25 +270,25 @@ describe("service-centred monitoring workspace", () => {
       readings: { temperature: { fresh_received_at: new Date().toISOString() } } };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
       : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
-    mount("/?reading=humidity");
-    await loaded();
-    const sidebar = within(screen.getByRole("navigation", { name: "Catalogue" }));
-    await sidebar.findByRole("button", { name: "Relative humidity, preview" });
+    mount("/sources");
+    await enterReadings();
+    const catalogue = within(screen.getByRole("navigation", { name: "Catalogue" }));
+    await catalogue.findByRole("button", { name: "Relative humidity, preview" });
     const location = screen.getByTestId("location").textContent;
-    const toggle = sidebar.getByRole("button", { name: "Only readings with data" });
+    const toggle = catalogue.getByRole("button", { name: "Only readings with data" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(sidebar.getByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
-    expect(sidebar.queryByRole("button", { name: "Relative humidity, preview" })).toBeNull();
+    expect(catalogue.getByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
+    expect(catalogue.queryByRole("button", { name: "Relative humidity, preview" })).toBeNull();
     expect(screen.getByTestId("location").textContent).toBe(location);
     await waitFor(() => expect(loadExplorerPreferences(1).reportedOnly).toBe(true));
-    const search = sidebar.getByRole("searchbox", { name: "Search catalogue" });
+    const search = catalogue.getByRole("searchbox", { name: "Search catalogue" });
     fireEvent.change(search, { target: { value: "Relative humidity" } });
-    await sidebar.findByText("No matches have sent data.");
-    fireEvent.click(sidebar.getByRole("button", { name: "Show all topics" }));
+    await catalogue.findByText("No matches have sent data.");
+    fireEvent.click(catalogue.getByRole("button", { name: "Show all topics" }));
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect((search as HTMLInputElement).value).toBe("Relative humidity");
-    expect(await sidebar.findByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
+    expect(await catalogue.findByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe(location);
     expect(apiUtils.put).not.toHaveBeenCalled();
     expect(apiUtils.post).not.toHaveBeenCalledWith("/v1/live/views", expect.anything(), expect.anything());
@@ -338,39 +356,36 @@ describe("service-centred monitoring workspace", () => {
     expect(within(details).getByRole("alert").textContent).toContain("Monitoring coverage has gaps");
   });
 
-  it("keeps the same catalogue DOM, search and scroll across workspaces while opening every catalogue item on the unified Source page", async () => {
+  it("keeps the catalogue's search when a source opens and Sources shows again, and workspace links drop the source", async () => {
     withServices([service(), { ...service("other", "Other service"), reading_ids: [] }]);
-    const { router } = mount();
-    await loaded();
-    const sidebar = screen.getByRole("navigation", { name: "Catalogue" });
-    const search = within(sidebar).getByRole("searchbox", { name: "Search catalogue" });
-    fireEvent.change(search, { target: { value: "Room station" } });
-    fireEvent.click(await within(sidebar).findByRole("button", { name: "Room station, open" }));
-    // Selecting a catalogue item always opens the unified Source page with its Monitoring, Recording and Anomalies tabs.
+    const { router } = mount("/sources");
+    await openCatalogue();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search catalogue" }), { target: { value: "Room station" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Room station, open" }));
+    // Selecting a catalogue item opens the unified Source page with its Monitoring, Recording and Anomalies tabs.
     expect(router.state.location.pathname).toBe("/sources");
     await screen.findByRole("link", { name: "Room climate" });
     expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
-    const list = within(sidebar).getByRole("list", { name: "Search results" });
-    fireEvent.scroll(list.parentElement!, { target: { scrollTop: 72 } });
+    expect(screen.queryByRole("navigation", { name: "Catalogue" })).toBeNull();
     // Switching sub-tabs on the Source page stays sticky across catalogue selections.
     fireEvent.click(screen.getByRole("tab", { name: "Recording" }));
     expect(await screen.findByRole("region", { name: "Device readings" })).toBeTruthy();
     expect(new URLSearchParams(router.state.location.search).get("tab")).toBe("recording");
+    backToSources();
+    expect((await screen.findByRole("searchbox", { name: "Search catalogue" }) as HTMLInputElement).value).toBe("Room station");
+    expect(screen.getByRole("list", { name: "Search results" })).toBeTruthy();
     // Workspace links return to fleet-wide overviews without carrying ?source=.
     for (const [section, heading, path] of [
-      ["Sources", "Sources", "/sources"],
       ["Reporting", "Reporting", "/anomalies"],
       ["Monitoring", "Monitoring", "/"],
+      ["Sources", "Sources", "/sources"],
     ] as const) {
       fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: section }));
       await screen.findByRole("heading", { name: heading, level: 1 });
       expect(router.state.location.pathname).toBe(path);
       expect(new URLSearchParams(router.state.location.search).has("source")).toBe(false);
-      expect(screen.getByRole("navigation", { name: "Catalogue" })).toBe(sidebar);
-      expect(within(sidebar).getByRole("list", { name: "Search results" })).toBe(list);
-      expect((search as HTMLInputElement).value).toBe("Room station");
-      expect(list.parentElement!.scrollTop).toBe(72);
     }
+    expect((screen.getByRole("searchbox", { name: "Search catalogue" }) as HTMLInputElement).value).toBe("Room station");
     expect(vi.mocked(apiUtils.get).mock.calls.filter(([path]) => path === "/v1/catalogue")).toHaveLength(1);
     expect(apiUtils.put).not.toHaveBeenCalled();
   });
@@ -444,13 +459,13 @@ describe("service-centred monitoring workspace", () => {
     expect(within(preview).getByRole("status").textContent).toBe("Waiting");
     expect(screen.queryByRole("button", { name: "View live" })).toBeNull();
     expect(vi.mocked(apiUtils.post).mock.calls.some(([endpoint]) => endpoint === "/v1/live/views")).toBe(false);
-    expect(within(preview).queryByRole("button", { name: "Copy to Dojo" })).toBeNull();
+    expect(within(preview).queryByRole("button", { name: "Copy to Designs" })).toBeNull();
   });
   it("copies the previewed reading into the Dojo for members who may use it", async () => {
     auth.permissions = [...everything, "use_dojo"];
     mount();
     const preview = await selectTemperature();
-    fireEvent.click(within(preview).getByRole("button", { name: "Copy to Dojo" }));
+    fireEvent.click(within(preview).getByRole("button", { name: "Copy to Designs" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     const readings = within(dialog).getByRole("group", { name: /^Readings/ });
     expect(within(readings).getAllByRole("checkbox").map(item => item.closest("label")?.textContent)).toEqual(["Air temperature"]);
@@ -467,21 +482,19 @@ describe("service-centred monitoring workspace", () => {
     expect(screen.queryByRole("button", { name: "View live" })).toBeNull();
   });
 
-  it("searches service inputs, scopes rows to a catalogue branch, and returns home without losing the sidebar position", async () => {
+  it("searches service inputs and scopes a catalogue branch's monitors to that branch", async () => {
     withServices([service(), { ...service("other", "Other service"), reading_ids: [] }]); mount();
     await screen.findByRole("link", { name: "Other service" });
     fireEvent.change(screen.getByRole("searchbox", { name: "Search monitors" }), { target: { value: "temperature" } });
     expect(screen.getByRole("link", { name: "Room climate" })).toBeTruthy(); expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search monitors" }), { target: { value: "" } });
     await enterReadings();
-    // Choosing a branch row opens its canonical Source page; opening the branch alone did not.
-    expect(screen.getByRole("link", { name: "Other service" })).toBeTruthy();
+    // Choosing a branch row opens its canonical Source page, which lists only the branch's monitors.
     fireEvent.click(screen.getByRole("button", { name: "weather, open" }));
     await screen.findByRole("region", { name: "Topic path preview" });
     expect(screen.queryByRole("link", { name: "Other service" })).toBeNull();
     fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Monitoring" }));
     expect(await screen.findByRole("link", { name: "Other service" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
   });
 
   it("lists services needing attention first and counts each filter", async () => {
@@ -574,7 +587,7 @@ describe("hierarchical explorer workspace", () => {
     expect(apiUtils.put).not.toHaveBeenCalled();
     first.unmount();
     mount();
-    await screen.findByRole("button", { name: "Air temperature, preview" });
+    await loaded();
     const edge = screen.getByRole("separator", { name: "Resize sidebar" });
     expect(edge.getAttribute("aria-valuenow")).toBe("328");
     fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
@@ -588,7 +601,7 @@ describe("hierarchical explorer workspace", () => {
     mount("/?entity=station");
     expect(await screen.findByRole("region", { name: "Device preview" })).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe("?entity=station");
-    fireEvent.click(await screen.findByRole("button", { name: "Expand weather" }));
+    await enterReadings();
     fireEvent.click(await screen.findByRole("button", { name: "Air temperature, preview" }));
     expect(await screen.findByRole("region", { name: "Reading preview" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Device preview" })).toBeNull();
@@ -624,11 +637,10 @@ describe("hierarchical explorer workspace", () => {
     expect(apiUtils.put).not.toHaveBeenCalled();
   });
 
-  it("loads the saved system and keeps the monitoring safe zone while entering hierarchy levels", async () => {
-    mount();
+  it("loads the saved system and keeps the open branches when a reading is opened and closed", async () => {
+    mount("/sources");
     expect(screen.getByText("Loading catalogue…")).toBeTruthy();
     await enterReadings();
-    expect(await screen.findByRole("heading", { name: "No monitors" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Reading preview" })).toBeNull();
     expect(screen.getByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
     expect(vi.mocked(apiUtils.get).mock.calls.filter(([path]) => path === "/v1/catalogue")).toHaveLength(1);
@@ -636,24 +648,21 @@ describe("hierarchical explorer workspace", () => {
     expect(apiUtils.put).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Air temperature, preview" }));
     expect(await screen.findByRole("region", { name: "Reading preview" })).toBeTruthy();
-    // Folding a branch away changes what the tree shows, not what the page shows.
+    backToSources();
+    // The tree is as it was left.
+    expect(await screen.findByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Collapse weather" }));
     expect(screen.getByRole("button", { name: "weather, open" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Air temperature, preview" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Reading preview" })).toBeTruthy();
     fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Monitoring" }));
-    expect(screen.queryByRole("region", { name: "Reading preview" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "No monitors" })).toBeTruthy();
   });
 
   it("preserves search while inspecting a reading and renames through the revisioned API", async () => {
-    mount(); await loaded();
+    mount("/sources"); await openCatalogue();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search catalogue" }), { target: { value: "Air temperature" } });
     fireEvent.click(await screen.findByRole("button", { name: "Air temperature, preview" }));
     const preview = await screen.findByRole("region", { name: "Reading preview" });
-    expect(screen.getByRole("searchbox", { name: "Search catalogue" }).getAttribute("value")).toBe("Air temperature");
-    expect(screen.getByRole("button", { name: "Air temperature, preview" }).getAttribute("aria-current")).toBe("true");
-    expect(screen.getByRole("region", { name: "Reading preview" })).toBe(preview);
     fireEvent.click(within(preview).getByRole("button", { name: "Rename reading" }));
     const input = within(preview).getByRole("textbox", { name: "Rename reading" });
     fireEvent.change(input, { target: { value: "Room temperature" } });
@@ -668,10 +677,12 @@ describe("hierarchical explorer workspace", () => {
     expect((request[1] as { document: SystemDocument }).document.readings.find((stream) => stream.id === "temperature"))
       .toMatchObject({ id: "temperature", label: "Room temperature", topic: "weather/temperature" });
     expect((request[1] as { document: SystemDocument }).document.groups).toEqual(fixture().groups);
+    backToSources();
+    expect(await screen.findByRole("searchbox", { name: "Search catalogue" })).toHaveProperty("value", "Air temperature");
   });
 
   it("narrows the tree to a collection from the catalogue filter without personal groups", async () => {
-    mount(); await loaded();
+    mount("/sources"); await openCatalogue();
     expect(screen.queryByText("Favorites")).toBeNull();
     expect(screen.queryByText("Personal groups")).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage personal groups" })).toBeNull();
@@ -690,8 +701,9 @@ describe("hierarchical explorer workspace", () => {
     const preview = await screen.findByRole("region", { name: "Reading preview" });
     expect(within(preview).queryByText("Personal groups")).toBeNull();
     expect(within(preview).queryByRole("button", { name: "Create personal group" })).toBeNull();
-    // The reading is a member itself and also inside its member station, which opens to reveal it.
-    expect(screen.getAllByRole("button", { name: "Air temperature, preview" }).map(row => row.getAttribute("aria-current"))).toEqual(["true", "true"]);
+    backToSources();
+    // The reading is a member itself and also inside its member station, which opened to reveal it.
+    expect(await screen.findAllByRole("button", { name: "Air temperature, preview" })).toHaveLength(2);
     await waitFor(() => expect(loadExplorerPreferences(1).collection).toBe("roof"));
     expect(apiUtils.put).not.toHaveBeenCalled();
 
@@ -710,17 +722,16 @@ describe("hierarchical explorer workspace", () => {
   });
 
   it("restores navigation after reload and isolates it when the account changes", async () => {
-    const first = mount(); await enterReadings();
+    const first = mount("/sources"); await enterReadings();
     const topic = Array.from(buildNavigationIndex(fixture()).nodes.values()).find((node) => node.topic === "weather")!;
     await waitFor(() => expect(loadExplorerPreferences(1).expanded).toContain(topic.key));
     first.unmount();
-    const second = mount();
+    const second = mount("/sources");
     expect(await screen.findByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Building broker, open" }).getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByRole("heading", { name: "No monitors" })).toBeTruthy();
     auth.userId = 2;
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot({ ...fixture(), label: "Other account" }) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
-    second.rerender(<RouterProvider router={makeRouter()} />);
+    second.rerender(<RouterProvider router={makeRouter("/sources")} />);
     expect(await screen.findByRole("button", { name: "Building broker, open" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Air temperature, preview" })).toBeNull();
     expect(loadExplorerPreferences(1).expanded).toContain(topic.key);
@@ -769,28 +780,28 @@ describe("hierarchical explorer workspace", () => {
     expect(await screen.findByRole("button", { name: "Create monitor" })).toBeTruthy();
   });
 
-  it("uses a mobile drawer, preserves its hierarchy when selecting a topic, and restores trigger focus", async () => {
+  it("uses a mobile drawer for the workspaces, closes it on the way to Sources and restores trigger focus", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     mount();
     expect(screen.queryByRole("separator")).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Catalogue" })).toBeNull();
     const trigger = screen.getByRole("button", { name: "Show sidebar" });
     fireEvent.click(trigger);
+    const drawer = await screen.findByRole("dialog", { name: "Navigation" });
+    expect(within(drawer).queryByRole("navigation", { name: "Catalogue" })).toBeNull();
+    fireEvent.click(within(drawer).getByRole("link", { name: "Sources" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
     await enterReadings();
-    expect(screen.getByRole("dialog", { name: "Navigation" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Air temperature, preview" }));
     expect(await screen.findByRole("region", { name: "Reading preview" })).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "Catalogue" })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
     fireEvent.click(trigger);
-    expect(await screen.findByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Air temperature, preview" }).getAttribute("aria-current")).toBe("true");
+    await screen.findByRole("dialog", { name: "Navigation" });
     fireEvent.click(screen.getByRole("button", { name: "Close navigation" }));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it("moves through the tree with arrow keys, opening and closing branches without choosing them", async () => {
-    mount(); await loaded();
+    mount("/sources"); await openCatalogue();
     const location = screen.getByTestId("location").textContent;
     const broker = screen.getByRole("button", { name: "Building broker, open" });
     act(() => broker.focus());
@@ -831,26 +842,61 @@ describe("hierarchical explorer workspace", () => {
     expect(apiUtils.put).not.toHaveBeenCalled(); expect(apiUtils.post).not.toHaveBeenCalled();
   });
 
-  it("opens and focuses global search when the desktop explorer is hidden", async () => {
-    mount(); await loaded();
+  it("opens Sources and focuses its search with the global shortcut, also with the sidebar hidden", async () => {
+    const { router } = mount(); await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
     expect(sidebar.hasAttribute("inert")).toBe(true);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect(sidebar.hasAttribute("inert")).toBe(false);
+    expect(router.state.location.pathname).toBe("/sources");
+    expect(sidebar.hasAttribute("inert")).toBe(true);
     fireEvent.change(search, { target: { value: "Relative humidity" } });
     expect(await screen.findByRole("button", { name: "Relative humidity, preview" })).toBeTruthy();
   });
 
-  it("opens and focuses search in a closed mobile drawer with the global shortcut", async () => {
+  it("focuses the catalogue search on a phone with the global shortcut, without opening the drawer", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     mount();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect(screen.getByRole("dialog", { name: "Navigation" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+  });
+
+  it("leaves an open source for the catalogue with the global shortcut, and keeps the address on the overview", async () => {
+    const { router } = mount("/sources?source=reading%3Amissing"); await loaded();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(router.state.location.search).toBe("");
+    screen.getByRole("link", { name: "Sources" }).focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(router.state.location.pathname).toBe("/sources");
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  it("keeps the search focused when the shortcut closes the phone drawer", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    mount(); await waitFor(() => expect(vi.mocked(apiUtils.get).mock.calls.some(([path]) => path === "/v1/catalogue")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    await screen.findByRole("dialog", { name: "Navigation" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull());
+    const search = await screen.findByRole("searchbox", { name: "Search catalogue" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("ignores the global shortcut while settings are open", async () => {
+    const { router } = mount("/?settings=preferences"); await waitFor(() => expect(vi.mocked(apiUtils.get).mock.calls.some(([path]) => path === "/v1/catalogue")).toBe(true));
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.search).toBe("?settings=preferences");
   });
 
   it("imports a reviewed definition with its selected revision and resets navigation after acknowledgement", async () => {

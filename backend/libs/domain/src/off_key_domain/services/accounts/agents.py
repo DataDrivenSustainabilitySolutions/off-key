@@ -3,7 +3,7 @@
 from off_key_core.auth.agents import agent_key_digest, agent_key_hint, new_agent_key
 from off_key_core.config.logs import log_security_event
 from off_key_core.db.locks import MEMBERSHIP_LOCK
-from off_key_core.db.models import Agent, User
+from off_key_core.db.models import Agent, AgentOwner, User
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,9 @@ class AgentService:
 
     async def list(self) -> list[Agent]:
         rows = await self.session.scalars(
-            select(Agent).order_by(func.lower(Agent.name), Agent.id)
+            select(Agent)
+            .where(Agent.hosted.is_(False))
+            .order_by(func.lower(Agent.name), Agent.id)
         )
         return list(rows)
 
@@ -35,7 +37,9 @@ class AgentService:
             raise ConflictError(
                 f"An agent named {change.name} already has a key. Choose another name."
             )
-        count = await self.session.scalar(select(func.count()).select_from(Agent))
+        count = await self.session.scalar(
+            select(func.count()).select_from(Agent).where(Agent.hosted.is_(False))
+        )
         if (count or 0) >= MAX_AGENTS:
             raise ConflictError(
                 f"{MAX_AGENTS} agents hold a key. Revoke one before creating another."
@@ -49,6 +53,8 @@ class AgentService:
             created_by=actor.email,
         )
         self.session.add(agent)
+        await self.session.flush()
+        self.session.add(AgentOwner(agent_id=agent.id, member_id=actor.id))
         await self.session.commit()
         await self.session.refresh(agent)
         log_security_event(
@@ -79,6 +85,6 @@ class AgentService:
 
     async def _get(self, agent_id: int) -> Agent:
         agent = await self.session.get(Agent, agent_id)
-        if agent is None:
+        if agent is None or agent.hosted:
             raise NotFoundError("Agent not found")
         return agent

@@ -40,6 +40,10 @@
 .app-sidebar-heading-row { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 0 8px 0 16px; }
 .app-sidebar-heading-row > .app-sidebar-heading { flex: 1; }
 .app-sidebar-workspaces { flex-shrink: 0; padding: 4px 0 12px; }
+.app-sidebar-new { display: flex; align-items: center; gap: 8px; height: 32px; margin: 4px 8px 6px; padding: 0 8px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-control); background: hsl(var(--card)); font-weight: 500; }
+.app-sidebar-new > svg { color: hsl(var(--primary)); }
+.app-sidebar-new:hover { background: color-mix(in srgb, hsl(var(--card)) 70%, var(--ex-hover)); }
+.app-sidebar-new:focus-visible { outline: 2px solid var(--ex-accent); outline-offset: -2px; }
 .app-sidebar-items { margin: 0; padding: 0 8px; list-style: none; display: grid; gap: 1px; }
 .app-sidebar-items[hidden] { display: none; }
 .app-sidebar-item {
@@ -59,14 +63,12 @@
 .app-sidebar-item:is([aria-current="page"], [aria-current="true"], [aria-pressed="true"]) > svg { color: var(--ex-accent); }
 
 .app-sidebar-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--ex-line); padding-top: 8px; scrollbar-width: thin; }
-.app-sidebar-category { flex: 0 1 auto; min-height: 0; max-height: 32%; display: flex; flex-direction: column; padding-bottom: 12px; }
-.app-sidebar-category > .app-sidebar-items { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.app-sidebar-category { flex-shrink: 0; display: flex; flex-direction: column; padding-bottom: 12px; }
 .app-sidebar-category-toggle { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 8px; padding: 0 8px; border-radius: var(--radius-control); text-align: left; }
 .app-sidebar-category-toggle:hover { background: var(--ex-hover); }
 .app-sidebar-category-toggle > .app-sidebar-heading { flex: 1; }
 .app-sidebar-chevron { color: var(--ex-muted); transition: transform 120ms ease; }
 .app-sidebar-category-toggle[aria-expanded="true"] .app-sidebar-chevron { transform: rotate(90deg); }
-.app-sidebar-catalogue { flex: 1 0 160px; }
 .app-sidebar-tool { flex-shrink: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control); color: var(--ex-muted); }
 .app-sidebar-tool:hover { color: var(--ex-ink); background: var(--ex-hover); }
 .app-sidebar-tool[aria-pressed="true"] { color: var(--ex-accent); background: var(--ex-active); }
@@ -103,10 +105,8 @@
   .app-main-column { grid-column: 1; }
   .app-sidebar-toggle { width: 44px; height: 44px; }
   .app-sidebar-item, .app-sidebar-category-toggle { min-height: 44px; }
+  .app-sidebar-new { height: 44px; }
   .app-sidebar-tool { width: 44px; height: 44px; }
-  /* In the drawer the whole middle scrolls, so the catalogue keeps a usable height below saved items. */
-  .app-sidebar-category { max-height: none; flex-shrink: 0; }
-  .app-sidebar-catalogue { flex: 1 0 max(320px, 60dvh); }
   .app-main :is(.ex-main-content, .app-page-content) { padding: 56px 20px 28px; }
   /* A page that sets its own spacing still leaves room under the sidebar button. */
   .app-main .app-page-shell > .app-page-content { padding-top: 56px; }

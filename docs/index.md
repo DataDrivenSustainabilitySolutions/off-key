@@ -32,7 +32,7 @@ Use the web app, from a source to an alarm.
 - [Composer](user-guide/composer.md)
 - [Steps](user-guide/steps.md)
 - [Alarms and evidence](user-guide/evidence.md)
-- [Dojo](user-guide/dojo.md)
+- [Designs](user-guide/dojo.md)
 - [Agents](user-guide/agents.md)
 
 </section>

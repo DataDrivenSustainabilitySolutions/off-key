@@ -56,13 +56,13 @@ Starting a monitor never requires saving a template.
 
 ## Test on history
 
-**Test** runs the design as it stands over recorded values, with the same alignment, learning and scoring as a live monitor. Nothing reaches Monitoring or Reporting. It needs the permission to use the Dojo.
+**Test** runs the design as it stands over recorded values, with the same alignment, learning and scoring as a live monitor. Nothing reaches Monitoring or Reporting. It needs the **Use Designs** permission.
 
-1. Choose **Values**: the last 24 hours, 7 days or 30 days of the chosen readings, or a Dojo dataset.
+1. Choose **Values**: the last 24 hours, 7 days or 30 days of the chosen readings, or a dataset from Designs.
 2. **Run test**. The test keeps running while you edit.
 3. Read the result: learning time, every alarm as a red line, labels as bands, and the scores against the boundary.
 
-**Test again** after a change shows the previous figure under each figure that differs. **Values in the last test** in step settings shows what a sample of observations looked like going into and out of each step. The dataset and runs appear in the [Dojo](dojo.md).
+**Test again** after a change shows the previous figure under each figure that differs. **Values in the last test** in step settings shows what a sample of observations looked like going into and out of each step. The dataset and runs appear in [Designs](dojo.md).
 
 ## Proposals
 

@@ -187,6 +187,27 @@ jobs:
         # One worker per core of the runner; the database suites run serially in their own job.
         run: uv run --project backend python -m pytest -q -n auto --timeout=300 --timeout-method=thread
 
+  components:
+    name: components
+    needs: [changes, lint]
+    if: fromJSON(needs.changes.outputs.plan).components
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the Rust toolchain for components
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default stable
+          cargo install wasm-tools --locked --version 1.264.0
+
+      - name: Build, lint, test and replay every component
+        run: python3 dev/check.py --components
+
   frontend:
     name: frontend
     needs: changes
@@ -879,7 +900,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, contracts, backend, frontend, frontend-browser, infrastructure, collection, radar, images, publish, deployment-smoke, observability, static]
+    needs: [changes, lint, contracts, backend, components, frontend, frontend-browser, infrastructure, collection, radar, images, publish, deployment-smoke, observability, static]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

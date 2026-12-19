@@ -1,0 +1,12 @@
+[package]
+name = "aberration-guest"
+description = "What a Rust component needs to meet the Aberration component contract."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+postcard.workspace = true
+wit-bindgen.workspace = true

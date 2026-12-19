@@ -112,7 +112,7 @@ for deployment, administrator setup and source attribution.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | Empty | Anthropic API key the server uses to answer design conversations; empty means there is no hosted assistant and members connect an agent of their own. A secret: in production, put it in the secrets directory |
+| `ANTHROPIC_API_KEY` | Empty | Anthropic API key the server uses to answer chats; empty means there is no hosted assistant and members connect an agent of their own. A secret: in production, put it in the secrets directory |
 | `ASSISTANT_MODEL` | `claude-opus-5-5` | Model the hosted assistant runs |
 | `ASSISTANT_EFFORT` | `high` | How hard it thinks: `low`, `medium`, `high`, `xhigh` or `max` |
 | `ASSISTANT_MAX_STEPS` | `40` | Model turns one reply may take, each with its tool calls, before the assistant stops and says so |

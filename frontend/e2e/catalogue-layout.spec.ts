@@ -71,7 +71,7 @@ test("the sidebar holds workspaces, saved items and account controls while Sourc
   // No horizontal navigation bar competes with the sidebar.
   await expect(page.getByTestId("application-header")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Primary navigation", exact: true })).toHaveCount(0);
-  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
+  expect(await workspaces.getByRole("link").allTextContents()).toEqual(["New chat", "Monitoring", "Sources", "Reporting", "Designs"]);
   await expect(workspaces.getByRole("link", { name: "Sources", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(sidebar.getByRole("region", { name: "Pinned", exact: true })).toBeVisible();
   await expect(catalogue.getByRole("button", { name: "Filter by collection", exact: true })).toBeVisible();

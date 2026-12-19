@@ -13,9 +13,9 @@ const STATE_LABELS: Record<ConversationSummary["state"], string> = {
   failed: "Stopped",
 };
 
-const conversationHref = (id: string) => `/new/${encodeURIComponent(id)}`;
+const conversationHref = (id: string) => `/chat/${encodeURIComponent(id)}`;
 
-/** The member's newest design conversations, under New monitor in the sidebar. */
+/** The member's newest chats, under New chat in the sidebar. */
 export function RecentConversations({ onNavigate }: { onNavigate?: () => void }) {
   const { can, isAuthenticated } = useAuth();
   const allowed = isAuthenticated && can("manage_monitors");
@@ -45,7 +45,7 @@ export function RecentConversations({ onNavigate }: { onNavigate?: () => void })
   }, [allowed, busy]);
   if (!allowed || !items?.length) return null;
   return <section className="app-sidebar-category" aria-labelledby={heading}>
-    <div className="app-sidebar-heading-row"><h2 id={heading} className="app-sidebar-heading">Recent designs</h2></div>
+    <div className="app-sidebar-heading-row"><h2 id={heading} className="app-sidebar-heading">Chats</h2></div>
     <ul className="app-sidebar-items">
       {items.slice(0, SHOWN).map(item => {
         const href = conversationHref(item.id);

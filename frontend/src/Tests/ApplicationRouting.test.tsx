@@ -17,7 +17,7 @@ vi.mock("@/pages/MonitoringWorkspace", () => ({ default: () => <h1>Monitoring ho
 vi.mock("@/pages/Login", () => ({ default: () => <h1>Sign in</h1> }));
 vi.mock("@/pages/SystemCatalogue", () => ({ default: () => <h1>Sources</h1> }));
 vi.mock("@/pages/Anomalies", () => ({ default: () => <h1>Reporting</h1> }));
-vi.mock("@/pages/NewMonitor", () => ({ default: () => <h1>Design a monitor</h1> }));
+vi.mock("@/pages/Chat", () => ({ default: () => <h1>Chat with an agent</h1> }));
 vi.mock("@/pages/Account", () => ({ default: () => <h1>Account</h1> }));
 vi.mock("@/pages/SystemStatus", () => ({ default: () => <h1>System status</h1> }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
@@ -95,11 +95,11 @@ describe("application home", () => {
       const router = visit("/anomalies");
       await screen.findByRole("heading", { name: "Reporting" });
       const workspaces = within(screen.getByRole("navigation", { name: "Workspace" }));
-      expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["New monitor", "Monitoring", "Sources", "Reporting", "Designs"]);
+      expect(workspaces.getAllByRole("link").map(link => link.textContent)).toEqual(["New chat", "Monitoring", "Sources", "Reporting", "Designs"]);
       expect(workspaces.getByRole("link", { name: "Designs" }).getAttribute("href")).toBe("/designs");
-      fireEvent.click(workspaces.getByRole("link", { name: "New monitor" }));
-      await screen.findByRole("heading", { name: "Design a monitor" });
-      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe("/new");
+      fireEvent.click(workspaces.getByRole("link", { name: "New chat" }));
+      await screen.findByRole("heading", { name: "Chat with an agent" });
+      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe("/chat");
     } finally { auth.can = can; }
   });
 

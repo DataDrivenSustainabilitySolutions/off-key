@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationView, MessageView } from "@/types/api.generated";
-import { blocks, draftTitle, inlineMarkdown, latestDesign, stateLine, withNewer } from "@/features/conversations/model";
+import { blocks, draftTitle, inlineMarkdown, latestDesign, stateLine, stepLine, withNewer } from "@/features/conversations/model";
 
 const { api, auth } = vi.hoisted(() => ({
   api: {
@@ -26,7 +26,7 @@ vi.mock("@/features/pipelines/api", () => ({
 vi.mock("@/features/dojo/api", () => ({ dojoApi: { run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })) } }));
 vi.mock("@/features/pipelines/PipelineCanvas", () => ({ default: () => <div>Canvas with the design</div> }));
 
-const { NewMonitor } = await import("@/features/conversations/NewMonitor");
+const { Chat } = await import("@/features/conversations/Chat");
 
 const message = (id: number, author: MessageView["author"], parts: MessageView["parts"]): MessageView =>
   ({ id, author, author_name: author === "member" ? "m@example.test" : "Aberration assistant", parts, created_at: "2026-12-18T10:00:00Z" });
@@ -58,11 +58,11 @@ function Where() {
   return <output aria-label="Location">{location.pathname}{location.search}</output>;
 }
 
-function visit(path = "/new") {
+function visit(path = "/chat") {
   return render(<MemoryRouter initialEntries={[path]}>
     <Routes>
-      <Route path="/new" element={<NewMonitor />} />
-      <Route path="/new/:conversationId" element={<NewMonitor />} />
+      <Route path="/chat" element={<Chat />} />
+      <Route path="/chat/:conversationId" element={<Chat />} />
       <Route path="*" element={null} />
     </Routes>
     <Where />
@@ -103,9 +103,16 @@ describe("the conversation model", () => {
     ]);
     expect(draftTitle("  Watch   the pump  ")).toBe("Watch the pump");
   });
+
+  it("says each step of an agent's work in plain words", () => {
+    expect(stepLine({ tool: "profile_reading", reading_id: "pump/flow", failed: false }, "Pump flow")).toBe("Profiled Pump flow");
+    expect(stepLine({ tool: "find_alarms", failed: false })).toBe("Read the alarms");
+    expect(stepLine({ tool: "get_monitor", failed: true })).toBe("Read a monitor (refused)");
+    expect(stepLine({ tool: "new_tool", failed: false })).toBe("New tool");
+  });
 });
 
-describe("New monitor", () => {
+describe("Chat", () => {
   it("starts a conversation with the assistant from the first message", async () => {
     api.create.mockResolvedValue(conversation({ id: "c9" }));
     visit();
@@ -117,7 +124,40 @@ describe("New monitor", () => {
       responder: "assistant",
       message: { parts: [{ type: "text", text: "Tell me when a temperature drifts slowly, not just when it jumps." }] },
     }));
-    expect((await screen.findByRole("status", { name: "Location" })).textContent).toBe("/new/c9");
+    expect((await screen.findByRole("status", { name: "Location" })).textContent).toBe("/chat/c9");
+  });
+
+  it("starts about the readings the member came from, without a design pane", async () => {
+    api.create.mockResolvedValue(conversation({ id: "c9" }));
+    visit("/chat?reading=pump%2Fflow&reading=pump%2Fflow&reading=pump%2Fpower");
+    const page = await screen.findByRole("main", { name: "Chat" });
+    expect(page.getAttribute("data-canvas")).toBe("false");
+    expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Readings" })).getAllByRole("link").map(link => link.textContent))
+      .toEqual(["pump/flow", "pump/power"]);
+    await screen.findByRole("button", { name: "Answered by Assistant. Choose who answers" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Anything odd today?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+      message: { parts: [
+        { type: "text", text: "Anything odd today?" },
+        { type: "readings", reading_ids: ["pump/flow", "pump/power"] },
+      ] },
+    })));
+  });
+
+  it("folds what the agent did above its answer", async () => {
+    api.read.mockResolvedValue(conversation({ messages: [
+      message(1, "member", [{ type: "text", text: "How did today go?" }]),
+      message(2, "agent", [
+        { type: "steps", steps: [{ tool: "find_alarms", failed: false }, { tool: "get_values", reading_id: "pump/flow", failed: false }] },
+        { type: "text", text: "Quiet: no alarms." },
+      ]),
+    ] }));
+    visit("/chat/c1");
+    const steps = (await screen.findByText("2 steps")).closest("details")!;
+    expect(within(steps).getAllByRole("listitem").map(item => item.textContent)).toEqual(["Read the alarms", "Read the values of pump/flow"]);
+    expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();
   });
 
   it("offers an agent key when the server has no assistant, and says why", async () => {
@@ -134,7 +174,7 @@ describe("New monitor", () => {
 
   it("shows what a reply carries and hands the proposal to the member", async () => {
     api.post.mockResolvedValue(message(3, "member", [{ type: "text", text: "Supply" }]));
-    visit("/new/c1");
+    visit("/chat/c1");
     expect(await screen.findByRole("heading", { name: "Watch the boiler" })).toBeTruthy();
     expect(screen.getByText("two").tagName).toBe("STRONG");
     expect(screen.getByRole("link", { name: "plant-b/supply_temp" }).getAttribute("href")).toBe("/sources?reading=plant-b%2Fsupply_temp");
@@ -154,7 +194,7 @@ describe("New monitor", () => {
   it("answers only the newest question, and sends nothing before the conversation is read", async () => {
     let release: (value: ConversationView) => void = () => undefined;
     api.read.mockImplementationOnce(() => new Promise<ConversationView>(resolve => { release = resolve; }));
-    visit("/new/c1");
+    visit("/chat/c1");
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Hello" } });
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     const later = conversation();
@@ -168,7 +208,7 @@ describe("New monitor", () => {
 
   it("waits while the assistant answers and says when it stopped", async () => {
     api.read.mockImplementation(async () => conversation({ state: "working" }));
-    visit("/new/c1");
+    visit("/chat/c1");
     expect(await screen.findByText("Assistant is working on it…")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByRole("button", { name: "Supply" }).every(button => (button as HTMLButtonElement).disabled)).toBe(true);

@@ -46,11 +46,15 @@ An agent that speaks the Model Context Protocol needs the address, which stands 
 
 The tools are listed under [MCP server for agents](../reference/backend-api.md#mcp-server-for-agents). The same key works on the HTTP API under `/v1`.
 
-## Design a monitor in a conversation
+## Chat with an agent
 
-**New monitor** in the sidebar opens a conversation. A member who may manage
-monitors says what they want watched, and one of two agents answers. The button
-under the message box chooses which:
+**New chat** in the sidebar opens a chat with an agent that reads the same
+sources, readings, alarms and monitors you see. Ask how a reading behaved, what
+happened today that raised no alarm, or say what you want watched: the agent
+then designs a monitor, tests it on recorded history and hands it to you to
+start. **Ask about this** on a source in Sources opens a chat about its
+readings. A member who may manage monitors can chat, and one of two agents
+answers. The button under the message box chooses which:
 
 - **The assistant** runs on the server with the operator's Anthropic API key
   (`ANTHROPIC_API_KEY`). Without a key it is not offered, and the conversation
@@ -61,11 +65,11 @@ under the message box chooses which:
   `list_conversations`, reads the newest messages with `read_conversation` and
   answers with `reply_to_conversation`.
 
-A reply can carry more than text: readings to look at, a design to see on the
-canvas beside the conversation, a test with its alarms, a proposal to start, and
-a question with answers to tap. **Review and start** on a proposal opens it in
-the setup, where you start it in shadow or live. A member sees only their own conversations, and a key only those
-that name it. Deleting a conversation keeps the designs, tests and proposals it
+A reply can carry more than text: the steps the agent took to answer, readings
+to look at, a design to see on the canvas beside the chat, a test with its
+alarms, a proposal to start, and a question with answers to tap. **Review and start** on a proposal opens it in
+the setup, where you start it in shadow or live. A member sees only their own chats, and a key only those
+that name it. Deleting a chat keeps the designs, tests and proposals it
 led to.
 
 Signing in with a ChatGPT or Claude subscription is not offered: neither lets

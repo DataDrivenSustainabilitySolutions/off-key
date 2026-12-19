@@ -58,16 +58,16 @@ export function DesignCanvas({ part }: { part: DesignPart }) {
   const { components: list, error } = useComponents();
   const steps = part.definition && Array.isArray((part.definition as { nodes?: unknown[] }).nodes)
     ? (part.definition as { nodes: unknown[] }).nodes.length : 0;
-  return <section className="nm-panel nm-design" aria-label="Design">
-    <header className="nm-panel-head">
+  return <section className="chat-panel chat-design" aria-label="Design">
+    <header className="chat-panel-head">
       <GitBranch size={16} aria-hidden="true" />
       <h2>{part.name || "Pipeline"}</h2>
-      <span className="nm-muted">{steps === 1 ? "1 step" : `${steps} steps`}</span>
+      <span className="chat-muted">{steps === 1 ? "1 step" : `${steps} steps`}</span>
     </header>
-    <div className="nm-canvas">
-      {error ? <p className="nm-panel-note" role="alert">The steps could not be loaded: {error}</p>
-        : !graph || !list ? <p className="nm-panel-note" role="status">Drawing the design…</p>
-        : <Suspense fallback={<p className="nm-panel-note" role="status">Drawing the design…</p>}>
+    <div className="chat-canvas">
+      {error ? <p className="chat-panel-note" role="alert">The steps could not be loaded: {error}</p>
+        : !graph || !list ? <p className="chat-panel-note" role="status">Drawing the design…</p>
+        : <Suspense fallback={<p className="chat-panel-note" role="status">Drawing the design…</p>}>
           <PipelineCanvas document={graph} components={list} selection={[]} readOnly fitRequest={1}
             onSelect={ignore} onSelectionChange={ignore} onChange={ignore} onAdd={ignore} />
         </Suspense>}
@@ -95,19 +95,19 @@ export function TestSummary({ part }: { part: TestPart }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [allowed, part.run_id]);
   const shown = run?.id === part.run_id ? run : undefined;
-  return <section className="nm-panel nm-test" aria-label="Test">
-    <header className="nm-panel-head">
+  return <section className="chat-panel chat-test" aria-label="Test">
+    <header className="chat-panel-head">
       <FlaskConical size={16} aria-hidden="true" />
       <h2>Test on history</h2>
-      {shown?.view && <span className="nm-muted">{shown.view.name}</span>}
+      {shown?.view && <span className="chat-muted">{shown.view.name}</span>}
     </header>
-    {!allowed ? <p className="nm-panel-note">Opening tests needs the “Use Designs” permission.</p>
-      : shown?.error ? <p className="nm-panel-note" role="alert">{shown.error}</p>
-      : !shown?.view ? <p className="nm-panel-note" role="status">Reading the test…</p>
-      : <dl className="nm-stats">
+    {!allowed ? <p className="chat-panel-note">Opening tests needs the “Use Designs” permission.</p>
+      : shown?.error ? <p className="chat-panel-note" role="alert">{shown.error}</p>
+      : !shown?.view ? <p className="chat-panel-note" role="status">Reading the test…</p>
+      : <dl className="chat-stats">
         <div><dt>State</dt><dd>{RUN_STATES[shown.view.status]}</dd></div>
         <div><dt>Alarms</dt><dd>{shown.view.alarm_count}</dd></div>
       </dl>}
-    {allowed && <Link className="nm-link" to={`/designs?run=${encodeURIComponent(part.run_id)}`}>See the run in Designs</Link>}
+    {allowed && <Link className="chat-link" to={`/designs?run=${encodeURIComponent(part.run_id)}`}>See the run in Designs</Link>}
   </section>;
 }

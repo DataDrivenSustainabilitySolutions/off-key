@@ -358,3 +358,18 @@ pub fn card_json(card: &Card) -> Value {
         "learns": card.learns,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_numbers_read_back_to_the_bit() {
+        // The default serde_json parser reads this one unit in the last place off.
+        let value: Value = serde_json::from_str("0.49230173227797236").unwrap();
+        assert_eq!(
+            value.as_f64().unwrap().to_bits(),
+            0.49230173227797236f64.to_bits()
+        );
+    }
+}

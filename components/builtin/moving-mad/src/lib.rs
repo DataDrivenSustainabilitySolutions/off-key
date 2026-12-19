@@ -41,7 +41,7 @@ impl Component for MovingMad {
             )],
             outputs: vec![port(
                 "score",
-                "|x - median| / max(1.4826 * MAD, min_mad) over the window before x.",
+                "|x - median| / max(1.4826 * MAD, min_mad) over the window before x; the largest number there is where that overflows.",
                 PortType::Score,
                 Shape::PerFeature,
             )],
@@ -52,7 +52,7 @@ impl Component for MovingMad {
                         .into(),
                     kind: SettingKind::Integer(IntegerRange {
                         min: 2,
-                        max: 100_000,
+                        max: 20_000,
                         default: 256,
                     }),
                 },
@@ -63,7 +63,7 @@ impl Component for MovingMad {
                         .into(),
                     kind: SettingKind::Integer(IntegerRange {
                         min: 0,
-                        max: 100_000,
+                        max: 20_000,
                         default: 0,
                     }),
                 },
@@ -73,7 +73,7 @@ impl Component for MovingMad {
                                   more than half one value does not divide by zero."
                         .into(),
                     kind: SettingKind::Number(NumberRange {
-                        min: f64::MIN_POSITIVE,
+                        min: 1e-300,
                         max: 1e300,
                         default: 1e-12,
                     }),
@@ -129,7 +129,8 @@ impl MovingMad {
             .map(|v| (v - self.median).abs())
             .collect();
         let scale = MAD_TO_STD * median(&mut deviations);
-        (x - self.median).abs() / scale.max(self.min_mad)
+        let score = (x - self.median).abs() / scale.max(self.min_mad);
+        if score.is_finite() { score } else { f64::MAX }
     }
 
     fn learn_value(&mut self, x: f64) {
@@ -145,7 +146,7 @@ impl MovingMad {
         self.median = if n % 2 == 1 {
             self.sorted[mid]
         } else {
-            0.5 * (self.sorted[mid - 1] + self.sorted[mid])
+            midpoint(self.sorted[mid - 1], self.sorted[mid])
         };
     }
 }
@@ -160,7 +161,18 @@ fn median(values: &mut [f64]) -> f64 {
         middle
     } else {
         let lower = below.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        (lower + middle) / 2.0
+        midpoint(lower, middle)
+    }
+}
+
+/// Halfway between two numbers as numpy computes it, `0.5 * (a + b)`, or
+/// by halves where the sum would overflow.
+fn midpoint(a: f64, b: f64) -> f64 {
+    let sum = a + b;
+    if sum.is_finite() {
+        0.5 * sum
+    } else {
+        0.5 * a + 0.5 * b
     }
 }
 
@@ -222,6 +234,13 @@ mod tests {
         let mut d = detector(3, 3);
         let got = scores(&mut d, &[2.0, 2.0, 2.0, 2.0 + 1e-12]);
         assert!((got[3].unwrap() - 1.0).abs() < 1e-3, "{got:?}");
+    }
+
+    #[test]
+    fn huge_values_saturate_instead_of_overflowing() {
+        let mut d = detector(2, 2);
+        let got = scores(&mut d, &[1e308, 1.7e308, -1.7e308]);
+        assert_eq!(got[2], Some(f64::MAX));
     }
 
     #[test]

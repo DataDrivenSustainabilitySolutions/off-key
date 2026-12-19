@@ -7,6 +7,10 @@ mod numpy;
 use aberration_guest::prelude::*;
 use numpy::Pcg64;
 
+/// The most nodes all trees may have together: they are built on the first
+/// value, within one tick's fuel.
+const MAX_NODES: usize = 16_383;
+
 #[derive(Serialize, Deserialize)]
 pub struct HalfSpaceTrees {
     n_trees: usize,
@@ -61,10 +65,12 @@ impl Component for HalfSpaceTrees {
             settings: vec![
                 SettingSpec {
                     name: "n_trees".into(),
-                    description: "How many trees vote.".into(),
+                    description: "How many trees vote. All trees together may have at most \
+                                  16,383 nodes; a tree of height h has 2^(h+1) - 1."
+                        .into(),
                     kind: SettingKind::Integer(IntegerRange {
                         min: 1,
-                        max: 1000,
+                        max: 32,
                         default: 10,
                     }),
                 },
@@ -73,7 +79,7 @@ impl Component for HalfSpaceTrees {
                     description: "How many times each tree halves the space.".into(),
                     kind: SettingKind::Integer(IntegerRange {
                         min: 1,
-                        max: 16,
+                        max: 13,
                         default: 8,
                     }),
                 },
@@ -93,7 +99,7 @@ impl Component for HalfSpaceTrees {
                         .into(),
                     kind: SettingKind::Integer(IntegerRange {
                         min: 0,
-                        max: i64::MAX,
+                        max: (1 << 53) - 1,
                         default: 0,
                     }),
                 },
@@ -103,9 +109,23 @@ impl Component for HalfSpaceTrees {
     }
 
     fn init(settings: &Settings) -> Result<Self, Failure> {
+        let (n_trees, height) = (
+            settings.integer("n_trees") as usize,
+            settings.integer("height") as usize,
+        );
+        let nodes = n_trees * ((1 << (height + 1)) - 1);
+        if nodes > MAX_NODES {
+            return Err(failure(
+                "too-many-nodes",
+                format!(
+                    "{n_trees} trees of height {height} have {nodes} nodes; at most {MAX_NODES} \
+                     fit in one tick's budget, so use fewer trees or a lower height"
+                ),
+            ));
+        }
         Ok(HalfSpaceTrees {
-            n_trees: settings.integer("n_trees") as usize,
-            height: settings.integer("height") as usize,
+            n_trees,
+            height,
             window_size: settings.integer("window_size") as usize,
             rng: Pcg64::from_seed(settings.integer("seed") as u64),
             nodes: Vec::new(),
@@ -153,12 +173,14 @@ impl HalfSpaceTrees {
                 lower.push(center - half_width);
                 upper.push(center + half_width);
             }
-            let root = self.grow(&lower, &upper, 0);
+            let root = self.grow(&mut lower, &mut upper, 0);
             self.roots.push(root);
         }
     }
 
-    fn grow(&mut self, lower: &[f64], upper: &[f64], depth: usize) -> usize {
+    /// One subtree over the box from `lower` to `upper`, which it changes
+    /// on the way down and puts back on the way up.
+    fn grow(&mut self, lower: &mut [f64], upper: &mut [f64], depth: usize) -> usize {
         let at = self.nodes.len();
         self.nodes.push(Node {
             split: None,
@@ -170,12 +192,12 @@ impl HalfSpaceTrees {
         }
         let feature = self.rng.integers(self.features as u64) as usize;
         let threshold = (lower[feature] + upper[feature]) / 2.0;
-        let mut left_upper = upper.to_vec();
-        left_upper[feature] = threshold;
-        let mut right_lower = lower.to_vec();
-        right_lower[feature] = threshold;
-        let left = self.grow(lower, &left_upper, depth + 1);
-        let right = self.grow(&right_lower, upper, depth + 1);
+        let above = std::mem::replace(&mut upper[feature], threshold);
+        let left = self.grow(lower, upper, depth + 1);
+        upper[feature] = above;
+        let below = std::mem::replace(&mut lower[feature], threshold);
+        let right = self.grow(lower, upper, depth + 1);
+        lower[feature] = below;
         self.nodes[at].split = Some((feature, threshold, left, right));
         at
     }
@@ -282,6 +304,25 @@ mod tests {
         assert_eq!(
             t.step(&tick).err().unwrap().message,
             "x has 1 features; it had 2"
+        );
+    }
+
+    #[test]
+    fn too_many_nodes_are_refused() {
+        let given = vec![
+            Setting {
+                name: "n_trees".into(),
+                value: SettingValue::Integer(32),
+            },
+            Setting {
+                name: "height".into(),
+                value: SettingValue::Integer(9),
+            },
+        ];
+        let settings = Settings::check(&HalfSpaceTrees::card().settings, given).unwrap();
+        assert_eq!(
+            HalfSpaceTrees::init(&settings).err().unwrap().message,
+            "32 trees of height 9 have 32736 nodes; at most 16383 fit in one tick's budget, so use fewer trees or a lower height"
         );
     }
 

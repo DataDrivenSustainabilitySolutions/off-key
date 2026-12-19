@@ -168,7 +168,19 @@ mod tests {
         let (a, b) = (rng.integers(5), rng.integers(3));
         let last = rng.uniform();
         assert_eq!((first, a, b, last), DRAWS_SEED_7);
+        // rng = np.random.default_rng(2**40 + 7); [int(rng.integers(0, 2**31 + 1)),
+        //   int(rng.integers(0, 2**32)), rng.uniform(0.0, 1.0), int(rng.integers(0, 1))]
+        let mut rng = Pcg64::from_seed((1 << 40) + 7);
+        let got = (
+            rng.integers((1 << 31) + 1),
+            rng.integers(1 << 32),
+            rng.uniform(),
+            rng.integers(1),
+        );
+        assert_eq!(got, DRAWS_SEED_2_40_7);
     }
 
     const DRAWS_SEED_7: (f64, u64, u64, f64) = (0.625095466604667, 3, 2, 0.7756856902451935);
+    const DRAWS_SEED_2_40_7: (u64, u64, f64, u64) =
+        (1782009616, 2617800309, 0.15379071585298754, 0);
 }

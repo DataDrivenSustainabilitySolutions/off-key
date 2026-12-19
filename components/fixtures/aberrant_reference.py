@@ -41,11 +41,14 @@ def prequential(model, values):
     return score
 
 
-def moving_mad(window_size):
+def moving_mad(name, window_size, warm_up=None, decimals=None):
+    """MovingMAD on the readings, rounded to `decimals` to make ties."""
     _, rows = read("readings.csv")
-    model = MovingMAD(window_size=window_size)
-    with open(HERE / f"moving-mad.window-{window_size}.jsonl", "w") as file:
+    model = MovingMAD(window_size=window_size, warm_up=warm_up)
+    with open(HERE / name, "w") as file:
         for time, (x,) in rows:
+            if x is not None and decimals is not None:
+                x = round(x, decimals)
             score = prequential(model, None if x is None else [x])
             file.write(json.dumps({"time": time, "outputs": {"score": score}}) + "\n")
 
@@ -55,6 +58,9 @@ def oven_detectors():
     _, rows = read("oven-unit.csv")
     mads = [MovingMAD(window_size=64) for _ in range(2)]
     trees = HalfSpaceTrees(n_trees=10, height=8, window_size=250, seed=42)
+    # One feature draws no feature index, and a seed above 2^32 takes two
+    # words of entropy; a small window pivots often.
+    single = HalfSpaceTrees(n_trees=3, height=4, window_size=20, seed=2**40 + 7)
     lines = [
         {
             "format": "aberration.recording/1",
@@ -66,6 +72,7 @@ def oven_detectors():
         }
     ]
     for time, values in rows:
+        values, door = values[:2], values[2]
         mad = [
             prequential(model, None if v is None else [v])
             for model, v in zip(mads, values)
@@ -76,8 +83,12 @@ def oven_detectors():
                 "time": time,
                 "ports": {
                     "unit": values,
+                    "door": door,
                     "mad.score": mad,
                     "trees.score": prequential(trees, joint),
+                    "single.score": prequential(
+                        single, None if door is None else [door]
+                    ),
                 },
             }
         )
@@ -86,5 +97,12 @@ def oven_detectors():
 
 
 if __name__ == "__main__":
-    moving_mad(64)
+    moving_mad("moving-mad.window-64.jsonl", 64)
+    with open(HERE / "readings-1dp.csv", "w") as file:
+        file.write("time,x\n")
+        file.writelines(
+            f"{time},{'' if x is None else round(x, 1)}\n"
+            for time, (x,) in read("readings.csv")[1]
+        )
+    moving_mad("moving-mad.window-63.warm-up-5.1dp.jsonl", 63, warm_up=5, decimals=1)
     oven_detectors()

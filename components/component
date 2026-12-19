@@ -74,11 +74,11 @@ TOML
     ;;
   pin)
     ensure_host
-    "$host" pin "${2:?give the graph's .json file}" --library "$here/dist"
+    "$host" pin "${2:?give the graph file}" --library "$here/dist"
     ;;
   record)
     ensure_host
-    graph="${2:?give the graph's .json file}"
+    graph="${2:?give the graph file}"
     shift 2
     "$host" record "$graph" "$@" --library "$here/dist"
     ;;
@@ -87,10 +87,10 @@ TOML
     for crate in "$here"/builtin/*/; do
       "$0" build "$crate" > /dev/null
     done
-    while IFS=$'\t' read -r name settings expected options; do
-      echo "$name $settings $options"
+    while IFS=$'\t' read -r name readings settings expected options; do
+      echo "$name $readings $settings $options"
       read -r -a extra <<< "$options"
-      "$host" replay "$here/dist/$name.wasm" "$here/fixtures/readings.csv" \
+      "$host" replay "$here/dist/$name.wasm" "$here/fixtures/$readings" \
         --settings "$settings" --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/checks.tsv"
     mkdir -p "$target/graphs"
@@ -102,6 +102,19 @@ TOML
       "$host" record "$pinned" "$here/fixtures/$readings" --library "$here/dist" \
         --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/graph-checks.tsv"
+    # The largest settings a card allows fit the default budget of one tick.
+    limits="$target/limits"
+    mkdir -p "$limits"
+    awk 'BEGIN { print "time,x"; for (i = 0; i < 25000; i++) printf "%d,%.6f\n", i, sin(i * 0.37) + sin(i * 0.011) }' > "$limits/long.csv"
+    awk 'BEGIN { srand(1); printf "time"; for (j = 0; j < 20; j++) printf ",u[%d]", j; print "";
+      for (i = 0; i < 600; i++) { printf "%d", i; for (j = 0; j < 20; j++) printf ",%.6f", rand(); print "" } }' > "$limits/wide.csv"
+    echo "moving-mad at window_size 20000 on 25000 ticks"
+    "$host" replay "$here/dist/moving-mad.wasm" "$limits/long.csv" --settings '{"window_size": 20000}' > /dev/null
+    for graph in "$here"/fixtures/graphs/limits/*.json; do
+      echo "$(basename "$graph") on 20 features"
+      "$host" pin "$graph" --library "$here/dist" > "$limits/pinned.json"
+      "$host" record "$limits/pinned.json" "$limits/wide.csv" --library "$here/dist" > /dev/null
+    done
     # A replay started from a keyframe gives the same lines, to the bit, as
     # the same ticks of a full replay, also when fuel is tight.
     pinned="$target/graphs/smooth-then-spike.json"

@@ -5,17 +5,25 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
+from fastapi import Request
 from off_key_api_gateway.api.assistant import Assistant, as_hosted_agent
+from off_key_api_gateway.api.hosted_scope import (
+    HOSTED_AGENT_SCOPE,
+    HOSTED_MEMBER_SCOPE,
+)
+from off_key_api_gateway.api.rate_limiter import limit_key
 from off_key_core.auth.agents import agent_key_digest, new_agent_key
 from off_key_core.config.assistant import AssistantSettings
 from off_key_core.db.models import (
     Agent,
+    AgentOwner,
     DesignConversation,
     DesignMessage,
     HostedAgent,
     MemberRole,
     User,
 )
+from off_key_core.schemas.conversations import MessageCreate
 from off_key_domain.services.accounts.agents import AgentService
 from off_key_domain.services.pipelines.conversations import ConversationService
 from sqlalchemy import update
@@ -67,7 +75,13 @@ async def conversations(member_database, monkeypatch):
     set_auth_env(monkeypatch)
     engine, sessions = member_database
     async with engine.begin() as connection:
-        for table in (Agent, HostedAgent, DesignConversation, DesignMessage):
+        for table in (
+            Agent,
+            AgentOwner,
+            HostedAgent,
+            DesignConversation,
+            DesignMessage,
+        ):
             await connection.run_sync(table.__table__.create)
     async with sessions() as session:
         await session.execute(
@@ -88,6 +102,7 @@ async def conversations(member_database, monkeypatch):
             for index in (1, 2)
         ]
         session.add_all(members)
+        await session.flush()
         session.add_all(
             [
                 Agent(
@@ -104,6 +119,21 @@ async def conversations(member_database, monkeypatch):
                     key_hint="efgh",
                     created_by="m2@example.test",
                 ),
+                Agent(
+                    id=12,
+                    name="Same address",
+                    key_hash=agent_key_digest(new_agent_key()),
+                    key_hint="ijkl",
+                    created_by="m1@example.test",
+                ),
+            ]
+        )
+        await session.flush()
+        session.add_all(
+            [
+                AgentOwner(agent_id=10, member_id=1),
+                AgentOwner(agent_id=11, member_id=2),
+                AgentOwner(agent_id=12, member_id=2),
             ]
         )
         await session.commit()
@@ -333,6 +363,13 @@ async def test_a_member_waits_while_the_assistant_answers(conversations):
             )
             await session.commit()
         await conversations.app.state.assistant.drained()
+        # A run past its limit no longer holds who answers.
+        unlocked = await client.patch(
+            f"{PATH}/{conversation}",
+            json={"responder": "assistant"},
+            headers=by["member"],
+        )
+        assert unlocked.status_code == 200
         again = await client.post(
             f"{PATH}/{conversation}/messages",
             json=said("Hello?"),
@@ -359,7 +396,7 @@ async def test_only_the_server_signs_in_as_the_hosted_assistant(conversations):
         listed = await AgentService(session).list()
     assert hosted.hosted
     # Members never see or manage it with the keys.
-    assert [agent.name for agent in listed] == ["Claude Code", "Other"]
+    assert [agent.name for agent in listed] == ["Claude Code", "Other", "Same address"]
     hosted_app = as_hosted_agent(conversations.app, hosted.id, 1)
     async with asgi_client(hosted_app) as client:
         read = await client.get(f"{PATH}/{conversation}")
@@ -410,6 +447,10 @@ async def test_a_member_names_only_an_agent_key_they_made(conversations):
         theirs = await client.post(
             PATH, json={"responder": "agent", "agent_id": 11}, headers=by["member"]
         )
+        # A key is matched by who made it, not by an address someone reused.
+        same_address = await client.post(
+            PATH, json={"responder": "agent", "agent_id": 12}, headers=by["member"]
+        )
         mine = await client.post(
             PATH, json={"responder": "agent", "agent_id": 10}, headers=by["member"]
         )
@@ -419,6 +460,7 @@ async def test_a_member_names_only_an_agent_key_they_made(conversations):
             headers=by["member"],
         )
     assert theirs.status_code == 404
+    assert same_address.status_code == 404
     assert mine.status_code == 201
     assert handed.status_code == 404
 
@@ -434,7 +476,7 @@ async def test_a_reply_that_never_ends_shows_as_stopped(conversations):
         long_ago = datetime.now(UTC) - timedelta(hours=1)
         for values, problem in (
             ({"state": "working", "run_started_at": long_ago}, "stopped"),
-            ({"state": "waiting", "updated_at": long_ago}, "did not start"),
+            ({"state": "waiting", "waiting_since": long_ago}, "did not start"),
         ):
             async with conversations.sessions() as session:
                 await session.execute(
@@ -448,6 +490,107 @@ async def test_a_reply_that_never_ends_shows_as_stopped(conversations):
             assert read.json()["state"] == "failed"
             assert problem in read.json()["problem"]
             assert listed.json()[0]["state"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_renaming_keeps_a_message_that_never_started_shown_as_stopped(
+    conversations,
+):
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        created = await client.post(
+            PATH, json={"responder": "assistant"}, headers=by["member"]
+        )
+        conversation = created.json()["id"]
+        async with conversations.sessions() as session:
+            await session.execute(
+                update(DesignConversation)
+                .where(DesignConversation.id == conversation)
+                .values(
+                    state="waiting",
+                    waiting_since=datetime.now(UTC) - timedelta(hours=1),
+                )
+            )
+            await session.commit()
+        renamed = await client.patch(
+            f"{PATH}/{conversation}", json={"title": "Oven"}, headers=by["member"]
+        )
+    assert renamed.json()["state"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_run_taken_over_writes_no_reply(conversations):
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        created = await client.post(
+            PATH, json={"responder": "assistant"}, headers=by["member"]
+        )
+    conversation = created.json()["id"]
+    async with conversations.sessions() as session:
+        service = ConversationService(session)
+        first = await service.start_run(conversation, 20)
+        assert first is not None
+        await session.execute(
+            update(DesignConversation)
+            .where(DesignConversation.id == conversation)
+            .values(run_started_at=first - timedelta(hours=1))
+        )
+        await session.commit()
+        second = await service.start_run(conversation, 20)
+        assert second is not None
+        late = await service.post_reply(
+            conversation, first - timedelta(hours=1), MessageCreate(**said("Late"))
+        )
+        current = await service.post_reply(
+            conversation, second, MessageCreate(**said("Now"))
+        )
+        written = await service.history(conversation)
+    assert (late, current) == (False, True)
+    assert [message.parts[0]["text"] for message in written] == ["Now"]
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_leaves_other_members_labels_and_conclusions(
+    conversations,
+):
+    async with conversations.sessions() as session:
+        await session.execute(
+            update(MemberRole)
+            .where(MemberRole.id == "user")
+            .values(permissions=["manage_monitors", "use_dojo"])
+        )
+        hosted = await ConversationService(session).hosted_agent()
+        await session.commit()
+    interval = {"start_at": "2026-01-01T00:00:00Z", "end_at": "2026-01-01T01:00:00Z"}
+    async with asgi_client(as_hosted_agent(conversations.app, hosted.id, 1)) as client:
+        replaced = await client.post(
+            "/v1/dojo/datasets/any/pending-labels",
+            json={"labels": [interval], "replace": True},
+        )
+        by_rule = await client.post(
+            "/v1/dojo/datasets/any/pending-labels/by-rule",
+            json={"condition": "x > 1", "replace": True},
+        )
+        concluded = await client.post(
+            "/v1/dojo/investigations/any/entries",
+            json={"kind": "conclusion", "text": "Done."},
+        )
+    for response in (replaced, by_rule, concluded):
+        assert response.status_code == 403
+        assert "assistant may not" in response.json()["detail"]
+
+
+def test_shared_limits_count_the_assistant_per_member():
+    def request(**scope):
+        return Request(
+            {"type": "http", "headers": [], "client": ("127.0.0.1", 1), **scope}
+        )
+
+    hosted = {HOSTED_AGENT_SCOPE: 5}
+    assert limit_key(request(**hosted, **{HOSTED_MEMBER_SCOPE: 1})) != limit_key(
+        request(**hosted, **{HOSTED_MEMBER_SCOPE: 2})
+    )
+    assert limit_key(request()) == "127.0.0.1"
 
 
 @pytest.mark.asyncio

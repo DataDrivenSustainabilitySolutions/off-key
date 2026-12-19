@@ -145,6 +145,7 @@ class ConversationService:
             member_id=member.id,
             agent_id=agent.id,
             state="waiting" if change.message else "idle",
+            waiting_since=_now() if change.message else None,
         )
         self.session.add(conversation)
         await self.session.flush()
@@ -215,7 +216,11 @@ class ConversationService:
                 ),
             )
             .values(
-                state="waiting", problem=None, run_started_at=None, updated_at=_now()
+                state="waiting",
+                problem=None,
+                run_started_at=None,
+                waiting_since=_now(),
+                updated_at=_now(),
             )
             .returning(DesignConversation.id)
         )
@@ -231,7 +236,7 @@ class ConversationService:
         if change.title is not None:
             conversation.title = change.title
         if change.responder is not None:
-            if conversation.state == "working":
+            if self._answering(conversation, _now()):
                 raise ConflictError(
                     "The assistant is still answering. Change who answers once "
                     "it has replied."
@@ -290,6 +295,28 @@ class ConversationService:
         )
         await self.session.commit()
 
+    async def post_reply(
+        self, conversation_id: str, started: datetime, message: MessageCreate
+    ) -> bool:
+        """Add the hosted assistant's reply, if the run that began at ``started``
+        still holds the conversation; a run taken over since writes nothing."""
+        agent = await self.hosted_agent()
+        conversation = await self.session.scalar(
+            select(DesignConversation)
+            .where(
+                DesignConversation.id == conversation_id,
+                DesignConversation.state == "working",
+                DesignConversation.run_started_at == started,
+            )
+            .with_for_update()
+        )
+        if conversation is None:
+            await self.session.rollback()
+            return False
+        self.session.add(self._message(conversation, agent, message))
+        await self.session.commit()
+        return True
+
     async def fail_waiting(self, conversation_id: str, problem: str) -> None:
         """Show that a run could not start on a conversation waiting for it."""
         await self.session.execute(
@@ -332,7 +359,7 @@ class ConversationService:
         if agent_id is None:
             raise ValidationError("Choose the agent key that answers.")
         agent = await self.session.get(Agent, agent_id)
-        if agent is None or agent.hosted or agent.created_by != member.email:
+        if agent is None or agent.hosted or agent.created_by_id != member.id:
             raise NotFoundError("Agent not found")
         return agent
 
@@ -373,22 +400,27 @@ class ConversationService:
             parts=parts,
         )
 
+    def _answering(self, conversation: DesignConversation, now: datetime) -> bool:
+        """Whether a run holds the conversation and is still within its limit."""
+        return (
+            conversation.state == "working"
+            and conversation.run_started_at is not None
+            and conversation.run_started_at >= now - timedelta(minutes=self.run_minutes)
+        )
+
     def _summary(
         self, conversation: DesignConversation, agent: Agent | None
     ) -> ConversationSummary:
         hosted = agent is not None and agent.hosted
         state, problem = conversation.state, conversation.problem
         now = _now()
-        if (
-            state == "working"
-            and conversation.run_started_at is not None
-            and conversation.run_started_at < now - timedelta(minutes=self.run_minutes)
-        ):
+        if state == "working" and not self._answering(conversation, now):
             state, problem = "failed", STOPPED
         elif (
             hosted
             and state == "waiting"
-            and conversation.updated_at < now - START_LIMIT
+            and conversation.waiting_since is not None
+            and conversation.waiting_since < now - START_LIMIT
         ):
             state, problem = "failed", NOT_STARTED
         return ConversationSummary(

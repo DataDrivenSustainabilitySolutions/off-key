@@ -39,6 +39,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..providers import RequestSession
+from .hosted_scope import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
 
 # Declared once so the OpenAPI document names the scheme and every protected
 # operation lists it, instead of an "authorization" parameter that generated
@@ -58,13 +59,6 @@ bearer = HTTPBearer(
 )
 
 _INGEST_LAST_USED_DEBOUNCE = timedelta(seconds=60)
-
-HOSTED_AGENT_SCOPE = "off_key.hosted_agent"
-"""ASGI scope key naming the hosted assistant's agent. Only the server's own
-in-process client sets it (`assistant.as_hosted_agent`); no HTTP request can."""
-HOSTED_MEMBER_SCOPE = "off_key.hosted_member"
-"""ASGI scope key naming the member the hosted assistant answers, set beside
-`HOSTED_AGENT_SCOPE`. The assistant may do only what that member may."""
 
 
 @dataclass(frozen=True)

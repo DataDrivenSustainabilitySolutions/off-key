@@ -1,6 +1,11 @@
 {
  "migration": "000_baseline.sql",
  "tables": {
+  "agent_owners": [
+   "PrimaryKeyConstraint(agent_id)",
+   "agent_id INTEGER NOT NULL",
+   "member_id INTEGER NOT NULL"
+  ],
   "agents": [
    "PrimaryKeyConstraint(id)",
    "UniqueConstraint(key_hash)",
@@ -68,7 +73,8 @@
    "run_started_at TIMESTAMP WITH TIME ZONE",
    "state TEXT NOT NULL",
    "title TEXT NOT NULL",
-   "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()"
+   "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
+   "waiting_since TIMESTAMP WITH TIME ZONE"
   ],
   "design_messages": [
    "CheckConstraint(ck_design_message_author)",

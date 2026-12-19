@@ -3,7 +3,7 @@
 from off_key_core.auth.agents import agent_key_digest, agent_key_hint, new_agent_key
 from off_key_core.config.logs import log_security_event
 from off_key_core.db.locks import MEMBERSHIP_LOCK
-from off_key_core.db.models import Agent, User
+from off_key_core.db.models import Agent, AgentOwner, User
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +53,8 @@ class AgentService:
             created_by=actor.email,
         )
         self.session.add(agent)
+        await self.session.flush()
+        self.session.add(AgentOwner(agent_id=agent.id, member_id=actor.id))
         await self.session.commit()
         await self.session.refresh(agent)
         log_security_event(

@@ -33,6 +33,7 @@ from ..auth.permissions import (
 )
 from .access_sessions import RevokedAccessToken as RevokedAccessToken
 from .agents import Agent as Agent
+from .agents import AgentOwner as AgentOwner
 from .agents import HostedAgent as HostedAgent
 from .alarm_deletions import AlarmDeletion as AlarmDeletion
 from .base import Base

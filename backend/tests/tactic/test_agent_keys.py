@@ -15,7 +15,7 @@ from off_key_core.auth.agents import (
     new_agent_key,
     shadow_refusal,
 )
-from off_key_core.db.models import Agent, HostedAgent, User
+from off_key_core.db.models import Agent, AgentOwner, HostedAgent, User
 from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
 from off_key_domain.errors import ConflictError, NotFoundError
@@ -68,6 +68,7 @@ async def keys(member_database, monkeypatch):
     async with engine.begin() as connection:
         await connection.run_sync(Agent.__table__.create)
         await connection.run_sync(HostedAgent.__table__.create)
+        await connection.run_sync(AgentOwner.__table__.create)
     await bootstrap(sessions)
     return sessions
 

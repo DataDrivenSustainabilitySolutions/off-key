@@ -10,6 +10,7 @@ from sqlalchemy import (
     Text,
     exists,
     func,
+    select,
     text,
 )
 from sqlalchemy.orm import Mapped, column_property, mapped_column
@@ -27,6 +28,22 @@ class HostedAgent(Base):
 
     agent_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class AgentOwner(Base):
+    """The member who made an agent key; only they hand it design conversations.
+
+    Removing the member removes the row, so the key then answers no one's.
+    """
+
+    __tablename__ = "agent_owners"
+
+    agent_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
+    )
+    member_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
 
 
@@ -51,3 +68,9 @@ class Agent(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     hosted: Mapped[bool] = column_property(exists().where(HostedAgent.agent_id == id))
+    created_by_id: Mapped[int | None] = column_property(
+        select(AgentOwner.member_id)
+        .where(AgentOwner.agent_id == id)
+        .correlate_except(AgentOwner)
+        .scalar_subquery()
+    )

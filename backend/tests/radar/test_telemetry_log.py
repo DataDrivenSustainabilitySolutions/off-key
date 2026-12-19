@@ -21,8 +21,15 @@ START = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 
 @pytest_asyncio.fixture
 async def log_database(disposable_database):
+    """A migrated log whose TimescaleDB jobs never run; only tests change chunks."""
     with disposable_database.begin() as connection:
         apply_migrations(connection)
+        connection.execute(
+            text(
+                "SELECT alter_job(job_id, scheduled => false)"
+                " FROM timescaledb_information.jobs WHERE job_id >= 1000"
+            )
+        )
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )

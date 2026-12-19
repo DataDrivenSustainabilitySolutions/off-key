@@ -6,8 +6,10 @@ import type {
   ConversationSummary,
   ConversationUpdate,
   ConversationView,
+  LibraryComponentView,
   MessageCreate,
   MessageView,
+  ReplayView,
 } from "@/types/api.generated";
 
 const base = "/v1/conversations";
@@ -35,3 +37,12 @@ export function onConversationsChanged(listener: () => void) {
   window.addEventListener(CHANGED, listener);
   return () => window.removeEventListener(CHANGED, listener);
 }
+
+const component = (id: string) => `/v1/components/${encodeURIComponent(id)}`;
+
+/** Components an agent wrote and the replays it ran, as a chat shows them. */
+export const libraryApi = {
+  read: (id: string, signal?: AbortSignal) => apiUtils.get<LibraryComponentView>(component(id), { signal }),
+  replay: (id: string, replayId: string, signal?: AbortSignal) =>
+    apiUtils.get<ReplayView>(`${component(id)}/replays/${encodeURIComponent(replayId)}`, { signal }),
+};

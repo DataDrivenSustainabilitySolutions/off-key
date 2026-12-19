@@ -118,6 +118,27 @@ for deployment, administrator setup and source attribution.
 | `ASSISTANT_MAX_STEPS` | `40` | Model turns one reply may take, each with its tool calls, before the assistant stops and says so |
 | `ASSISTANT_RUN_MINUTES` | `20` | A reply that has not finished by then counts as stopped, for example by a restart, and the member may ask again |
 
+## Component sandbox
+
+The API builds and replays the components agents write. Without the three
+paths it lists and reads the library and refuses to build.
+
+| Variable | Development default | Purpose / validation |
+| --- | --- | --- |
+| `COMPONENTS_DIR` | Unset | The repository's `components/`: the guest crate, the WIT contract, the template and `Cargo.lock` |
+| `COMPONENT_BUILD_DIR` | Unset | A writable directory kept between builds, so a change to a draft rebuilds in under a second |
+| `COMPONENT_HOST` | Unset | The `aberration-host` binary that describes and replays a component |
+| `COMPONENT_BUILD_SECONDS` | `90` | How long one build may take before it is stopped |
+| `COMPONENT_REPLAY_SECONDS` | `30` | How long one replay may take before it is stopped |
+| `COMPONENT_REPLAY_TICKS` | `200000` | The most recent ticks a replay reads |
+| `COMPONENT_BUILD_MEMORY_MB` | `3072` | The address space one build process may use |
+
+A build and a replay run in new user, network, mount and process namespaces
+(`unshare`), chrooted into a root that holds only `/usr`, the Rust toolchain,
+the crates in `$CARGO_HOME/registry`, `COMPONENTS_DIR` and the build
+directory. The server needs user namespaces; without them it builds nothing
+and says why.
+
 ## PostgreSQL and TimescaleDB
 
 Every backend service reads these with the same rules and no code defaults; the

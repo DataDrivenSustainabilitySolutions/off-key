@@ -1,0 +1,72 @@
+{
+  "format": "aberration.graph/1",
+  "title": "Robust and forest scores on the scaled oven temperatures",
+  "inputs": [
+    {
+      "id": "unit",
+      "readings": [
+        {
+          "source": "oven-1",
+          "entity": "sensor",
+          "field": "temperature"
+        },
+        {
+          "source": "oven-1",
+          "entity": "sensor",
+          "field": "door-temperature"
+        }
+      ]
+    },
+    {
+      "id": "door",
+      "reading": {
+        "source": "oven-1",
+        "entity": "sensor",
+        "field": "door-temperature"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "mad",
+      "component": "moving-mad@0.1.0",
+      "settings": {
+        "window_size": 64
+      }
+    },
+    {
+      "id": "trees",
+      "component": "half-space-trees@0.1.0",
+      "settings": {
+        "n_trees": 10,
+        "height": 8,
+        "window_size": 250,
+        "seed": 42
+      }
+    },
+    {
+      "id": "single",
+      "component": "half-space-trees@0.1.0",
+      "settings": {
+        "n_trees": 3,
+        "height": 4,
+        "window_size": 20,
+        "seed": 1099511627783
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "unit",
+      "to": "mad.x"
+    },
+    {
+      "from": "unit",
+      "to": "trees.x"
+    },
+    {
+      "from": "door",
+      "to": "single.x"
+    }
+  ]
+}

@@ -2,8 +2,8 @@
 
 A message is a list of parts. Text is what was said; the other parts point at
 what the app shows beside it: the readings in question, a design on the
-canvas, a test in Designs, a proposal a member can start, or a question with
-choices to tap.
+canvas, a test in Designs, a proposal a member can start, a component an agent
+wrote and a replay of it, or a question with choices to tap.
 """
 
 from datetime import datetime
@@ -65,6 +65,21 @@ class ProposalPart(_Part):
     )
 
 
+class ComponentPart(_Part):
+    type: Literal["component"] = "component"
+    component_id: Identifier = Field(
+        description="A library version, as write_component answered its `id`."
+    )
+
+
+class ReplayPart(_Part):
+    type: Literal["replay"] = "replay"
+    component_id: Identifier
+    replay_id: Identifier = Field(
+        description="A replay of that version, as replay_component answered its `id`."
+    )
+
+
 class ChoicesPart(_Part):
     type: Literal["choices"] = "choices"
     question: str = Field(min_length=1, max_length=500)
@@ -94,6 +109,8 @@ Part = Annotated[
     | DesignPart
     | TestPart
     | ProposalPart
+    | ComponentPart
+    | ReplayPart
     | ChoicesPart
     | StepsPart,
     Field(discriminator="type"),

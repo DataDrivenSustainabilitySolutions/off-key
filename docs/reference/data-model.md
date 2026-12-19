@@ -80,7 +80,16 @@ The tables behind the API: entities, relationships and time-series storage.
 | Entity | Primary key | Purpose |
 | --- | --- | --- |
 | `design_conversations` | `id` | A member working out a monitor with an agent: its title, the member, the agent that answers (the hosted assistant or a key), its `state` (`idle`, `waiting`, `working` or `failed`), the last `problem` and when the current reply started |
-| `design_messages` | `id` | One message of a conversation, in order: who wrote it (`member` or `agent`) and its `parts`: text, readings, a design, a test, a proposal or choices |
+| `design_messages` | `id` | One message of a conversation, in order: who wrote it (`member` or `agent`) and its `parts`: text, readings, a design, a test, a proposal, choices, and in an agent's reply its steps and a component or replay it may read |
+
+### Component library
+
+| Entity | Primary key | Purpose |
+| --- | --- | --- |
+| `library_components` | `id` | One version of a Rust component, never changed: its id is the sha256 of its `name` and `source`; its `version` and `parent_id`, who wrote it, the chat it came from, its `stage` (`draft`, `tested`, `reviewed` or `live`), and once built its card, role, WebAssembly and its digest |
+| `component_replays` | `id` | One replay of a version on recorded readings: the readings bound to its inputs, settings, time range, ticks, whether it passed, where it failed, and a `summary` of where it fired, its outputs and its fuel per tick |
+| `component_promotions` | `id` | A move of a version to a later stage: to `tested` by a passing replay, or to `reviewed` for a `target` (`shadow` or `live`) under the policy `level`, waiting, approved or declined, with who asked and who decided |
+| `component_policy_rules` | `id` | Who approves a review for one target, optionally for one role and one agent key: `ask` a member, a `reviewer` agent or `automatic`; the most specific rule decides and members are asked when none matches |
 
 ## Relationship highlights
 
@@ -94,6 +103,7 @@ The tables behind the API: entities, relationships and time-series storage.
 - `agent_owners.agent_id → agents.id` and `agent_owners.member_id → users.id`, both deleted with their row.
 - `hosted_agents.agent_id → agents.id`, deleted with the agent.
 - `design_conversations.member_id → users.id`, deleted with the member; `agent_id → agents.id` is cleared when the key is deleted. `design_messages.conversation_id → design_conversations.id`, deleted with the conversation. A part names runs and proposals by id without a foreign key, so a message outlives them.
+- `library_components.parent_id → library_components.id`, the version before; `agent_id → agents.id`, `member_id → users.id` and `conversation_id → design_conversations.id` are cleared when those go, and `author_name` stays. `component_replays` and `component_promotions` are deleted with their version; a promotion's `replay_id` is cleared with its replay. `component_policy_rules.agent_id → agents.id`, deleted with the key.
 - `dojo_investigation_entries.investigation_id → dojo_investigations.id`, deleted with the investigation; what an entry cites in `body` has no foreign key, so the record outlives a deleted run and marks it missing. `created_by → users.id` on both is cleared when the member is removed.
 
 ## Time-series characteristics

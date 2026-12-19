@@ -118,6 +118,11 @@ const STEP_WORDS: Record<string, string> = {
   get_monitor_alarms: "Read a monitor's alarms",
   list_monitors: "Listed the monitors",
   get_monitor: "Read a monitor",
+  read_library: "Read the component library",
+  get_component_template: "Read the component template",
+  write_component: "Wrote and built a component",
+  replay_component: "Replayed a component on recorded values",
+  request_component_review: "Asked for a component review",
 };
 
 /** One step of an agent's work in plain words, with the reading it was about. */

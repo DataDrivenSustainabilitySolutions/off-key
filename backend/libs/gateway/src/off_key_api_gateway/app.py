@@ -148,6 +148,12 @@ OPENAPI_TAGS = [
         "`manage_monitors`.",
     },
     {
+        "name": "components",
+        "description": "The component library: Rust components members and "
+        "agents write, built and replayed in a sealed sandbox, and promoted "
+        "under the promotion policy. Needs `manage_monitors`.",
+    },
+    {
         "name": "detectors",
         "description": "Detector models a monitor can use, with parameter schemas.",
     },

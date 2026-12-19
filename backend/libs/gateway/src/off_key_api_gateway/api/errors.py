@@ -14,6 +14,7 @@ from off_key_domain.errors import (
     InfrastructureError,
     NotFoundError,
     PayloadTooLargeError,
+    UnavailableError,
     ValidationError,
 )
 from sqlalchemy.exc import DBAPIError
@@ -27,6 +28,7 @@ _STATUS: tuple[tuple[type[DomainError], int, str | None], ...] = (
     (ForbiddenError, 403, None),
     (PayloadTooLargeError, 413, None),
     (ValidationError, 422, None),
+    (UnavailableError, 503, None),
     (InfrastructureError, 500, "Internal infrastructure error"),
 )
 

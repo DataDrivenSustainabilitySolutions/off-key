@@ -62,6 +62,11 @@ WITHOUT_THE_GRANT = [
     "list_conversations",
     "read_conversation",
     "reply_to_conversation",
+    "read_library",
+    "get_component_template",
+    "write_component",
+    "replay_component",
+    "request_component_review",
 ]
 
 
@@ -242,6 +247,9 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "run_experiment",
         "investigate",
         "reply_to_conversation",
+        "write_component",
+        "replay_component",
+        "request_component_review",
         "start_monitor",
         "stop_monitor",
     }
@@ -251,7 +259,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     }
     # An agent reads the whole list with every session, so it stays short.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 45_000
+    assert len(json.dumps(listing)) < 49_000
 
 
 def test_a_schema_says_nothing_twice():
@@ -2032,3 +2040,20 @@ async def test_an_agent_answers_a_conversation_with_what_the_member_should_see(
         "choices",
     ]
     assert message.parts[2].bindings == {"source": "r-power"}
+
+
+def test_a_reply_shows_a_component_or_its_replay():
+    from off_key_api_gateway.api.mcp_tools import Reply, reply_parts
+
+    base = {"conversation_id": "c1", "text": "Built."}
+    assert reply_parts(Reply(**base, component_id="sha256:a"))[-1] == {
+        "type": "component",
+        "component_id": "sha256:a",
+    }
+    assert reply_parts(Reply(**base, component_id="sha256:a", replay_id="r1"))[-1] == {
+        "type": "replay",
+        "component_id": "sha256:a",
+        "replay_id": "r1",
+    }
+    with pytest.raises(ValueError, match="needs the component_id"):
+        Reply(**base, replay_id="r1")

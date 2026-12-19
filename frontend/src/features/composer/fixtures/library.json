@@ -1,0 +1,249 @@
+[
+  {
+    "component": "rolling-mean@0.1.0",
+    "digest": "sha256:585b671210a89383d916b5a1f7164c65b7a16e8d96db2c109e1408f956e30c74",
+    "card": {
+      "category": "rolling-mean",
+      "description": "The mean of the last n values. Gives nothing until n values have arrived, then one mean per value. Smooths noise before a detector looks at the reading.",
+      "inputs": [
+        {
+          "description": "The reading to smooth.",
+          "name": "x",
+          "shape": "per-feature",
+          "type": "features"
+        }
+      ],
+      "learns": false,
+      "outputs": [
+        {
+          "description": "The mean of the last n values of x.",
+          "name": "mean",
+          "shape": "per-feature",
+          "type": "features"
+        }
+      ],
+      "role": "transform",
+      "settings": [
+        {
+          "description": "How many of the latest values the mean covers.",
+          "kind": {
+            "integer": {
+              "default": 10,
+              "max": 100000,
+              "min": 1
+            }
+          },
+          "name": "size"
+        }
+      ],
+      "title": "Rolling mean",
+      "version": "0.1.0"
+    },
+    "author": {
+      "kind": "member",
+      "name": "Aberration"
+    },
+    "builtIn": true,
+    "source": {
+      "path": "components/builtin/rolling-mean/src/lib.rs",
+      "text": "//! The mean of the last n values of a reading.\n\nuse aberration_guest::prelude::*;\nuse std::collections::VecDeque;\n\n#[derive(Serialize, Deserialize)]\npub struct RollingMean {\n    size: usize,\n    window: VecDeque<f64>,\n}\n\nimpl Component for RollingMean {\n    fn card() -> Card {\n        Card {\n            title: \"Rolling mean\".into(),\n            description: \"The mean of the last n values. Gives nothing until n values \\\n                          have arrived, then one mean per value. Smooths noise before a \\\n                          detector looks at the reading.\"\n                .into(),\n            role: Role::Transform,\n            category: \"rolling-mean\".into(),\n            version: env!(\"CARGO_PKG_VERSION\").into(),\n            inputs: vec![port(\n                \"x\",\n                \"The reading to smooth.\",\n                PortType::Features,\n                Shape::PerFeature,\n            )],\n            outputs: vec![port(\n                \"mean\",\n                \"The mean of the last n values of x.\",\n                PortType::Features,\n                Shape::PerFeature,\n            )],\n            settings: vec![SettingSpec {\n                name: \"size\".into(),\n                description: \"How many of the latest values the mean covers.\".into(),\n                kind: SettingKind::Integer(IntegerRange {\n                    min: 1,\n                    max: 100_000,\n                    default: 10,\n                }),\n            }],\n            learns: false,\n        }\n    }\n\n    fn init(settings: &Settings) -> Result<Self, Failure> {\n        let size = settings.integer(\"size\") as usize;\n        Ok(RollingMean {\n            size,\n            window: VecDeque::with_capacity(size),\n        })\n    }\n\n    fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {\n        let Some(x) = input_number(tick, 0)? else {\n            return Ok(vec![None]);\n        };\n        if self.window.len() == self.size {\n            self.window.pop_front();\n        }\n        self.window.push_back(x);\n        if self.window.len() < self.size {\n            return Ok(vec![None]);\n        }\n        Ok(vec![Some(PortValue::Number(\n            neumaier_sum(&self.window) / self.size as f64,\n        ))])\n    }\n}\n\n/// A sum that keeps what float addition drops (Neumaier), so values that\n/// cancel do not take smaller ones with them.\nfn neumaier_sum(values: &VecDeque<f64>) -> f64 {\n    let (mut sum, mut carry) = (0.0f64, 0.0f64);\n    for &value in values {\n        let total = sum + value;\n        carry += if sum.abs() >= value.abs() {\n            (sum - total) + value\n        } else {\n            (value - total) + sum\n        };\n        sum = total;\n    }\n    sum + carry\n}\n\ncomponent!(RollingMean);\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    fn tick(x: f64) -> Tick {\n        Tick {\n            time: 0,\n            inputs: vec![Some(PortValue::Number(x))],\n        }\n    }\n\n    fn mean(outputs: Outputs) -> Option<f64> {\n        match outputs.into_iter().next().unwrap() {\n            Some(PortValue::Number(value)) => Some(value),\n            None => None,\n            Some(_) => panic!(\"not a number\"),\n        }\n    }\n\n    fn size(n: i64) -> Settings {\n        let given = vec![Setting {\n            name: \"size\".into(),\n            value: SettingValue::Integer(n),\n        }];\n        Settings::check(&RollingMean::card().settings, given).unwrap()\n    }\n\n    #[test]\n    fn gives_nothing_until_the_window_is_full_then_the_mean() {\n        let mut component = RollingMean::init(&size(3)).unwrap();\n        let means: Vec<_> = [1.0, 2.0, 3.0, 4.0, 10.0]\n            .into_iter()\n            .map(|x| mean(component.step(&tick(x)).unwrap()))\n            .collect();\n        assert_eq!(\n            means,\n            vec![None, None, Some(2.0), Some(3.0), Some(17.0 / 3.0)]\n        );\n    }\n\n    #[test]\n    fn a_missing_value_leaves_the_window_as_it_was() {\n        let mut component = RollingMean::init(&size(2)).unwrap();\n        component.step(&tick(1.0)).unwrap();\n        let missing = Tick {\n            time: 0,\n            inputs: vec![None],\n        };\n        assert_eq!(mean(component.step(&missing).unwrap()), None);\n        assert_eq!(mean(component.step(&tick(3.0)).unwrap()), Some(2.0));\n    }\n\n    #[test]\n    fn large_values_that_cancel_keep_what_is_left() {\n        let mut component = RollingMean::init(&size(3)).unwrap();\n        let means: Vec<_> = [1e16, 1.0, -1e16]\n            .into_iter()\n            .map(|x| mean(component.step(&tick(x)).unwrap()))\n            .collect();\n        assert_eq!(means[2], Some(1.0 / 3.0));\n    }\n\n    #[test]\n    fn a_size_out_of_range_fails_in_plain_words() {\n        let given = vec![Setting {\n            name: \"size\".into(),\n            value: SettingValue::Integer(0),\n        }];\n        let error = Settings::check(&RollingMean::card().settings, given).unwrap_err();\n        assert_eq!(error.message, \"size is 0; it must be between 1 and 100000\");\n    }\n}\n"
+    }
+  },
+  {
+    "component": "zscore-rule@0.1.0",
+    "digest": "sha256:8ed286abd61aa4838f2a9b97dec5d422177a189fb339eeb5250640d178194473",
+    "card": {
+      "category": "zscore",
+      "description": "Compares each value with the n values before it: how many standard deviations it lies from their mean. Fires when that is beyond the threshold. Gives nothing until n values have arrived. After a flat stretch, any change fires.",
+      "inputs": [
+        {
+          "description": "The reading to watch.",
+          "name": "x",
+          "shape": "per-feature",
+          "type": "features"
+        }
+      ],
+      "learns": false,
+      "outputs": [
+        {
+          "description": "An event when x lies beyond the threshold, with its z-score as strength; after a flat stretch the largest number there is.",
+          "name": "fired",
+          "shape": "per-feature",
+          "type": "event"
+        }
+      ],
+      "role": "rule",
+      "settings": [
+        {
+          "description": "How many earlier values the mean and spread come from.",
+          "kind": {
+            "integer": {
+              "default": 30,
+              "max": 100000,
+              "min": 2
+            }
+          },
+          "name": "size"
+        },
+        {
+          "description": "How many standard deviations from the mean count as unusual.",
+          "kind": {
+            "number": {
+              "default": 3.0,
+              "max": 1000.0,
+              "min": 0.0
+            }
+          },
+          "name": "threshold"
+        },
+        {
+          "description": "Fire on values above the mean, below it, or both.",
+          "kind": {
+            "choice": {
+              "default": "both",
+              "options": [
+                "both",
+                "above",
+                "below"
+              ]
+            }
+          },
+          "name": "direction"
+        }
+      ],
+      "title": "Z-score rule",
+      "version": "0.1.0"
+    },
+    "author": {
+      "kind": "member",
+      "name": "Aberration"
+    },
+    "builtIn": true,
+    "source": {
+      "path": "components/builtin/zscore-rule/src/lib.rs",
+      "text": "//! Fires when a value lies too many standard deviations from the values\n//! before it.\n\nuse aberration_guest::prelude::*;\nuse std::collections::VecDeque;\n\n#[derive(Serialize, Deserialize)]\npub struct ZscoreRule {\n    size: usize,\n    threshold: f64,\n    direction: Direction,\n    window: VecDeque<f64>,\n}\n\n#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]\nenum Direction {\n    Both,\n    Above,\n    Below,\n}\n\nimpl Component for ZscoreRule {\n    fn card() -> Card {\n        Card {\n            title: \"Z-score rule\".into(),\n            description: \"Compares each value with the n values before it: how many \\\n                          standard deviations it lies from their mean. Fires when that \\\n                          is beyond the threshold. Gives nothing until n values have \\\n                          arrived. After a flat stretch, any change fires.\"\n                .into(),\n            role: Role::Rule,\n            category: \"zscore\".into(),\n            version: env!(\"CARGO_PKG_VERSION\").into(),\n            inputs: vec![port(\n                \"x\",\n                \"The reading to watch.\",\n                PortType::Features,\n                Shape::PerFeature,\n            )],\n            outputs: vec![port(\n                \"fired\",\n                \"An event when x lies beyond the threshold, with its z-score as strength; after a flat stretch the largest number there is.\",\n                PortType::Event,\n                Shape::PerFeature,\n            )],\n            settings: vec![\n                SettingSpec {\n                    name: \"size\".into(),\n                    description: \"How many earlier values the mean and spread come from.\".into(),\n                    kind: SettingKind::Integer(IntegerRange {\n                        min: 2,\n                        max: 100_000,\n                        default: 30,\n                    }),\n                },\n                SettingSpec {\n                    name: \"threshold\".into(),\n                    description: \"How many standard deviations from the mean count as unusual.\"\n                        .into(),\n                    kind: SettingKind::Number(NumberRange {\n                        min: 0.0,\n                        max: 1000.0,\n                        default: 3.0,\n                    }),\n                },\n                SettingSpec {\n                    name: \"direction\".into(),\n                    description: \"Fire on values above the mean, below it, or both.\".into(),\n                    kind: SettingKind::Choice(Choices {\n                        options: vec![\"both\".into(), \"above\".into(), \"below\".into()],\n                        default: \"both\".into(),\n                    }),\n                },\n            ],\n            learns: false,\n        }\n    }\n\n    fn init(settings: &Settings) -> Result<Self, Failure> {\n        let size = settings.integer(\"size\") as usize;\n        let direction = match settings.choice(\"direction\") {\n            \"both\" => Direction::Both,\n            \"above\" => Direction::Above,\n            \"below\" => Direction::Below,\n            other => {\n                return Err(failure(\n                    \"unknown-direction\",\n                    format!(\"no direction {other:?}\"),\n                ));\n            }\n        };\n        Ok(ZscoreRule {\n            size,\n            threshold: settings.number(\"threshold\"),\n            direction,\n            window: VecDeque::with_capacity(size),\n        })\n    }\n\n    fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {\n        let Some(x) = input_number(tick, 0)? else {\n            return Ok(vec![None]);\n        };\n        let fired = if self.window.len() == self.size {\n            self.judge(x)\n        } else {\n            None\n        };\n        if self.window.len() == self.size {\n            self.window.pop_front();\n        }\n        self.window.push_back(x);\n        Ok(vec![fired.map(PortValue::Event)])\n    }\n}\n\nimpl ZscoreRule {\n    fn judge(&self, x: f64) -> Option<Event> {\n        let (mean, deviation) = mean_and_deviation(&self.window);\n        let z = if deviation == 0.0 {\n            if x == mean {\n                0.0\n            } else {\n                (x - mean).signum() * f64::MAX\n            }\n        } else {\n            (x - mean) / deviation\n        };\n        let beyond = match self.direction {\n            Direction::Both => z.abs() > self.threshold,\n            Direction::Above => z > self.threshold,\n            Direction::Below => z < -self.threshold,\n        };\n        if !beyond {\n            return None;\n        }\n        let reason = if deviation == 0.0 {\n            format!(\"x = {x} after {} values that were all {mean}\", self.size)\n        } else {\n            let side = if z > 0.0 { \"above\" } else { \"below\" };\n            format!(\n                \"x = {x} is {:.2} standard deviations {side} the mean of the last {} values\",\n                z.abs(),\n                self.size\n            )\n        };\n        Some(Event {\n            reason,\n            strength: z,\n        })\n    }\n}\n\n/// The mean and sample standard deviation, in two passes so that large\n/// values that differ little keep their spread.\nfn mean_and_deviation(values: &VecDeque<f64>) -> (f64, f64) {\n    let n = values.len() as f64;\n    let mean = values.iter().sum::<f64>() / n;\n    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();\n    (mean, (squares / (n - 1.0)).sqrt())\n}\n\ncomponent!(ZscoreRule);\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    fn tick(x: f64) -> Tick {\n        Tick {\n            time: 0,\n            inputs: vec![Some(PortValue::Number(x))],\n        }\n    }\n\n    fn rule(settings: Vec<(&str, SettingValue)>) -> ZscoreRule {\n        let given = settings\n            .into_iter()\n            .map(|(name, value)| Setting {\n                name: name.into(),\n                value,\n            })\n            .collect();\n        ZscoreRule::init(&Settings::check(&ZscoreRule::card().settings, given).unwrap()).unwrap()\n    }\n\n    fn fired(rule: &mut ZscoreRule, values: &[f64]) -> Vec<Option<f64>> {\n        values\n            .iter()\n            .map(|&x| match rule.step(&tick(x)).unwrap().remove(0) {\n                Some(PortValue::Event(event)) => Some(event.strength),\n                None => None,\n                Some(_) => panic!(\"not an event\"),\n            })\n            .collect()\n    }\n\n    #[test]\n    fn fires_on_a_spike_and_not_on_noise() {\n        let mut rule = rule(vec![(\"size\", SettingValue::Integer(4))]);\n        let strengths = fired(&mut rule, &[1.0, 2.0, 1.0, 2.0, 9.0]);\n        assert_eq!(&strengths[..4], &[None; 4]);\n        let z = strengths[4].unwrap();\n        assert!(\n            (z - (9.0 - 1.5) / (1.0f64 / 3.0).sqrt()).abs() < 1e-12,\n            \"{z}\"\n        );\n    }\n\n    #[test]\n    fn direction_above_ignores_drops() {\n        let mut rule = rule(vec![\n            (\"size\", SettingValue::Integer(4)),\n            (\"direction\", SettingValue::Choice(\"above\".into())),\n        ]);\n        assert_eq!(fired(&mut rule, &[1.0, 2.0, 1.0, 2.0, -9.0]), vec![None; 5]);\n    }\n\n    #[test]\n    fn any_change_after_a_flat_stretch_fires() {\n        let mut rule = rule(vec![(\"size\", SettingValue::Integer(3))]);\n        let strengths = fired(&mut rule, &[5.0, 5.0, 5.0, 5.0, 5.1]);\n        assert_eq!(strengths, vec![None, None, None, None, Some(f64::MAX)]);\n    }\n\n    #[test]\n    fn an_unknown_direction_is_refused() {\n        let given = vec![Setting {\n            name: \"direction\".into(),\n            value: SettingValue::Choice(\"sideways\".into()),\n        }];\n        let error = Settings::check(&ZscoreRule::card().settings, given).unwrap_err();\n        assert_eq!(\n            error.message,\n            \"direction is \\\"sideways\\\"; it must be one of both, above, below\"\n        );\n    }\n}\n"
+    }
+  },
+  {
+    "component": "cusum-drift@0.1.0",
+    "digest": "sha256:daf36cf21da15885b3c7bb3a9081e4d319ad4b6bcb588b99bee399aa5b0cf3f4",
+    "card": {
+      "category": "cusum",
+      "description": "Learns the mean and spread of the first values, then adds up how far each later value lies above or below that mean. Fires when either sum passes the limit, then starts counting again. Gives nothing during the warm-up. Catches slow drifts a z-score rule misses.",
+      "inputs": [
+        {
+          "description": "The reading to watch.",
+          "name": "x",
+          "shape": "per-feature",
+          "type": "features"
+        }
+      ],
+      "learns": false,
+      "outputs": [
+        {
+          "description": "An event when x has drifted, with the sum as strength: positive up, negative down.",
+          "name": "drift",
+          "shape": "per-feature",
+          "type": "event"
+        }
+      ],
+      "role": "rule",
+      "settings": [
+        {
+          "description": "How many first values the mean and spread come from.",
+          "kind": {
+            "integer": {
+              "default": 60,
+              "max": 100000,
+              "min": 2
+            }
+          },
+          "name": "warm_up"
+        },
+        {
+          "description": "How many standard deviations each value may lie from the mean before it counts towards a drift.",
+          "kind": {
+            "number": {
+              "default": 0.5,
+              "max": 100.0,
+              "min": 0.0
+            }
+          },
+          "name": "k"
+        },
+        {
+          "description": "How large the sum must grow before the rule fires.",
+          "kind": {
+            "number": {
+              "default": 5.0,
+              "max": 1000.0,
+              "min": 0.0
+            }
+          },
+          "name": "h"
+        }
+      ],
+      "title": "CUSUM drift",
+      "version": "0.1.0"
+    },
+    "author": {
+      "kind": "agent",
+      "name": "Trial agent 2"
+    },
+    "builtIn": false,
+    "source": {
+      "path": "components/agent/cusum-drift/src/lib.rs",
+      "text": "//! Fires when a reading drifts slowly away from its early level (CUSUM).\n\nuse aberration_guest::prelude::*;\n\n#[derive(Serialize, Deserialize)]\npub struct CusumDrift {\n    warm_up: usize,\n    k: f64,\n    h: f64,\n    /// The warm-up values while they arrive; emptied once the baseline is set.\n    seen: Vec<f64>,\n    /// The baseline mean and deviation, set once the warm-up is over.\n    baseline: Option<(f64, f64)>,\n    high: f64,\n    low: f64,\n}\n\nimpl Component for CusumDrift {\n    fn card() -> Card {\n        Card {\n            title: \"CUSUM drift\".into(),\n            description: \"Learns the mean and spread of the first values, then adds up how \\\n                          far each later value lies above or below that mean. Fires when \\\n                          either sum passes the limit, then starts counting again. Gives \\\n                          nothing during the warm-up. Catches slow drifts a z-score rule misses.\"\n                .into(),\n            role: Role::Rule,\n            category: \"cusum\".into(),\n            version: env!(\"CARGO_PKG_VERSION\").into(),\n            inputs: vec![port(\n                \"x\",\n                \"The reading to watch.\",\n                PortType::Features,\n                Shape::PerFeature,\n            )],\n            outputs: vec![port(\n                \"drift\",\n                \"An event when x has drifted, with the sum as strength: positive up, negative down.\",\n                PortType::Event,\n                Shape::PerFeature,\n            )],\n            settings: vec![\n                SettingSpec {\n                    name: \"warm_up\".into(),\n                    description: \"How many first values the mean and spread come from.\".into(),\n                    kind: SettingKind::Integer(IntegerRange {\n                        min: 2,\n                        max: 100_000,\n                        default: 60,\n                    }),\n                },\n                SettingSpec {\n                    name: \"k\".into(),\n                    description: \"How many standard deviations each value may lie from the \\\n                                  mean before it counts towards a drift.\"\n                        .into(),\n                    kind: SettingKind::Number(NumberRange {\n                        min: 0.0,\n                        max: 100.0,\n                        default: 0.5,\n                    }),\n                },\n                SettingSpec {\n                    name: \"h\".into(),\n                    description: \"How large the sum must grow before the rule fires.\".into(),\n                    kind: SettingKind::Number(NumberRange {\n                        min: 0.0,\n                        max: 1000.0,\n                        default: 5.0,\n                    }),\n                },\n            ],\n            learns: false,\n        }\n    }\n\n    fn init(settings: &Settings) -> Result<Self, Failure> {\n        let warm_up = settings.integer(\"warm_up\") as usize;\n        Ok(CusumDrift {\n            warm_up,\n            k: settings.number(\"k\"),\n            h: settings.number(\"h\"),\n            seen: Vec::with_capacity(warm_up),\n            baseline: None,\n            high: 0.0,\n            low: 0.0,\n        })\n    }\n\n    fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {\n        let Some(x) = input_number(tick, 0)? else {\n            return Ok(vec![None]);\n        };\n        if !x.is_finite() {\n            return Err(failure(\n                \"not-finite\",\n                format!(\"x is {x}, not a finite number\"),\n            ));\n        }\n        let Some((mean, deviation)) = self.baseline else {\n            self.seen.push(x);\n            if self.seen.len() == self.warm_up {\n                self.baseline = Some(mean_and_deviation(&self.seen));\n                self.seen = Vec::new();\n            }\n            return Ok(vec![None]);\n        };\n        let z = (x - mean) / deviation;\n        self.high = (self.high + z - self.k).max(0.0);\n        self.low = (self.low - z - self.k).max(0.0);\n        let event = if self.high > self.h {\n            Some(Event {\n                reason: format!(\n                    \"x has drifted up: its excess over the early mean of {mean:.4} adds up to \\\n                     {:.2} standard deviations\",\n                    self.high\n                ),\n                strength: self.high,\n            })\n        } else if self.low > self.h {\n            Some(Event {\n                reason: format!(\n                    \"x has drifted down: its shortfall below the early mean of {mean:.4} adds \\\n                     up to {:.2} standard deviations\",\n                    self.low\n                ),\n                strength: -self.low,\n            })\n        } else {\n            None\n        };\n        if event.is_some() {\n            self.high = 0.0;\n            self.low = 0.0;\n        }\n        Ok(vec![event.map(PortValue::Event)])\n    }\n}\n\n/// The mean and sample standard deviation; a deviation of 0 becomes 1.\nfn mean_and_deviation(values: &[f64]) -> (f64, f64) {\n    let n = values.len() as f64;\n    let mean = values.iter().sum::<f64>() / n;\n    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();\n    let deviation = (squares / (n - 1.0)).sqrt();\n    (mean, if deviation == 0.0 { 1.0 } else { deviation })\n}\n\ncomponent!(CusumDrift);\n"
+    }
+  },
+  {
+    "component": "mad-score@0.1.0",
+    "digest": "sha256:d725516f9049931385e467ce3cb4f3316851a339d264c1414b5e123f4eb7a1a6",
+    "card": {
+      "category": "mad",
+      "description": "Scores each value by how far it lies from the median of the values before it, in robust standard deviations (median absolute deviation). Outliers in the window barely move it. Gives nothing until size values have arrived, and nothing when the window does not vary at all.",
+      "inputs": [
+        {
+          "description": "The reading to score.",
+          "name": "x",
+          "shape": "per-feature",
+          "type": "features"
+        }
+      ],
+      "learns": false,
+      "outputs": [
+        {
+          "description": "How many robust standard deviations x lies from the median of the window.",
+          "name": "score",
+          "shape": "per-feature",
+          "type": "score"
+        }
+      ],
+      "role": "model",
+      "settings": [
+        {
+          "description": "How many earlier values the median and spread come from.",
+          "kind": {
+            "integer": {
+              "default": 50,
+              "max": 100000,
+              "min": 3
+            }
+          },
+          "name": "size"
+        }
+      ],
+      "title": "MAD score",
+      "version": "0.1.0"
+    },
+    "author": {
+      "kind": "agent",
+      "name": "Trial agent 6"
+    },
+    "builtIn": false,
+    "source": {
+      "path": "components/agent/mad-score/src/lib.rs",
+      "text": "//! Scores how unusual each value is against the values before it, using the\n//! median and the median absolute deviation, so outliers in the window matter little.\n\nuse aberration_guest::prelude::*;\nuse std::collections::VecDeque;\n\n/// The component's whole state between observations. Everything in it is\n/// saved in a snapshot, so keep only what `step` needs.\n#[derive(Serialize, Deserialize)]\npub struct MadScore {\n    size: usize,\n    window: VecDeque<f64>,\n}\n\nimpl Component for MadScore {\n    fn card() -> Card {\n        Card {\n            title: \"MAD score\".into(),\n            description: \"Scores each value by how far it lies from the median of the \\\n                          values before it, in robust standard deviations (median absolute \\\n                          deviation). Outliers in the window barely move it. Gives nothing \\\n                          until size values have arrived, and nothing when the window does \\\n                          not vary at all.\"\n                .into(),\n            role: Role::Model,\n            category: \"mad\".into(),\n            version: env!(\"CARGO_PKG_VERSION\").into(),\n            inputs: vec![port(\n                \"x\",\n                \"The reading to score.\",\n                PortType::Features,\n                Shape::PerFeature,\n            )],\n            outputs: vec![port(\n                \"score\",\n                \"How many robust standard deviations x lies from the median of the window.\",\n                PortType::Score,\n                Shape::PerFeature,\n            )],\n            settings: vec![SettingSpec {\n                name: \"size\".into(),\n                description: \"How many earlier values the median and spread come from.\".into(),\n                kind: SettingKind::Integer(IntegerRange {\n                    min: 3,\n                    max: 100_000,\n                    default: 50,\n                }),\n            }],\n            learns: false,\n        }\n    }\n\n    fn init(settings: &Settings) -> Result<Self, Failure> {\n        let size = settings.integer(\"size\") as usize;\n        Ok(MadScore {\n            size,\n            window: VecDeque::with_capacity(size),\n        })\n    }\n\n    fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {\n        let Some(x) = input_number(tick, 0)? else {\n            return Ok(vec![None]);\n        };\n        let score = if self.window.len() == self.size {\n            self.score(x)\n        } else {\n            None\n        };\n        if self.window.len() == self.size {\n            self.window.pop_front();\n        }\n        self.window.push_back(x);\n        Ok(vec![score.map(PortValue::Number)])\n    }\n}\n\nimpl MadScore {\n    fn score(&self, x: f64) -> Option<f64> {\n        let mut values: Vec<f64> = self.window.iter().copied().collect();\n        let center = median(&mut values);\n        let mut deviations: Vec<f64> = self.window.iter().map(|v| (v - center).abs()).collect();\n        let mad = median(&mut deviations);\n        if mad == 0.0 {\n            return None;\n        }\n        Some((x - center).abs() / (1.4826 * mad))\n    }\n}\n\n/// The median; the mean of the two middle values when there is an even count.\nfn median(values: &mut [f64]) -> f64 {\n    values.sort_by(f64::total_cmp);\n    let n = values.len();\n    if n % 2 == 1 {\n        values[n / 2]\n    } else {\n        (values[n / 2 - 1] + values[n / 2]) / 2.0\n    }\n}\n\ncomponent!(MadScore);\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use aberration_guest::{Setting, SettingValue};\n\n    fn run(size: i64, values: &[Option<f64>]) -> Vec<Option<f64>> {\n        let given = vec![Setting {\n            name: \"size\".into(),\n            value: SettingValue::Integer(size),\n        }];\n        let settings = Settings::check(&MadScore::card().settings, given).unwrap();\n        let mut component = MadScore::init(&settings).unwrap();\n        values\n            .iter()\n            .enumerate()\n            .map(|(time, x)| {\n                let tick = Tick {\n                    time: time as i64,\n                    inputs: vec![x.map(PortValue::Number)],\n                };\n                match component.step(&tick).unwrap().remove(0) {\n                    Some(PortValue::Number(score)) => Some(score),\n                    None => None,\n                    Some(_) => panic!(\"not a number\"),\n                }\n            })\n            .collect()\n    }\n\n    #[test]\n    fn scores_against_the_median_of_the_window() {\n        let values = [Some(1.0), Some(2.0), Some(3.0), Some(4.0), Some(100.0)];\n        let scores = run(4, &values);\n        assert_eq!(&scores[..4], &[None; 4]);\n        // median of 1,2,3,4 is 2.5; deviations 1.5,0.5,0.5,1.5 give MAD 1.0\n        let expected = (100.0 - 2.5) / 1.4826;\n        assert!((scores[4].unwrap() - expected).abs() < 1e-12);\n    }\n\n    #[test]\n    fn a_tick_without_a_value_leaves_the_window_alone() {\n        let scores = run(3, &[Some(1.0), Some(2.0), None, Some(3.0), Some(10.0)]);\n        assert_eq!(scores[2], None);\n        assert!(scores[4].is_some());\n    }\n}\n"
+    }
+  }
+]

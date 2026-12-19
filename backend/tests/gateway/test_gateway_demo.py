@@ -173,6 +173,11 @@ def test_allowlist_tracks_real_routes_and_excludes_sensitive_reads():
         "/v1/conversations/assistant",
         "/v1/conversations/agents",
         "/v1/conversations/{conversation_id}",
+        "/v1/components",
+        "/v1/components/template",
+        "/v1/components/{component_id}",
+        "/v1/components/{component_id}/replays/{replay_id}",
+        "/v1/component-policy",
     }
 
 

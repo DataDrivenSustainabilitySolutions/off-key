@@ -1,0 +1,128 @@
+{
+  "format": "aberration.graph/1",
+  "title": "Half-space trees at their largest: 1 of height 13 on 20 features",
+  "inputs": [
+    {
+      "id": "u",
+      "readings": [
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f0"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f1"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f2"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f3"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f4"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f5"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f6"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f7"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f8"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f9"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f10"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f11"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f12"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f13"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f14"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f15"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f16"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f17"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f18"
+        },
+        {
+          "source": "limits",
+          "entity": "e",
+          "field": "f19"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "trees",
+      "component": "half-space-trees@0.1.0",
+      "settings": {
+        "n_trees": 1,
+        "height": 13,
+        "window_size": 250
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "u",
+      "to": "trees.x"
+    }
+  ]
+}

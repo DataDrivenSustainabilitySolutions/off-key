@@ -134,3 +134,30 @@
   .chat-side { padding: 16px; }
   .chat-page-empty { padding: 28px 20px; }
 }
+
+.chat-component { padding: 14px; border: 1px solid var(--ex-line); border-radius: var(--radius); background: hsl(var(--card));
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chat-component header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chat-component header > svg { color: hsl(var(--primary)); }
+.chat-component h3 { margin: 0; font-size: var(--text-body); font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-component h4 { margin: 0 0 4px; font-size: var(--text-caption); font-weight: 500; color: var(--ex-muted); }
+.chat-component p { margin: 0; overflow-wrap: anywhere; }
+.chat-component .chat-error { display: flex; gap: 6px; align-items: flex-start; }
+.chat-component-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-caption); color: var(--ex-muted); }
+.chat-component-agent { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-round);
+  border: 1px solid color-mix(in srgb, hsl(var(--primary)) 45%, var(--ex-line)); color: var(--ex-ink); }
+.chat-component-description { white-space: pre-wrap; }
+.chat-component-lines ul, .chat-component-fired { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px;
+  overflow-wrap: anywhere; }
+.chat-component-fired { font-size: var(--text-caption); }
+.chat-component-source summary { cursor: pointer; width: fit-content; font-size: var(--text-caption); }
+.chat-component-source pre { margin: 6px 0 0; padding: 10px; max-height: 360px; overflow: auto; border-radius: var(--radius-control);
+  background: hsl(var(--muted)); font-size: 12px; line-height: 1.45; white-space: pre; }
+.chat-replay-chart { height: 260px; width: 100%; min-width: 0; touch-action: pan-y; }
+.chat-replay-chart--fired { height: 300px; }
+.chat-replay-chart--fuel { height: 240px; }
+@media (max-width: 640px) {
+  .chat-replay-chart { height: 220px; }
+  .chat-replay-chart--fired { height: 260px; }
+  .chat-replay-chart--fuel { height: 180px; }
+}

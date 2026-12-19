@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { getErrorMessage } from "@/lib/errors";
 import type { DatasetView } from "@/types/dojo.generated";
+import { GraphComposer } from "../composer/GraphComposer";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { DatasetDetail } from "./DatasetDetail";
 import { DatasetList, type DojoView } from "./DatasetList";
@@ -24,7 +25,7 @@ export function DojoWorkspace() {
   const experimentId = params.get("experiment");
   const investigationId = params.get("investigation");
   const requested = params.get("view");
-  const view: DojoView = requested === "experiments" || requested === "investigations" ? requested : "datasets";
+  const view: DojoView = requested === "experiments" || requested === "investigations" || requested === "graphs" ? requested : "datasets";
   const [runError, setRunError] = useState<{ run: string; message: string }>();
   // A link to one run, such as a proposal's test, names only the run: its dataset is read first.
   useEffect(() => {
@@ -36,7 +37,7 @@ export function DojoWorkspace() {
     );
     return () => controller.abort();
   }, [allowed, runId, datasetId, setParams]);
-  const listTitle = view === "experiments" ? "Experiments" : view === "investigations" ? "Investigations" : "Datasets";
+  const listTitle = view === "experiments" ? "Experiments" : view === "investigations" ? "Investigations" : view === "graphs" ? "Graphs" : "Datasets";
   useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : experimentId ? "Experiment"
     : investigationId ? "Investigation" : listTitle, "Designs");
   const href = (next: Record<string, string | null>) => {
@@ -69,6 +70,6 @@ export function DojoWorkspace() {
         onDeleted={() => navigate(experimentsHref, { replace: true })} />
       : <DatasetList view={view} viewHref={next => href({ view: next === "datasets" ? null : next })} datasetHref={datasetHref}
         experimentHref={id => href({ experiment: id, view: null })} investigationHref={id => href({ investigation: id, view: null })}
-        onCreated={open} document={document} />}
+        onCreated={open} document={document} graphs={<GraphComposer />} />}
   </main>;
 }

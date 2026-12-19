@@ -692,7 +692,7 @@ MCP. Every route needs `manage_monitors`.
 | `GET` | `/conversations` | The member's own conversations, or those a key answers, newest first; open to keys | — |
 | `POST` | `/conversations` | Start a conversation; with a first message to the hosted assistant, its reply starts at once | Body: optional `title`, `responder` (`assistant` or `agent`), `agent_id` for `agent`, optional `message` |
 | `GET` | `/conversations/{conversation_id}` | A conversation with its messages; open to keys | Optional query: `after` (only newer messages) |
-| `POST` | `/conversations/{conversation_id}/messages` | Add a message as the member or as the key the conversation names; a member's message to the hosted assistant starts its reply, 409 while it still answers; open to keys | Body: `parts` (1 to 12) |
+| `POST` | `/conversations/{conversation_id}/messages` | Add a message as the member or as the key the conversation names; a member's message to the hosted assistant starts its reply, 409 while it still answers; open to keys | Body: `parts` (1 to 12): `text`, `readings`, `design`, `test`, `proposal`, `component`, `replay`, `choices` or `steps` |
 | `PATCH` | `/conversations/{conversation_id}` | Rename it or change the agent that answers; handing a conversation that waits for an answer to the hosted assistant starts its reply | Body: optional `title`, `responder`, `agent_id` |
 | `DELETE` | `/conversations/{conversation_id}` | Delete it and its messages; designs, tests and proposals it led to stay | — |
 
@@ -708,6 +708,41 @@ name it. Agent keys are shared by the organisation, so any member who may
 manage monitors can name any key. A reply that runs longer than
 `ASSISTANT_RUN_MINUTES` counts as stopped: the member may write again, and a
 new reply starts.
+
+### Component library
+
+Members and agents write components in Rust: one `src/lib.rs` that meets the
+WIT contract in `components/wit/component.wit`. A version's id is the sha256
+of its name and source, and a version never changes; the next one names the
+latest as `parent_id`. The server builds a version in a sealed process (a root
+of its own with only the toolchain and the build directory, no network, an
+empty environment, time, memory and output limits, and a source check that
+refuses anything that reads another file) and replays it on recorded readings. A key
+sees its own drafts and every version past draft. Every route needs
+`manage_monitors`; keys reach all but deciding a review and setting the policy.
+Building needs `COMPONENTS_DIR`, `COMPONENT_BUILD_DIR` and `COMPONENT_HOST`,
+and answers 503 without them.
+
+| Method | Path | Purpose | Key inputs |
+| --- | --- | --- | --- |
+| `GET` | `/components` | Library components, newest first | Optional query: `name`, `stage` |
+| `GET` | `/components/template` | A `src/lib.rs` to start from, the WIT contract and how to write one | — |
+| `POST` | `/components` | Write a draft; the same name and source again answers 200 with it, a name that exists needs its latest version as `parent_id` (409 otherwise) | Body: `name`, `source`, optional `parent_id`, `conversation_id` |
+| `GET` | `/components/{component_id}` | One version: card, source, diff to the version before, every version of its name, its replays and promotions | — |
+| `POST` | `/components/{component_id}/build` | Compile it in the sandbox; a failed build answers 200 with `build_log` | — |
+| `POST` | `/components/{component_id}/replays` | Build if need be and replay recorded values; a replay that runs every tick moves a draft to `tested` | Body: `reading_id` or `bindings`, `days` (1 to 14), `settings` |
+| `GET` | `/components/{component_id}/replays/{replay_id}` | One replay: where it fired, its outputs per time bucket and its fuel per tick | — |
+| `POST` | `/components/{component_id}/reviews` | Ask for a tested version to be reviewed for a target; the policy decides who approves | Body: `target` (`shadow` or `live`), optional `note` |
+| `POST` | `/components/{component_id}/reviews/{promotion_id}` | A member approves or declines a waiting review | Body: `decision` (`approve` or `decline`), optional `note` |
+| `GET` | `/component-policy` | The promotion policy's rules and its default, `ask` | — |
+| `PUT` | `/component-policy` | Replace the rules; needs `manage_members` | Body: `rules`, each a `target`, optional `role` and `agent_id`, and a `level` (`ask`, `reviewer` or `automatic`) |
+
+The most specific rule decides a review: one for the agent key that wrote the
+version counts more than one for a role. The role is the card's, and a build
+refuses a card whose outputs do not fit its role. A member does not decide a
+review they asked for. `reviewed_for` lists the targets a review approved. A
+reviewer agent does not run yet, so a member decides such a request too. A reviewed version cannot run in a monitor until
+the graph host lands, so no version reaches `live`.
 
 ### MCP server for agents
 
@@ -735,7 +770,9 @@ hold open and any replica answers any request.
 | `get_dataset`, `get_dataset_values`, `profile_series`, `propose_labels` | Labels a Dojo dataset on request: reads its series, labels and waiting labels, pages through a series' values, profiles the whole dataset or how one series relates to its own past, and proposes labels where a condition holds or as intervals it chose, which wait for a member to add or dismiss | `GET /dojo/datasets`, `GET /dojo/datasets/{dataset_id}` and its `/labels`, `/pending-labels`, `/profile`, `/series/{series_id}/points` and `/series/{series_id}/profile`, `POST /dojo/datasets/{dataset_id}/pending-labels` and `/by-rule` |
 | `run_experiment`, `get_experiment` | Runs designs × setting values × datasets as one run per cell, with repeats such as seeds folded into a spread, and reads the table on any metric by path, each arm against a baseline with a Wilcoxon p-value, waiting while runs are left; with `objectives` (and optional `constraints`) also the Pareto front and a line per arm on what it trades | `POST /dojo/experiments`, `GET /dojo/experiments/{experiment_id}/table`, `GET /dojo/experiments/{experiment_id}/front` |
 | `find_alarms` | Reads the newest 50 alarms of the installation, optionally since a time or about some readings, and how many match in all | `POST /alarms/query` |
-| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
+| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal, a component or its replay, or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
+| `get_component_template`, `write_component`, `replay_component`, `request_component_review` | Writes a Rust component from the template and compiles it in the sandbox, replays it on recorded values of a reading, and hands a tested version to the promotion policy | `GET /components/template`, `POST /components` and `/components/{component_id}/build`, `POST /components/{component_id}/replays`, `POST /components/{component_id}/reviews` |
+| `read_library` | Reads the library: its own drafts and every version past draft, or one version with card, source, diff, replays and promotions | `GET /components`, `GET /components/{component_id}` |
 | `start_monitor`, `get_start` | Starts a monitor without a member's decision, in shadow with `shadow` set | `POST /pipelines/apply`, `GET /pipeline-activations/{activation_id}` |
 
 `start_monitor` and `get_start` exist only for a key whose `starts` is `shadow`

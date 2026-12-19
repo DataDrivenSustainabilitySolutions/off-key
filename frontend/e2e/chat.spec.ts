@@ -60,6 +60,64 @@ const QUESTION = {
   ],
 };
 
+const SOURCE = `use aberration_guest::prelude::*;
+
+/// Fires when the mean of the last window rises past the threshold.
+pub struct SlowDrift { window: usize, threshold: f64, seen: Vec<f64> }
+
+component!(SlowDrift);`;
+const DAY = 24 * 3600_000;
+const START = Date.parse("2026-12-11T10:00:00Z");
+const buckets = (count: number, value: (index: number) => number) =>
+  Array.from({ length: count }, (_, index) => [START + index * (7 * DAY / count), value(index) - 0.6, value(index) + 0.6]);
+const flow = (index: number) => 62 + 3 * Math.sin(index / 6) + (index > 220 ? (index - 220) * 0.12 : 0);
+const COMPONENT = {
+  id: "sha256:8f1c", name: "slow-drift", version: 2, stage: "tested", title: "Slow drift", role: "rule", build_state: "built",
+  written_by: "agent", author_name: "Aberration assistant", parent_id: "sha256:77aa", wasm_digest: "sha256:4d2e", created_at: AT,
+  source: SOURCE, build_log: null, build_seconds: 0.61, conversation_id: "c5", diff: null, versions: [], replays: [], promotions: [], reviewed_for: [],
+  card: {
+    title: "Slow drift", role: "rule", category: "rules", version: "0.2.0",
+    description: "Fires when the mean of the last window rises more than the threshold above the mean before it.",
+    inputs: [{ name: "flow", type: "value", shape: "per-feature", description: "The reading to watch" }],
+    outputs: [{ name: "drift", type: "event", shape: "joint", description: "When the mean crept up" }],
+    settings: [
+      { name: "window", description: "Ticks in each mean", kind: { integer: { min: 2, max: 500, default: 36 } } },
+      { name: "threshold", description: "Rise that counts, in the reading's unit", kind: { number: { min: 0, max: 50, default: 2.5 } } },
+    ],
+  },
+};
+const REPLAY = {
+  id: "r1", component_id: "sha256:8f1c", bindings: { flow: "flow" }, settings: { window: 36, threshold: 2.5 },
+  start: "2026-12-11T10:00:00Z", end: "2026-12-18T10:00:00Z", ticks: 2016, passed: true, failure: null, seconds: 0.08,
+  requested_by: "Aberration assistant", created_at: AT,
+  summary: {
+    fired: [0, 1, 2, 3, 4, 5].map(step => ({ time: START + (252 + step * 6) * (7 * DAY / 300), port: "drift", reason: "mean rose 2.7 K over the window", strength: 0.7 })),
+    fired_count: 9, outputs: {},
+    inputs: { flow: buckets(300, flow) },
+    fuel: { median: 3153, p99: 7519, max: 8120, budget: 1_000_000,
+      series: Array.from({ length: 300 }, (_, index) => [START + index * (7 * DAY / 300), 3000 + (index % 12) * 260 + (index % 97 === 0 ? 4800 : 0)]) },
+  },
+};
+const COMPONENT_CHAT = {
+  ...summary("c5", "Write a slow drift rule", "idle"),
+  messages: [
+    { id: 1, author: "member", author_name: "operator@example.test", created_at: AT, parts: [
+      text("Write me a rule that fires when the boiler flow mean creeps up over a few hours."),
+    ] },
+    { id: 2, author: "agent", author_name: "Aberration assistant", created_at: AT, parts: [
+      { type: "steps", steps: [
+        { tool: "get_component_template", failed: false },
+        { tool: "write_component", failed: true },
+        { tool: "write_component", failed: false },
+        { tool: "replay_component", reading_id: "flow", failed: false },
+      ] },
+      text("I wrote **slow-drift**. The first version did not compile; the second builds in 0.6 s. On the last 7 days it fired 9 times, all on the afternoon the flow crept up. A tick burns at most 8,120 fuel."),
+      { type: "component", component_id: "sha256:8f1c" },
+      { type: "replay", component_id: "sha256:8f1c", replay_id: "r1" },
+    ] },
+  ],
+};
+
 async function installConversations(page: Page, theme: "light" | "dark") {
   await installSidebarMockApi(page, { theme });
   await page.route("**/v1/**", async route => {
@@ -75,6 +133,10 @@ async function installConversations(page: Page, theme: "light" | "dark") {
       ? { ...QUESTION, messages: [] } : QUESTION);
     if (path === "/v1/conversations/c1") return fulfillJson(route, new URL(request.url()).searchParams.has("after")
       ? { ...CONVERSATION, messages: [] } : CONVERSATION);
+    if (path === "/v1/conversations/c5") return fulfillJson(route, new URL(request.url()).searchParams.has("after")
+      ? { ...COMPONENT_CHAT, messages: [] } : COMPONENT_CHAT);
+    if (path === "/v1/components/sha256%3A8f1c" || path === "/v1/components/sha256:8f1c") return fulfillJson(route, COMPONENT);
+    if (/^\/v1\/components\/sha256(%3A|:)8f1c\/replays\/r1$/u.test(path)) return fulfillJson(route, REPLAY);
     if (path === "/v1/pipeline-components") return fulfillJson(route, fixture.catalog);
     if (path === "/v1/pipeline-proposals/p1") return fulfillJson(route, {
       id: "p1", name: "Boiler flow drift", status: "open", definition: fixture.design.definition, layout: fixture.design.layout,
@@ -143,6 +205,31 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("region", { name: "Design" }).locator(".react-flow__node")).toHaveCount(6);
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-phone-canvas-${theme}`);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`a component the agent wrote shows its card and its replay, in ${theme}`, async ({ page }, testInfo) => {
+    await installConversations(page, theme);
+    await page.setViewportSize({ width: 1440, height: 1400 });
+    await page.goto("/chat/c5");
+    const card = page.getByRole("region", { name: "Component: Slow drift" });
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Written by an agent (Aberration assistant)")).toBeVisible();
+    await card.getByText("Source (src/lib.rs)").click();
+    await expect(card.getByText("component!(SlowDrift);")).toBeVisible();
+    const replay = page.getByRole("region", { name: "Replay of Slow drift" });
+    await expect(replay.getByText("It fired 9 times.")).toBeVisible();
+    await expect(replay.getByText(/Fuel per tick: median 3,153/u)).toBeVisible();
+    await expect(replay.locator("canvas")).toHaveCount(2);
+    await expectNoHorizontalScroll(page);
+    await capture(page, testInfo, `chat-component-${theme}`);
+    await replay.getByText(/Fuel per tick/u).scrollIntoViewIfNeeded();
+    await capture(page, testInfo, `chat-replay-${theme}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectNoHorizontalScroll(page);
+    await replay.scrollIntoViewIfNeeded();
+    await capture(page, testInfo, `chat-component-phone-${theme}`);
   });
 }
 

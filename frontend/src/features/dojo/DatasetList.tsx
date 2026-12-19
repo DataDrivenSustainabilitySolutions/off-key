@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -24,9 +24,9 @@ const ORIGIN = { csv: "CSV upload", history: "Recorded readings" } as const;
  * The Dojo's front page shows datasets, experiments run over them,
  * and investigations that cite them.
  */
-export type DojoView = "datasets" | "experiments" | "investigations";
+export type DojoView = "datasets" | "experiments" | "investigations" | "graphs";
 const MODES: { id: DojoView; label: string }[] = [{ id: "datasets", label: "Datasets" },
-  { id: "experiments", label: "Experiments" }, { id: "investigations", label: "Investigations" }];
+  { id: "experiments", label: "Experiments" }, { id: "investigations", label: "Investigations" }, { id: "graphs", label: "Graphs" }];
 
 const plural = (count: number, one: string, many: string) => count === 1 ? one : many;
 const created = <Row extends { created_at: string }>(): ListColumn<Row> => ({
@@ -53,7 +53,7 @@ const INVESTIGATION_COLUMNS: ListColumn<InvestigationSummary>[] = [
 ];
 const NEWEST = { column: "created", descending: true };
 
-export function DatasetList({ view, viewHref, datasetHref, experimentHref, investigationHref, onCreated, document }: {
+export function DatasetList({ view, viewHref, datasetHref, experimentHref, investigationHref, onCreated, document, graphs }: {
   view: DojoView;
   viewHref: (view: DojoView) => string;
   datasetHref: (id: string) => string;
@@ -61,6 +61,8 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
   investigationHref: (id: string) => string;
   onCreated: (dataset: DatasetView) => void;
   document?: SystemDocument;
+  /** What the Graphs view shows: the graph composer. */
+  graphs?: ReactNode;
 }) {
   const { can } = useAuth();
   const editable = can("use_dojo");
@@ -88,7 +90,7 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
   const removal = useBulkDelete(reload);
   const experiments = removal.kept(allExperiments);
   const datasets = loaded && removal.kept(loaded);
-  const shown = view === "investigations" ? [] : view === "datasets" ? (datasets ?? []).map(item => item.id) : experiments.map(item => item.id);
+  const shown = view === "investigations" || view === "graphs" ? [] : view === "datasets" ? (datasets ?? []).map(item => item.id) : experiments.map(item => item.id);
   const selection = useSelection(shown);
   const pick = editable ? selection : undefined;
   const chosenExperiments = view === "experiments" ? experiments.filter(item => selection.chosen.has(item.id)) : [];
@@ -122,9 +124,9 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
     <nav className="dj-mode" aria-label="Designs view">
       {MODES.map(item => <Link key={item.id} to={viewHref(item.id)} aria-current={view === item.id ? "page" : undefined}>
         {item.label}<span>{item.id === "datasets" ? datasets?.length ?? ""
-          : item.id === "experiments" ? experiments.length : investigations.length}</span></Link>)}
+          : item.id === "experiments" ? experiments.length : item.id === "investigations" ? investigations.length : ""}</span></Link>)}
     </nav>
-    {error && <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>}
+    {error && view !== "graphs" && <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>}
     {removal.error && <p className="dj-error" role="alert">{removal.error}</p>}
     {chosen > 0 && <div className="dj-selection" role="region" aria-label="Selection">
       <strong>{chosen} selected</strong>
@@ -132,7 +134,8 @@ export function DatasetList({ view, viewHref, datasetHref, experimentHref, inves
       <Button variant="default" size="sm" className="dj-delete-selected" onClick={() => void removeChosen()}>
         Delete selected</Button>
     </div>}
-    {datasets === null && !error ? <p className="dj-loading" role="status">Loading…</p>
+    {view === "graphs" ? graphs
+      : datasets === null && !error ? <p className="dj-loading" role="status">Loading…</p>
       : view === "investigations" ? investigations.length === 0 ? <div className="dj-empty"><h2>No investigations yet</h2>
         <p>An investigation is a question answered with evidence: the plan written first, the experiments and runs it rests on,
           the moments in a run someone looked at and judged, and a conclusion a member reviews. Agents keep them with the

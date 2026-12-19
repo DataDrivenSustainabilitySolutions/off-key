@@ -31,6 +31,10 @@ class InfrastructureError(DomainError):
     """Raised for infrastructure failures (DB/network/system)."""
 
 
+class UnavailableError(DomainError):
+    """Raised when this server is not set up for what was asked."""
+
+
 class BackpressureError(DomainError):
     """Raised when ingestion capacity is saturated or the database is unavailable."""
 

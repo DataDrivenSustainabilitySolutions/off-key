@@ -28,7 +28,7 @@ from off_key_core.schemas.pipeline_tools import (
 )
 from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 INSTRUCTIONS = """\
 You help members understand and watch the readings of this installation: \
@@ -109,6 +109,15 @@ blocks, and edit_design's add_block copies one in. run_experiment varies a \
 feature's settings across datasets and arms in one go. A step of yours that a \
 test shows catching something is worth keeping: save_block with the `run_id` \
 that tested it puts it in every member's palette.
+
+Writing a component: when no step or block can say what a reading needs, \
+write one in Rust from get_component_template. write_component adds it as a \
+draft and compiles it in a sealed sandbox in about a second; a version never \
+changes, so fix what `build_log` says in the next one, with the latest as \
+`parent_id`. replay_component runs it on recorded values of a reading; one \
+that runs every tick is tested, and request_component_review hands it to the \
+promotion policy. A component does not run in a monitor yet. read_library \
+shows what members and other agents wrote.
 
 Pairing readings: an observation takes the latest value of every input, and \
 a value is used for 3 of its reading's usual intervals and at least 30 s. A \
@@ -2028,9 +2037,43 @@ class Reply(Args):
         default=None,
         description="A proposal to hand over: the member starts it from here.",
     )
+    component_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="A component to show, as write_component answered.",
+    )
+    replay_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="A replay of that component to show, as replay_component "
+        "answered: where it fired and fuel per tick.",
+    )
     choices: Choices | None = Field(
         default=None, description="A question for the member, with answers to tap."
     )
+
+    @model_validator(mode="after")
+    def _replay_names_component(self) -> "Reply":
+        if self.replay_id and not self.component_id:
+            raise ValueError("A replay_id needs the component_id it replayed.")
+        return self
+
+
+def component_parts(
+    card: str | None, replay: tuple[str, str] | None
+) -> list[dict[str, Any]]:
+    """A component's card, then a replay of it or of another version."""
+    parts: list[dict[str, Any]] = []
+    if card:
+        parts.append({"type": "component", "component_id": card})
+    if replay:
+        component, replay_id = replay
+        parts.append(
+            {"type": "replay", "component_id": component, "replay_id": replay_id}
+        )
+    return parts
 
 
 def reply_parts(args: Reply) -> list[dict[str, Any]]:
@@ -2052,6 +2095,12 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
         parts.append({"type": "test", "run_id": args.run_id})
     if args.proposal_id:
         parts.append({"type": "proposal", "proposal_id": args.proposal_id})
+    parts += component_parts(
+        args.component_id,
+        (args.component_id, args.replay_id)
+        if args.component_id and args.replay_id
+        else None,
+    )
     if args.choices is not None:
         parts.append({"type": "choices", **args.choices.model_dump()})
     return parts
@@ -2060,11 +2109,91 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
 @tool(Reply, changes=True)
 async def reply_to_conversation(api: Api, args: Reply):
     """Answer a member in a conversation, with the readings, design, test,
-    proposal or question they should see beside your text."""
+    proposal, component, replay or question they should see beside your text."""
     return await api.post(
         f"/v1/conversations/{_segment(args.conversation_id)}/messages",
         {"parts": reply_parts(args)},
     )
+
+
+class LibraryRef(Args):
+    component_id: str | None = Field(
+        default=None, description="Read this version; left out, list the library."
+    )
+    name: str | None = Field(default=None, description="List only this name.")
+
+
+@tool(LibraryRef)
+async def read_library(api: Api, args: LibraryRef):
+    """The component library, newest first, with each version's stage: draft,
+    tested, reviewed or live. You see your own drafts and every version past
+    draft. With component_id, one version: card, source, diff to the version
+    before, its versions, replays and promotions."""
+    if args.component_id:
+        return await api.get(f"/v1/components/{_segment(args.component_id)}")
+    return await api.get("/v1/components", _sent(args))
+
+
+@tool(Nothing)
+async def get_component_template(api: Api, args: Nothing):
+    """A src/lib.rs to start a component from, the WIT contract and the rules
+    a component meets. Read it before write_component."""
+    return await api.get("/v1/components/template")
+
+
+class WriteComponent(Args):
+    name: str = Field(pattern=r"^[a-z][a-z0-9-]{1,62}$", description="e.g. drift-rule")
+    source: str = Field(min_length=1, max_length=200_000, description="src/lib.rs")
+    parent_id: str | None = Field(
+        default=None, description="For a new version: the latest version's id."
+    )
+    conversation_id: str | None = None
+
+
+@tool(WriteComponent, changes=True)
+async def write_component(api: Api, args: WriteComponent):
+    """Add a Rust component to the library as a draft, a version that never
+    changes, and compile it in the sealed sandbox. Fix what `build_log` says
+    and write the next version."""
+    written = await api.post("/v1/components", _sent(args))
+    built = await api.post(f"/v1/components/{_segment(written['id'])}/build")
+    return {key: written[key] for key in ("id", "name", "version", "stage")} | built
+
+
+class ReplayArgs(Args):
+    component_id: str
+    reading_id: str | None = Field(default=None, description="For its one input.")
+    bindings: dict[str, str] | None = Field(
+        default=None, description="Or: input port to reading id."
+    )
+    days: int = Field(default=7, ge=1, le=14)
+    settings: dict[str, Any] | None = None
+
+
+@tool(ReplayArgs, changes=True)
+async def replay_component(api: Api, args: ReplayArgs):
+    """Replay recorded values through a component: where it fired, its outputs
+    and fuel per tick, or the tick it failed at. One that runs every tick is
+    tested. Show it to the member by replying with its `id` as replay_id and
+    the component's id as component_id."""
+    body = _sent(args)
+    body.pop("component_id")
+    return await api.post(f"/v1/components/{_segment(args.component_id)}/replays", body)
+
+
+class ReviewArgs(Args):
+    component_id: str
+    target: Literal["shadow", "live"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@tool(ReviewArgs, changes=True)
+async def request_component_review(api: Api, args: ReviewArgs):
+    """Hand a tested component to the promotion policy for shadow or live
+    monitors; `level` says who decides and `state` whether it waits."""
+    body = _sent(args)
+    body.pop("component_id")
+    return await api.post(f"/v1/components/{_segment(args.component_id)}/reviews", body)
 
 
 class Start(Args):

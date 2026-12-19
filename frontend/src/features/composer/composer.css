@@ -1,0 +1,311 @@
+/* The graph composer. Port types take the pipeline editor's colours: values and features teal,
+   scores violet, p-values blue, events amber and alarms slate. */
+.cp-composer {
+  --cp-features: #0f766e;
+  --cp-score: #6d28d9;
+  --cp-p-value: #1d4ed8;
+  --cp-event: #b45309;
+  --cp-alarm: #475569;
+  --cp-agent: #9a3412;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.dark .cp-composer {
+  --cp-features: #5eead4;
+  --cp-score: #c4b5fd;
+  --cp-p-value: #93c5fd;
+  --cp-event: #fcd34d;
+  --cp-alarm: #cbd5e1;
+  --cp-agent: #fdba74;
+}
+.cp-type--value, .cp-type--features { --cp-color: var(--cp-features); }
+.cp-type--score { --cp-color: var(--cp-score); }
+.cp-type--p-value { --cp-color: var(--cp-p-value); }
+.cp-type--event { --cp-color: var(--cp-event); }
+.cp-type--alarm { --cp-color: var(--cp-alarm); }
+
+.cp-composer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+.cp-composer button:hover:not(:disabled) { background: hsl(var(--muted)); }
+.cp-composer button:disabled { opacity: 0.5; cursor: default; }
+.cp-composer button.is-primary { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.cp-composer button.is-primary:hover:not(:disabled) { background: hsl(var(--primary) / 0.9); }
+.cp-composer button.is-destructive { color: hsl(var(--destructive)); }
+
+.cp-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.cp-title { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-caption); color: hsl(var(--muted-foreground)); min-width: min(320px, 100%); }
+.cp-title input {
+  padding: 6px 10px;
+  border: 1px solid hsl(var(--input));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.cp-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-intro, .cp-muted { color: hsl(var(--muted-foreground)); font-size: var(--text-caption); margin: 0; }
+.cp-error { color: hsl(var(--destructive)); margin: 0; }
+.cp-status { margin: 0; font-size: var(--text-caption); color: var(--cp-features); }
+.cp-status.has-issues { color: var(--cp-event); }
+
+.cp-workspace {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  height: clamp(520px, calc(100dvh - 300px), 860px);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: hsl(var(--card));
+}
+.cp-workspace.has-panel { grid-template-columns: 210px minmax(0, 1fr) 320px; }
+.cp-library, .cp-panel { min-height: 0; overflow-y: auto; }
+.cp-library { border-right: 1px solid hsl(var(--border)); padding: 12px; }
+.cp-panel { border-left: 1px solid hsl(var(--border)); }
+.cp-library h2 { font-size: var(--text-body); font-weight: 600; margin: 0 0 8px; }
+.cp-library h3 {
+  font-size: var(--text-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: hsl(var(--muted-foreground));
+  font-weight: 500;
+  margin: 14px 0 6px;
+}
+.cp-library ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cp-composer .cp-library-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  text-align: left;
+  gap: 2px;
+  padding: 8px 10px;
+}
+.cp-composer .cp-library-item.is-open { border-color: hsl(var(--ring)); background: hsl(var(--muted)); }
+.cp-library-title { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.cp-library-item small {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-caption);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cp-agent-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--cp-agent) 45%, transparent);
+  border-radius: var(--radius-round);
+  color: var(--cp-agent);
+  background: color-mix(in srgb, var(--cp-agent) 10%, transparent);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.cp-canvas { position: relative; min-width: 0; min-height: 0; background: color-mix(in srgb, hsl(var(--muted)) 45%, hsl(var(--background))); }
+.cp-canvas .react-flow { background: transparent; }
+.cp-canvas .react-flow__controls { box-shadow: none; border: 1px solid hsl(var(--border)); border-radius: var(--radius); overflow: hidden; }
+.cp-canvas .react-flow__controls-button { background: hsl(var(--card)); border-color: hsl(var(--border)); color: hsl(var(--foreground)); width: 32px; height: 32px; }
+.cp-canvas .react-flow__controls-button svg { fill: currentColor; }
+.cp-canvas .react-flow__attribution { background: hsl(var(--card)); color: hsl(var(--muted-foreground)); }
+.cp-canvas .react-flow__attribution a { color: inherit; }
+
+.cp-node {
+  --cp-accent: var(--cp-features);
+  width: 200px;
+  display: grid;
+  gap: 4px;
+  padding: 10px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--cp-accent) 35%, hsl(var(--border)));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--cp-accent) 7%, hsl(var(--card)));
+  color: hsl(var(--foreground));
+  box-shadow: 0 2px 6px #00000008;
+}
+.cp-node[data-kind="input"] { --cp-accent: var(--cp-alarm); width: 180px; }
+.cp-node[data-role="model"] { --cp-accent: var(--cp-score); }
+.cp-node[data-role="calibrator"] { --cp-accent: var(--cp-p-value); }
+.cp-node[data-role="rule"] { --cp-accent: var(--cp-event); }
+.cp-node[data-role="post-processing"] { --cp-accent: var(--cp-alarm); }
+.cp-node.is-selected { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+.cp-node-family {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 12px;
+  font-size: var(--text-caption);
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cp-accent);
+}
+.cp-node-title {
+  padding: 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cp-node-ports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
+.cp-node-ports ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; }
+.cp-port {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.cp-port--input { padding-left: 12px; }
+.cp-port--output { padding-right: 12px; justify-content: flex-end; text-align: right; }
+.cp-port-name { font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-node .cp-dot {
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  min-height: 0;
+  border: 2px solid var(--cp-color);
+  background: hsl(var(--card));
+  transition: opacity 120ms, box-shadow 120ms;
+}
+/* A bigger area to grab than the dot shows. */
+.cp-node .cp-dot::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.cp-node .cp-dot.react-flow__handle-left { left: -8px; }
+.cp-node .cp-dot.react-flow__handle-right { right: -8px; background: var(--cp-color); }
+.cp-node .cp-dot.is-compatible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--cp-color) 35%, transparent); }
+.cp-node .cp-dot.is-incompatible { opacity: 0.25; }
+.cp-node-issue { margin: 0 12px; font-size: var(--text-caption); color: hsl(var(--destructive)); }
+
+.cp-wire { stroke: var(--cp-color) !important; stroke-width: 1.6px; }
+.cp-wire.is-selected { stroke-width: 3px; }
+.react-flow__edge:is(:hover, :focus-visible) .cp-wire { stroke-width: 3px; }
+.cp-wire-label {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: var(--radius-round);
+  background: hsl(var(--card));
+  border: 1px solid color-mix(in srgb, var(--cp-color) 40%, hsl(var(--border)));
+  color: var(--cp-color);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cp-panel-section { padding: 14px; display: grid; gap: 12px; }
+.cp-panel-section h3 { margin: 0; font-size: var(--text-body); font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.cp-panel-section h3 code, .cp-settings-heading code { font-weight: 400; color: hsl(var(--muted-foreground)); font-size: var(--text-caption); }
+.cp-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-issues { margin: 0; padding: 8px 10px 8px 26px; border-radius: var(--radius-control); background: hsl(var(--destructive) / 0.08); color: hsl(var(--destructive)); font-size: var(--text-caption); }
+.cp-wiring { display: grid; gap: 6px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-control); padding: 8px 10px; margin: 0; }
+.cp-wiring legend { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); padding: 0 4px; }
+.cp-wiring label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-caption); }
+.cp-wiring select { flex: 1; min-width: 140px; min-height: 32px; border: 1px solid hsl(var(--input)); border-radius: var(--radius-control); background: hsl(var(--card)); color: hsl(var(--foreground)); }
+.cp-reading { display: grid; gap: 6px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-control); padding: 8px 10px; margin: 0; }
+.cp-reading legend { font-size: var(--text-caption); color: hsl(var(--muted-foreground)); padding: 0 4px; }
+.cp-reading label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }
+.cp-reading input { padding: 4px 8px; border: 1px solid hsl(var(--input)); border-radius: var(--radius-control); background: hsl(var(--card)); color: hsl(var(--foreground)); }
+
+.cp-card { display: grid; gap: 10px; }
+.cp-card header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-card h3 { font-size: var(--text-title3, 18px); }
+.cp-card > p { margin: 0; font-size: var(--text-body); }
+.cp-card-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: var(--text-caption); }
+.cp-card-facts dt { color: hsl(var(--muted-foreground)); }
+.cp-card-facts dd { margin: 0; overflow-wrap: anywhere; }
+.cp-card-ports h4 { margin: 0 0 4px; font-size: var(--text-caption); color: hsl(var(--muted-foreground)); font-weight: 500; }
+.cp-card-ports ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--text-caption); }
+.cp-card-ports li { display: flex; gap: 8px; align-items: flex-start; }
+.cp-card-ports small { display: block; color: hsl(var(--muted-foreground)); }
+.cp-swatch { flex: none; width: 10px; height: 10px; margin-top: 3px; border-radius: 50%; background: var(--cp-color); }
+.cp-source summary { cursor: pointer; font-size: var(--text-caption); }
+.cp-source summary code { color: hsl(var(--muted-foreground)); }
+.cp-source pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: hsl(var(--muted));
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  .cp-workspace.has-panel { grid-template-columns: 190px minmax(0, 1fr) 290px; }
+}
+/* On a phone the canvas comes first, then the details and the library, and the canvas keeps a usable height. */
+@media (max-width: 760px) {
+  .cp-workspace { display: flex; flex-direction: column; height: auto; }
+  .cp-canvas { height: 460px; order: 1; }
+  .cp-panel { order: 2; border-left: 0; border-top: 1px solid hsl(var(--border)); }
+  .cp-library { order: 3; border-right: 0; border-top: 1px solid hsl(var(--border)); }
+  .cp-composer button { min-height: 44px; }
+}
+
+/* A replay: the scrubber above the canvas, and each port's value at the current tick on its node. */
+.cp-replay {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+}
+.cp-replay-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.cp-replay-notice { margin: 0; font-size: var(--text-caption); color: var(--cp-event); }
+.cp-replay-track { position: relative; padding-bottom: 8px; }
+.cp-replay-track input { width: 100%; accent-color: hsl(var(--primary)); }
+.cp-replay-marks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 6px; pointer-events: none; }
+.cp-replay-marks span { position: absolute; width: 2px; height: 6px; margin-left: -1px; background: var(--cp-event); }
+.cp-replay-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.cp-port-value {
+  flex-basis: 100%;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  color: hsl(var(--foreground));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-port { flex-wrap: wrap; row-gap: 0; }
+.cp-port.is-fired .cp-port-name, .cp-port.is-fired .cp-port-value { color: var(--cp-event); font-weight: 600; }
+.cp-node.is-fired { box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-event) 55%, transparent); }
+.cp-wire.is-fired { stroke: var(--cp-event) !important; stroke-width: 3px; }
+
+.cp-tick { display: grid; gap: 6px; padding: 10px; border-radius: var(--radius-control); background: hsl(var(--muted)); }
+.cp-tick h3 { margin: 0; font-size: var(--text-caption); font-weight: 600; }
+.cp-tick dl { margin: 0; display: grid; gap: 6px; font-size: var(--text-caption); }
+.cp-tick dd { margin: 0; overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); }
+.cp-panel > .cp-tick { margin: 14px 14px 0; }
+.cp-node .cp-dot { top: 11px; }
+.cp-node-ports ul, .cp-port { min-width: 0; }
+.cp-port-value { max-width: 100%; }
+.cp-node[data-kind="input"] .cp-node-ports { grid-template-columns: minmax(0, 1fr); }
+.cp-node-ports ul:empty { display: none; }

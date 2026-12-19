@@ -7,6 +7,7 @@ import type { MessageView } from "@/types/api.generated";
 import { pipelinesApi } from "../pipelines/api";
 import type { PipelineProposal } from "../pipelines/contracts";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
+import { ComponentCard, ReplayCard } from "./ComponentCards";
 import { blocks, inlineMarkdown, stepLine, type Part } from "./model";
 
 function Inline({ text }: { text: string }) {
@@ -100,7 +101,7 @@ function Proposal({ id }: { id: string }) {
   </section>;
 }
 
-/** One message's parts beside its text: its steps, readings, the design, a test, a hand-off and choices. */
+/** One message's parts beside its text: its steps, readings, the design, a test, a hand-off, a component, a replay and choices. */
 export function MessageParts({ message, designMessage, canChoose, onShowDesign, onChoose }: {
   message: MessageView;
   /** The message whose design the canvas shows. */
@@ -119,6 +120,8 @@ export function MessageParts({ message, designMessage, canChoose, onShowDesign, 
         onShow={() => onShowDesign(message)} />;
       case "test": return <TestChip key={index} runId={part.run_id} />;
       case "proposal": return <Proposal key={index} id={part.proposal_id} />;
+      case "component": return <ComponentCard key={index} id={part.component_id} />;
+      case "replay": return <ReplayCard key={index} componentId={part.component_id} replayId={part.replay_id} />;
       case "choices": return <div key={index} className="chat-choices" role="group" aria-label={part.question}>
         <p>{part.question}</p>
         <div>{part.options.map(option => <button key={option} type="button" className="chat-choice"

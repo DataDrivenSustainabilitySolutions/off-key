@@ -216,3 +216,47 @@ fn an_output_of_the_wrong_kind_fails_the_step() {
     .unwrap();
     assert_eq!(error.reason, "wrong-output");
 }
+
+/// Gives how many features its joint input has, or nothing.
+#[derive(Serialize, Deserialize)]
+struct Width;
+
+impl Component for Width {
+    fn card() -> Card {
+        Card {
+            title: "Width".into(),
+            description: "Test component.".into(),
+            role: Role::Transform,
+            category: "width".into(),
+            version: "1".into(),
+            inputs: vec![port("x", "", PortType::Features, Shape::Joint)],
+            outputs: vec![port("n", "", PortType::Features, Shape::PerFeature)],
+            settings: vec![],
+            learns: false,
+        }
+    }
+
+    fn init(_: &Settings) -> Result<Self, Failure> {
+        Ok(Width)
+    }
+
+    fn step(&mut self, tick: &Tick) -> Result<Outputs, Failure> {
+        let x = input_vector(tick, 0)?;
+        Ok(vec![x.map(|x| PortValue::Number(x.len() as f64))])
+    }
+}
+
+#[test]
+fn a_vector_with_a_feature_that_is_not_finite_arrives_as_missing() {
+    let instance = export::init::<Width>(vec![]).unwrap();
+    let width = |x: Vec<f64>| {
+        let tick = Tick {
+            time: 0,
+            inputs: vec![Some(PortValue::Vector(x))],
+        };
+        total(&export::step(&instance, tick).unwrap())
+    };
+    assert_eq!(width(vec![0.5, 0.25]), Some(2.0));
+    assert_eq!(width(vec![0.5, f64::NAN]), None);
+    assert_eq!(width(vec![f64::INFINITY, 0.25]), None);
+}

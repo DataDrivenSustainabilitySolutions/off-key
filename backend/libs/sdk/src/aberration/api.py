@@ -393,6 +393,16 @@ class BrokerReconnect(TypedDict):
     broker_id: str
 
 
+class BuildView(TypedDict):
+    id: str
+    build_state: Literal["built", "failed"]
+    # The compiler's messages, or why the source was refused.
+    build_log: str | None
+    build_seconds: float | None
+    card: dict[str, Any] | None
+    wasm_digest: str | None
+
+
 class CanvasNote(TypedDict):
     """A note on the canvas: a few lines beside the steps they are about."""
 
@@ -561,6 +571,19 @@ class Comparison(TypedDict):
     runs: list[RunMetrics]
 
 
+class ComponentDraft(TypedDict):
+    # The component's name in the library, lowercase with dashes, such as
+    # slow-drift-rule. A new name starts at version 1.
+    name: str
+    # The whole `src/lib.rs`: a type that implements `Component`, its card and
+    # `component!(Type);`, as in the template get_component_template gives.
+    source: str
+    # For a new version of an existing name: the id of its latest version.
+    parent_id: NotRequired[str | None]
+    # The chat the draft came from.
+    conversation_id: NotRequired[str | None]
+
+
 class ComponentField(TypedDict):
     name: str
     label: str
@@ -592,6 +615,12 @@ class ComponentField(TypedDict):
     fields: NotRequired[list[ComponentField]]
     discriminator: NotRequired[str | None]
     variants: NotRequired[dict[str, list[ComponentField]] | None]
+
+
+class ComponentPart(TypedDict):
+    type: NotRequired[Literal["component"]]
+    # A library version, as write_component answered its `id`.
+    component_id: str
 
 
 class ComponentSearchPage(TypedDict):
@@ -636,6 +665,15 @@ class ComponentSummary(TypedDict):
     ]
     # Names of its settings. Read the component for what each does.
     settings: NotRequired[list[str]]
+
+
+class ComponentTemplate(TypedDict):
+    # A `src/lib.rs` to start a draft from.
+    source: str
+    # The contract every component meets, in WIT.
+    wit: str
+    # How to write one, and the rules the host enforces.
+    guide: str
 
 
 class Connect(TypedDict):
@@ -1319,6 +1357,14 @@ class FieldCondition(TypedDict):
     not_equals: NotRequired[list[str | int | float | bool | None] | None]
 
 
+class FiredAt(TypedDict):
+    # Milliseconds since the epoch.
+    time: int
+    port: str
+    reason: str
+    strength: float | None
+
+
 class FixedThresholdConfig(TypedDict):
     """A threshold the design sets: a score at or above it alarms, with no
     calibration.
@@ -1403,6 +1449,16 @@ class FrontPoint(TypedDict):
     rank: int | None
     # Feasible arms at least as good on every objective and better on one.
     dominated_by: list[str]
+
+
+class Fuel(TypedDict):
+    median: int
+    p99: int
+    max: int
+    # The fuel one tick may burn.
+    budget: int
+    # The most fuel a tick burned, per time bucket.
+    series: list[tuple[int, int]]
 
 
 class HTTPValidationError(TypedDict):
@@ -1731,6 +1787,58 @@ class LearningMetrics(TypedDict):
     longest_episode_results: int | None
 
 
+class LibraryComponentSummary(TypedDict):
+    # sha256 of the name and source: the version's id.
+    id: str
+    name: str
+    version: int
+    stage: Literal["draft", "tested", "reviewed", "live"]
+    # The card's title, once built.
+    title: str | None
+    role: Literal["transform", "model", "calibrator", "rule", "post-processing"] | None
+    build_state: Literal["unbuilt", "built", "failed"]
+    written_by: Literal["agent", "member"]
+    author_name: str
+    parent_id: str | None
+    # sha256 of the built .wasm, which a graph names.
+    wasm_digest: str | None
+    created_at: str
+
+
+class LibraryComponentView(TypedDict):
+    # sha256 of the name and source: the version's id.
+    id: str
+    name: str
+    version: int
+    stage: Literal["draft", "tested", "reviewed", "live"]
+    # The card's title, once built.
+    title: str | None
+    role: Literal["transform", "model", "calibrator", "rule", "post-processing"] | None
+    build_state: Literal["unbuilt", "built", "failed"]
+    written_by: Literal["agent", "member"]
+    author_name: str
+    parent_id: str | None
+    # sha256 of the built .wasm, which a graph names.
+    wasm_digest: str | None
+    created_at: str
+    source: str
+    # As the component describes itself: ports, settings and role.
+    card: dict[str, Any] | None
+    build_log: str | None
+    build_seconds: float | None
+    conversation_id: str | None
+    # The source's diff to the version before.
+    diff: str | None
+    # Every version of this name.
+    versions: list[VersionRef]
+    # Newest first.
+    replays: list[ReplayRef]
+    # Oldest first.
+    promotions: list[PromotionView]
+    # The targets a review approved it for; `stage` is reviewed once one did.
+    reviewed_for: list[Literal["shadow", "live"]]
+
+
 class LiveBroker(TypedDict):
     broker_id: str
 
@@ -1846,6 +1954,8 @@ class MessageCreate(TypedDict):
         | DesignPart
         | TestPart
         | ProposalPart
+        | ComponentPart
+        | ReplayPart
         | ChoicesPart
         | StepsPart
     ]
@@ -1861,6 +1971,8 @@ class MessageView(TypedDict):
         | DesignPart
         | TestPart
         | ProposalPart
+        | ComponentPart
+        | ReplayPart
         | ChoicesPart
         | StepsPart
     ]
@@ -2821,6 +2933,27 @@ class PolicyOrigin(TypedDict):
     scope: NotRequired[CollectionRuleScope | None]
 
 
+class PolicyRule(TypedDict):
+    target: Literal["shadow", "live"]
+    # Any role if left out.
+    role: NotRequired[
+        Literal["transform", "model", "calibrator", "rule", "post-processing"] | None
+    ]
+    # Any agent key if left out.
+    agent_id: NotRequired[int | None]
+    level: Literal["ask", "reviewer", "automatic"]
+
+
+class PolicyUpdate(TypedDict):
+    rules: list[PolicyRule]
+
+
+class PolicyView(TypedDict):
+    # The level when no rule matches.
+    default: Literal["ask", "reviewer", "automatic"]
+    rules: list[PolicyRule]
+
+
 class PowerMartingaleTrackerConfig(TypedDict):
     """Fixed-epsilon power betting tracker."""
 
@@ -2853,6 +2986,24 @@ class PromotedBinding(TypedDict):
     # Catalogue reading the bound series was copied from, the suggested live input for
     # this slot; null for an uploaded series.
     reading_id: str | None
+
+
+class PromotionView(TypedDict):
+    id: int
+    component_id: str
+    from_stage: Literal["draft", "tested", "reviewed", "live"]
+    to_stage: Literal["draft", "tested", "reviewed", "live"]
+    target: Literal["shadow", "live"] | None
+    level: Literal["replay", "ask", "reviewer", "automatic"]
+    state: Literal["waiting", "approved", "declined"]
+    requested_by: str
+    decided_by: str | None
+    replay_id: str | None
+    note: str | None
+    # What this step does not do yet, in plain words.
+    stub: NotRequired[str | None]
+    created_at: str
+    decided_at: str | None
 
 
 class ProposalFault(TypedDict):
@@ -3065,6 +3216,66 @@ class ReplaceStep(TypedDict):
     params: NotRequired[dict[str, Any]]
 
 
+class ReplayCreate(TypedDict):
+    # The reading the one input port replays.
+    reading_id: NotRequired[str | None]
+    # Or: input port name to reading id, one per input port.
+    bindings: NotRequired[dict[str, str] | None]
+    # How many days of recorded values.
+    days: NotRequired[int]
+    # Settings by name; the card's defaults fill in.
+    settings: NotRequired[dict[str, Any]]
+
+
+class ReplayFailure(TypedDict):
+    tick: int | None
+    time: int | None
+    reason: str
+
+
+class ReplayPart(TypedDict):
+    type: NotRequired[Literal["replay"]]
+    component_id: str
+    # A replay of that version, as replay_component answered its `id`.
+    replay_id: str
+
+
+class ReplayRef(TypedDict):
+    id: str
+    ticks: int
+    passed: bool
+    fired_count: int
+    created_at: str
+
+
+class ReplaySummary(TypedDict):
+    # The first events and alarms.
+    fired: list[FiredAt]
+    fired_count: int
+    # Each input's lowest and highest value per time bucket.
+    inputs: dict[str, list[tuple[int, float, float]]]
+    # Each numeric output's lowest and highest value per bucket.
+    outputs: dict[str, list[tuple[int, float, float]]]
+    fuel: Fuel | None
+
+
+class ReplayView(TypedDict):
+    id: str
+    component_id: str
+    bindings: dict[str, str]
+    settings: dict[str, Any]
+    start: str
+    end: str
+    ticks: int
+    # Whether every tick ran without a failure.
+    passed: bool
+    failure: ReplayFailure | None
+    summary: ReplaySummary
+    seconds: float
+    requested_by: str
+    created_at: str
+
+
 class ReportAlarm(TypedDict):
     """One alarm: alarmed results in a row, from its first to its last."""
 
@@ -3096,6 +3307,18 @@ class RetentionPolicyStatus(TypedDict):
     table: Literal["telemetry", "monitoring_evidence", "anomalies"]
     retention_days: NotRequired[float | None]
     scheduled: bool
+
+
+class ReviewDecision(TypedDict):
+    decision: Literal["approve", "decline"]
+    note: NotRequired[str | None]
+
+
+class ReviewRequest(TypedDict):
+    # `shadow` for monitors that alert nobody, `live` for those that do.
+    target: Literal["shadow", "live"]
+    # Why it is ready, for the reviewer.
+    note: NotRequired[str | None]
 
 
 class RoleCreate(TypedDict):
@@ -3947,6 +4170,13 @@ class ValidationError(TypedDict):
     ctx: NotRequired[dict[str, Any]]
 
 
+class VersionRef(TypedDict):
+    id: str
+    version: int
+    stage: Literal["draft", "tested", "reviewed", "live"]
+    created_at: str
+
+
 class Operations:
     """One method per operation of the API."""
 
@@ -4719,6 +4949,110 @@ class Operations:
         return self._call(
             "POST", f"/v1/conversations/{_segment(conversation_id)}/messages", body=body
         )
+
+    def list_components(
+        self,
+        *,
+        name: str | None = None,
+        stage: Literal["draft", "tested", "reviewed", "live"] | None = None,
+    ) -> list[LibraryComponentSummary]:
+        """Library components, newest first. A key sees its own drafts only.
+
+        `GET /v1/components` · agent keys: any
+        """
+        return self._call("GET", "/v1/components", query={"name": name, "stage": stage})
+
+    def write_component(self, body: ComponentDraft) -> LibraryComponentView:
+        """Write a draft. Its id is the digest of its name and source, so the same
+        draft written twice is the same version (200). A new version of a name
+        names the latest one as `parent_id`; 409 if another came first.
+
+        `POST /v1/components` · agent keys: any
+        """
+        return self._call("POST", "/v1/components", body=body)
+
+    def component_template(self) -> ComponentTemplate:
+        """A `src/lib.rs` to start a draft from, the WIT contract and how to write one.
+
+        `GET /v1/components/template` · agent keys: any
+        """
+        return self._call("GET", "/v1/components/template")
+
+    def get_component(self, component_id: str) -> LibraryComponentView:
+        """One version: its card, source, diff to the version before, every
+        version of its name, its replays and its promotions.
+
+        `GET /v1/components/{component_id}` · agent keys: any
+        """
+        return self._call("GET", f"/v1/components/{_segment(component_id)}")
+
+    def build_component(self, component_id: str) -> BuildView:
+        """Compile a version in the sandbox. A failed build is no error: read
+        `build_log`. 503 when this server does not build components.
+
+        `POST /v1/components/{component_id}/build` · agent keys: any
+        """
+        return self._call("POST", f"/v1/components/{_segment(component_id)}/build")
+
+    def replay_component(self, component_id: str, body: ReplayCreate) -> ReplayView:
+        """Replay recorded values of a reading through the version. A replay that
+        runs every tick moves a draft to tested. A failed step is no error: read
+        `failure`.
+
+        `POST /v1/components/{component_id}/replays` · agent keys: any
+        """
+        return self._call(
+            "POST", f"/v1/components/{_segment(component_id)}/replays", body=body
+        )
+
+    def get_replay(self, component_id: str, replay_id: str) -> ReplayView:
+        """One replay: where it fired, its outputs and its fuel per tick.
+
+        `GET /v1/components/{component_id}/replays/{replay_id}` · agent keys: any
+        """
+        return self._call(
+            "GET",
+            f"/v1/components/{_segment(component_id)}/replays/{_segment(replay_id)}",
+        )
+
+    def request_review(self, component_id: str, body: ReviewRequest) -> PromotionView:
+        """Ask for a tested version to be reviewed for shadow or live monitors.
+        The promotion policy decides who approves it, and the request is kept.
+
+        `POST /v1/components/{component_id}/reviews` · agent keys: any
+        """
+        return self._call(
+            "POST", f"/v1/components/{_segment(component_id)}/reviews", body=body
+        )
+
+    def decide_review(
+        self, component_id: str, promotion_id: str, body: ReviewDecision
+    ) -> PromotionView:
+        """Approve or decline a review that waits for a member.
+
+        `POST /v1/components/{component_id}/reviews/{promotion_id}` · members only,
+        not agent keys
+        """
+        return self._call(
+            "POST",
+            f"/v1/components/{_segment(component_id)}/reviews/{_segment(promotion_id)}",
+            body=body,
+        )
+
+    def get_policy(self) -> PolicyView:
+        """Who approves a component's review, by target, role and agent key.
+
+        `GET /v1/component-policy` · agent keys: any
+        """
+        return self._call("GET", "/v1/component-policy")
+
+    def set_policy(self, body: PolicyUpdate) -> PolicyView:
+        """Replace the promotion policy's rules. The most specific rule that
+        matches a request decides; with none, a member is asked.
+
+        `PUT /v1/component-policy` · members only, not agent keys
+        """
+        return self._call("PUT", "/v1/component-policy", body=body)
 
     def list_forecast_models(self) -> ForecastModelCatalog:
         """The models of the deployment's forecast service, which pretrained

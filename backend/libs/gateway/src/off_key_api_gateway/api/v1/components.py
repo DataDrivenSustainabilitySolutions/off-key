@@ -1,0 +1,194 @@
+"""The component library: drafts agents and members write, built and replayed
+in a sealed sandbox, and promoted under the promotion policy.
+
+Agent keys reach every route here but deciding a review and setting the
+policy, which stay with members.
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, Response
+from off_key_core.auth.agents import OPEN_TO_AGENTS
+from off_key_core.auth.permissions import Permission
+from off_key_core.db.models import Agent, User
+from off_key_core.schemas.components import (
+    BuildView,
+    ComponentDraft,
+    ComponentTemplate,
+    LibraryComponentSummary,
+    LibraryComponentView,
+    PolicyUpdate,
+    PolicyView,
+    PromotionView,
+    ReplayCreate,
+    ReplayView,
+    ReviewDecision,
+    ReviewRequest,
+)
+from off_key_domain.services.components.library import ComponentLibrary
+
+from ...providers import get_component_library
+from ..access import current_member, require_permission
+from ..errors import DomainErrorRoute
+
+caller_may_design = require_permission(Permission.manage_monitors)
+router = APIRouter(
+    route_class=DomainErrorRoute, dependencies=[Depends(caller_may_design)]
+)
+policy_router = APIRouter(route_class=DomainErrorRoute)
+
+
+@router.get(
+    "", response_model=list[LibraryComponentSummary], openapi_extra=OPEN_TO_AGENTS
+)
+async def list_components(
+    name: str | None = Query(None, description="Only the versions of this name."),
+    stage: Literal["draft", "tested", "reviewed", "live"] | None = Query(None),
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Library components, newest first. A key sees its own drafts only."""
+    return await library.listed(caller, name, stage)
+
+
+@router.get("/template", response_model=ComponentTemplate, openapi_extra=OPEN_TO_AGENTS)
+async def component_template(
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """A `src/lib.rs` to start a draft from, the WIT contract and how to write one."""
+    return library.template()
+
+
+@router.post(
+    "",
+    response_model=LibraryComponentView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def write_component(
+    draft: ComponentDraft,
+    response: Response,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Write a draft. Its id is the digest of its name and source, so the same
+    draft written twice is the same version (200). A new version of a name
+    names the latest one as `parent_id`; 409 if another came first."""
+    view, new = await library.write(caller, draft)
+    if not new:
+        response.status_code = 200
+    return view
+
+
+@router.get(
+    "/{component_id}", response_model=LibraryComponentView, openapi_extra=OPEN_TO_AGENTS
+)
+async def get_component(
+    component_id: str,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """One version: its card, source, diff to the version before, every
+    version of its name, its replays and its promotions."""
+    return await library.read(caller, component_id)
+
+
+@router.post(
+    "/{component_id}/build", response_model=BuildView, openapi_extra=OPEN_TO_AGENTS
+)
+async def build_component(
+    component_id: str,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Compile a version in the sandbox. A failed build is no error: read
+    `build_log`. 503 when this server does not build components."""
+    return await library.build(caller, component_id)
+
+
+@router.post(
+    "/{component_id}/replays",
+    response_model=ReplayView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def replay_component(
+    component_id: str,
+    change: ReplayCreate,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Replay recorded values of a reading through the version. A replay that
+    runs every tick moves a draft to tested. A failed step is no error: read
+    `failure`."""
+    return await library.replay(caller, component_id, change)
+
+
+@router.get(
+    "/{component_id}/replays/{replay_id}",
+    response_model=ReplayView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def get_replay(
+    component_id: str,
+    replay_id: str,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """One replay: where it fired, its outputs and its fuel per tick."""
+    return await library.replay_view(caller, component_id, replay_id)
+
+
+@router.post(
+    "/{component_id}/reviews",
+    response_model=PromotionView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def request_review(
+    component_id: str,
+    request: ReviewRequest,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Ask for a tested version to be reviewed for shadow or live monitors.
+    The promotion policy decides who approves it, and the request is kept."""
+    return await library.request_review(caller, component_id, request)
+
+
+@router.post("/{component_id}/reviews/{promotion_id}", response_model=PromotionView)
+async def decide_review(
+    component_id: str,
+    promotion_id: int,
+    decision: ReviewDecision,
+    member: User = Depends(current_member),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Approve or decline a review that waits for a member."""
+    return await library.decide(member, component_id, promotion_id, decision)
+
+
+@policy_router.get(
+    "",
+    response_model=PolicyView,
+    dependencies=[Depends(caller_may_design)],
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def get_policy(library: ComponentLibrary = Depends(get_component_library)):
+    """Who approves a component's review, by target, role and agent key."""
+    return await library.policy()
+
+
+@policy_router.put(
+    "",
+    response_model=PolicyView,
+    dependencies=[Depends(require_permission(Permission.manage_members))],
+)
+async def set_policy(
+    update: PolicyUpdate,
+    member: User = Depends(current_member),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Replace the promotion policy's rules. The most specific rule that
+    matches a request decides; with none, a member is asked."""
+    return await library.set_policy(member, update)

@@ -36,6 +36,7 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestGate,
     PushIngestService,
 )
+from off_key_domain.services.components.library import ComponentLibrary
 from off_key_domain.services.data import (
     AlarmService,
     CatalogueDataService,
@@ -282,3 +283,10 @@ def get_conversation_service(
 ) -> ConversationService:
     """Chats between members and agents."""
     return ConversationService(session)
+
+
+def get_component_library(
+    session: AsyncSession = RequestSession,
+) -> ComponentLibrary:
+    """The component library and its build sandbox."""
+    return ComponentLibrary(session)

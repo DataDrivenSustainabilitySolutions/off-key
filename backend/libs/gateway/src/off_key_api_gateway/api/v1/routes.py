@@ -8,6 +8,7 @@ from . import (
     alarms,
     auth,
     catalogue,
+    components,
     conversations,
     devices,
     dojo,
@@ -64,6 +65,10 @@ protected.include_router(
 )
 protected.include_router(
     conversations.router, prefix="/conversations", tags=["conversations"]
+)
+protected.include_router(components.router, prefix="/components", tags=["components"])
+protected.include_router(
+    components.policy_router, prefix="/component-policy", tags=["components"]
 )
 protected.include_router(
     pipelines.forecast_models_router,

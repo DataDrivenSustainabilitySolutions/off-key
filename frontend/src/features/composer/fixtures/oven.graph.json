@@ -1,0 +1,90 @@
+{
+  "format": "aberration.graph/1",
+  "title": "Oven zones and exhaust",
+  "inputs": [
+    {
+      "id": "zones",
+      "readings": [
+        {
+          "source": "oven-1",
+          "entity": "zone-1",
+          "field": "temperature"
+        },
+        {
+          "source": "oven-1",
+          "entity": "zone-2",
+          "field": "temperature"
+        },
+        {
+          "source": "oven-1",
+          "entity": "zone-3",
+          "field": "temperature"
+        }
+      ]
+    },
+    {
+      "id": "exhaust",
+      "reading": {
+        "source": "oven-1",
+        "entity": "exhaust",
+        "field": "temperature"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "smooth",
+      "component": "rolling-mean@0.1.0",
+      "digest": "sha256:585b671210a89383d916b5a1f7164c65b7a16e8d96db2c109e1408f956e30c74",
+      "settings": {
+        "size": 10
+      }
+    },
+    {
+      "id": "spike",
+      "component": "zscore-rule@0.1.0",
+      "digest": "sha256:8ed286abd61aa4838f2a9b97dec5d422177a189fb339eeb5250640d178194473",
+      "settings": {
+        "size": 30,
+        "threshold": 4,
+        "direction": "both"
+      }
+    },
+    {
+      "id": "drift",
+      "component": "cusum-drift@0.1.0",
+      "digest": "sha256:daf36cf21da15885b3c7bb3a9081e4d319ad4b6bcb588b99bee399aa5b0cf3f4",
+      "settings": {
+        "warm_up": 120,
+        "k": 0.5,
+        "h": 40
+      }
+    },
+    {
+      "id": "strange",
+      "component": "mad-score@0.1.0",
+      "digest": "sha256:d725516f9049931385e467ce3cb4f3316851a339d264c1414b5e123f4eb7a1a6",
+      "settings": {
+        "size": 50
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "zones",
+      "to": "smooth.x"
+    },
+    {
+      "from": "smooth.mean",
+      "to": "spike.x"
+    },
+    {
+      "from": "exhaust",
+      "to": "drift.x"
+    },
+    {
+      "from": "exhaust",
+      "to": "strange.x"
+    }
+  ]
+}

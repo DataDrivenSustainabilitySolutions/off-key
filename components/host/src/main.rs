@@ -4,16 +4,20 @@
 //! aberration-host describe <component.wasm>
 //! aberration-host replay <component.wasm> <readings.csv> [--settings JSON]
 //!     [--format json|bits] [--restart-at N] [--expect outputs.jsonl] [--tolerance T]
+//!     [--fuel N] [--fuel-per-tick]
 //! aberration-host pin <graph.json> [--library DIR]
 //! aberration-host record <graph.json> <readings.csv> [--library DIR] [--fuel N]
 //!     [--format json|bits] [--expect recording.jsonl] [--tolerance T]
+//!     [--keyframes FILE --every N | --keyframes FILE --from TICK] [--to TICK]
 //! ```
 //!
 //! `replay` runs one component: its CSV has `time` and one column per input
 //! port, named as on the card, and it writes one JSON line per tick with each
-//! output port's value or null. `record` runs a graph of components and writes
-//! the replay recording, every port at every tick. `pin` fills in each node's
-//! digest from the library. The formats are in `components/README.md`.
+//! output port's value or null, and with `--fuel-per-tick` the fuel that tick's
+//! step burned. `record` runs a graph of components and writes the replay
+//! recording, every port at every tick, and can snapshot every node every N
+//! ticks or start from the nearest snapshot. `pin` fills in each node's digest
+//! from the library. The formats are in `components/README.md`.
 
 mod engine;
 mod graph;
@@ -72,6 +76,7 @@ fn run() -> Result<()> {
                     "--expect" => options.expect = Some(value()?.into()),
                     "--tolerance" => options.tolerance = value()?.parse()?,
                     "--fuel" => options.fuel = value()?.parse()?,
+                    "--fuel-per-tick" => options.fuel_per_tick = true,
                     other => bail!("unknown option {other}"),
                 }
             }
@@ -103,6 +108,10 @@ fn run() -> Result<()> {
                     "--format" => options.bits = bits(&value()?)?,
                     "--expect" => options.expect = Some(value()?.into()),
                     "--tolerance" => options.tolerance = value()?.parse()?,
+                    "--keyframes" => options.keyframes = Some(value()?.into()),
+                    "--every" => options.every = Some(value()?.parse()?),
+                    "--from" => options.from = value()?.parse()?,
+                    "--to" => options.to = Some(value()?.parse()?),
                     other => bail!("unknown option {other}"),
                 }
             }

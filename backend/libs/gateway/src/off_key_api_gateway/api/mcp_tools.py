@@ -735,7 +735,7 @@ class Test(Args):
         default="Test by an agent",
         min_length=1,
         max_length=100,
-        description="Its name in the Dojo, where members see it.",
+        description="Its name in Designs, where members see it.",
     )
     faults: list[InjectedFault] = Field(
         default_factory=list,

@@ -27,7 +27,7 @@ PERMISSION_DESCRIPTIONS = {
     ),
     Permission.manage_alarms: "Record and delete alarms.",
     Permission.use_dojo: (
-        "Import datasets into the Dojo and replay them through detectors offline."
+        "Import datasets into Designs and replay them through detectors offline."
     ),
     Permission.manage_members: (
         "Invite, change and remove members, and define roles. Holders also hold "

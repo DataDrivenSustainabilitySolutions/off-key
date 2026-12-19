@@ -15,7 +15,7 @@ export const proposalTone = (proposal: PipelineProposalSummary) =>
   ({ open: "warning", accepted: "positive", declined: "danger", withdrawn: "neutral" } as const)[proposal.status];
 
 /** The Dojo's runs, with the test a proposal was handed in with picked out. */
-export const testRunHref = (runId: string) => `/dojo?run=${encodeURIComponent(runId)}`;
+export const testRunHref = (runId: string) => `/designs?run=${encodeURIComponent(runId)}`;
 
 /** How many proposals wait for a decision; read when enabled and every minute while the page shows. */
 export function useOpenProposals(enabled: boolean): number {

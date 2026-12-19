@@ -54,7 +54,7 @@ const FRONT: ExperimentFront = {
 const COLORS = { primary: "#1", mutedForeground: "#2", border: "#3", foreground: "#4" } as unknown as Parameters<typeof frontChartOption>[3];
 
 function mount(path: string) {
-  const router = createMemoryRouter([{ path: "/dojo", element: <DojoWorkspace /> }], { initialEntries: [path] });
+  const router = createMemoryRouter([{ path: "/designs", element: <DojoWorkspace /> }], { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -73,14 +73,14 @@ afterEach(cleanup);
 
 describe("Dojo experiments", () => {
   it("lists experiments with their progress and opens one", async () => {
-    mount("/dojo?view=experiments");
+    mount("/designs?view=experiments");
     const list = await screen.findByRole("table", { name: "Experiments" });
     expect(within(list).getByText("1 run waiting or running · by agent Night")).toBeTruthy();
-    expect(within(list).getByRole("link", { name: "Windows" }).getAttribute("href")).toBe("/dojo?experiment=e1");
+    expect(within(list).getByRole("link", { name: "Windows" }).getAttribute("href")).toBe("/designs?experiment=e1");
   });
 
   it("shows any metric for every arm and dataset and compares the arms with a chosen baseline", async () => {
-    mount("/dojo?experiment=e1");
+    mount("/designs?experiment=e1");
     const results = await screen.findByRole("table", { name: "Experiment results" });
     const rows = within(results).getAllByRole("row");
     expect(rows[1]!.textContent).toContain("0.31 ± 0.02");
@@ -98,7 +98,7 @@ describe("Dojo experiments", () => {
   });
 
   it("draws the trade-offs between objectives and says why an arm is not on the front", async () => {
-    mount("/dojo?experiment=e1");
+    mount("/designs?experiment=e1");
     expect(await screen.findByRole("img", { name: `3 arms by scores.vus_pr and false_alarms_per_day; 1 on the front` })).toBeTruthy();
     expect(dojoApi.experimentFront).toHaveBeenCalledWith("e1", ["scores.vus_pr:max", "false_alarms_per_day:min"], [], expect.anything());
     const arms = screen.getByRole("table", { name: "Arms by front" });

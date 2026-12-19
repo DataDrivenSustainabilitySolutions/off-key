@@ -191,7 +191,7 @@ export function PipelineDesignSettings({
                 : { kind: "everything" },
             }, "learning")}
           />
-          <span>Don't learn from alarms (experimental)<small>Scores above the boundary teach the detectors nothing, so a fault does not become their normal. A change that keeps crossing is learned once it lasts long enough. On readings whose normal level drifts, the detectors can fall behind and alarm on most values: try it in the Dojo first and watch how much it did not learn.</small></span>
+          <span>Don't learn from alarms (experimental)<small>Scores above the boundary teach the detectors nothing, so a fault does not become their normal. A change that keeps crossing is learned once it lasts long enough. On readings whose normal level drifts, the detectors can fall behind and alarm on most values: try it in Designs first and watch how much it did not learn.</small></span>
         </label>
         {learning.kind === "skip_alarms" && <div className="pl-settings-grid">
           <NumberSetting

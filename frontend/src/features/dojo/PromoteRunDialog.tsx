@@ -48,7 +48,7 @@ export function PromoteRunDialog({ run, onOpenChange }: {
               : `${item.series_name} was uploaded; choose a live reading in Monitoring`}</small>
           </li>)}</ul>
           <div className="ex-dialog-actions">
-            <Button type="button" variant="outline" onClick={() => close(false)}>Stay in the Dojo</Button>
+            <Button type="button" variant="outline" onClick={() => close(false)}>Stay in Designs</Button>
             <Button type="button" onClick={() => navigate(monitoringHandOff(saved))}>
               {live.length ? "Start a monitor" : "Open in Monitoring"}</Button>
           </div>

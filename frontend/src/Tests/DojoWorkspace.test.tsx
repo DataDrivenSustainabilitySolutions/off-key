@@ -79,7 +79,7 @@ const metrics = (runId: string, name: string, detected: number, falseAlarms: num
     first_alarm_at: detected ? "2024-01-01T00:32:00Z" : null, delay_seconds: detected ? 120 : null }] });
 
 function mount(path: string) {
-  const router = createMemoryRouter([{ path: "/dojo", element: <DojoWorkspace /> }, { path: "/", element: <p>Monitoring</p> }],
+  const router = createMemoryRouter([{ path: "/designs", element: <DojoWorkspace /> }, { path: "/", element: <p>Monitoring</p> }],
     { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
@@ -104,10 +104,10 @@ beforeEach(() => {
     runs: ids.map(id => metrics(id, id, 0, 0)) }));
 });
 
-describe("Dojo workspace", () => {
+describe("Designs workspace", () => {
   it("lets public visitors inspect datasets and labels without mutation controls", async () => {
     access.guest = true;
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     expect(await screen.findByRole("heading", { name: "Pump trips" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Rename dataset" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
@@ -122,7 +122,7 @@ describe("Dojo workspace", () => {
   });
   it("opens a run linked on its own, such as a proposal's test, among its dataset's runs", async () => {
     vi.mocked(dojoApi.run).mockResolvedValue({ ...run("r2", "Baseline"), definition: {} } as never);
-    const router = mount("/dojo?run=r2");
+    const router = mount("/designs?run=r2");
     const table = await screen.findByRole("table", { name: "Runs" });
     const row = (await within(table).findByText("Baseline")).closest("tr")!;
     expect(row.getAttribute("aria-current")).toBe("true");
@@ -133,7 +133,7 @@ describe("Dojo workspace", () => {
 
   it("says when a linked run cannot be opened", async () => {
     vi.mocked(dojoApi.run).mockRejectedValue(new Error("Run not found"));
-    mount("/dojo?run=gone");
+    mount("/designs?run=gone");
     expect(await screen.findByRole("heading", { name: "The run could not be opened" })).toBeTruthy();
     expect(screen.getByText("Run not found")).toBeTruthy();
   });
@@ -141,20 +141,20 @@ describe("Dojo workspace", () => {
   it("names a directly opened dataset, its sections, and the list on return", async () => {
     vi.mocked(dojoApi.compare).mockResolvedValue({ dataset_id: "d1", labels: [label],
       runs: [metrics("r1", "Forest", 1, 0), metrics("r2", "Baseline", 0, 0)] });
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     await screen.findByRole("heading", { name: "Pump trips", level: 1 });
-    expect(document.title).toBe("Pump trips – Runs – Dojo – Aberration");
+    expect(document.title).toBe("Pump trips – Runs – Designs – Aberration");
     fireEvent.click(screen.getByRole("tab", { name: /^Labels/ }));
-    expect(document.title).toBe("Pump trips – Dojo – Aberration");
+    expect(document.title).toBe("Pump trips – Designs – Aberration");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("button", { name: "Datasets" }));
     await screen.findByRole("link", { name: "Pump trips" });
-    expect(document.title).toBe("Datasets – Dojo – Aberration");
+    expect(document.title).toBe("Datasets – Designs – Aberration");
   });
 
   it("names denied dataset links without leaving an unrelated page title", () => {
     access.allowed = false;
-    mount("/dojo?dataset=d1");
-    expect(document.title).toBe("Access denied – Dojo – Aberration");
+    mount("/designs?dataset=d1");
+    expect(document.title).toBe("Access denied – Designs – Aberration");
     expect(dojoApi.dataset).not.toHaveBeenCalled();
   });
 
@@ -162,7 +162,7 @@ describe("Dojo workspace", () => {
     vi.mocked(dojoApi.runs).mockImplementation(async query => query?.offset === 100
       ? { items: [run("older", "Older run")], next_offset: null }
       : { items: [run("newer", "Newer run")], next_offset: 100 });
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     const table = await screen.findByRole("table", { name: "Runs" });
     await within(table).findByText("Newer run");
     fireEvent.click(await screen.findByRole("button", { name: "Load more runs" }));
@@ -176,7 +176,7 @@ describe("Dojo workspace", () => {
     vi.mocked(pipelinesApi.list).mockImplementation(async query => (query?.offset === 100
       ? { items: [{ id: "older", name: "Older design" }], next_offset: null }
       : { items: [{ id: "newer", name: "Newer design" }], next_offset: 100 }) as never);
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     fireEvent.click(await screen.findByRole("button", { name: "New run" }));
     await screen.findByRole("option", { name: "Newer design" });
     fireEvent.click(await screen.findByRole("button", { name: "Load more designs" }));
@@ -195,7 +195,7 @@ describe("Dojo workspace", () => {
       if (id === "a") resolveA = resolve; else resolveB = resolve;
     }) as never);
     vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     fireEvent.click(await screen.findByRole("button", { name: "New run" }));
     await screen.findByRole("option", { name: "A" });
     const chooser = screen.getByLabelText("Design");
@@ -209,8 +209,8 @@ describe("Dojo workspace", () => {
 
   it("lets members pick a source directly inside Copy recorded readings without a sidebar selection bar", async () => {
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Valve 2" });
-    const router = mount("/dojo");
-    expect((await screen.findByRole("link", { name: "Pump trips" })).getAttribute("href")).toBe("/dojo?dataset=d1");
+    const router = mount("/designs");
+    expect((await screen.findByRole("link", { name: "Pump trips" })).getAttribute("href")).toBe("/designs?dataset=d1");
     expect(screen.queryByLabelText("Selected source")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy recorded readings" }));
     const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
@@ -229,7 +229,7 @@ describe("Dojo workspace", () => {
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Pump 1" });
     const copy = async (choose: (dialog: HTMLElement) => void) => {
       cleanup();
-      const router = mount("/dojo");
+      const router = mount("/designs");
       fireEvent.click(await screen.findByRole("button", { name: "Copy recorded readings" }));
       const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
       expect((within(dialog).getByRole("radio", { name: "Everything stored" }) as HTMLInputElement).checked).toBe(true);
@@ -259,7 +259,7 @@ describe("Dojo workspace", () => {
 
   it("marks a range dragged across the chart as a label", async () => {
     vi.mocked(dojoApi.createLabel).mockResolvedValue({ ...label, id: "l2" });
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toContain("Pump trips");
     expect(screen.queryByRole("button", { name: "Drag across chart" })).toBeNull();
     const mark = await screen.findByRole("button", { name: "Mark in the chart" });
@@ -285,7 +285,7 @@ describe("Dojo workspace", () => {
       suggestion("01:10:00", "01:10:01", 1),
     ] });
     vi.mocked(dojoApi.createLabels).mockResolvedValue({ items: [] });
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     const list = await screen.findByRole("list", { name: "Suggested labels" });
     expect(dojoApi.labelSuggestions).toHaveBeenCalledWith("d1", {}, expect.any(AbortSignal));
     const items = within(list).getAllByRole("listitem");
@@ -329,7 +329,7 @@ describe("Dojo workspace", () => {
     vi.mocked(dojoApi.proposeLabelsByRule).mockResolvedValue({ items: [waiting[2]!], skipped: 1, truncated: false, replaced: 0 });
     vi.mocked(dojoApi.acceptPendingLabels).mockResolvedValue({ items: [] });
     vi.mocked(dojoApi.dismissPendingLabels).mockResolvedValue(undefined);
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     const list = await screen.findByRole("list", { name: "Pending labels" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -364,7 +364,7 @@ describe("Dojo workspace", () => {
   it("looks for no recorded alarms on an uploaded dataset", async () => {
     vi.mocked(dojoApi.dataset).mockResolvedValue({ ...dataset, origin: "csv",
       series: dataset.series.map(item => ({ ...item, reading_id: null })) });
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     await screen.findByRole("button", { name: "Mark in the chart" });
     expect(screen.queryByRole("region", { name: "Recorded alarms" })).toBeNull();
     expect(dojoApi.labelSuggestions).not.toHaveBeenCalled();
@@ -376,7 +376,7 @@ describe("Dojo workspace", () => {
         nodes: [], edges: [], settings: {} } }] } as never);
     vi.mocked(pipelinesApi.list).mockResolvedValue({ items: [], next_offset: null });
     vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     fireEvent.click(await screen.findByRole("button", { name: "New run" }));
     const dialog = await screen.findByRole("dialog", { name: "New run" });
     await within(dialog).findByRole("option", { name: "Isolation forest" });
@@ -398,7 +398,7 @@ describe("Dojo workspace", () => {
       design("t2", "Martingale", "policy.martingale")] } as never);
     vi.mocked(pipelinesApi.list).mockResolvedValue({ items: [], next_offset: null });
     vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     fireEvent.click(await screen.findByRole("button", { name: "New run" }));
     const dialog = await screen.findByRole("dialog", { name: "New run" });
     await within(dialog).findByRole("option", { name: "Martingale" });
@@ -431,7 +431,7 @@ describe("Dojo workspace", () => {
         method("pid", "Conformal PID", "conformal", 2, 1), method("nig", "Discounted Bayes", "bayesian", 2, 0,
           { failed: "ArithmeticError: no boundary", alarm_share: null, detection_rate: null,
             false_alarms_per_day: null })] });
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     const table = await screen.findByRole("table", { name: "Calibration methods" });
     expect(dojoApi.calibration).toHaveBeenCalledWith("r1", expect.any(AbortSignal));
     // Most labels detected first, then fewest false alarms per day; a method that stopped goes last.
@@ -451,7 +451,7 @@ describe("Dojo workspace", () => {
   it("says how to get a comparison of calibration methods when no run has one", async () => {
     vi.mocked(dojoApi.compare).mockResolvedValue({ dataset_id: "d1", labels: [label],
       runs: [metrics("r1", "Forest", 1, 2), metrics("r2", "Baseline", 0, 0)] });
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     await screen.findByText(/No finished run has compared calibration methods yet/);
     expect(dojoApi.calibration).not.toHaveBeenCalled();
   });
@@ -462,7 +462,7 @@ describe("Dojo workspace", () => {
     const comparison: Comparison = { dataset_id: "d1", labels: [label],
       runs: [metrics("r1", "Forest", 1, 2), metrics("r2", "Baseline", 0, 0)] };
     vi.mocked(dojoApi.compare).mockResolvedValue(comparison);
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     const table = await screen.findByRole("table", { name: "Run metrics" });
     expect(dojoApi.compare).toHaveBeenCalledWith("d1", ["r1", "r2"], expect.any(AbortSignal));
     expect(screen.queryByRole("checkbox", { name: "Compare Waiting" })).toBeNull();
@@ -498,7 +498,7 @@ describe("Dojo workspace", () => {
     vi.mocked(dojoApi.runs).mockResolvedValue({ items: finished, next_offset: null });
     vi.mocked(dojoApi.compare).mockImplementation(async (_, ids) => ({ dataset_id: "d1", labels: [label],
       runs: ids.map(id => metrics(id, id, 1, 0)) }));
-    mount("/dojo?dataset=d1&tab=runs");
+    mount("/designs?dataset=d1&tab=runs");
     await screen.findByRole("table", { name: "Run metrics" });
     expect(dojoApi.compare).toHaveBeenLastCalledWith("d1", ["r0", "r1", "r2"], expect.any(AbortSignal));
     for (let index = 3; index < DOJO_LIMITS.comparedRuns; index++) {
@@ -516,12 +516,12 @@ describe("Dojo workspace", () => {
       { slot_id: "voltage", slot_label: "Voltage", series_name: "Voltage", reading_id: "r1" },
       { slot_id: "load", slot_label: "Load", series_name: "Load", reading_id: null },
     ] });
-    const router = mount("/dojo?dataset=d1&tab=runs");
+    const router = mount("/designs?dataset=d1&tab=runs");
     await screen.findByRole("table", { name: "Runs" });
     expect(screen.queryByRole("button", { name: "Use as template" })).toBeNull();
     cleanup(); router.dispose();
     access.monitors = true;
-    const next = mount("/dojo?dataset=d1&tab=runs");
+    const next = mount("/designs?dataset=d1&tab=runs");
     const row = (await screen.findByText("Forest")).closest("tr")!;
     fireEvent.click(within(row).getByRole("button", { name: "Use as template" }));
     const name = await screen.findByRole("textbox", { name: "Template name" }) as HTMLInputElement;
@@ -542,7 +542,7 @@ describe("Dojo workspace", () => {
     const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
-      mount("/dojo?dataset=d1");
+      mount("/designs?dataset=d1");
       await screen.findByRole("heading", { name: "Pump trips" });
       fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
       await waitFor(() => expect(dojoApi.exportDatasetCsv).toHaveBeenCalledWith("d1", true));
@@ -567,11 +567,11 @@ describe("Dojo workspace", () => {
       items: [{ ...dataset, labels_hidden: true }], next_offset: null,
     });
     access.guest = true;
-    mount("/dojo");
+    mount("/designs");
     await screen.findByRole("link", { name: "Pump trips" });
     expect(screen.getByText(/labels hidden/)).toBeTruthy();
     cleanup();
-    mount("/dojo?dataset=d1");
+    mount("/designs?dataset=d1");
     await screen.findByRole("heading", { name: "Pump trips" });
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /labels from agents/i })).toBeNull();
@@ -580,7 +580,7 @@ describe("Dojo workspace", () => {
   it("passes hide_labels from CSV and recorded-history import dialogs", async () => {
     vi.mocked(dojoApi.importCsv).mockResolvedValue({ ...dataset, id: "csv-1", labels_hidden: true });
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "hist-1", labels_hidden: true });
-    mount("/dojo");
+    mount("/designs");
     fireEvent.click(await screen.findByRole("button", { name: "Upload CSV" }));
     const csvDialog = await screen.findByRole("dialog", { name: "Upload CSV" });
     const fileInput = csvDialog.querySelector('input[type="file"]') as HTMLInputElement;
@@ -592,7 +592,7 @@ describe("Dojo workspace", () => {
     ));
 
     cleanup();
-    mount("/dojo");
+    mount("/designs");
     fireEvent.click(await screen.findByRole("button", { name: "Copy recorded readings" }));
     const historyDialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     fireEvent.click(within(historyDialog).getByRole("checkbox", { name: "Hide labels from agent keys" }));
@@ -604,8 +604,8 @@ describe("Dojo workspace", () => {
 
   it("explains the missing permission instead of showing datasets", async () => {
     access.allowed = false;
-    mount("/dojo");
-    await screen.findByRole("heading", { name: "The Dojo is not open to you" });
+    mount("/designs");
+    await screen.findByRole("heading", { name: "Designs are not open to you" });
     expect(dojoApi.datasets).not.toHaveBeenCalled();
   });
 });

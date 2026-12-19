@@ -31,8 +31,8 @@ export function InvestigationEvidence({ entry }: { entry: InvestigationEntry }) 
   }, [entry.experiment_id, entry.metric, entry.missing, key]);
   const option = useMemo(() => cited.front && frontChartOption(cited.front, 0, 1, colors), [cited.front, colors]);
   if (entry.missing) return <p className="dj-help">What this evidence cites was deleted after it was written.</p>;
-  const link = entry.experiment_id ? <Link to={`/dojo?experiment=${encodeURIComponent(entry.experiment_id)}`}>Open the experiment</Link>
-    : entry.run_id ? <Link to={`/dojo?run=${encodeURIComponent(entry.run_id)}`}>Open the run</Link> : null;
+  const link = entry.experiment_id ? <Link to={`/designs?experiment=${encodeURIComponent(entry.experiment_id)}`}>Open the experiment</Link>
+    : entry.run_id ? <Link to={`/designs?run=${encodeURIComponent(entry.run_id)}`}>Open the run</Link> : null;
   return <div className="dj-evidence">
     {error && <p className="dj-error" role="alert">{error}</p>}
     {cited.front && option && <EChart option={option} resolvedTheme={resolvedTheme} className="dj-chart dj-chart--front"

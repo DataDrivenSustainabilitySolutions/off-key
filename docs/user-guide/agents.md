@@ -80,6 +80,6 @@ Both clients are generated from the API's schema and change with it.
 | Trace | Where |
 | --- | --- |
 | Proposals | **Proposals** on the Monitoring page, with the reason, evidence and limits the agent gave. |
-| Tests | Runs and experiments in the [Dojo](dojo.md). |
+| Tests | Runs and experiments in [Designs](dojo.md). |
 | Blocks | Scoring blocks in **Add step**, each with the run that tested it. |
 | Investigations | The record of how a question was answered, for a member to review. |

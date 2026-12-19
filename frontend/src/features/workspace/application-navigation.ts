@@ -14,8 +14,11 @@ const sources: ApplicationNavItem = { href: "/sources", label: "Sources", icon: 
 export const workspaceNavItems: ApplicationNavItem[] = [
   monitoring, sources,
   { href: "/anomalies", label: "Reporting", icon: AlertTriangle },
-  { href: "/dojo", label: "Dojo", icon: FlaskConical, dojo: true },
+  { href: "/designs", label: "Designs", icon: FlaskConical, dojo: true },
 ];
+
+/** Where a new monitor starts. */
+export const NEW_MONITOR_HREF = "/?create=monitoring";
 
 export const WORKSPACE_PATHS = workspaceNavItems.map(item => item.href);
 

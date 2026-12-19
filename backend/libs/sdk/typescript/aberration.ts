@@ -3356,7 +3356,7 @@ export class Client {
   }
 
   /**
-   * The agent keys a member may name to answer a conversation.
+   * The agent keys a member may name to answer a conversation: those they made.
    *
    * `GET /v1/conversations/agents` · members only, not agent keys
    */

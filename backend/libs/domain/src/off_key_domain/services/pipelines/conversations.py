@@ -110,11 +110,11 @@ class ConversationService:
             await self.session.refresh(agent)
         return agent
 
-    async def agents(self) -> list[ConversationAgent]:
-        """The keys a member may name to answer, by name; not the hosted one."""
+    async def agents(self, member: User) -> list[ConversationAgent]:
+        """The keys a member may name to answer, by name: those they made."""
         rows = await self.session.execute(
             select(Agent.id, Agent.name)
-            .where(Agent.hosted.is_(False))
+            .where(Agent.hosted.is_(False), Agent.created_by_id == member.id)
             .order_by(func.lower(Agent.name), Agent.id)
         )
         return [ConversationAgent(id=id, name=name) for id, name in rows]

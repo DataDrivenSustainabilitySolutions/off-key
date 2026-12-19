@@ -47,8 +47,8 @@ async def conversation_agents(
     member: User = Depends(current_member),
     service: ConversationService = Depends(get_conversation_service),
 ):
-    """The agent keys a member may name to answer a conversation."""
-    return await service.agents()
+    """The agent keys a member may name to answer a conversation: those they made."""
+    return await service.agents(member)
 
 
 @router.get("", response_model=list[ConversationSummary], openapi_extra=OPEN_TO_AGENTS)

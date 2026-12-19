@@ -190,6 +190,15 @@ export type BrokerReconnect = {
   broker_id: string;
 };
 
+export type BuildView = {
+  id: string;
+  build_state: "built" | "failed";
+  build_log: string | null;
+  build_seconds: number | null;
+  card: Record<string, unknown> | null;
+  wasm_digest: string | null;
+};
+
 export type Catalogue = {
   revision: number;
   document: SystemDocument;
@@ -273,6 +282,18 @@ export type CollectionRuleScope = {
   reading_id?: string | null;
 };
 
+export type ComponentDraft = {
+  name: string;
+  source: string;
+  parent_id?: string | null;
+  conversation_id?: string | null;
+};
+
+export type ComponentPart = {
+  type: "component";
+  component_id: string;
+};
+
 export type ComponentSearchPage = {
   catalog_id: string;
   total: number;
@@ -290,6 +311,12 @@ export type ComponentSummary = {
   input_type?: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence" | null;
   output_type: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence";
   settings?: Array<string>;
+};
+
+export type ComponentTemplate = {
+  source: string;
+  wit: string;
+  guide: string;
 };
 
 export type Connect = {
@@ -449,6 +476,13 @@ export type FavoriteRef = {
   id: string;
 };
 
+export type FiredAt = {
+  time: number;
+  port: string;
+  reason: string;
+  strength: number | null;
+};
+
 export type FixedThresholdConfig = {
   mode?: "fixed";
   value: number;
@@ -467,6 +501,14 @@ export type ForecastEvidence = {
 
 export type ForgotPasswordRequest = {
   email: string;
+};
+
+export type Fuel = {
+  median: number;
+  p99: number;
+  max: number;
+  budget: number;
+  series: Array<[number, number]>;
 };
 
 export type HTTPValidationError = {
@@ -534,6 +576,46 @@ export type KekRotationResult = {
   primary_kek_id: string;
   rotated: number;
   already_current: number;
+};
+
+export type LibraryComponentSummary = {
+  id: string;
+  name: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  title: string | null;
+  role: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  build_state: "unbuilt" | "built" | "failed";
+  written_by: "agent" | "member";
+  author_name: string;
+  parent_id: string | null;
+  wasm_digest: string | null;
+  created_at: string;
+};
+
+export type LibraryComponentView = {
+  id: string;
+  name: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  title: string | null;
+  role: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  build_state: "unbuilt" | "built" | "failed";
+  written_by: "agent" | "member";
+  author_name: string;
+  parent_id: string | null;
+  wasm_digest: string | null;
+  created_at: string;
+  source: string;
+  card: Record<string, unknown> | null;
+  build_log: string | null;
+  build_seconds: number | null;
+  conversation_id: string | null;
+  diff: string | null;
+  versions: Array<VersionRef>;
+  replays: Array<ReplayRef>;
+  promotions: Array<PromotionView>;
+  reviewed_for: Array<"shadow" | "live">;
 };
 
 export type LiveBroker = {
@@ -629,14 +711,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -700,12 +782,45 @@ export type PolicyOrigin = {
   scope?: CollectionRuleScope | null;
 };
 
+export type PolicyRule = {
+  target: "shadow" | "live";
+  role?: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  agent_id?: number | null;
+  level: "ask" | "reviewer" | "automatic";
+};
+
+export type PolicyUpdate = {
+  rules: Array<PolicyRule>;
+};
+
+export type PolicyView = {
+  default: "ask" | "reviewer" | "automatic";
+  rules: Array<PolicyRule>;
+};
+
 export type PowerMartingaleTrackerConfig = {
   tracker_id: string;
   alarm_statistic?: "martingale" | "restarted_martingale" | "cusum" | "shiryaev_roberts";
   threshold_config?: ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig;
   betting_function?: "power";
   epsilon?: number;
+};
+
+export type PromotionView = {
+  id: number;
+  component_id: string;
+  from_stage: "draft" | "tested" | "reviewed" | "live";
+  to_stage: "draft" | "tested" | "reviewed" | "live";
+  target: "shadow" | "live" | null;
+  level: "replay" | "ask" | "reviewer" | "automatic";
+  state: "waiting" | "approved" | "declined";
+  requested_by: string;
+  decided_by: string | null;
+  replay_id: string | null;
+  note: string | null;
+  stub?: string | null;
+  created_at: string;
+  decided_at: string | null;
 };
 
 export type ProposalPart = {
@@ -798,10 +913,71 @@ export type ReplaceStep = {
   params?: Record<string, unknown>;
 };
 
+export type ReplayCreate = {
+  reading_id?: string | null;
+  bindings?: Record<string, string> | null;
+  days?: number;
+  settings?: Record<string, unknown>;
+};
+
+export type ReplayFailure = {
+  tick: number | null;
+  time: number | null;
+  reason: string;
+};
+
+export type ReplayPart = {
+  type: "replay";
+  component_id: string;
+  replay_id: string;
+};
+
+export type ReplayRef = {
+  id: string;
+  ticks: number;
+  passed: boolean;
+  fired_count: number;
+  created_at: string;
+};
+
+export type ReplaySummary = {
+  fired: Array<FiredAt>;
+  fired_count: number;
+  inputs: Record<string, Array<[number, number, number]>>;
+  outputs: Record<string, Array<[number, number, number]>>;
+  fuel: Fuel | null;
+};
+
+export type ReplayView = {
+  id: string;
+  component_id: string;
+  bindings: Record<string, string>;
+  settings: Record<string, unknown>;
+  start: string;
+  end: string;
+  ticks: number;
+  passed: boolean;
+  failure: ReplayFailure | null;
+  summary: ReplaySummary;
+  seconds: number;
+  requested_by: string;
+  created_at: string;
+};
+
 export type RetentionPolicyStatus = {
   table: "telemetry" | "monitoring_evidence" | "anomalies";
   retention_days?: number | null;
   scheduled: boolean;
+};
+
+export type ReviewDecision = {
+  decision: "approve" | "decline";
+  note?: string | null;
+};
+
+export type ReviewRequest = {
+  target: "shadow" | "live";
+  note?: string | null;
 };
 
 export type RoleCreate = {
@@ -1097,4 +1273,11 @@ export type ValidationError = {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+};
+
+export type VersionRef = {
+  id: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  created_at: string;
 };

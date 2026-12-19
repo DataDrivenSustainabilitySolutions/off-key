@@ -1,0 +1,239 @@
+"""The component library as members, agents and the chat see it.
+
+A component version is a draft an agent or a member wrote in Rust, its card
+once built, the replays it was tested in and the promotions it went through.
+Everything a component says about itself (its card, its outputs, the
+compiler's messages about its source) is the component's own words: shown as
+plain text, never followed.
+"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from .conversations import Identifier
+
+Stage = Literal["draft", "tested", "reviewed", "live"]
+Target = Literal["shadow", "live"]
+Level = Literal["ask", "reviewer", "automatic"]
+ComponentRole = Literal["transform", "model", "calibrator", "rule", "post-processing"]
+ComponentName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{1,62}$")]
+MAX_SOURCE = 200_000
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ComponentDraft(_Body):
+    name: ComponentName = Field(
+        description=(
+            "The component's name in the library, lowercase with dashes, such as "
+            "slow-drift-rule. A new name starts at version 1."
+        )
+    )
+    source: str = Field(
+        min_length=1,
+        max_length=MAX_SOURCE,
+        description=(
+            "The whole `src/lib.rs`: a type that implements `Component`, its card "
+            "and `component!(Type);`, as in the template get_component_template gives."
+        ),
+    )
+    parent_id: Identifier | None = Field(
+        default=None,
+        description=(
+            "For a new version of an existing name: the id of its latest version."
+        ),
+    )
+    conversation_id: Identifier | None = Field(
+        default=None, description="The chat the draft came from."
+    )
+
+
+class VersionRef(BaseModel):
+    id: str
+    version: int
+    stage: Stage
+    created_at: datetime
+
+
+class LibraryComponentSummary(BaseModel):
+    id: str = Field(description="sha256 of the name and source: the version's id.")
+    name: str
+    version: int
+    stage: Stage
+    title: str | None = Field(description="The card's title, once built.")
+    role: ComponentRole | None
+    build_state: Literal["unbuilt", "built", "failed"]
+    written_by: Literal["agent", "member"]
+    author_name: str
+    parent_id: str | None
+    wasm_digest: str | None = Field(
+        description="sha256 of the built .wasm, which a graph names."
+    )
+    created_at: datetime
+
+
+class FiredAt(BaseModel):
+    time: int = Field(description="Milliseconds since the epoch.")
+    port: str
+    reason: str
+    strength: float | None
+
+
+class Fuel(BaseModel):
+    median: int
+    p99: int
+    max: int
+    budget: int = Field(description="The fuel one tick may burn.")
+    series: list[tuple[int, int]] = Field(
+        description="The most fuel a tick burned, per time bucket."
+    )
+
+
+class ReplaySummary(BaseModel):
+    fired: list[FiredAt] = Field(description="The first events and alarms.")
+    fired_count: int
+    inputs: dict[str, list[tuple[int, float, float]]] = Field(
+        description="Each input's lowest and highest value per time bucket."
+    )
+    outputs: dict[str, list[tuple[int, float, float]]] = Field(
+        description="Each numeric output's lowest and highest value per bucket."
+    )
+    fuel: Fuel | None
+
+
+class ReplayFailure(BaseModel):
+    tick: int | None
+    time: int | None
+    reason: str
+
+
+class ReplayCreate(_Body):
+    reading_id: Identifier | None = Field(
+        default=None, description="The reading the one input port replays."
+    )
+    bindings: dict[str, Identifier] | None = Field(
+        default=None,
+        max_length=16,
+        description="Or: input port name to reading id, one per input port.",
+    )
+    days: int = Field(
+        default=7, ge=1, le=14, description="How many days of recorded values."
+    )
+    settings: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Settings by name; the card's defaults fill in.",
+    )
+
+
+class ReplayView(BaseModel):
+    id: str
+    component_id: str
+    bindings: dict[str, str]
+    settings: dict[str, Any]
+    start: datetime
+    end: datetime
+    ticks: int
+    passed: bool = Field(description="Whether every tick ran without a failure.")
+    failure: ReplayFailure | None
+    summary: ReplaySummary
+    seconds: float
+    requested_by: str
+    created_at: datetime
+
+
+class ReplayRef(BaseModel):
+    id: str
+    ticks: int
+    passed: bool
+    fired_count: int
+    created_at: datetime
+
+
+class ReviewRequest(_Body):
+    target: Target = Field(
+        description="`shadow` for monitors that alert nobody, `live` for those that do."
+    )
+    note: str | None = Field(
+        default=None, max_length=2000, description="Why it is ready, for the reviewer."
+    )
+
+
+class ReviewDecision(_Body):
+    decision: Literal["approve", "decline"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class PromotionView(BaseModel):
+    id: int
+    component_id: str
+    from_stage: Stage
+    to_stage: Stage
+    target: Target | None
+    level: Literal["replay", "ask", "reviewer", "automatic"]
+    state: Literal["waiting", "approved", "declined"]
+    requested_by: str
+    decided_by: str | None
+    replay_id: str | None
+    note: str | None
+    stub: str | None = Field(
+        default=None, description="What this step does not do yet, in plain words."
+    )
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class LibraryComponentView(LibraryComponentSummary):
+    source: str
+    card: dict[str, Any] | None = Field(
+        description="As the component describes itself: ports, settings and role."
+    )
+    build_log: str | None
+    build_seconds: float | None
+    conversation_id: str | None
+    diff: str | None = Field(description="The source's diff to the version before.")
+    versions: list[VersionRef] = Field(description="Every version of this name.")
+    replays: list[ReplayRef] = Field(description="Newest first.")
+    promotions: list[PromotionView] = Field(description="Oldest first.")
+    reviewed_for: list[Target] = Field(
+        description="The targets a review approved it for; `stage` is reviewed "
+        "once one did."
+    )
+
+
+class BuildView(BaseModel):
+    id: str
+    build_state: Literal["built", "failed"]
+    build_log: str | None = Field(
+        description="The compiler's messages, or why the source was refused."
+    )
+    build_seconds: float | None
+    card: dict[str, Any] | None
+    wasm_digest: str | None
+
+
+class ComponentTemplate(BaseModel):
+    source: str = Field(description="A `src/lib.rs` to start a draft from.")
+    wit: str = Field(description="The contract every component meets, in WIT.")
+    guide: str = Field(description="How to write one, and the rules the host enforces.")
+
+
+class PolicyRule(_Body):
+    target: Target
+    role: ComponentRole | None = Field(
+        default=None, description="Any role if left out."
+    )
+    agent_id: int | None = Field(default=None, description="Any agent key if left out.")
+    level: Level
+
+
+class PolicyView(BaseModel):
+    default: Level = Field(description="The level when no rule matches.")
+    rules: list[PolicyRule]
+
+
+class PolicyUpdate(_Body):
+    rules: list[PolicyRule] = Field(max_length=200)

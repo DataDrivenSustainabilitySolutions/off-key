@@ -237,6 +237,15 @@ export type BrokerReconnect = {
   broker_id: string;
 };
 
+export type BuildView = {
+  id: string;
+  build_state: "built" | "failed";
+  build_log: string | null;
+  build_seconds: number | null;
+  card: Record<string, unknown> | null;
+  wasm_digest: string | null;
+};
+
 export type CanvasNote = {
   id: string;
   x: number;
@@ -349,6 +358,13 @@ export type Comparison = {
   runs: Array<RunMetrics>;
 };
 
+export type ComponentDraft = {
+  name: string;
+  source: string;
+  parent_id?: string | null;
+  conversation_id?: string | null;
+};
+
 export type ComponentField = {
   name: string;
   label: string;
@@ -370,6 +386,11 @@ export type ComponentField = {
   variants?: Record<string, Array<ComponentField>> | null;
 };
 
+export type ComponentPart = {
+  type?: "component";
+  component_id: string;
+};
+
 export type ComponentSearchPage = {
   catalog_id: string;
   total: number;
@@ -387,6 +408,12 @@ export type ComponentSummary = {
   input_type?: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence" | null;
   output_type: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence";
   settings?: Array<string>;
+};
+
+export type ComponentTemplate = {
+  source: string;
+  wit: string;
+  guide: string;
 };
 
 export type Connect = {
@@ -848,6 +875,13 @@ export type FieldCondition = {
   not_equals?: Array<string | number | number | boolean | null> | null;
 };
 
+export type FiredAt = {
+  time: number;
+  port: string;
+  reason: string;
+  strength: number | null;
+};
+
 export type FixedThresholdConfig = {
   mode?: "fixed";
   value: number;
@@ -902,6 +936,14 @@ export type FrontPoint = {
   violations: Array<string>;
   rank: number | null;
   dominated_by: Array<string>;
+};
+
+export type Fuel = {
+  median: number;
+  p99: number;
+  max: number;
+  budget: number;
+  series: Array<[number, number]>;
 };
 
 export type HTTPValidationError = {
@@ -1129,6 +1171,46 @@ export type LearningMetrics = {
   longest_episode_results: number | null;
 };
 
+export type LibraryComponentSummary = {
+  id: string;
+  name: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  title: string | null;
+  role: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  build_state: "unbuilt" | "built" | "failed";
+  written_by: "agent" | "member";
+  author_name: string;
+  parent_id: string | null;
+  wasm_digest: string | null;
+  created_at: string;
+};
+
+export type LibraryComponentView = {
+  id: string;
+  name: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  title: string | null;
+  role: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  build_state: "unbuilt" | "built" | "failed";
+  written_by: "agent" | "member";
+  author_name: string;
+  parent_id: string | null;
+  wasm_digest: string | null;
+  created_at: string;
+  source: string;
+  card: Record<string, unknown> | null;
+  build_log: string | null;
+  build_seconds: number | null;
+  conversation_id: string | null;
+  diff: string | null;
+  versions: Array<VersionRef>;
+  replays: Array<ReplayRef>;
+  promotions: Array<PromotionView>;
+  reviewed_for: Array<"shadow" | "live">;
+};
+
 export type LiveBroker = {
   broker_id: string;
 };
@@ -1222,14 +1304,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -1918,6 +2000,22 @@ export type PolicyOrigin = {
   scope?: CollectionRuleScope | null;
 };
 
+export type PolicyRule = {
+  target: "shadow" | "live";
+  role?: "transform" | "model" | "calibrator" | "rule" | "post-processing" | null;
+  agent_id?: number | null;
+  level: "ask" | "reviewer" | "automatic";
+};
+
+export type PolicyUpdate = {
+  rules: Array<PolicyRule>;
+};
+
+export type PolicyView = {
+  default: "ask" | "reviewer" | "automatic";
+  rules: Array<PolicyRule>;
+};
+
 export type PowerMartingaleTrackerConfig = {
   tracker_id: string;
   alarm_statistic?: "martingale" | "restarted_martingale" | "cusum" | "shiryaev_roberts";
@@ -1940,6 +2038,23 @@ export type PromotedBinding = {
   slot_label: string;
   series_name: string;
   reading_id: string | null;
+};
+
+export type PromotionView = {
+  id: number;
+  component_id: string;
+  from_stage: "draft" | "tested" | "reviewed" | "live";
+  to_stage: "draft" | "tested" | "reviewed" | "live";
+  target: "shadow" | "live" | null;
+  level: "replay" | "ask" | "reviewer" | "automatic";
+  state: "waiting" | "approved" | "declined";
+  requested_by: string;
+  decided_by: string | null;
+  replay_id: string | null;
+  note: string | null;
+  stub?: string | null;
+  created_at: string;
+  decided_at: string | null;
 };
 
 export type ProposalFault = {
@@ -2075,6 +2190,57 @@ export type ReplaceStep = {
   params?: Record<string, unknown>;
 };
 
+export type ReplayCreate = {
+  reading_id?: string | null;
+  bindings?: Record<string, string> | null;
+  days?: number;
+  settings?: Record<string, unknown>;
+};
+
+export type ReplayFailure = {
+  tick: number | null;
+  time: number | null;
+  reason: string;
+};
+
+export type ReplayPart = {
+  type?: "replay";
+  component_id: string;
+  replay_id: string;
+};
+
+export type ReplayRef = {
+  id: string;
+  ticks: number;
+  passed: boolean;
+  fired_count: number;
+  created_at: string;
+};
+
+export type ReplaySummary = {
+  fired: Array<FiredAt>;
+  fired_count: number;
+  inputs: Record<string, Array<[number, number, number]>>;
+  outputs: Record<string, Array<[number, number, number]>>;
+  fuel: Fuel | null;
+};
+
+export type ReplayView = {
+  id: string;
+  component_id: string;
+  bindings: Record<string, string>;
+  settings: Record<string, unknown>;
+  start: string;
+  end: string;
+  ticks: number;
+  passed: boolean;
+  failure: ReplayFailure | null;
+  summary: ReplaySummary;
+  seconds: number;
+  requested_by: string;
+  created_at: string;
+};
+
 export type ReportAlarm = {
   start: string;
   end: string;
@@ -2096,6 +2262,16 @@ export type RetentionPolicyStatus = {
   table: "telemetry" | "monitoring_evidence" | "anomalies";
   retention_days?: number | null;
   scheduled: boolean;
+};
+
+export type ReviewDecision = {
+  decision: "approve" | "decline";
+  note?: string | null;
+};
+
+export type ReviewRequest = {
+  target: "shadow" | "live";
+  note?: string | null;
 };
 
 export type RoleCreate = {
@@ -2664,6 +2840,13 @@ export type ValidationError = {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+};
+
+export type VersionRef = {
+  id: string;
+  version: number;
+  stage: "draft" | "tested" | "reviewed" | "live";
+  created_at: string;
 };
 
 export class ApiError extends Error {
@@ -3435,6 +3618,113 @@ export class Client {
    */
   post_message(conversation_id: string, body: MessageCreate): Promise<MessageView> {
     return this.call("POST", `/v1/conversations/${segment(conversation_id)}/messages`, { body });
+  }
+
+  /**
+   * Library components, newest first. A key sees its own drafts only.
+   *
+   * `GET /v1/components` · agent keys: any
+   */
+  list_components(query: { name?: string | null; stage?: "draft" | "tested" | "reviewed" | "live" | null } = {}): Promise<Array<LibraryComponentSummary>> {
+    return this.call("GET", `/v1/components`, { query });
+  }
+
+  /**
+   * Write a draft. Its id is the digest of its name and source, so the same
+   * draft written twice is the same version (200). A new version of a name
+   * names the latest one as `parent_id`; 409 if another came first.
+   *
+   * `POST /v1/components` · agent keys: any
+   */
+  write_component(body: ComponentDraft): Promise<LibraryComponentView> {
+    return this.call("POST", `/v1/components`, { body });
+  }
+
+  /**
+   * A `src/lib.rs` to start a draft from, the WIT contract and how to write one.
+   *
+   * `GET /v1/components/template` · agent keys: any
+   */
+  component_template(): Promise<ComponentTemplate> {
+    return this.call("GET", `/v1/components/template`);
+  }
+
+  /**
+   * One version: its card, source, diff to the version before, every
+   * version of its name, its replays and its promotions.
+   *
+   * `GET /v1/components/{component_id}` · agent keys: any
+   */
+  get_component(component_id: string): Promise<LibraryComponentView> {
+    return this.call("GET", `/v1/components/${segment(component_id)}`);
+  }
+
+  /**
+   * Compile a version in the sandbox. A failed build is no error: read
+   * `build_log`. 503 when this server does not build components.
+   *
+   * `POST /v1/components/{component_id}/build` · agent keys: any
+   */
+  build_component(component_id: string): Promise<BuildView> {
+    return this.call("POST", `/v1/components/${segment(component_id)}/build`);
+  }
+
+  /**
+   * Replay recorded values of a reading through the version. A replay that
+   * runs every tick moves a draft to tested. A failed step is no error: read
+   * `failure`.
+   *
+   * `POST /v1/components/{component_id}/replays` · agent keys: any
+   */
+  replay_component(component_id: string, body: ReplayCreate): Promise<ReplayView> {
+    return this.call("POST", `/v1/components/${segment(component_id)}/replays`, { body });
+  }
+
+  /**
+   * One replay: where it fired, its outputs and its fuel per tick.
+   *
+   * `GET /v1/components/{component_id}/replays/{replay_id}` · agent keys: any
+   */
+  get_replay(component_id: string, replay_id: string): Promise<ReplayView> {
+    return this.call("GET", `/v1/components/${segment(component_id)}/replays/${segment(replay_id)}`);
+  }
+
+  /**
+   * Ask for a tested version to be reviewed for shadow or live monitors.
+   * The promotion policy decides who approves it, and the request is kept.
+   *
+   * `POST /v1/components/{component_id}/reviews` · agent keys: any
+   */
+  request_review(component_id: string, body: ReviewRequest): Promise<PromotionView> {
+    return this.call("POST", `/v1/components/${segment(component_id)}/reviews`, { body });
+  }
+
+  /**
+   * Approve or decline a review that waits for a member.
+   *
+   * `POST /v1/components/{component_id}/reviews/{promotion_id}` · members only, not agent keys
+   */
+  decide_review(component_id: string, promotion_id: string, body: ReviewDecision): Promise<PromotionView> {
+    return this.call("POST", `/v1/components/${segment(component_id)}/reviews/${segment(promotion_id)}`, { body });
+  }
+
+  /**
+   * Who approves a component's review, by target, role and agent key.
+   *
+   * `GET /v1/component-policy` · agent keys: any
+   */
+  get_policy(): Promise<PolicyView> {
+    return this.call("GET", `/v1/component-policy`);
+  }
+
+  /**
+   * Replace the promotion policy's rules. The most specific rule that
+   * matches a request decides; with none, a member is asked.
+   *
+   * `PUT /v1/component-policy` · members only, not agent keys
+   */
+  set_policy(body: PolicyUpdate): Promise<PolicyView> {
+    return this.call("PUT", `/v1/component-policy`, { body });
   }
 
   /**

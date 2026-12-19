@@ -76,6 +76,10 @@ def write(name, rows, outputs):
         )
 
 
+def unit(x, low, high):
+    return None if x is None else round((x - low) / (high - low), 6)
+
+
 def cell(x):
     return "" if x is None else x
 
@@ -86,6 +90,7 @@ def smooth_then_spike(series, start, to):
     header = {
         "format": "aberration.recording/1",
         "host": "0.1.0",
+        "every": 250,
         "from": start,
         "to": to,
         "ticks": len(series[0]),
@@ -128,6 +133,14 @@ def main():
         file.write("time,temp[0],temp[1]\n")
         file.writelines(
             f"{time},{cell(x)},{cell(y)}\n" for (time, x), (_, y) in zip(rows, second)
+        )
+    # The same two readings scaled into 0 to 1 by fixed bounds, for
+    # detectors such as half-space trees that expect unit features.
+    with open(HERE / "oven-unit.csv", "w") as file:
+        file.write("time,unit[0],unit[1],door\n")
+        file.writelines(
+            f"{time},{cell(unit(x, 38, 48))},{cell(unit(y, 15, 22))},{cell(unit(y, 15, 22))}\n"
+            for (time, x), (_, y) in zip(rows, second)
         )
     lines = smooth_then_spike([rows, second], rows[0][0], rows[-1][0])
     write_lines("smooth-then-spike.recording.jsonl", lines)

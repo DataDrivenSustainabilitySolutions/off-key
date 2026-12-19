@@ -1,0 +1,18 @@
+{
+  "rolling-mean@0.1.0": {
+    "digest": "sha256:585b671210a89383d916b5a1f7164c65b7a16e8d96db2c109e1408f956e30c74",
+    "module": "rolling-mean.js"
+  },
+  "zscore-rule@0.1.0": {
+    "digest": "sha256:8ed286abd61aa4838f2a9b97dec5d422177a189fb339eeb5250640d178194473",
+    "module": "zscore-rule.js"
+  },
+  "cusum-drift@0.1.0": {
+    "digest": "sha256:daf36cf21da15885b3c7bb3a9081e4d319ad4b6bcb588b99bee399aa5b0cf3f4",
+    "module": "cusum-drift.js"
+  },
+  "mad-score@0.1.0": {
+    "digest": "sha256:d725516f9049931385e467ce3cb4f3316851a339d264c1414b5e123f4eb7a1a6",
+    "module": "mad-score.js"
+  }
+}

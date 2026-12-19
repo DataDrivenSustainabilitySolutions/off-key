@@ -119,6 +119,16 @@ GATEWAY_ACCESS = {
         "PATCH /v1/conversations/{conversation_id}",
         "DELETE /v1/conversations/{conversation_id}",
         "POST /v1/conversations/{conversation_id}/messages",
+        "GET /v1/components",
+        "POST /v1/components",
+        "GET /v1/components/template",
+        "GET /v1/components/{component_id}",
+        "POST /v1/components/{component_id}/build",
+        "POST /v1/components/{component_id}/replays",
+        "GET /v1/components/{component_id}/replays/{replay_id}",
+        "POST /v1/components/{component_id}/reviews",
+        "POST /v1/components/{component_id}/reviews/{promotion_id}",
+        "GET /v1/component-policy",
     },
     "alarms": {
         "GET /v1/alarms",
@@ -213,6 +223,7 @@ GATEWAY_ACCESS = {
         "POST /v1/roles",
         "DELETE /v1/roles/{role_id}",
         "PATCH /v1/roles/{role_id}",
+        "PUT /v1/component-policy",
     },
 }
 
@@ -224,6 +235,15 @@ GATEWAY_AGENT_ACCESS = {
         "GET /v1/conversations",
         "GET /v1/conversations/{conversation_id}",
         "POST /v1/conversations/{conversation_id}/messages",
+        "GET /v1/components",
+        "POST /v1/components",
+        "GET /v1/components/template",
+        "GET /v1/components/{component_id}",
+        "POST /v1/components/{component_id}/build",
+        "POST /v1/components/{component_id}/replays",
+        "GET /v1/components/{component_id}/replays/{replay_id}",
+        "POST /v1/components/{component_id}/reviews",
+        "GET /v1/component-policy",
         "GET /v1/alarms",
         "GET /v1/alarms/count",
         "POST /v1/alarms/query",
@@ -401,7 +421,9 @@ def test_a_key_changes_nothing_it_did_not_make():
     and deletes only its own, deletes none a member reviewed, and reviews none.
     It saves blocks with the run that tested them and deletes only its own
     (test_pipeline_blocks). It answers only the conversations that name it
-    (test_conversations)."""
+    (test_conversations). It adds component versions, which never change, and
+    builds, replays and asks for review of those it sees; members decide
+    reviews and set the policy (test_library_integration)."""
     writes = {
         route
         for routes in GATEWAY_AGENT_ACCESS.values()
@@ -437,6 +459,10 @@ def test_a_key_changes_nothing_it_did_not_make():
         "POST /v1/pipeline-blocks",
         "DELETE /v1/pipeline-blocks/{block_id}",
         "POST /v1/conversations/{conversation_id}/messages",
+        "POST /v1/components",
+        "POST /v1/components/{component_id}/build",
+        "POST /v1/components/{component_id}/replays",
+        "POST /v1/components/{component_id}/reviews",
     }
 
 

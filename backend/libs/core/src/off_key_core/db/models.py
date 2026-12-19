@@ -37,6 +37,10 @@ from .agents import AgentOwner as AgentOwner
 from .agents import HostedAgent as HostedAgent
 from .alarm_deletions import AlarmDeletion as AlarmDeletion
 from .base import Base
+from .components import ComponentPolicyRule as ComponentPolicyRule
+from .components import ComponentPromotion as ComponentPromotion
+from .components import ComponentReplay as ComponentReplay
+from .components import LibraryComponent as LibraryComponent
 from .conversations import DesignConversation as DesignConversation
 from .conversations import DesignMessage as DesignMessage
 from .dojo import DojoDataset as DojoDataset

@@ -22,6 +22,8 @@ pub struct Options {
     pub tolerance: f64,
     /// Fuel one call may burn before the component is stopped.
     pub fuel: u64,
+    /// Add the fuel each tick's step burned to its line.
+    pub fuel_per_tick: bool,
 }
 
 impl Default for Options {
@@ -33,6 +35,7 @@ impl Default for Options {
             expect: None,
             tolerance: 1e-9,
             fuel: 10_000_000,
+            fuel_per_tick: false,
         }
     }
 }
@@ -54,6 +57,9 @@ pub fn run(host: &Host, readings: &Path, options: &Options) -> Result<()> {
             ticks.len()
         );
     }
+    if options.fuel_per_tick && options.expect.is_some() {
+        bail!("--fuel-per-tick writes lines, so it cannot be used with --expect");
+    }
     if options.bits && options.expect.is_some() {
         bail!("--expect compares numbers, so it cannot be used with --format bits");
     }
@@ -69,8 +75,12 @@ pub fn run(host: &Host, readings: &Path, options: &Options) -> Result<()> {
         let outputs = running
             .step(tick)
             .with_context(|| format!("at tick {index} (time {})", tick.time))?;
-        most_fuel = most_fuel.max(running.used());
-        let line = outputs_json(&card, tick.time, &outputs, options.bits)?;
+        let used = running.used();
+        most_fuel = most_fuel.max(used);
+        let mut line = outputs_json(&card, tick.time, &outputs, options.bits)?;
+        if options.fuel_per_tick {
+            line["fuel"] = json!(used);
+        }
         match &expected {
             Some(expected) => {
                 let Some(want) = expected.get(index) else {
@@ -357,4 +367,19 @@ pub fn card_json(card: &Card) -> Value {
         "settings": settings,
         "learns": card.learns,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_numbers_read_back_to_the_bit() {
+        // The default serde_json parser reads this one unit in the last place off.
+        let value: Value = serde_json::from_str("0.49230173227797236").unwrap();
+        assert_eq!(
+            value.as_f64().unwrap().to_bits(),
+            0.49230173227797236f64.to_bits()
+        );
+    }
 }

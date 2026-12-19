@@ -14,6 +14,11 @@ records every port at every tick.
 - `wit/component.wit`: ports, settings, the card, and `init`, `step`, `learn`, `snapshot`, `restore`.
 - `guest/`: the `Component` trait and `component!` macro every Rust component uses.
 - `builtin/rolling-mean`, `builtin/zscore-rule`: the first built-in components.
+- `builtin/moving-mad`, `builtin/half-space-trees`: ports of aberrant's `MovingMAD` and
+  `HalfSpaceTrees`. The trees draw from a port of numpy's `default_rng` (SeedSequence and PCG64),
+  so a seed builds the same trees as in aberrant.
+- `agent/cusum-drift`, `agent/mad-score`: two components fresh agents wrote in step 1's trial, kept as
+  the library's first agent-written entries.
 - `template/`: what `./component new` copies.
 - `host/`: `aberration-host`, which describes a component, replays a CSV through it, and runs
   graphs under Wasmtime, with a fuel budget per tick, a 16 MiB memory cap per instance (all its
@@ -26,6 +31,8 @@ records every port at every tick.
 
 You need Rust with the `wasm32-unknown-unknown` target and `wasm-tools`
 (`cargo install wasm-tools --locked`).
+
+Run these from `components/`; the script resolves file arguments from there.
 
 ```sh
 ./component new ewma-smoother               # drafts/ewma-smoother from the template
@@ -51,6 +58,7 @@ The component is a type that implements `Component`; the type is its state.
   read them with `settings.integer("size")` (an `i64`), `.number` (`f64`), `.boolean` and `.choice` (`&str`).
 - `step(&mut self, &Tick)` handles one observation. `input_number(tick, i)?` gives input `i` as
   `Option<f64>`, `None` when it has no value this tick, and fails if the input is not a number.
+  A joint features input arrives as a vector: `input_vector(tick, i)?` gives `Option<&[f64]>`.
   `tick.time` is milliseconds as an `i64`. Return one `Option<PortValue>` per output port;
   `None` means nothing this tick. Scores and features are `PortValue::Number`, events
   `PortValue::Event(Event { reason, strength })`.
@@ -62,7 +70,8 @@ The component is a type that implements `Component`; the type is its state.
 Rules the host enforces:
 
 - No imports: no clock, files, network or randomness. The tick's time is the only time there is.
-- A reading that is not a finite number arrives as a missing value; every number a component
+- A reading that is not a finite number arrives as a missing value, and so does a vector with
+  such a number in it; every number a component
   gives must be finite, or the step fails.
 - A snapshot names the component version and settings it was taken with and only restores into those.
 - Every tick has a fuel budget (10 million instructions by default; `--fuel` changes it), setting up
@@ -137,7 +146,7 @@ or `id[0]`, `id[1]`, … for several readings. An empty or non-finite cell is no
 The recording (`aberration.recording/1`) is a header line and one line per tick:
 
 ```json
-{"format":"aberration.recording/1","from":1766000000000,"graph":"sha256:…","host":"0.1.0","ticks":2000,"to":1766001999000}
+{"every":250,"format":"aberration.recording/1","from":1766000000000,"graph":"sha256:…","host":"0.1.0","ticks":2000,"to":1766001999000}
 {"ports":{"smooth.mean":[42.18378,20.11],"spike.fired":[{"reason":"x = 42.18378 is 15.76 standard deviations above the mean of the last 30 values","strength":15.76},null],"temp":[45.6763,20.1142]},"time":1766000900000}
 ```
 
@@ -153,6 +162,42 @@ The recording (`aberration.recording/1`) is a header line and one line per tick:
   component refuses) write no recording: the host exits with every problem listed.
 - `--expect recording.jsonl` compares instead of writing, ignoring the header's `graph`
   (it changes with every build of the components) and reasons the expected file leaves out.
+
+### Keyframes
+
+Port values are recomputed, not stored. What a replay needs to start mid-stream is a snapshot of
+every instance, like a keyframe in a video:
+
+```sh
+./component record pinned.json readings.csv --keyframes keyframes.jsonl > recording.jsonl
+./component record pinned.json readings.csv --keyframes keyframes.jsonl --from 1234 --to 1500
+```
+
+- Every replay snapshots every instance before every 250th tick (`--every N` changes it) and goes on
+  from an instance restored from that snapshot. So a replay from a keyframe continues from exactly
+  the state the full one did, down to its fuel use, and a snapshot that does not restore fails at
+  once. The interval is in the recording's header as `every`, since it is part of what the
+  recording depends on.
+- `--keyframes FILE` writes those snapshots when recording from the first tick. The file appears
+  only when the replay ends; a replay that stops keeps the keyframes before the stop.
+- `--from T --keyframes FILE` restores the nearest keyframe at or before tick T, replays silently up
+  to T and records ticks T to `--to` (the last tick by default). The header's `from`, `to` and
+  `ticks` describe that window. Without `--keyframes`, `--from` replays from the first tick. If a
+  node fails before T, the failure line follows the header.
+- `./component check` proves that replays started at a keyframe, between two and at the last tick
+  give the same lines, to the bit, as the full replay, also under a fuel budget that stops it.
+
+The keyframes file (`aberration.keyframes/1`) is a header and one line per keyframe:
+
+```json
+{"every":250,"format":"aberration.keyframes/1","graph":"sha256:…","host":"0.1.0"}
+{"nodes":{"smooth":["AQxyb2xsaW5n…","…"],"spike":["…","…"]},"readings":"sha256:…","tick":250,"time":1766000250000}
+```
+
+`nodes` holds each node's snapshots, one per instance, in base64. `readings` is a sha256 over every
+reading the graph read before the keyframe's tick (each time, then each value's bits or a gap). A
+keyframe is used only with the graph and host in the header and the same readings before it; the
+host refuses any other.
 
 ## Checks
 
@@ -170,6 +215,14 @@ The browser check needs a Chromium that Playwright can launch, so it runs by han
 ```sh
 cd browser && npm ci && node compare.mjs zscore-rule ../fixtures/readings.csv '{"size": 30}'
 ```
+
+`python3 fixtures/aberrant_reference.py`, with aberrant installed, rewrites what aberrant itself
+gives for the ported built-ins. The ports match it exactly (`--tolerance 0`) on every tick.
+
+`python3 fixtures/composer.py` rewrites the graph composer's fixtures in `frontend/src/features/composer/fixtures/`:
+the library (every component's card, digest, author and source), an example graph and its replay recording.
+It also transpiles every component with jco into `frontend/src/features/composer/builds/`, with a `manifest.json` of their digests,
+so the composer can replay a graph in the browser. Run `npm ci` in `browser/` first.
 
 `python3 fixtures/reference.py` rewrites the readings and the expected outputs from an
 independent Python version of each built-in.

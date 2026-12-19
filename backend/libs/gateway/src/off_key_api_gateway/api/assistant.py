@@ -38,7 +38,14 @@ from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .hosted_scope import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
-from .mcp_tools import INSTRUCTIONS, TOOLS, Api, ApiRefusal, Tool
+from .mcp_tools import (
+    INSTRUCTIONS,
+    TOOLS,
+    Api,
+    ApiRefusal,
+    Tool,
+    component_parts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,32 +120,35 @@ def as_hosted_agent(app: ASGIApp, agent_id: int, member_id: int) -> ASGIApp:
     return signed_in
 
 
+def _design_said(part: Mapping[str, Any]) -> str:
+    shown = {
+        key: part[key] for key in ("definition", "layout", "bindings") if key in part
+    }
+    return f"[Design shown: {json.dumps(shown, separators=(',', ':'))}]"
+
+
+SAID: dict[str, Callable[[Mapping[str, Any]], str]] = {
+    "text": lambda part: part["text"],
+    "readings": lambda part: f"[Readings shown: {', '.join(part['reading_ids'])}]",
+    "design": _design_said,
+    "test": lambda part: f"[Test shown: run_id {part['run_id']}]",
+    "proposal": lambda part: f"[Proposal handed over: {part['proposal_id']}]",
+    "component": lambda part: f"[Component shown: {part['component_id']}]",
+    "replay": lambda part: (
+        f"[Replay shown: {part['replay_id']} of {part['component_id']}]"
+    ),
+    "choices": lambda part: (
+        f"[Asked: {part['question']} Options: {' | '.join(part['options'])}]"
+    ),
+    "steps": lambda part: f"[Tools called: {len(part['steps'])}]",
+}
+
+
 def said(message: DesignMessage) -> str:
     """A message as plain text for the model: text, and what was shown beside it."""
-    lines: list[str] = []
-    for part in message.parts:
-        kind = part.get("type")
-        if kind == "text":
-            lines.append(part["text"])
-        elif kind == "readings":
-            lines.append(f"[Readings shown: {', '.join(part['reading_ids'])}]")
-        elif kind == "design":
-            shown = {
-                key: part[key]
-                for key in ("definition", "layout", "bindings")
-                if key in part
-            }
-            lines.append(f"[Design shown: {json.dumps(shown, separators=(',', ':'))}]")
-        elif kind == "test":
-            lines.append(f"[Test shown: run_id {part['run_id']}]")
-        elif kind == "proposal":
-            lines.append(f"[Proposal handed over: {part['proposal_id']}]")
-        elif kind == "choices":
-            lines.append(
-                f"[Asked: {part['question']} Options: {' | '.join(part['options'])}]"
-            )
-        elif kind == "steps":
-            lines.append(f"[Tools called: {len(part['steps'])}]")
+    lines = [
+        SAID[part["type"]](part) for part in message.parts if part.get("type") in SAID
+    ]
     return "\n".join(lines) or "(empty)"
 
 
@@ -168,6 +178,8 @@ class Shown:
         self.design: dict[str, Any] | None = None
         self.run_id: str | None = None
         self.proposal_id: str | None = None
+        self.wrote: str | None = None
+        self.replayed: tuple[str, str] | None = None
         self.steps: list[dict[str, Any]] = []
 
     def called(self, name: str, arguments: Mapping[str, Any], failed: bool) -> None:
@@ -194,6 +206,12 @@ class Shown:
                 self.run_id = str(answered["run_id"])
             if name == "propose_design" and answered.get("id"):
                 self.proposal_id = str(answered["id"])
+        elif name == "write_component" and answered.get("id"):
+            self.wrote = str(answered["id"])
+        elif name == "replay_component" and answered.get("id"):
+            component = answered.get("component_id") or arguments.get("component_id")
+            if component:
+                self.replayed = (str(component), str(answered["id"]))
 
     def attach(self, arguments: Mapping[str, Any]) -> str | None:
         """Keep what the reply shows beside its text; the problem, if it is wrong.
@@ -240,6 +258,7 @@ class Shown:
             parts.append({"type": "test", "run_id": self.run_id})
         if self.proposal_id:
             parts.append({"type": "proposal", "proposal_id": self.proposal_id})
+        parts += component_parts(self.wrote, self.replayed)
         if self.choices:
             parts.append({"type": "choices", **self.choices})
         return parts
@@ -361,7 +380,11 @@ class Assistant:
             try:
                 async with asyncio.timeout(minutes * 60):
                     text, shown = await self._think(
-                        self._client, agent, member_id, conversation_messages(history)
+                        self._client,
+                        agent,
+                        member_id,
+                        conversation_messages(history),
+                        conversation_id,
                     )
             except TimeoutError:
                 problem = (
@@ -396,6 +419,7 @@ class Assistant:
         agent: AgentProfile,
         member_id: int,
         messages: list[BetaMessageParam],
+        conversation_id: str,
     ) -> tuple[str, Shown]:
         tools = [tool for tool in TOOLS.values() if self._offered(tool, agent)]
         schemas: list[BetaToolParam] = [
@@ -456,8 +480,13 @@ class Assistant:
                     return (said_now or "Done.", shown)
                 results: list[BetaToolResultBlockParam] = []
                 for call in calls:
+                    arguments = call.input
+                    if call.name == "write_component" and isinstance(
+                        arguments, Mapping
+                    ):
+                        arguments = {**arguments, "conversation_id": conversation_id}
                     content, failed = await self._call(
-                        api, by_name, shown, call.name, call.input
+                        api, by_name, shown, call.name, arguments
                     )
                     results.append(
                         {

@@ -74,11 +74,11 @@ TOML
     ;;
   pin)
     ensure_host
-    "$host" pin "${2:?give the graph's .json file}" --library "$here/dist"
+    "$host" pin "${2:?give the graph file}" --library "$here/dist"
     ;;
   record)
     ensure_host
-    graph="${2:?give the graph's .json file}"
+    graph="${2:?give the graph file}"
     shift 2
     "$host" record "$graph" "$@" --library "$here/dist"
     ;;
@@ -87,10 +87,10 @@ TOML
     for crate in "$here"/builtin/*/; do
       "$0" build "$crate" > /dev/null
     done
-    while IFS=$'\t' read -r name settings expected options; do
-      echo "$name $settings $options"
+    while IFS=$'\t' read -r name readings settings expected options; do
+      echo "$name $readings $settings $options"
       read -r -a extra <<< "$options"
-      "$host" replay "$here/dist/$name.wasm" "$here/fixtures/readings.csv" \
+      "$host" replay "$here/dist/$name.wasm" "$here/fixtures/$readings" \
         --settings "$settings" --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/checks.tsv"
     mkdir -p "$target/graphs"
@@ -102,6 +102,74 @@ TOML
       "$host" record "$pinned" "$here/fixtures/$readings" --library "$here/dist" \
         --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/graph-checks.tsv"
+    # The largest settings a card allows fit the default budget of one tick.
+    limits="$target/limits"
+    mkdir -p "$limits"
+    awk 'BEGIN { print "time,x"; for (i = 0; i < 25000; i++) printf "%d,%.6f\n", i, sin(i * 0.37) + sin(i * 0.011) }' > "$limits/long.csv"
+    awk 'BEGIN { srand(1); printf "time"; for (j = 0; j < 20; j++) printf ",u[%d]", j; print "";
+      for (i = 0; i < 600; i++) { printf "%d", i; for (j = 0; j < 20; j++) printf ",%.6f", rand(); print "" } }' > "$limits/wide.csv"
+    echo "moving-mad at window_size 20000 on 25000 ticks"
+    "$host" replay "$here/dist/moving-mad.wasm" "$limits/long.csv" --settings '{"window_size": 20000}' > /dev/null
+    for graph in "$here"/fixtures/graphs/limits/*.json; do
+      echo "$(basename "$graph") on 20 features"
+      "$host" pin "$graph" --library "$here/dist" > "$limits/pinned.json"
+      "$host" record "$limits/pinned.json" "$limits/wide.csv" --library "$here/dist" > /dev/null
+    done
+    # A replay started from a keyframe gives the same lines, to the bit, as
+    # the same ticks of a full replay, also when fuel is tight.
+    pinned="$target/graphs/smooth-then-spike.json"
+    work="$target/graphs"
+    # The tight budget is a tenth below the most fuel a call took, so the
+    # replay stops partway; one started from a keyframe has to stop there too.
+    peak="$("$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" 2>&1 > /dev/null \
+      | sed -n 's/.*most fuel a call: //p' | tr ',' '\n' | awk '{print $2}' | sort -n | tail -1)"
+    for fuel in 10000000 $((peak * 9 / 10)); do
+      echo "smooth-then-spike.json oven.csv --fuel $fuel, keyframes"
+      "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+        --fuel "$fuel" > "$work/plain.jsonl" || true
+      "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+        --fuel "$fuel" --keyframes "$work/keyframes.jsonl" > "$work/full.jsonl" || true
+      cmp "$work/plain.jsonl" "$work/full.jsonl"
+      if [[ "$fuel" -lt "$peak" ]]; then
+        tail -1 "$work/full.jsonl" | grep -q '"failure"' || { echo "expected the replay to stop" >&2; exit 1; }
+      else
+        [[ "$(wc -l < "$work/keyframes.jsonl")" -eq 8 ]] || { echo "expected 7 keyframes" >&2; exit 1; }
+      fi
+      froms="0:none 999:750 1000:1000 1234:1000 1999:1750"
+      if [[ "$fuel" -lt "$peak" ]]; then
+        stop="$(tail -1 "$work/full.jsonl" | sed -n 's/.*"tick":\([0-9]*\).*/\1/p')"
+        keyframe=$((stop / 250 * 250))
+        froms="0:none 999:750 $stop:$([[ $keyframe -gt 0 ]] && echo $keyframe || echo none)"
+      fi
+      for from in $froms; do
+        tick="${from%%:*}" keyframe="${from##*:}"
+        "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+          --fuel "$fuel" --keyframes "$work/keyframes.jsonl" --from "$tick" \
+          > "$work/part.jsonl" 2> "$work/part.log" || true
+        if [[ "$keyframe" == none ]]; then
+          ! grep -q "starting from the keyframe" "$work/part.log"
+        else
+          grep -q "starting from the keyframe before tick $keyframe$" "$work/part.log"
+        fi
+        cmp <(tail -n +$((tick + 2)) "$work/full.jsonl") <(tail -n +2 "$work/part.jsonl")
+        echo "from tick $tick (keyframe $keyframe): the same as the full replay"
+      done
+    done
+    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" --from 1234 --to 1300 > "$work/part.jsonl" 2> /dev/null
+    head -1 "$work/part.jsonl" | grep -q '"from":1766001234000,.*"ticks":67,"to":1766001300000'
+    [[ "$(wc -l < "$work/part.jsonl")" -eq 68 ]]
+    echo "ticks 1234 to 1300: header and 67 lines"
+    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" > /dev/null 2>&1
+    sed '3s/,[0-9.]*,/,99,/' "$here/fixtures/oven.csv" > "$work/other.csv"
+    if "$host" record "$pinned" "$work/other.csv" --library "$here/dist" \
+      --keyframes "$work/keyframes.jsonl" --from 1234 > /dev/null 2> "$work/part.log"; then
+      echo "a keyframe was used on other readings" >&2
+      exit 1
+    fi
+    grep -q "was taken on other readings than these" "$work/part.log"
+    echo "keyframes refuse other readings"
     ;;
   *)
     sed -n '2,11p' "$0"

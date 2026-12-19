@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from off_key_core.auth.agents import AgentStarts, agent_key_digest, new_agent_key
 from off_key_core.config.assistant import get_assistant_settings
+from off_key_core.db.components import ComponentReplay, LibraryComponent
 from off_key_core.db.locks import MEMBERSHIP_LOCK
 from off_key_core.db.models import (
     Agent,
@@ -16,6 +17,7 @@ from off_key_core.db.models import (
     User,
 )
 from off_key_core.schemas.conversations import (
+    ComponentPart,
     ConversationAgent,
     ConversationCreate,
     ConversationState,
@@ -24,6 +26,7 @@ from off_key_core.schemas.conversations import (
     ConversationView,
     MessageCreate,
     MessageView,
+    ReplayPart,
     StepsPart,
     TextPart,
 )
@@ -31,6 +34,7 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError, NotFoundError, ValidationError
+from ..components.library import visible
 
 HOSTED_AGENT = "Aberration assistant"
 MAX_CONVERSATIONS = 200
@@ -188,6 +192,8 @@ class ConversationService:
         """Add a message. Answers it and whether the hosted assistant should reply."""
         self._check_parts(caller, message)
         conversation, agent = await self._open(caller, conversation_id)
+        if isinstance(caller, Agent):
+            await self._check_components(caller, message)
         count = await self.session.scalar(
             select(func.count())
             .select_from(DesignMessage)
@@ -401,11 +407,29 @@ class ConversationService:
 
     @staticmethod
     def _check_parts(author: User | Agent, message: MessageCreate) -> None:
-        """Refuse a member's message that claims to list an agent's steps."""
-        if not isinstance(author, Agent) and any(
-            isinstance(part, StepsPart) for part in message.parts
-        ):
+        """Refuse a member's message that claims an agent's steps or components."""
+        if isinstance(author, Agent):
+            return
+        if any(isinstance(part, StepsPart) for part in message.parts):
             raise ValidationError("Only an agent's reply lists the steps it took.")
+        if any(isinstance(part, ComponentPart | ReplayPart) for part in message.parts):
+            raise ValidationError("Only an agent's reply shows a component or replay.")
+
+    async def _check_components(self, agent: Agent, message: MessageCreate) -> None:
+        """Refuse a reply that shows a version the key cannot read, or a replay
+        of another version."""
+        for part in message.parts:
+            if not isinstance(part, ComponentPart | ReplayPart):
+                continue
+            row = await self.session.get(LibraryComponent, part.component_id)
+            if row is None or not visible(agent, row):
+                raise ValidationError(f"No component {part.component_id}")
+            if isinstance(part, ReplayPart):
+                replay = await self.session.get(ComponentReplay, part.replay_id)
+                if replay is None or replay.component_id != row.id:
+                    raise ValidationError(
+                        f"No replay {part.replay_id} of {part.component_id}"
+                    )
 
     @staticmethod
     def _message(

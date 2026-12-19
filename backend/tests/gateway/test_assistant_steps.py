@@ -39,3 +39,47 @@ def test_the_model_reads_steps_as_a_count():
         ]
     )
     assert said(message) == "[Tools called: 1]\nDone."
+
+
+def test_a_reply_shows_the_component_it_wrote_and_then_its_replay():
+    shown = Shown()
+    shown.saw(
+        "write_component", {"name": "drift"}, {"id": "sha256:a", "stage": "draft"}
+    )
+    assert shown.parts("Built.")[-1] == {
+        "type": "component",
+        "component_id": "sha256:a",
+    }
+    shown.saw(
+        "replay_component",
+        {"component_id": "sha256:a"},
+        {"id": "r1", "component_id": "sha256:a", "passed": True},
+    )
+    parts = shown.parts("It fired twice.")
+    assert parts[-2:] == [
+        {"type": "component", "component_id": "sha256:a"},
+        {"type": "replay", "component_id": "sha256:a", "replay_id": "r1"},
+    ]
+    MessageCreate.model_validate({"parts": parts})
+
+
+def test_a_reply_keeps_what_it_wrote_when_it_replays_another_version():
+    shown = Shown()
+    shown.saw("write_component", {"name": "drift"}, {"id": "sha256:b"})
+    shown.saw("replay_component", {"component_id": "sha256:a"}, {"id": "r1"})
+    assert shown.parts("Both.")[-2:] == [
+        {"type": "component", "component_id": "sha256:b"},
+        {"type": "replay", "component_id": "sha256:a", "replay_id": "r1"},
+    ]
+
+
+def test_the_model_reads_which_component_and_replay_were_shown():
+    message = DesignMessage(
+        parts=[
+            {"type": "component", "component_id": "sha256:a"},
+            {"type": "replay", "component_id": "sha256:a", "replay_id": "r1"},
+        ]
+    )
+    assert said(message) == (
+        "[Component shown: sha256:a]\n[Replay shown: r1 of sha256:a]"
+    )

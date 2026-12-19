@@ -12,6 +12,7 @@ export default tseslint.config(
       'dist',
       'playwright-report',
       'test-results',
+      'src/features/composer/builds',
       '**/.pytest_cache/**',
     ],
   },

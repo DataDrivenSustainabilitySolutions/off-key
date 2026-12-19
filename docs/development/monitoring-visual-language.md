@@ -147,3 +147,43 @@ score/P-value distinction. Real production browser journeys cover both strategie
 keyboard authoring, custom titles, directional ports, actual backend validation,
 reload, dark mode and narrow screens. Existing maximum-graph, live monitoring,
 replacement, persistence and software rollback gates remain required.
+
+## Typed ports in the graph composer (preview)
+
+The Dojo's **Graphs** view is a preview of the component format: a graph in the
+`aberration.graph/1` format, made of components from a library, each with named,
+typed ports. It does not run live monitors; the pipeline editor above still does.
+
+- A node lists its input ports on the left and its output ports on the right, by
+  name. A dot's colour is its port type: values and features teal, scores violet,
+  p-values blue, events amber and alarms slate, as in the pipeline editor.
+- A wire may only join ports whose types fit: the same type, or a value into a
+  features port. While a wire is drawn, ports that can take it are ringed and the
+  rest fade; their hover text says why not.
+- Unlike the pipeline editor, a wire here carries a quiet label with its shape,
+  such as "3 features" or "1 value", because a component written for one feature
+  runs once per feature and its outputs widen with it.
+- A component an agent wrote carries an **Agent** mark on its node, in the library
+  and on its card. Opening a node shows its card (title, description, role, method,
+  version, author, build and source) and a settings form built from its settings schema.
+
+`features/composer/graph.ts` owns these rules; the host checks them again when it
+runs the graph.
+
+**Replay.** A recording (`aberration.recording/1`) opens above the canvas as a
+scrubber: a tick slider with a mark at every tick where something fired, steps
+of one tick or to the previous or next event, and play. Each port then shows
+its value at the current tick under its name; a port that fired, the wire it
+leaves on and its node are drawn in the event colour. The selected step lists
+every port's full value and an event's reason under **At this tick**. A
+recording names the digest of the graph it was made for; after an edit, the
+scrubber says the values belong to another version of the graph.
+
+**Replay in the browser.** When the graph has no problems, **Replay in the
+browser** runs it here on the readings of the open recording, through the same
+WebAssembly components the host runs, and opens the result in the scrubber. It
+runs in a worker and stops after 30 seconds, since the browser cannot meter a
+component the way the host does. It takes no snapshots, so its recording says
+`every` 0. A step that fails ends the replay at that tick, and the scrubber says
+where and why; a step that cannot start with its settings stops the replay
+before the first tick.

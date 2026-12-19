@@ -1,0 +1,176 @@
+"""Live runner for pinned WebAssembly component graphs via `aberration-host stream`.
+
+Keeps the host process warm across readings so RADAR can step a reviewed graph
+with low latency, apply the same hold-last stale-input rule used in replays, and
+snapshot or restore exact Wasmtime state across restarts.
+"""
+
+import asyncio
+import contextlib
+import json
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+DEFAULT_FUEL = 10_000_000
+DEFAULT_TIMEOUT_SECONDS = 5.0
+
+
+class ComponentStepError(RuntimeError):
+    """Raised when the component host stops on a tick or exits unexpectedly."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        node: str | None = None,
+        instance: int | None = None,
+        tick: int | None = None,
+        time: int | None = None,
+    ):
+        super().__init__(message)
+        self.node = node
+        self.instance = instance
+        self.tick = tick
+        self.time = time
+
+
+def _finite(value: float | None) -> float | None:
+    if value is None:
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+class ComponentGraphRunner:
+    """Async stdin/stdout client for `aberration-host stream`."""
+
+    def __init__(
+        self,
+        *,
+        command: Sequence[str],
+        graph_path: Path,
+        library_dir: Path,
+        fuel: int = DEFAULT_FUEL,
+        max_stale_ms: int | None = None,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    ):
+        if max_stale_ms is not None and max_stale_ms < 0:
+            raise ValueError("max_stale_ms must be zero or positive")
+        self._command = list(command)
+        self._graph_path = graph_path
+        self._library_dir = library_dir
+        self._fuel = fuel
+        self._max_stale_ms = max_stale_ms
+        self._timeout_seconds = timeout_seconds
+        self._process: asyncio.subprocess.Process | None = None
+        self._latest: dict[str, tuple[int, list[float | None]]] = {}
+
+    async def start(self, restore_path: Path | None = None) -> None:
+        if self._process is not None:
+            return
+        args = [
+            *self._command,
+            "stream",
+            str(self._graph_path),
+            "--library",
+            str(self._library_dir),
+            "--fuel",
+            str(self._fuel),
+        ]
+        if restore_path is not None:
+            args.extend(["--restore", str(restore_path)])
+        self._process = await asyncio.create_subprocess_exec(
+            *args,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+    def _align(
+        self, time_ms: int, inputs: Mapping[str, Sequence[float | None]]
+    ) -> dict[str, list[float | None]]:
+        cleaned = {
+            name: [_finite(v) for v in values] for name, values in inputs.items()
+        }
+        if self._max_stale_ms is None:
+            return cleaned
+        for name, values in cleaned.items():
+            if any(v is not None for v in values):
+                self._latest[name] = (time_ms, values)
+        aligned: dict[str, list[float | None]] = dict(cleaned)
+        for name, (seen_at, values) in self._latest.items():
+            if name in aligned and any(v is not None for v in aligned[name]):
+                continue
+            if time_ms - seen_at <= self._max_stale_ms:
+                aligned[name] = list(values)
+            elif name in aligned:
+                aligned[name] = [None] * len(values)
+        return aligned
+
+    async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if (
+            self._process is None
+            or self._process.stdin is None
+            or self._process.stdout is None
+        ):
+            raise ComponentStepError("Component graph runner is not started.")
+        encoded = (json.dumps(payload) + "\n").encode("utf-8")
+        self._process.stdin.write(encoded)
+        await self._process.stdin.drain()
+        async with asyncio.timeout(self._timeout_seconds):
+            line = await self._process.stdout.readline()
+        if not line:
+            stderr = b""
+            if self._process.stderr is not None:
+                stderr = await self._process.stderr.read()
+            detail = stderr.decode("utf-8", "replace").strip()
+            raise ComponentStepError(
+                detail or "Component host closed stdout unexpectedly."
+            )
+        message = json.loads(line)
+        if not isinstance(message, dict):
+            raise ComponentStepError("Component host returned a non-object JSON line.")
+        if isinstance(failure := message.get("failure"), dict):
+            raise ComponentStepError(
+                str(failure.get("reason") or "Component step failed."),
+                node=failure.get("node"),
+                instance=failure.get("instance"),
+                tick=failure.get("tick"),
+                time=failure.get("time"),
+            )
+        return message
+
+    async def step(
+        self, time_ms: int, inputs: Mapping[str, Sequence[float | None]]
+    ) -> dict[str, Any]:
+        """Step the warm graph on one tick, applying hold-last stale rules."""
+        aligned = self._align(time_ms, inputs)
+        return await self._exchange({"time": time_ms, "inputs": aligned})
+
+    async def snapshot(self) -> dict[str, Any]:
+        """Capture every instance's snapshot as a keyframe JSON object."""
+        response = await self._exchange({"command": "snapshot"})
+        snapshot = response.get("snapshot")
+        if not isinstance(snapshot, dict):
+            raise ComponentStepError("Component host returned no snapshot object.")
+        return snapshot
+
+    async def close(self) -> None:
+        if self._process is None:
+            return
+        process = self._process
+        self._process = None
+        if process.returncode is None and process.stdin is not None:
+            with contextlib.suppress(OSError):
+                process.stdin.write(b'{"command":"quit"}\n')
+                await process.stdin.drain()
+                process.stdin.close()
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                await process.wait()
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()

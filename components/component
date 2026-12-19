@@ -102,6 +102,18 @@ TOML
       "$host" record "$pinned" "$here/fixtures/$readings" --library "$here/dist" \
         --expect "$here/fixtures/$expected" ${extra[@]+"${extra[@]}"}
     done < "$here/fixtures/graph-checks.tsv"
+    # A replay started from a keyframe gives the same lines, to the bit, as
+    # the same ticks of a full replay.
+    pinned="$target/graphs/smooth-then-spike.json"
+    "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+      --keyframes "$target/graphs/keyframes.jsonl" --every 250 > "$target/graphs/full.jsonl"
+    for from in 0 999 1000 1234 1999; do
+      echo "smooth-then-spike.json oven.csv --from $from"
+      "$host" record "$pinned" "$here/fixtures/oven.csv" --library "$here/dist" --format bits \
+        --keyframes "$target/graphs/keyframes.jsonl" --from "$from" > "$target/graphs/part.jsonl"
+      cmp <(tail -n +$((from + 2)) "$target/graphs/full.jsonl") <(tail -n +2 "$target/graphs/part.jsonl")
+      echo "the same as ticks $from to 1999 of the full replay"
+    done
     ;;
   *)
     sed -n '2,11p' "$0"

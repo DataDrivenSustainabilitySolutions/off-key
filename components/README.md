@@ -154,6 +154,32 @@ The recording (`aberration.recording/1`) is a header line and one line per tick:
 - `--expect recording.jsonl` compares instead of writing, ignoring the header's `graph`
   (it changes with every build of the components) and reasons the expected file leaves out.
 
+### Keyframes
+
+Port values are recomputed, not stored. What a replay needs to start mid-stream is a snapshot of
+every instance, like a keyframe in a video:
+
+```sh
+./component record pinned.json readings.csv --keyframes keyframes.jsonl --every 250 > recording.jsonl
+./component record pinned.json readings.csv --keyframes keyframes.jsonl --from 1234 --to 1500
+```
+
+`--every N` snapshots every node before every Nth tick. `--from T` restores the nearest keyframe at
+or before tick T, replays silently up to T and records ticks T to `--to` (the last tick by default);
+the header's `from`, `to` and `ticks` describe that window. Without `--keyframes`, `--from` replays
+from the first tick. `./component check` proves that a replay started at a keyframe, between two
+keyframes and at the last tick gives the same lines, to the bit, as the full replay.
+
+The keyframes file (`aberration.keyframes/1`) is a header and one line per keyframe:
+
+```json
+{"every":250,"format":"aberration.keyframes/1","graph":"sha256:…","host":"0.1.0"}
+{"nodes":{"smooth":["AQxyb2xsaW5n…","…"],"spike":["…","…"]},"tick":250,"time":1766000250000}
+```
+
+`nodes` holds each node's snapshots, one per instance, in base64. A keyframe is only valid for the
+graph and host in its header, and for readings with the same time at its tick; the host refuses any other.
+
 ## Checks
 
 `make check` runs these when `components/` changes:

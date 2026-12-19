@@ -7,12 +7,14 @@
 //! aberration-host pin <graph.json> [--library DIR]
 //! aberration-host record <graph.json> <readings.csv> [--library DIR] [--fuel N]
 //!     [--format json|bits] [--expect recording.jsonl] [--tolerance T]
+//!     [--keyframes FILE --every N | --keyframes FILE --from TICK] [--to TICK]
 //! ```
 //!
 //! `replay` runs one component: its CSV has `time` and one column per input
 //! port, named as on the card, and it writes one JSON line per tick with each
 //! output port's value or null. `record` runs a graph of components and writes
-//! the replay recording, every port at every tick. `pin` fills in each node's
+//! the replay recording, every port at every tick, and can snapshot every node
+//! every N ticks or start from the nearest snapshot. `pin` fills in each node's
 //! digest from the library. The formats are in `components/README.md`.
 
 mod engine;
@@ -103,6 +105,10 @@ fn run() -> Result<()> {
                     "--format" => options.bits = bits(&value()?)?,
                     "--expect" => options.expect = Some(value()?.into()),
                     "--tolerance" => options.tolerance = value()?.parse()?,
+                    "--keyframes" => options.keyframes = Some(value()?.into()),
+                    "--every" => options.every = Some(value()?.parse()?),
+                    "--from" => options.from = value()?.parse()?,
+                    "--to" => options.to = Some(value()?.parse()?),
                     other => bail!("unknown option {other}"),
                 }
             }

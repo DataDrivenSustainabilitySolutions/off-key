@@ -9,6 +9,8 @@
 //! aberration-host record <graph.json> <readings.csv> [--library DIR] [--fuel N]
 //!     [--format json|bits] [--expect recording.jsonl] [--tolerance T]
 //!     [--keyframes FILE --every N | --keyframes FILE --from TICK] [--to TICK]
+//! aberration-host stream <graph.json> [--library DIR] [--fuel N]
+//!     [--format json|bits] [--restore FILE]
 //! ```
 //!
 //! `replay` runs one component: its CSV has `time` and one column per input
@@ -16,13 +18,16 @@
 //! output port's value or null, and with `--fuel-per-tick` the fuel that tick's
 //! step burned. `record` runs a graph of components and writes the replay
 //! recording, every port at every tick, and can snapshot every node every N
-//! ticks or start from the nearest snapshot. `pin` fills in each node's digest
-//! from the library. The formats are in `components/README.md`.
+//! ticks or start from the nearest snapshot. `stream` keeps a graph warm and
+//! steps one JSON tick per stdin line (for live monitors). `pin` fills in
+//! each node's digest from the library. The formats are in
+//! `components/README.md`.
 
 mod engine;
 mod graph;
 mod record;
 mod replay;
+mod stream;
 
 use std::path::PathBuf;
 use wasmtime::error::{Context, Result, bail};
@@ -118,6 +123,22 @@ fn run() -> Result<()> {
             let loaded = record::load(&graph, &options.library)?;
             record::record(&loaded, &readings, &options)
         }
-        other => bail!("unknown command {other}; use describe, replay, pin or record"),
+        "stream" => {
+            let graph: PathBuf = args.next().context("give the graph's .json file")?.into();
+            let mut options = stream::Options::default();
+            while let Some(flag) = args.next() {
+                let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
+                match flag.as_str() {
+                    "--library" => options.library = value()?.into(),
+                    "--fuel" => options.fuel = value()?.parse()?,
+                    "--format" => options.bits = bits(&value()?)?,
+                    "--restore" => options.restore = Some(value()?.into()),
+                    other => bail!("unknown option {other}"),
+                }
+            }
+            let loaded = record::load(&graph, &options.library)?;
+            stream::stream(&loaded, &options)
+        }
+        other => bail!("unknown command {other}; use describe, replay, pin, record or stream"),
     }
 }

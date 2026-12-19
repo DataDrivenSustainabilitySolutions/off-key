@@ -732,6 +732,9 @@ fn nearest_keyframe(
     let mut lines = lines.filter(|line| !matches!(line, Ok(line) if line.is_empty()));
     let head = lines.next().context("the keyframes file is empty")??;
     let head: Head = serde_json::from_str(&head).context("the keyframes header is not valid")?;
+    if head.every == 0 {
+        bail!("the keyframes header says every 0 ticks; the interval must be above 0");
+    }
     if head.format != KEYFRAMES_FORMAT {
         bail!(
             "the keyframes file is {:?}, not {KEYFRAMES_FORMAT}",
@@ -751,8 +754,7 @@ fn nearest_keyframe(
         let tick = serde_json::from_str::<Tick>(&line)
             .context("a keyframe line has no tick")?
             .tick;
-        if tick % head.every.max(1) != 0 || nearest.as_ref().is_some_and(|(last, _)| tick <= *last)
-        {
+        if tick % head.every != 0 || nearest.as_ref().is_some_and(|(last, _)| tick <= *last) {
             bail!(
                 "the keyframe at tick {tick} is out of place for keyframes every {} ticks",
                 head.every
@@ -1263,6 +1265,12 @@ mod tests {
         assert_eq!(
             error(&file(&[300])),
             "the keyframe at tick 300 is out of place for keyframes every 250 ticks"
+        );
+        let mut lines = file(&[]);
+        lines[0] = lines[0].replace("\"every\":250", "\"every\":0");
+        assert_eq!(
+            error(&lines),
+            "the keyframes header says every 0 ticks; the interval must be above 0"
         );
         let mut lines = file(&[250]);
         lines.push("null".into());

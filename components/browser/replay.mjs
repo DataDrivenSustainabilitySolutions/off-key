@@ -17,12 +17,17 @@ function settings(card, given) {
   });
 }
 
-// The decimal numbers Rust's f64 parser and Number() read alike.
+// The decimal numbers Rust's f64 parser and Number() read alike, and the
+// non-finite spellings Rust reads, which the component sees as missing.
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+const NON_FINITE = /^([+-]?)(inf|infinity|nan)$/i;
 
 function number(cell, row) {
-  if (!DECIMAL.test(cell)) throw new Error(`row ${row}: ${JSON.stringify(cell)} is not a number`);
-  return Number(cell);
+  if (DECIMAL.test(cell)) return Number(cell);
+  const special = NON_FINITE.exec(cell);
+  if (!special) throw new Error(`row ${row}: ${JSON.stringify(cell)} is not a number`);
+  if (special[2].toLowerCase() === "nan") return NaN;
+  return special[1] === "-" ? -Infinity : Infinity;
 }
 
 function ticks(card, csv) {

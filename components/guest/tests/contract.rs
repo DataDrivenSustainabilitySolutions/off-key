@@ -114,7 +114,7 @@ fn a_reading_that_is_not_finite_arrives_as_missing() {
 fn an_output_that_is_not_finite_fails_the_step() {
     let instance = export::init::<Sum>(divisor(0.0)).unwrap();
     let error = export::step(&instance, tick(1.0)).err().unwrap();
-    assert_eq!(error.message, "output 1 is not a finite number");
+    assert_eq!(error.message, "output ratio is not a finite number");
 }
 
 #[test]
@@ -138,4 +138,81 @@ fn a_default_outside_its_own_range_is_a_bad_card() {
     };
     let error = Settings::check(&[spec], vec![]).unwrap_err();
     assert_eq!(error.reason, "bad-card");
+}
+
+#[test]
+fn a_tick_with_too_few_inputs_is_refused() {
+    let instance = export::init::<Sum>(vec![]).unwrap();
+    let error = export::step(
+        &instance,
+        Tick {
+            time: 0,
+            inputs: vec![],
+        },
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.reason, "wrong-inputs");
+}
+
+#[test]
+fn an_input_of_the_wrong_kind_is_refused() {
+    let instance = export::init::<Sum>(vec![]).unwrap();
+    let event = PortValue::Event(Event {
+        reason: "".into(),
+        strength: 1.0,
+    });
+    let error = export::step(
+        &instance,
+        Tick {
+            time: 0,
+            inputs: vec![Some(event)],
+        },
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.reason, "wrong-input");
+}
+
+/// Gives a number on a port that carries events.
+#[derive(Serialize, Deserialize)]
+struct Wrong;
+
+impl Component for Wrong {
+    fn card() -> Card {
+        Card {
+            title: "Wrong".into(),
+            description: "Test component.".into(),
+            role: Role::Rule,
+            category: "wrong".into(),
+            version: "1".into(),
+            inputs: vec![],
+            outputs: vec![port("fired", "", PortType::Event, Shape::PerFeature)],
+            settings: vec![],
+            learns: false,
+        }
+    }
+
+    fn init(_: &Settings) -> Result<Self, Failure> {
+        Ok(Wrong)
+    }
+
+    fn step(&mut self, _: &Tick) -> Result<Outputs, Failure> {
+        Ok(vec![Some(PortValue::Number(1.0))])
+    }
+}
+
+#[test]
+fn an_output_of_the_wrong_kind_fails_the_step() {
+    let instance = export::init::<Wrong>(vec![]).unwrap();
+    let error = export::step(
+        &instance,
+        Tick {
+            time: 0,
+            inputs: vec![],
+        },
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.reason, "wrong-output");
 }

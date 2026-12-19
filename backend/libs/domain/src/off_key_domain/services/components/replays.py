@@ -54,9 +54,7 @@ def readings_csv(
                 for port in ports
             ]
         else:
-            row_values = [
-                repr(cells[port]) if port in cells else "" for port in ports
-            ]
+            row_values = [repr(cells[port]) if port in cells else "" for port in ports]
         rows.append(f"{time}," + ",".join(row_values))
     return "\n".join(rows) + "\n", times
 

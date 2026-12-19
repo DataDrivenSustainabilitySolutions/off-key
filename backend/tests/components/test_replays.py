@@ -24,12 +24,7 @@ def test_readings_csv_holds_latest_value_until_stale_then_recovers():
     )
     assert times == [1000, 2000, 3000, 4000, 5000]
     assert csv == (
-        "time,a,b\n"
-        "1000,1.0,\n"
-        "2000,1.0,2.0\n"
-        "3000,1.0,3.0\n"
-        "4000,,4.0\n"
-        "5000,5.0,4.0\n"
+        "time,a,b\n1000,1.0,\n2000,1.0,2.0\n3000,1.0,3.0\n4000,,4.0\n5000,5.0,4.0\n"
     )
 
 

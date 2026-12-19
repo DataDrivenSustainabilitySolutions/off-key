@@ -89,7 +89,7 @@ async def member_scope(
     request: Request,
     caller: User | Agent = Depends(current_caller),
 ):
-    request.state.pipeline_member_id = caller_key(caller)
+    request.state.pipeline_member_id = caller_key(caller, request)
 
 
 def member_key(request: Request) -> str:

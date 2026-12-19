@@ -188,6 +188,7 @@ def test_the_api_validates_what_it_reads_in_process():
         "email",
         "tactic",
         "system_live",
+        "assistant",
         "demo",
     ]
 

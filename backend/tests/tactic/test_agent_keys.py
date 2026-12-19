@@ -15,7 +15,7 @@ from off_key_core.auth.agents import (
     new_agent_key,
     shadow_refusal,
 )
-from off_key_core.db.models import Agent, User
+from off_key_core.db.models import Agent, AgentOwner, HostedAgent, User
 from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
 from off_key_domain.errors import ConflictError, NotFoundError
@@ -62,11 +62,13 @@ def test_a_key_that_starts_in_shadow_only_cannot_start_a_live_service():
 
 @pytest_asyncio.fixture
 async def keys(member_database, monkeypatch):
-    """The members' schema with the agents table."""
+    """The members' schema with the agents tables."""
     set_auth_env(monkeypatch)
     engine, sessions = member_database
     async with engine.begin() as connection:
         await connection.run_sync(Agent.__table__.create)
+        await connection.run_sync(HostedAgent.__table__.create)
+        await connection.run_sync(AgentOwner.__table__.create)
     await bootstrap(sessions)
     return sessions
 

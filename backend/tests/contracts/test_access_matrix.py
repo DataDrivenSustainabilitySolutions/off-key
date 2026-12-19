@@ -111,6 +111,13 @@ GATEWAY_ACCESS = {
     "manage_monitors": {
         # Also behind the Dojo router's use_dojo; see test_dojo_promotion.
         "POST /v1/dojo/runs/{run_id}/promote",
+        "GET /v1/conversations",
+        "POST /v1/conversations",
+        "GET /v1/conversations/assistant",
+        "GET /v1/conversations/{conversation_id}",
+        "PATCH /v1/conversations/{conversation_id}",
+        "DELETE /v1/conversations/{conversation_id}",
+        "POST /v1/conversations/{conversation_id}/messages",
     },
     "alarms": {
         "GET /v1/alarms",
@@ -213,6 +220,9 @@ GATEWAY_ACCESS = {
 GATEWAY_AGENT_ACCESS = {
     "any": {
         "GET /v1/agents/me",
+        "GET /v1/conversations",
+        "GET /v1/conversations/{conversation_id}",
+        "POST /v1/conversations/{conversation_id}/messages",
         "GET /v1/alarms",
         "GET /v1/alarms/count",
         "POST /v1/alarms/query",
@@ -389,7 +399,8 @@ def test_a_key_changes_nothing_it_did_not_make():
     one at a time or in one deletion. It adds to any investigation but concludes
     and deletes only its own, deletes none a member reviewed, and reviews none.
     It saves blocks with the run that tested them and deletes only its own
-    (test_pipeline_blocks)."""
+    (test_pipeline_blocks). It answers only the conversations that name it
+    (test_conversations)."""
     writes = {
         route
         for routes in GATEWAY_AGENT_ACCESS.values()
@@ -424,6 +435,7 @@ def test_a_key_changes_nothing_it_did_not_make():
         "POST /v1/pipeline-proposals/{proposal_id}/withdraw",
         "POST /v1/pipeline-blocks",
         "DELETE /v1/pipeline-blocks/{block_id}",
+        "POST /v1/conversations/{conversation_id}/messages",
     }
 
 

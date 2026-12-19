@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from .hosted_scope import HOSTED_AGENT_SCOPE, HOSTED_MEMBER_SCOPE
+
 
 class ProxySettings(BaseSettings):
     """Networks whose X-Forwarded-For entries the gateway accepts."""
@@ -67,7 +69,16 @@ def client_ip(request: Request) -> str:
     return str(address)
 
 
-limiter = Limiter(key_func=client_ip)
+def limit_key(request: Request) -> str:
+    """Who a shared limit counts: the client's address, or for the hosted
+    assistant, whose in-process requests share one address, its member."""
+    member = request.scope.get(HOSTED_MEMBER_SCOPE)
+    if request.scope.get(HOSTED_AGENT_SCOPE) is not None and member is not None:
+        return f"assistant-for-{member}"
+    return client_ip(request)
+
+
+limiter = Limiter(key_func=limit_key)
 
 
 def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:

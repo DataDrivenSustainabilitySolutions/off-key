@@ -678,6 +678,35 @@ it. Calculations have a 30-second request deadline and a 25-second database
 statement deadline. These protections use built-in defaults and need no new
 environment variables.
 
+### Design conversations
+
+A member works out a monitor in a conversation with an agent. The agent is the
+hosted assistant, which the server runs when `ANTHROPIC_API_KEY` is set, or an
+agent key the member names, such as Claude Code on their own computer through
+MCP. Every route needs `manage_monitors`.
+
+| Method | Path | Purpose | Key inputs |
+| --- | --- | --- | --- |
+| `GET` | `/conversations/assistant` | Whether the hosted assistant can answer, its model, and why not | — |
+| `GET` | `/conversations` | The member's own conversations, or those a key answers, newest first; open to keys | — |
+| `POST` | `/conversations` | Start a conversation; with a first message to the hosted assistant, its reply starts at once | Body: optional `title`, `responder` (`assistant` or `agent`), `agent_id` for `agent`, optional `message` |
+| `GET` | `/conversations/{conversation_id}` | A conversation with its messages; open to keys | Optional query: `after` (only newer messages) |
+| `POST` | `/conversations/{conversation_id}/messages` | Add a message as the member or as the key the conversation names; a member's message to the hosted assistant starts its reply, 409 while it still answers; open to keys | Body: `parts` (1 to 12) |
+| `PATCH` | `/conversations/{conversation_id}` | Rename it or change the agent that answers | Body: optional `title`, `responder`, `agent_id` |
+| `DELETE` | `/conversations/{conversation_id}` | Delete it and its messages; designs, tests and proposals it led to stay | — |
+
+A message is a list of `parts`, each with a `type`: `text`, `readings`
+(reading ids), `design` (a definition with its layout and bindings), `test`
+(a Dojo run id), `proposal` (a proposal id) and `choices` (a question with 2
+to 6 options). A conversation's `state` is `waiting` after the member wrote,
+`working` while the hosted assistant answers, `idle` once an agent answered,
+and `failed` with a `problem` in plain words when the reply could not be
+written. A member sees only their own conversations; a key sees those that
+name it. Agent keys are shared by the organisation, so any member who may
+manage monitors can name any key. A reply that runs longer than
+`ASSISTANT_RUN_MINUTES` counts as stopped: the member may write again, and a
+new reply starts.
+
 ### MCP server for agents
 
 The gateway is also a [Model Context Protocol](https://modelcontextprotocol.io)
@@ -703,6 +732,7 @@ hold open and any replica answers any request.
 | `list_my_tests`, `delete_mine` | Cleans up after itself: lists the datasets and tests its key made, and deletes one of them, cancelling a test or experiment that still runs; a dataset holding only its own runs; an investigation nobody reviewed; a block it saved; or a proposal of its own once withdrawn or declined. Nothing a member or another key made can be deleted, nor a monitor, alarm or reading, nor a test a monitor, investigation, or open or accepted proposal names as evidence | `GET /dojo/datasets` and `GET /dojo/runs` with `mine`, `POST /dojo/runs/{run_id}/cancel`, `DELETE /dojo/runs/{run_id}`, `DELETE /dojo/datasets/{dataset_id}`, `GET`, `POST /cancel`, and `DELETE /dojo/experiments/{experiment_id}`, `DELETE /dojo/investigations/{investigation_id}`, `DELETE /pipeline-proposals/{proposal_id}`, `DELETE /pipeline-blocks/{block_id}` |
 | `get_dataset`, `get_dataset_values`, `profile_series`, `propose_labels` | Labels a Dojo dataset on request: reads its series, labels and waiting labels, pages through a series' values, profiles the whole dataset or how one series relates to its own past, and proposes labels where a condition holds or as intervals it chose, which wait for a member to add or dismiss | `GET /dojo/datasets`, `GET /dojo/datasets/{dataset_id}` and its `/labels`, `/pending-labels`, `/profile`, `/series/{series_id}/points` and `/series/{series_id}/profile`, `POST /dojo/datasets/{dataset_id}/pending-labels` and `/by-rule` |
 | `run_experiment`, `get_experiment` | Runs designs × setting values × datasets as one run per cell, with repeats such as seeds folded into a spread, and reads the table on any metric by path, each arm against a baseline with a Wilcoxon p-value, waiting while runs are left; with `objectives` (and optional `constraints`) also the Pareto front and a line per arm on what it trades | `POST /dojo/experiments`, `GET /dojo/experiments/{experiment_id}/table`, `GET /dojo/experiments/{experiment_id}/front` |
+| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a design conversation: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
 | `start_monitor`, `get_start` | Starts a monitor without a member's decision, in shadow with `shadow` set | `POST /pipelines/apply`, `GET /pipeline-activations/{activation_id}` |
 
 `start_monitor` and `get_start` exist only for a key whose `starts` is `shadow`

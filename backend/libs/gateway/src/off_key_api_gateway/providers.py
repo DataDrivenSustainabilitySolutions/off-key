@@ -63,6 +63,7 @@ from off_key_domain.services.pipelines.activation import (
     PipelineActivations,
 )
 from off_key_domain.services.pipelines.blocks import PipelineBlocks
+from off_key_domain.services.pipelines.conversations import ConversationService
 from off_key_domain.services.pipelines.forms import start_form_monitor
 from off_key_domain.services.pipelines.library import PipelineLibrary
 from off_key_domain.services.pipelines.proposals import (
@@ -274,3 +275,10 @@ def get_remembered_session_service(
     session: AsyncSession = RequestSession,
 ) -> RememberedSessionService:
     return RememberedSessionService(session)
+
+
+def get_conversation_service(
+    session: AsyncSession = RequestSession,
+) -> ConversationService:
+    """Design conversations between members and agents."""
+    return ConversationService(session)

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from off_key_core.api_docs import router as api_docs_router
+from off_key_core.config.assistant import get_assistant_settings
 from off_key_core.config.auth import get_auth_settings
 from off_key_core.config.bootstrap import start_service
 from off_key_core.config.database import get_database_settings
@@ -42,6 +43,7 @@ from off_key_api_gateway.settings import (
     get_app_settings,
 )
 
+from .api.assistant import Assistant
 from .api.demo import DemoGuestMiddleware
 from .api.mcp_server import add_mcp
 from .api.middleware import RequestLoggingMiddleware
@@ -140,6 +142,11 @@ OPENAPI_TAGS = [
         "monitor.",
     },
     {
+        "name": "conversations",
+        "description": "Design conversations: a member works out a monitor with "
+        "the hosted assistant or an agent key. Needs `manage_monitors`.",
+    },
+    {
         "name": "detectors",
         "description": "Detector models a monitor can use, with parameter schemas.",
     },
@@ -194,6 +201,7 @@ VALIDATION_SPECS = [
     ("email", get_email_settings),
     ("tactic", lambda: get_tactic_settings().config),
     ("system_live", get_system_live_settings),
+    ("assistant", get_assistant_settings),
     ("demo", DemoSettings),
 ]
 
@@ -220,6 +228,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         async with app.state.mcp():
             yield
     finally:
+        await app.state.assistant.close()
         try:
             await app.state.system_live.close()
         except Exception:
@@ -307,6 +316,7 @@ def build_app(
         tags=["health"],
     )
     app.state.mcp = add_mcp(app)
+    app.state.assistant = Assistant(app, get_assistant_settings())
     return app
 
 

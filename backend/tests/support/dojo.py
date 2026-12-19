@@ -14,6 +14,7 @@ from off_key_core.db.models import (
     DojoRun,
     DojoRunResult,
     DojoSeries,
+    HostedAgent,
     MonitorEventRecord,
     MonitoringPipeline,
     PipelineProposal,
@@ -25,6 +26,7 @@ from off_key_core.db.models import (
 DOJO_TABLES = (
     DeploymentMaintenance,
     Agent,
+    HostedAgent,
     DojoDataset,
     DojoSeries,
     DojoPoint,

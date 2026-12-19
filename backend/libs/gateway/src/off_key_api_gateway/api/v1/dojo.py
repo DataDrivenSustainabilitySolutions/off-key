@@ -107,7 +107,7 @@ manage_monitors = require_permission(Permission.manage_monitors)
 
 
 async def member_scope(request: Request, caller: User | Agent = Depends(use_dojo)):
-    request.state.dojo_member_id = caller_key(caller)
+    request.state.dojo_member_id = caller_key(caller, request)
 
 
 def member_key(request: Request) -> str:

@@ -4,6 +4,7 @@ A caller is a member with a token, or an agent with a key. A key is refused on
 every route that does not open itself to keys.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 
@@ -61,6 +62,22 @@ _INGEST_LAST_USED_DEBOUNCE = timedelta(seconds=60)
 HOSTED_AGENT_SCOPE = "off_key.hosted_agent"
 """ASGI scope key naming the hosted assistant's agent. Only the server's own
 in-process client sets it (`assistant.as_hosted_agent`); no HTTP request can."""
+HOSTED_MEMBER_SCOPE = "off_key.hosted_member"
+"""ASGI scope key naming the member the hosted assistant answers, set beside
+`HOSTED_AGENT_SCOPE`. The assistant may do only what that member may."""
+
+
+@dataclass(frozen=True)
+class ActingFor:
+    """The member a hosted assistant's request answers, as the account is now."""
+
+    member_id: int
+    permissions: frozenset[Permission]
+
+
+def acting_for(request: Request) -> ActingFor | None:
+    """The member the hosted assistant acts for in this request, if it is one."""
+    return getattr(request.state, "acting_for", None)
 
 
 async def signed_in_member(token: str, session: AsyncSession) -> User:
@@ -146,7 +163,9 @@ async def current_caller(
     back part of its work still knows which key called.
     """
     if (hosted := request.scope.get(HOSTED_AGENT_SCOPE)) is not None:
-        return await _hosted_agent(request, hosted, session)
+        return await _hosted_agent(
+            request, hosted, request.scope.get(HOSTED_MEMBER_SCOPE), session
+        )
     if credentials is None:
         raise HTTPException(401, "Sign in to continue")
     if is_ingest_token(credentials.credentials):
@@ -172,14 +191,18 @@ async def current_caller(
 
 
 async def _hosted_agent(
-    request: Request, agent_id: int, session: AsyncSession
+    request: Request, agent_id: int, member_id: int | None, session: AsyncSession
 ) -> Agent:
     agent = await session.get(Agent, agent_id)
     if agent is None or not agent.hosted:
         raise HTTPException(401, "The assistant is not available")
+    member = await session.get(User, member_id) if member_id is not None else None
+    if member is None or not member.is_active or not member.is_verified:
+        raise HTTPException(401, "The member this answer is for is no longer here")
     refusal = agent_refusal(request.scope.get("route"), starts=agent.starts)
     if refusal:
         raise HTTPException(403, refusal)
+    request.state.acting_for = ActingFor(member.id, frozenset(member.permissions))
     session.expunge(agent)
     return agent
 
@@ -207,16 +230,29 @@ def agent_of(caller: User | Agent) -> Agent | None:
     return caller if isinstance(caller, Agent) else None
 
 
-def caller_key(caller: User | Agent) -> str:
-    """What a rate limit counts a caller by. An agent never shares a member's."""
-    prefix = "agent-" if isinstance(caller, Agent) else ""
-    return f"{prefix}{caller.id}"
+def caller_key(caller: User | Agent, request: Request) -> str:
+    """What a rate limit counts a caller by. An agent never shares a member's,
+    and the hosted assistant counts separately for each member it answers."""
+    if not isinstance(caller, Agent):
+        return str(caller.id)
+    member = acting_for(request)
+    suffix = f"-for-{member.member_id}" if member else ""
+    return f"agent-{caller.id}{suffix}"
 
 
-def _refuse_without(permission: Permission, caller: User | Agent) -> None:
-    # A key has no permissions: the route it calls says what it is open to,
-    # and current_caller has checked that.
+def _refuse_without(
+    permission: Permission, caller: User | Agent, request: Request
+) -> None:
+    """A key has no permissions of its own: the route it calls says what it is
+    open to, and current_caller has checked that. The hosted assistant also
+    needs the permission of the member it answers."""
     if isinstance(caller, Agent):
+        member = acting_for(request)
+        if member is not None and permission not in member.permissions:
+            raise HTTPException(
+                403,
+                f"The member this answer is for lacks the {permission} permission",
+            )
         return
     if permission not in caller.permissions:
         raise HTTPException(403, f"This needs the {permission} permission")
@@ -227,9 +263,10 @@ def require_permission(permission: Permission):
     """One dependency per permission, so access tests can tell them apart."""
 
     async def holds_permission(
+        request: Request,
         caller: User | Agent = Depends(current_caller),
     ) -> User | Agent:
-        _refuse_without(permission, caller)
+        _refuse_without(permission, caller, request)
         return caller
 
     holds_permission.__name__ = f"require_{permission}"
@@ -245,7 +282,7 @@ def writes_require(permission: Permission):
         caller: User | Agent = Depends(current_caller),
     ) -> None:
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            _refuse_without(permission, caller)
+            _refuse_without(permission, caller, request)
 
     reads_open_writes_checked.__name__ = f"writes_require_{permission}"
     return reads_open_writes_checked

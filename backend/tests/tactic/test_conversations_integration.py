@@ -95,12 +95,14 @@ async def conversations(member_database, monkeypatch):
                     name="Claude Code",
                     key_hash=agent_key_digest(KEY),
                     key_hint="abcd",
+                    created_by="m1@example.test",
                 ),
                 Agent(
                     id=11,
                     name="Other",
                     key_hash=agent_key_digest(OTHER_KEY),
                     key_hint="efgh",
+                    created_by="m2@example.test",
                 ),
             ]
         )
@@ -394,13 +396,119 @@ async def test_only_the_server_signs_in_as_the_hosted_assistant(conversations):
     assert hosted.hosted
     # Members never see or manage it with the keys.
     assert [agent.name for agent in listed] == ["Claude Code", "Other"]
-    async with asgi_client(as_hosted_agent(conversations.app, hosted.id)) as client:
+    hosted_app = as_hosted_agent(conversations.app, hosted.id, 1)
+    async with asgi_client(hosted_app) as client:
         read = await client.get(f"{PATH}/{conversation}")
         refused = await client.delete(f"{PATH}/{conversation}")
     assert read.status_code == 200
     assert refused.status_code == 403
-    async with asgi_client(as_hosted_agent(conversations.app, 10)) as client:
+    async with asgi_client(as_hosted_agent(conversations.app, 10, 1)) as client:
         assert (await client.get(f"{PATH}/{conversation}")).status_code == 401
+    async with asgi_client(as_hosted_agent(conversations.app, hosted.id, 99)) as client:
+        assert (await client.get(f"{PATH}/{conversation}")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_may_do_only_what_its_member_may(conversations):
+    async with conversations.sessions() as session:
+        hosted = await ConversationService(session).hosted_agent()
+        await session.commit()
+    # The member holds manage_monitors but not use_dojo.
+    async with asgi_client(as_hosted_agent(conversations.app, hosted.id, 1)) as client:
+        listed = await client.get(PATH)
+        refused = await client.post("/v1/dojo/datasets/csv", json={})
+    assert listed.status_code == 200
+    assert refused.status_code == 403
+    assert "use_dojo" in refused.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_is_not_offered_what_acts_on_every_members_work(
+    conversations,
+):
+    model = Model(turn("end_turn", text("Hello.")))
+    assistant = conversations.with_model(model)
+    async with asgi_client(conversations.app) as client:
+        await client.post(
+            PATH,
+            json={"responder": "assistant", "message": said("Hi")},
+            headers=conversations.headers["member"],
+        )
+        await assistant.drained()
+    offered = {schema["name"] for schema in model.requests[0]["tools"]}
+    assert not offered & {"delete_mine", "withdraw_proposal", "list_my_tests"}
+
+
+@pytest.mark.asyncio
+async def test_a_member_names_only_an_agent_key_they_made(conversations):
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        theirs = await client.post(
+            PATH, json={"responder": "agent", "agent_id": 11}, headers=by["member"]
+        )
+        mine = await client.post(
+            PATH, json={"responder": "agent", "agent_id": 10}, headers=by["member"]
+        )
+        handed = await client.patch(
+            f"{PATH}/{mine.json()['id']}",
+            json={"responder": "agent", "agent_id": 11},
+            headers=by["member"],
+        )
+    assert theirs.status_code == 404
+    assert mine.status_code == 201
+    assert handed.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_never_ends_shows_as_stopped(conversations):
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        created = await client.post(
+            PATH, json={"responder": "assistant"}, headers=by["member"]
+        )
+        conversation = created.json()["id"]
+        long_ago = datetime.now(UTC) - timedelta(hours=1)
+        for values, problem in (
+            ({"state": "working", "run_started_at": long_ago}, "stopped"),
+            ({"state": "waiting", "updated_at": long_ago}, "did not start"),
+        ):
+            async with conversations.sessions() as session:
+                await session.execute(
+                    update(DesignConversation)
+                    .where(DesignConversation.id == conversation)
+                    .values(**values)
+                )
+                await session.commit()
+            read = await client.get(f"{PATH}/{conversation}", headers=by["member"])
+            listed = await client.get(PATH, headers=by["member"])
+            assert read.json()["state"] == "failed"
+            assert problem in read.json()["problem"]
+            assert listed.json()[0]["state"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_cannot_start_shows_why(conversations, monkeypatch):
+    async def broken(self, conversation_id, minutes):
+        raise RuntimeError("database gone")
+
+    by = conversations.headers
+    async with asgi_client(conversations.app) as client:
+        created = await client.post(
+            PATH, json={"responder": "assistant"}, headers=by["member"]
+        )
+        conversation = created.json()["id"]
+        async with conversations.sessions() as session:
+            await session.execute(
+                update(DesignConversation)
+                .where(DesignConversation.id == conversation)
+                .values(state="waiting")
+            )
+            await session.commit()
+        monkeypatch.setattr(ConversationService, "start_run", broken)
+        await conversations.app.state.assistant.answer(conversation)
+        read = await client.get(f"{PATH}/{conversation}", headers=by["member"])
+    assert read.json()["state"] == "failed"
+    assert read.json()["problem"]
 
 
 @pytest.mark.asyncio

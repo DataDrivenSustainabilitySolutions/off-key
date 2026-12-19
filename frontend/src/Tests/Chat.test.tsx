@@ -124,7 +124,7 @@ describe("Chat", () => {
       responder: "assistant",
       message: { parts: [{ type: "text", text: "Tell me when a temperature drifts slowly, not just when it jumps." }] },
     }));
-    expect((await screen.findByRole("status", { name: "Location" })).textContent).toBe("/chat/c9");
+    await waitFor(() => expect(screen.getByRole("status", { name: "Location" }).textContent).toBe("/chat/c9"));
   });
 
   it("starts about the readings the member came from, without a design pane", async () => {

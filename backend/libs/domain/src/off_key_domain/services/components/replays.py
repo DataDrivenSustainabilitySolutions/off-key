@@ -21,25 +21,41 @@ FAILED_AT = re.compile(r"at tick (\d+) \(time (-?\d+)\): (.*)", re.DOTALL)
 
 
 def readings_csv(
-    ports: Sequence[str], columns: Mapping[str, list[tuple[int, float]]]
+    ports: Sequence[str],
+    columns: Mapping[str, list[tuple[int, float]]],
+    *,
+    max_stale_ms: int | None = None,
 ) -> tuple[str, list[int]]:
     """A CSV with a row per time any input has a value; an empty cell is none.
 
-    ``columns`` holds each port's (milliseconds, value) pairs. Returns the CSV
-    and the tick times in order.
+    ``columns`` holds each port's (milliseconds, value) pairs. When
+    ``max_stale_ms`` is given, each port holds its latest fresh value across
+    ticks until it is older than ``max_stale_ms`` milliseconds. Returns the
+    CSV and the tick times in order.
     """
+    if max_stale_ms is not None and max_stale_ms < 0:
+        raise ValueError("max_stale_ms must be zero or positive")
     by_time: dict[int, dict[str, float]] = {}
     for port in ports:
         for time, value in columns[port]:
             by_time.setdefault(time, {})[port] = value
     times = sorted(by_time)
+    latest: dict[str, tuple[int, float]] = {}
     rows = ["time," + ",".join(ports)]
     for time in times:
         cells = by_time[time]
-        rows.append(
-            f"{time},"
-            + ",".join(repr(cells[port]) if port in cells else "" for port in ports)
-        )
+        if max_stale_ms is not None:
+            for port, value in cells.items():
+                latest[port] = (time, value)
+            row_values = [
+                repr(latest[port][1])
+                if port in latest and time - latest[port][0] <= max_stale_ms
+                else ""
+                for port in ports
+            ]
+        else:
+            row_values = [repr(cells[port]) if port in cells else "" for port in ports]
+        rows.append(f"{time}," + ",".join(row_values))
     return "\n".join(rows) + "\n", times
 
 

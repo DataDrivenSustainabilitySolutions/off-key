@@ -59,7 +59,7 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const snapshot = await fixture.read();
     const extraBrokers = Array.from({ length: 30 }, (_, index) => ({ ...snapshot.document.brokers.find(item => item.id === fixture.broker)!,
       id: fixture.broker + "-extra-" + index, label: "Root navigation broker " + String(index + 1).padStart(2, "0") + " " + fixture.broker.slice(-8) }));
-    const collection = { id: fixture.broker + "-collection", label: "North site", member_ids: [fixture.broker, fixture.north, fixture.streams[0]!.id] };
+    const collection = { id: fixture.broker + "-collection", label: "North site " + fixture.broker.slice(-8), member_ids: [fixture.broker, fixture.north, fixture.streams[0]!.id] };
     for (const id of [collection.id, ...extraBrokers.map(broker => broker.id)]) fixture.ownedIds.add(id);
     snapshot.document.brokers.push(...extraBrokers);
     snapshot.document.groups.push(collection);
@@ -94,17 +94,17 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     const filterButton = tree.getByRole("button", { name: "Filter by collection", exact: true });
     const before = page.url();
     await filterButton.click();
-    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection North site", exact: true }).click();
+    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection " + collection.label, exact: true }).click();
     await expect(filterButton).toHaveAttribute("aria-pressed", "true");
-    await expect(tree.getByText("In North site", { exact: true })).toBeVisible();
+    await expect(tree.getByText("In " + collection.label, { exact: true })).toBeVisible();
     await expect(emptyBroker).toHaveCount(0);
     expect(page.url()).toBe(before);
-    await tree.getByRole("button", { name: "Show every source", exact: true }).click();
-    await expect(filterButton).toHaveAttribute("aria-pressed", "false");
-    // Opening a room replaces the tree; going back shows it inside its open broker.
+    // Opening a room replaces the tree; going back and showing every source keeps it inside its open broker.
     await northRow.first().click();
     expect(new URL(page.url()).searchParams.get("source")).toBeTruthy();
     await page.getByRole("button", { name: "Sources", exact: true }).click();
+    await tree.getByRole("button", { name: "Show every source", exact: true }).click();
+    await expect(filterButton).toHaveAttribute("aria-pressed", "false");
     await expect(brokerRow).toHaveAttribute("aria-expanded", "true");
     await expect(northRow).toBeVisible();
 
@@ -127,8 +127,8 @@ test("narrows the tree to a collection, collapses every branch and restores the 
     expect(buttonBox!.width).toBeGreaterThanOrEqual(44);
     expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
     await filterButton.click();
-    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection North site", exact: true }).click();
-    await expect(tree.getByText("In North site", { exact: true })).toBeVisible();
+    await page.getByRole("dialog", { name: "Collections", exact: true }).getByRole("button", { name: "Show collection " + collection.label, exact: true }).click();
+    await expect(tree.getByText("In " + collection.label, { exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: testInfo.outputPath("catalogue-tree-mobile.png"), animations: "disabled" });
     await tree.getByRole("button", { name: "Show every source", exact: true }).click();

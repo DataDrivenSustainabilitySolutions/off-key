@@ -143,8 +143,9 @@ OPENAPI_TAGS = [
     },
     {
         "name": "conversations",
-        "description": "Design conversations: a member works out a monitor with "
-        "the hosted assistant or an agent key. Needs `manage_monitors`.",
+        "description": "Chats: a member asks about the data or works out a "
+        "monitor with the hosted assistant or an agent key. Needs "
+        "`manage_monitors`.",
     },
     {
         "name": "detectors",

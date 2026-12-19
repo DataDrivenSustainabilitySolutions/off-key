@@ -1,4 +1,4 @@
-"""Design conversations between a member and the agent that answers them."""
+"""Chats between a member and the agent that answers them."""
 
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -24,6 +24,7 @@ from off_key_core.schemas.conversations import (
     ConversationView,
     MessageCreate,
     MessageView,
+    StepsPart,
     TextPart,
 )
 from sqlalchemy import func, or_, select, text, update
@@ -54,7 +55,7 @@ def _title(message: MessageCreate | None) -> str:
     )
     words = " ".join(said.split())
     if not words:
-        return "New monitor"
+        return "New chat"
     return words if len(words) <= 60 else words[:59].rstrip() + "…"
 
 
@@ -148,6 +149,8 @@ class ConversationService:
                 f"You keep {MAX_CONVERSATIONS} conversations. Delete one before "
                 "starting another."
             )
+        if change.message:
+            self._check_parts(member, change.message)
         agent = await self._responder(member, change.responder, change.agent_id)
         conversation = DesignConversation(
             id=uuid4().hex,
@@ -183,6 +186,7 @@ class ConversationService:
         self, caller: User | Agent, conversation_id: str, message: MessageCreate
     ) -> tuple[MessageView, bool]:
         """Add a message. Answers it and whether the hosted assistant should reply."""
+        self._check_parts(caller, message)
         conversation, agent = await self._open(caller, conversation_id)
         count = await self.session.scalar(
             select(func.count())
@@ -394,6 +398,14 @@ class ConversationService:
         if not mine:
             raise NotFoundError("Conversation not found")
         return conversation, agent
+
+    @staticmethod
+    def _check_parts(author: User | Agent, message: MessageCreate) -> None:
+        """Refuse a member's message that claims to list an agent's steps."""
+        if not isinstance(author, Agent) and any(
+            isinstance(part, StepsPart) for part in message.parts
+        ):
+            raise ValidationError("Only an agent's reply lists the steps it took.")
 
     @staticmethod
     def _message(

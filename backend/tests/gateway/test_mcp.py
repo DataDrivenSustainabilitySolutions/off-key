@@ -58,6 +58,7 @@ WITHOUT_THE_GRANT = [
     "get_monitor",
     "get_values",
     "get_monitor_alarms",
+    "find_alarms",
     "list_conversations",
     "read_conversation",
     "reply_to_conversation",
@@ -85,6 +86,8 @@ class Stores:
         self.investigations = AsyncMock()
         self.blocks = AsyncMock()
         self.conversations = AsyncMock()
+        self.alarms = AsyncMock()
+        self.system = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -104,6 +107,8 @@ class Stores:
             providers.get_dojo_investigations: returning(self.investigations),
             providers.get_pipeline_blocks: returning(self.blocks),
             providers.get_conversation_service: returning(self.conversations),
+            providers.get_alarm_service: returning(self.alarms),
+            providers.get_system_service: returning(self.system),
         }
 
     def asked(self) -> list:
@@ -1338,6 +1343,50 @@ async def test_an_agent_reads_values_and_a_monitors_alarms(gateway, key, stores)
             True,
             ["r-power"],
         )
+
+
+@pytest.mark.asyncio
+async def test_an_agent_reads_the_installations_alarms(gateway, key, stores):
+    stores.alarms.query.return_value = {
+        "items": [
+            {
+                "alarm_id": "a1",
+                "timestamp": "2026-03-01T00:03:00Z",
+                "device_id": "pump",
+                "device_label": "Pump 2",
+                "reading_ids": ["r-power"],
+                "reading_labels": {"r-power": "Power"},
+                "multivariate": False,
+                "alarm_type": "silence",
+                "value": 900.0,
+                "value_type": "silence_seconds",
+                "monitor_id": None,
+            }
+        ],
+        "next": None,
+        "summary": {"count": 1, "devices": 1, "latest": "2026-03-01T00:03:00Z"},
+        "readings": [],
+    }
+    async with connected(gateway) as client:
+        alarms = said(await client.call_tool("find_alarms", {"since": THEN}))
+    assert alarms == {
+        "count": 1,
+        "devices": 1,
+        "listed": [
+            {
+                "time": "2026-03-01T00:03:00Z",
+                "device": "Pump 2",
+                "readings": {"r-power": "Power"},
+                "kind": "silence",
+                "value": 900.0,
+                "value_type": "silence_seconds",
+                "monitor_id": None,
+            }
+        ],
+        "complete": True,
+    }
+    [query, _] = stores.alarms.query.await_args.args
+    assert (query.limit, query.reading_ids) == (50, None)
 
 
 def test_a_design_of_rules_alone_warms_up_only_its_calibration():

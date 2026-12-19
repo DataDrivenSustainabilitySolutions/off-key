@@ -280,5 +280,5 @@ def get_remembered_session_service(
 def get_conversation_service(
     session: AsyncSession = RequestSession,
 ) -> ConversationService:
-    """Design conversations between members and agents."""
+    """Chats between members and agents."""
     return ConversationService(session)

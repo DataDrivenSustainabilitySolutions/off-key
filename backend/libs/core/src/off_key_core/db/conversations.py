@@ -1,4 +1,4 @@
-"""Design conversations: a member and an agent working out a monitor together.
+"""Chats: a member and an agent, about the data or a monitor they work out.
 
 A conversation belongs to the member who started it. Its messages are parts
 the web app renders: text, the readings in question, a design, a test and a

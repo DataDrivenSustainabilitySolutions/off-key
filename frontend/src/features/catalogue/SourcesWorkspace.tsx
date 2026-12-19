@@ -18,6 +18,7 @@ import type { CatalogueRow } from "../workspace/catalogue-tree";
 import type { RootRowParts } from "../workspace/ExplorerList";
 import { WorkspaceCatalogue } from "../workspace/WorkspaceCatalogue";
 import { WorkspaceBack } from "../workspace/WorkspaceBack";
+import { CHAT_READINGS, NEW_CHAT_HREF } from "../workspace/application-navigation";
 import { useReadingState } from "../workspace/use-reading-state";
 import { brokerRecording } from "@/domain/system/sourceState";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -145,6 +146,11 @@ export function SourcesWorkspace({
     return updated;
   }, { replace: true });
 
+  const askAbout = () => {
+    const query = new URLSearchParams();
+    for (const id of (streamIds ?? []).slice(0, CHAT_READINGS)) query.append("reading", id);
+    navigate(`${NEW_CHAT_HREF}?${query}`);
+  };
   const createMonitor = () => {
     const inputs = streamIds ?? [];
     const chosen = new Set(inputs);
@@ -237,6 +243,8 @@ export function SourcesWorkspace({
         onClick={() => void retryBroker(selectedBroker)}>{reconnects[selectedBroker]?.pending ? "Reconnecting…" : "Reconnect recording"}</Button>}
       {selected && !selectedIsPush && liveStreamIds.length > 0 && <SystemLiveControls telemetry={telemetry} canStart={system.canEdit} canView={!!system.snapshot}
         disabled={system.saving} preview />}
+      {selected && manageMonitors && (streamIds?.length ?? 0) > 0 && <Button variant="outline" size="sm"
+        title="Open a chat with an agent about these readings" onClick={askAbout}>Ask about this</Button>}
       {selected && manageMonitors && <Button size="sm" disabled={system.saving || !system.document} onClick={createMonitor}>Create monitor</Button>}
       {system.canEdit && !selected && idleBrokers.length > 0 && <Button variant="outline" disabled={brokerChecks.running}
         title="Connect once to each broker that is not recorded, then disconnect" onClick={() => void brokerChecks.checkAll(idleBrokers)}>

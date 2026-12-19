@@ -1,4 +1,4 @@
-"""The hosted assistant: Claude answers design conversations from the server.
+"""The hosted assistant: Claude answers chats from the server.
 
 It runs with the operator's Anthropic API key, as its own agent: the agent
 tools (`mcp_tools`) call the gateway's routes in process, signed in through
@@ -27,6 +27,7 @@ from off_key_core.db.base import get_async_session_local
 from off_key_core.db.models import DesignMessage
 from off_key_core.schemas.agents import AgentProfile
 from off_key_core.schemas.conversations import (
+    MAX_STEPS,
     AssistantStatus,
     ChoicesPart,
     MessageCreate,
@@ -83,13 +84,18 @@ SYSTEM = (
     INSTRUCTIONS
     + """
 
-You answer a member in a design conversation of the web app, who wants a new \
-monitor. Work with the tools, then reply in a few short plain sentences: what \
-you found, what you did and what the member should decide. Use their words, \
-not tool names. Ask before you guess at what the member wants watched; \
-attach_to_reply offers them choices to tap. Your key may not start monitors: \
-once a design is tested, propose it, and the member starts it in shadow or \
-live from your reply."""
+You answer a member in a chat of the web app. They may ask about anything the \
+installation records: how readings behaved, what changed, which alarms were \
+raised and why, what looks unusual without having raised an alarm, or they may \
+want a new monitor. Look before you answer: read the readings, profiles, \
+values and alarms the question is about, and say what you saw, with times and \
+numbers. Say so when the data does not show something, rather than guess. \
+Readings shown beside the member's message are what they were looking at. \
+Reply in a few short plain sentences, in their words, not tool names. \
+attach_to_reply shows readings beside your reply, or offers choices to tap. \
+When they want something watched, ask before you guess at what, design it, \
+test it on history and propose it: your key may not start monitors, and the \
+member starts it in shadow or live from your reply."""
 )
 
 
@@ -131,6 +137,8 @@ def said(message: DesignMessage) -> str:
             lines.append(
                 f"[Asked: {part['question']} Options: {' | '.join(part['options'])}]"
             )
+        elif kind == "steps":
+            lines.append(f"[Tools called: {len(part['steps'])}]")
     return "\n".join(lines) or "(empty)"
 
 
@@ -160,6 +168,19 @@ class Shown:
         self.design: dict[str, Any] | None = None
         self.run_id: str | None = None
         self.proposal_id: str | None = None
+        self.steps: list[dict[str, Any]] = []
+
+    def called(self, name: str, arguments: Mapping[str, Any], failed: bool) -> None:
+        """Note a tool call for the reply's steps; at most MAX_STEPS."""
+        if len(self.steps) >= MAX_STEPS:
+            return
+        step: dict[str, Any] = {"tool": name}
+        reading = arguments.get("reading_id")
+        if isinstance(reading, str) and 0 < len(reading) <= 200:
+            step["reading_id"] = reading
+        if failed:
+            step["failed"] = True
+        self.steps.append(step)
 
     def saw(self, name: str, arguments: Mapping[str, Any], answer: Any) -> None:
         answered = answer if isinstance(answer, Mapping) else {}
@@ -207,7 +228,10 @@ class Shown:
         self.design = design
 
     def parts(self, text: str) -> list[dict[str, Any]]:
-        parts: list[dict[str, Any]] = [{"type": "text", "text": text[:20_000]}]
+        parts: list[dict[str, Any]] = []
+        if self.steps:
+            parts.append({"type": "steps", "steps": self.steps})
+        parts.append({"type": "text", "text": text[:20_000]})
         if self.readings:
             parts.append({"type": "readings", "reading_ids": self.readings})
         if self.design is not None:
@@ -413,8 +437,7 @@ class Assistant:
                 ).strip()
                 if response.stop_reason == "refusal":
                     return (
-                        "I can't help with this request. "
-                        "Try describing the monitor differently.",
+                        "I can't help with this request. Try asking it differently.",
                         shown,
                     )
                 if response.stop_reason == "max_tokens":
@@ -475,12 +498,16 @@ class Assistant:
         try:
             parsed = tool.arguments.model_validate(arguments)
         except ValidationError as error:
+            shown.called(name, arguments, failed=True)
             return _result(
                 {"error": str(error.errors(include_url=False, include_input=False))}
             ), True
         try:
             answer = await tool.call(api, parsed)
         except ApiRefusal as refusal:
+            shown.called(name, arguments, failed=True)
             return _result({"error": refusal.detail}), True
-        shown.saw(name, parsed.model_dump(mode="json", exclude_none=True), answer)
+        given = parsed.model_dump(mode="json", exclude_none=True)
+        shown.called(name, given, failed=False)
+        shown.saw(name, given, answer)
         return _result(answer), False

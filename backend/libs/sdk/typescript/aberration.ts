@@ -1222,14 +1222,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart>;
+  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -2475,11 +2475,22 @@ export type StatisticEvidence = {
   log_value: number | null;
 };
 
+export type Step = {
+  tool: string;
+  reading_id?: string | null;
+  failed?: boolean;
+};
+
 export type StepSample = {
   sequence: number;
   timestamp: string;
   phase: string;
   steps: Record<string, PipelineNodePreview>;
+};
+
+export type StepsPart = {
+  type?: "steps";
+  steps: Array<Step>;
 };
 
 export type StorageStatus = {

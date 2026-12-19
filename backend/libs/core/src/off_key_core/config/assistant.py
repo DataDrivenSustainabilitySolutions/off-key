@@ -8,7 +8,7 @@ from off_key_core.config.validation import SECRETS_DIR
 
 
 class AssistantSettings(BaseSettings):
-    """The assistant the server runs for design conversations.
+    """The assistant the server runs to answer chats.
 
     Without an Anthropic API key there is no hosted assistant; members connect
     an agent of their own instead.

@@ -59,7 +59,7 @@ export const lastId = (messages: MessageView[]) => messages[messages.length - 1]
 /** A title for a new conversation, from what the member first wrote. */
 export function draftTitle(text: string) {
   const words = text.split(/\s+/).filter(Boolean).join(" ");
-  return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || "New monitor";
+  return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || "New chat";
 }
 
 export type Inline = { kind: "text" | "strong" | "code"; text: string };
@@ -96,3 +96,33 @@ export type Choice = { responder: "assistant" } | { responder: "agent"; agentId:
 
 export const sameChoice = (a?: Choice, b?: Choice) => !!a && !!b && a.responder === b.responder
   && (a.responder === "assistant" || (b.responder === "agent" && a.agentId === b.agentId));
+
+type Step = Extract<Part, { type: "steps" }>["steps"][number];
+
+const STEP_WORDS: Record<string, string> = {
+  get_access: "Checked what it may do",
+  list_devices: "Listed the devices",
+  list_readings: "Listed the readings",
+  profile_reading: "Profiled",
+  get_values: "Read the values of",
+  search_components: "Looked up steps",
+  get_component: "Read a step",
+  list_designs: "Listed designs",
+  get_design: "Read a design",
+  edit_design: "Changed the design",
+  validate_design: "Checked the design",
+  test_design: "Tested the design on history",
+  get_test: "Read the test result",
+  propose_design: "Proposed the design",
+  find_alarms: "Read the alarms",
+  get_monitor_alarms: "Read a monitor's alarms",
+  list_monitors: "Listed the monitors",
+  get_monitor: "Read a monitor",
+};
+
+/** One step of an agent's work in plain words, with the reading it was about. */
+export function stepLine(step: Step, readingLabel?: string): string {
+  const words = STEP_WORDS[step.tool] ?? step.tool.replace(/_/gu, " ").replace(/^./u, (first: string) => first.toUpperCase());
+  const about = step.reading_id ? ` ${readingLabel ?? step.reading_id}` : "";
+  return `${words}${about}${step.failed ? " (failed)" : ""}`;
+}

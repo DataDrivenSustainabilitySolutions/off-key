@@ -1,4 +1,4 @@
-"""Design conversations as the web app, the hosted assistant and agent keys see them.
+"""Chats as the web app, the hosted assistant and agent keys see them.
 
 A message is a list of parts. Text is what was said; the other parts point at
 what the app shows beside it: the readings in question, a design on the
@@ -18,6 +18,7 @@ Identifier = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 MAX_PARTS = 12
 MAX_TEXT = 20_000
+MAX_STEPS = 40
 
 
 class _Part(BaseModel):
@@ -72,8 +73,29 @@ class ChoicesPart(_Part):
     )
 
 
+class Step(_Part):
+    tool: Identifier = Field(description="The tool the agent called.")
+    reading_id: Identifier | None = Field(
+        default=None, description="The reading it called it about, if one."
+    )
+    failed: bool = Field(default=False, description="Whether the call failed.")
+
+
+class StepsPart(_Part):
+    """What the agent did to answer, so the member can follow its work."""
+
+    type: Literal["steps"] = "steps"
+    steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
+
+
 Part = Annotated[
-    TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ChoicesPart,
+    TextPart
+    | ReadingsPart
+    | DesignPart
+    | TestPart
+    | ProposalPart
+    | ChoicesPart
+    | StepsPart,
     Field(discriminator="type"),
 ]
 ConversationState = Literal["idle", "waiting", "working", "failed"]

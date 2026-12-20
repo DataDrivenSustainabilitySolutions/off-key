@@ -269,7 +269,11 @@ def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: in
     )
     publisher.loop_start()
 
+    last_value = 0.0
+
     def publish_value(value: float) -> None:
+        nonlocal last_value
+        last_value = value
         message = publisher.publish(entity.topics["temperature"], str(value), qos=1)
         message.wait_for_publish(timeout=5)
         assert message.is_published()
@@ -282,6 +286,7 @@ def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: in
         publish_value(base + 40.0)
         deadline = time.monotonic() + 120
         rows: list[dict] = []
+        retries = 0
         while time.monotonic() < deadline:
             rows = get_json(
                 client,
@@ -295,8 +300,9 @@ def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: in
                 row.get("strategy") == "component_graph" for row in rows
             ):
                 saved.evidence_count = len(rows)
-                return
-            publish_value(base + 0.02)
+                return last_value
+            retries += 1
+            publish_value(round(base + 0.02 + retries * 0.001, 4))
             time.sleep(1)
     finally:
         publisher.disconnect()
@@ -437,8 +443,10 @@ def test_redeploy_restores_state_and_resumes_once():
                 assert len(workers) == 1
                 assert workers[0]["id"] == saved.monitor_id
                 saved.releases += 1
-                exercise_component_graph(client, entity, saved, batch=saved.releases)
-                saved_data = get_measurements(client, entity).json()
+                last_value = exercise_component_graph(
+                    client, entity, saved, batch=saved.releases
+                )
+                saved_data = wait_for_measurement(client, entity, last_value)
                 assert_one_graph_workload(
                     saved.monitor_id, current_release["images"]["mqtt_radar"]
                 )

@@ -6,9 +6,6 @@ import { addTestCharger, removeTestCharger, waitForCollectionReady } from "./hel
 import { openCatalogueSettings, setAppearance } from "./helpers/appearance";
 import { accessToken } from "./helpers/auth";
 import { expectNoHorizontalScroll } from "./helpers/layout";
-import type { PipelineCatalog } from "../src/types/pipelines.generated";
-import { choosePipelineDetector, expectValidPipeline, openPipelineSettings } from "./helpers/pipelineNavigation";
-import { bareCatalog } from "./helpers/pipelines";
 
 test.setTimeout(300_000);
 // A missing UI control should fail with a trace before the enclosing CI step
@@ -24,16 +21,7 @@ test("records only an opted-in reading and restores its history in the mobile wo
   });
   let token: string | null = null;
   let publisher: MqttClient | undefined;
-  let serviceId: string | undefined;
   try {
-    await page.route(
-      (url) => url.pathname.endsWith("/v1/pipeline-components"),
-      async (route) => {
-        const response = await route.fetch();
-        if (!response.ok()) return route.fulfill({ response });
-        await route.fulfill({ response, json: bareCatalog(await response.json() as PipelineCatalog) });
-      },
-    );
     await page.goto("/");
     const workspaces = page.getByRole("navigation", { name: "Workspace", exact: true });
     await expect(workspaces.getByRole("link", { name: "Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
@@ -151,96 +139,13 @@ test("records only an opted-in reading and restores its history in the mobile wo
     expect((await stored.json() as Array<{ value: number }>).some(point => point.value === 27)).toBe(true);
     for (const readingId of unrecorded) expect(await measured(readingId)).toEqual([]);
 
-    await page.goto(`/?create=monitoring&reading=${encodeURIComponent(stream.id)}`);
-    await expect(page.getByRole("region", { name: "Monitoring workbench", exact: true })).toBeVisible();
-    await page.getByRole("textbox", { name: "Monitor name", exact: true }).fill("Workspace monitor");
-    await choosePipelineDetector(page);
-    await page.getByRole("spinbutton", { name: "Max Leaf Samples", exact: true }).fill("1");
-    await openPipelineSettings(page, "Service");
-    await page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true }).fill("2");
-    await page.getByRole("spinbutton", { name: "Calibration observations", exact: true }).fill("2");
-    await page.getByRole("link", { name: "Turn on recording in Sources", exact: true }).click();
-    await expect(page.getByRole("main", { name: "Sources workspace", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
-    await workspaces.getByRole("link", { name: "Monitoring", exact: true }).click();
-    await expect(page.getByRole("textbox", { name: "Monitor name", exact: true })).toHaveValue("Workspace monitor");
-    await openPipelineSettings(page, "Service");
-    await expect(page.getByRole("spinbutton", { name: "Detector learning updates before calibration", exact: true })).toHaveValue("2");
-    await expect(page.getByRole("spinbutton", { name: "Calibration observations", exact: true })).toHaveValue("2");
-    await expectValidPipeline(page);
-    const startedResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/v1/pipelines/apply") && response.request().method() === "POST");
-    await page.getByRole("button", { name: "Start monitoring", exact: true }).click();
-    const started = await startedResponse;
-    expect(started.ok(), await started.text()).toBeTruthy();
-    serviceId = ((await started.json()) as { monitor_id: string }).monitor_id;
-    await expect(page.getByRole("region", { name: "Monitor details", exact: true })).toBeVisible({ timeout: 240_000 });
-    await page.getByRole("button", { name: "Rename monitor", exact: true }).click();
-    const serviceName = page.getByRole("textbox", { name: "Rename monitor", exact: true });
-    await serviceName.fill("Saved workspace monitor");
-    await serviceName.press("Enter");
-    await expect(page.getByRole("button", { name: "Rename monitor", exact: true })).toHaveText("Saved workspace monitor");
-    // The star shows at once; reload only after the account has saved it.
-    const favouriteSaved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/v1/favorites")
-      && response.request().method() === "POST");
-    await page.getByRole("button", { name: "Pin monitor", exact: true }).click();
-    const favourite = await favouriteSaved;
-    expect(favourite.ok(), await favourite.text()).toBeTruthy();
-    await page.reload();
-    await expect(page.getByRole("button", { name: "Unpin monitor", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const source = new URL(page.url()).searchParams.get("source");
-    for (const section of ["Sources", "Reporting", "Monitoring"]) {
-      await workspaces.getByRole("link", { name: section, exact: true }).click();
-      // The open service names its own page; the workspace becomes its breadcrumb.
-      // A selected source likewise titles Sources.
-      await expect(section === "Monitoring"
-        ? page.getByRole("heading", { level: 1, name: "Saved workspace monitor", exact: true })
-        : section === "Sources" ? page.getByRole("main", { name: "Sources workspace", exact: true })
-          : page.getByRole("heading", { name: section, exact: true })).toBeVisible();
-      expect(new URL(page.url()).searchParams.get("source")).toBe(source);
-    }
-    await expect(page.getByRole("region", { name: "Monitor details", exact: true })).toBeVisible();
-    await expect.poll(async () => {
-      const response = await api.get("/api/v1/monitors?active=true", { headers });
-      const services = await response.json() as Array<{ id: string; display_name?: string; operational_status: { stage: string } }>;
-      const service = services.find(item => item.id === serviceId);
-      expect(service?.display_name).toBe("Saved workspace monitor");
-      return service?.operational_status.stage;
-    }, { timeout: 120_000, intervals: [1000] }).toBe("waiting_for_data");
-    for (let index = 0; index < 7; index++) {
-      await publisher.publishAsync(`tests/${localId}/temperature`, String(30 + index), { qos: 1 });
-      await page.waitForTimeout(1100);
-    }
-    await expect.poll(async () => {
-      const response = await api.get(`/api/v1/evidence?reading_id=${encodeURIComponent(stream.id)}`, { headers });
-      const evidence = await response.json() as Array<{ monitor_id: string; anomaly_score: number | null; threshold: number | null }>;
-      return evidence.some(row => row.monitor_id === serviceId && row.anomaly_score !== null && row.threshold !== null);
-    }).toBe(true);
-    await page.getByRole("tab", { name: "Evidence", exact: true }).click();
-    const monitoringHistory = page.getByRole("region", { name: "Monitoring history", exact: true });
-    await expect(monitoringHistory.getByRole("img", { name: /^1 displayed reading of 1 monitored input:/ })).toBeVisible();
-    await expect(monitoringHistory.getByLabel("Latest detector result", { exact: true })).toContainText(/Anomaly score: now .+× threshold\s*Score .+, threshold /u);
-    await monitoringHistory.getByRole("button", { name: "Zoom in", exact: true }).click();
-    await expect(monitoringHistory.getByRole("button", { name: "Return to live", exact: true })).toBeVisible();
-    await monitoringHistory.getByRole("button", { name: "Return to live", exact: true }).click();
-    await expect(monitoringHistory.getByRole("button", { name: "Live", exact: true })).toBeDisabled();
+    await page.goto("/designs");
+    await expect(page.getByRole("region", { name: "Graph composer" })).toBeVisible();
     await setAppearance(page, "Dark");
     await page.screenshot({ path: testInfo.outputPath("monitoring-shared-workspace.png") });
-    await page.getByRole("button", { name: "Monitor actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Stop and remove monitor", exact: true }).click();
-    const remove = page.getByRole("dialog", { name: "Stop and remove monitor?", exact: true });
-    await remove.getByRole("checkbox", { name: "Also erase its results and anomalies now", exact: true }).check();
-    await remove.getByRole("button", { name: "Remove and erase", exact: true }).click();
-    await expect(remove).toBeHidden();
-    // Earlier journeys leave their removed monitors under Ended; this one erased its own.
-    const ended = await (await api.get("/api/v1/monitors/ended", { headers })).json() as Array<{ id: string }>;
-    expect(ended.map(item => item.id)).not.toContain(serviceId);
-    const kept = await (await api.get(`/api/v1/evidence?reading_id=${encodeURIComponent(stream.id)}`, { headers })).json() as Array<{ monitor_id: string }>;
-    expect(kept.filter(row => row.monitor_id === serviceId)).toHaveLength(0);
-    serviceId = undefined;
   } finally {
     await publisher?.endAsync();
-    if (token && serviceId) await api.delete(`/api/v1/monitors/${encodeURIComponent(serviceId)}`, { headers: { Authorization: `Bearer ${token}` } });
     if (token) await removeTestCharger(api, token, deviceId);
     await api.dispose();
   }

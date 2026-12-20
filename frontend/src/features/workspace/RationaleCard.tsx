@@ -16,7 +16,7 @@ const RATIONALE_FIELDS: { key: keyof MonitorRationale; label: string }[] = [
  * Who designed it: an agent by its key's name, a member by name. Where the name of the key says
  * nothing to the reader, `named` off leaves an agent as "Agent".
  */
-export function AuthorChip({ author, kind, named = true }: { author: string; kind: "agent" | "member"; named?: boolean }) {
+function AuthorChip({ author, kind, named = true }: { author: string; kind: "agent" | "member"; named?: boolean }) {
   const agent = kind === "agent";
   const title = !agent ? `Designed by ${author}` : named ? `Designed by the agent ${author}` : undefined;
   return <span className="rationale-author" title={title}>

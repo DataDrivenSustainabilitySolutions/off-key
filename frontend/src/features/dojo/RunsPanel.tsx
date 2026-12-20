@@ -7,7 +7,6 @@ import { DOJO_LIMITS } from "@/types/dojo.generated";
 import { dojoApi } from "./api";
 import { PromoteRunDialog } from "./PromoteRunDialog";
 import { RunComparison } from "./RunComparison";
-import { RunCreateDialog } from "./RunCreateDialog";
 import { formatInstant, isActive, resultKindLabel, runName, runState } from "./model";
 import { LOCALE } from "@/lib/locale";
 
@@ -28,7 +27,6 @@ export function RunsPanel({ dataset, runs, labels, current, more, onRunsChange }
     if (listed) currentRow.current?.scrollIntoView?.({ block: "center" });
   }, [listed]);
   const { can } = useAuth();
-  const [creating, setCreating] = useState(false);
   const [promoting, setPromoting] = useState<RunSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -51,10 +49,9 @@ export function RunsPanel({ dataset, runs, labels, current, more, onRunsChange }
   return <div className="dj-section">
     <div className="dj-section-head">
       <h2>Runs</h2>
-      {can("use_dojo") && <button type="button" className="dj-primary" onClick={() => setCreating(true)}>New run</button>}
     </div>
     {error && <p className="dj-error" role="alert">{error}</p>}
-    {runs.length === 0 ? <p className="dj-help">No runs yet. Start one to see how a design does on this data.</p>
+    {runs.length === 0 ? <p className="dj-help">No runs yet. Replay component graphs in the Graphs tab or run replays via the API.</p>
       : <div className="dj-table-scroll"><table className="dj-table dj-table--stack dj-runs" aria-label="Runs">
         <thead><tr><th className="dj-fit"><span className="ex-sr-only">Compare</span></th><th>Run</th><th>Status</th><th>Results</th><th className="dj-num">Alarms</th><th>Started</th><th><span className="ex-sr-only">Actions</span></th></tr></thead>
         <tbody>{runs.map(run => {
@@ -87,7 +84,6 @@ export function RunsPanel({ dataset, runs, labels, current, more, onRunsChange }
     {more}
     <RunComparison dataset={dataset} finished={finished} chosen={chosen} labels={labels} />
     <PromoteRunDialog run={promoting} onOpenChange={open => { if (!open) setPromoting(null); }} />
-    <RunCreateDialog open={creating} dataset={dataset} onOpenChange={setCreating} onCreated={() => void onRunsChange()} />
     {confirmation}
   </div>;
 }

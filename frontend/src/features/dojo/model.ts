@@ -1,8 +1,10 @@
-import type { InputSlot, PipelineDefinition } from "@/types/pipelines.generated";
+import type { InputSlot } from "@/types/pipelines.generated";
 import type { DatasetSeriesView, LabelSuggestion, MethodMetrics, RunPromotion, RunSummary } from "@/types/dojo.generated";
 import { templateHref } from "@/domain/monitoring/monitoringView";
-import { featureName } from "../pipelines/slots";
 import { dateTimeFormat, LOCALE } from "@/lib/locale";
+
+const featureName = (label: string) =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "reading";
 
 export type ChartPoint = [number, number];
 
@@ -84,12 +86,6 @@ export const formatScore = (value: number | null | undefined) => value == null ?
 /** A share that is often below one percent: 0.25 %, 3.1 %, 42 %. */
 export const formatShare = (value: number | null | undefined) =>
   value == null ? "–" : `${(value * 100).toLocaleString(LOCALE, { maximumSignificantDigits: 2 })} %`;
-
-/** A design that alarms on a conformal martingale has no boundary on its scores to try other methods on. */
-export function comparesCalibration(definition: Pick<PipelineDefinition, "nodes">) {
-  const nodes = definition.nodes ?? [];
-  return nodes.some(node => node.kind === "calibration") && !nodes.some(node => node.component === "policy.martingale");
-}
 
 /** Compared calibration methods, best first: most labels detected, then fewest false alarms
  * per day, then the shortest delay. A method that stopped early goes last. */

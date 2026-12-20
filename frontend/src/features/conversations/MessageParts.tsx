@@ -1,11 +1,6 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, CircleCheck, FlaskConical, GitBranch, Rocket } from "lucide-react";
-import { reviewProposal } from "@/domain/monitoring/monitoringView";
-import { getErrorMessage } from "@/lib/errors";
 import type { MessageView } from "@/types/api.generated";
-import { pipelinesApi } from "../pipelines/api";
-import type { PipelineProposal } from "../pipelines/contracts";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
 import { ComponentCard, ReplayCard } from "./ComponentCards";
 import { blocks, inlineMarkdown, stepLine, type Part } from "./model";
@@ -64,40 +59,19 @@ function TestChip({ runId }: { runId: string }) {
   </Link>;
 }
 
-const PROPOSAL_STATES: Record<PipelineProposal["status"], string> = {
-  open: "Ready for you to start",
-  accepted: "Started",
-  declined: "Declined",
-  withdrawn: "Withdrawn by the agent",
-};
-
-/** The hand-off: the member reviews the proposal and starts it in shadow or live. */
+/** A historical proposal hand-off linking to the graph composer. */
 function Proposal({ id }: { id: string }) {
-  const [found, setFound] = useState<{ id: string; proposal?: PipelineProposal; error?: string }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void pipelinesApi.proposal(id, controller.signal).then(
-      proposal => setFound({ id, proposal }),
-      reason => { if (!controller.signal.aborted) setFound({ id, error: getErrorMessage(reason) }); },
-    );
-    return () => controller.abort();
-  }, [id]);
-  const shown = found?.id === id ? found : undefined;
-  const proposal = shown?.proposal;
-  const review = `/?${reviewProposal(new URLSearchParams(), id).toString()}`;
   return <section className="chat-handoff" aria-label="Proposal">
     <header>
       <CircleCheck size={16} aria-hidden="true" />
-      <h3>{proposal ? proposal.name : "A design to start"}</h3>
-      {proposal && <span className="chat-muted">{PROPOSAL_STATES[proposal.status]}</span>}
+      <h3>A design to start</h3>
+      <span className="chat-muted">{id}</span>
     </header>
-    {shown?.error && <p className="chat-error" role="alert">{shown.error}</p>}
-    {(!proposal || proposal.status === "open") && <Link className="chat-handoff-action" to={review}>
+    <Link className="chat-handoff-action" to="/designs">
       <Rocket size={16} aria-hidden="true" />
-      <span><strong>Review and start</strong>
-        <small>Opens the design with its readings bound. There you start it in shadow, which raises no alarms, or live.</small></span>
-    </Link>}
-    <p className="chat-muted">The agent cannot start it. You decide.</p>
+      <span><strong>Open Designs</strong>
+        <small>Start component-graph monitors in shadow or live mode from the graph composer.</small></span>
+    </Link>
   </section>;
 }
 

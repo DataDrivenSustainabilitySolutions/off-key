@@ -5,7 +5,7 @@ import { LOCALE } from "@/lib/locale";
 /** `path` is "broker / entity"; `place` puts the entity first, so a cut-off line still names it. */
 export type MonitoringInput = { stream: SystemStream; binding: SystemReadingBinding; path: string; place: string };
 /** The readings one monitor may watch: a device's, or a broker's readings without a device. */
-export type MonitoringTarget = { id: string; label: string; inputs: MonitoringInput[] };
+type MonitoringTarget = { id: string; label: string; inputs: MonitoringInput[] };
 
 /** A target's id, `device:<id>` or `broker:<id>`, as setup links carry it. */
 export const monitoringTargetId = (source: { kind: "device" | "broker"; id: string }) => `${source.kind}:${source.id}`;

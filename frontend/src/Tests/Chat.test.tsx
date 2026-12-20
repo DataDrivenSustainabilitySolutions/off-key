@@ -17,14 +17,7 @@ vi.mock("@/features/conversations/api", () => ({
   onConversationsChanged: () => () => undefined,
 }));
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
-vi.mock("@/features/pipelines/api", () => ({
-  pipelinesApi: {
-    catalog: vi.fn(async () => ({ components: [] })),
-    proposal: vi.fn(async (id: string) => ({ id, name: "Boiler supply drift", status: "open" })),
-  },
-}));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: { run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })) } }));
-vi.mock("@/features/pipelines/PipelineCanvas", () => ({ default: () => <div>Canvas with the design</div> }));
 
 const { Chat } = await import("@/features/conversations/Chat");
 
@@ -179,11 +172,10 @@ describe("Chat", () => {
     expect(screen.getByText("two").tagName).toBe("STRONG");
     expect(screen.getByRole("link", { name: "plant-b/supply_temp" }).getAttribute("href")).toBe("/sources?reading=plant-b%2Fsupply_temp");
     expect(screen.getByRole("button", { name: /Boiler watch · 1 step/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(await screen.findByText("Canvas with the design")).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Design" })).toBeTruthy();
     expect(await screen.findByText("Test of boiler")).toBeTruthy();
     const handoff = await screen.findByRole("region", { name: "Proposal" });
-    expect(await within(handoff).findByRole("heading", { name: "Boiler supply drift" })).toBeTruthy();
-    expect(within(handoff).getByRole("link", { name: /Review and start/ }).getAttribute("href")).toBe("/?create=monitoring&proposal=p1");
+    expect(within(handoff).getByRole("link", { name: /Open Designs/ }).getAttribute("href")).toBe("/designs");
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Also the return" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Which reading?" })).getByRole("button", { name: "Supply" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("c1", { parts: [{ type: "text", text: "Supply" }] }));

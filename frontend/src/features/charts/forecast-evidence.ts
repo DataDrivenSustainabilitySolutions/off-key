@@ -53,7 +53,8 @@ export function buildForecastEvidence(
       if (seen.has(id)) continue;
       const inputs = row.detector_inputs?.find(input => input.detector_id === forecast.detector_id)
         ?? (row.detector_inputs?.length === 1 && row.detector_inputs[0]?.detector_id === null ? row.detector_inputs[0] : undefined);
-      const readingId = forecast.slot ? bindings[forecast.slot] : undefined;
+      const readingId = (forecast.slot ? bindings[forecast.slot] : undefined)
+        ?? (row.reading_ids.includes(forecast.target) ? forecast.target : undefined);
       // Raw forecasts belong at the exact input time, even for skewed observations.
       const targetTime = readingId ? epochMilliseconds(row.input_timestamps[readingId] ?? "") : time;
       if (!Number.isFinite(targetTime)) continue;

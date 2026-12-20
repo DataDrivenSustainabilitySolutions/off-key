@@ -250,11 +250,7 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn("playwright test --project=auth-setup", rehearsal)
         self.assertNotIn("npm run test:e2e", rehearsal)
         self.assertNotIn("pytest", browser)
-        self.assertLess(
-            browser.index("npm run test:e2e:production\n"),
-            # Its own output folder keeps the evidence of the journeys before it.
-            browser.index("npm run test:e2e:pipelines -- --output=test-results/"),
-        )
+        self.assertIn("npm run test:e2e:production\n", browser)
         # Release evidence comes from the lane that rehearsed the deployments.
         evidence = next(
             step

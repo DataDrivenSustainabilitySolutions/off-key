@@ -27,12 +27,6 @@ const chartEvidence = (bounded: boolean) => telemetry.slice(24).map((point, offs
         upper: bounded && index + 1 === lead ? expected(offset + 25 + index, lead) + width(lead) : null })),
     } })),
 }));
-const definition = { schema_version: 2, input_slots: [{ id: "signal", label: "Frequency" }], settings: {},
-  nodes: [{ id: "input", kind: "source", component: "source.aligned", params: {} },
-    { id: "timestral", kind: "detector", component: "detector:forecast.timestral", params: {} },
-    { id: "calibrate", kind: "calibration", component: "calibrate.nexcp", params: {} }],
-  edges: [{ source: "input", target: "timestral" }, { source: "timestral", target: "calibrate" }] };
-
 async function openForecastMonitor(page: Page, theme: "light" | "dark", bounded = true) {
   await installSidebarMockApi(page, { theme, favourites: [] });
   await page.route("**/v1/**", async route => {
@@ -52,10 +46,6 @@ async function openForecastMonitor(page: Page, theme: "light" | "dark", bounded 
       operational_status: { stage: "operational", is_stale: false, message_count: 240, processed_message_count: 216, updated_at: at(239) },
     }] });
     if (path === "/v1/monitors/forecast-monitor") return fulfillJson(route, { configuration: { monitoring: {}, performance_config: {} } });
-    if (path === "/v1/monitors/forecast-monitor/pipeline") return fulfillJson(route, { definition, layout: { nodes: {} }, history: [],
-      run: { id: "run", execution: { definition, bindings: [{ slot_id: "signal", reading_id: "frequency", unit: "Hz" }] } },
-      validation: { valid: true, definition, features: { input: [{ name: "frequency", raw: true, slots: ["signal"] }] } },
-    });
     if (path === "/v1/evidence/chart") return fulfillJson(route, url.searchParams.has("after_created") ? [] : chartEvidence(bounded));
     if (path === "/v1/readings/frequency/measurements") return fulfillJson(route, url.searchParams.has("after_created") ? [] : telemetry);
     return route.fallback();
@@ -72,7 +62,7 @@ for (const theme of ["light", "dark"] as const) {
     const history = await openForecastMonitor(page, theme);
     await expect(history.getByRole("heading", { name: "Forecast", exact: true })).toBeVisible();
     await expect(history.getByRole("list", { name: "Chart key" }).getByRole("listitem"))
-      .toHaveText(["Observed", "Forecast", "NexCP interval", "Outside interval"]);
+      .toHaveText(["Observed", "Forecast", "Calibrated interval", "Outside interval"]);
     // No figures at rest: the share the interval held is folded away, with the count behind it.
     const coverage = history.getByRole("group").filter({ hasText: "Coverage" });
     await expect(coverage.locator("summary")).toHaveText("Coverage 94 %");

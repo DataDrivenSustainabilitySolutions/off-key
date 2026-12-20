@@ -19,8 +19,6 @@ const SETUP_FILES = /.*\.setup\.ts/;
 const SYSTEM_SPECS = /system-workspace\.spec\.ts/;
 // Route-mocked journeys that need only the frontend.
 const MOCKED_SPECS = /(details-echarts|tandem-charts|forecast-evidence|monitor-views|catalogue-layout|chat|branding|login|graph-composer)\.spec\.ts/;
-// Dedicated pipeline authoring journeys run after the core workspace journeys.
-const PIPELINE_SPECS = /pipeline-(workspace|remediation|language|creation|routing|parameters)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -53,7 +51,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: [SETUP_FILES, SYSTEM_SPECS, PIPELINE_SPECS, MOCKED_SPECS],
+      testIgnore: [SETUP_FILES, SYSTEM_SPECS, MOCKED_SPECS],
       use: {
         ...chromiumUse,
         storageState: authStateFile,
@@ -65,26 +63,6 @@ export default defineConfig({
       testMatch: MOCKED_SPECS,
       fullyParallel: true,
       use: { ...chromiumUse, storageState: { cookies: [], origins: [] } },
-    },
-    {
-      name: "pipeline-workspace",
-      testMatch: PIPELINE_SPECS,
-      testIgnore: /pipeline-parameters\.spec\.ts/,
-      // Runs in its own invocation after auth-setup, with authoring enabled,
-      // and reuses the session auth-setup saved rather than signing in again.
-      use: {
-        ...chromiumUse,
-        storageState: authStateFile,
-        actionTimeout: 30_000,
-      },
-    },
-    {
-      name: "pipeline-parameters",
-      testMatch: /pipeline-parameters\.spec\.ts/,
-      use: { ...chromiumUse, storageState: authStateFile, actionTimeout: 30_000 },
-      // Run after the lifecycle journeys so this extra write burst respects the
-      // production member quota instead of competing with rapid creation tests.
-      dependencies: ["pipeline-workspace"],
     },
     {
       name: "system-workspace",

@@ -63,16 +63,7 @@ from off_key_domain.services.orchestration.ended_monitors import (
 from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
-from off_key_domain.services.pipelines.activation import (
-    PipelineActivations,
-)
-from off_key_domain.services.pipelines.blocks import PipelineBlocks
 from off_key_domain.services.pipelines.conversations import ConversationService
-from off_key_domain.services.pipelines.forms import start_form_monitor
-from off_key_domain.services.pipelines.library import PipelineLibrary
-from off_key_domain.services.pipelines.proposals import (
-    PipelineProposals,
-)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # One session per request, committed when the route returns and before the
@@ -194,22 +185,6 @@ def get_broker_check(request: Request) -> BrokerCheck:
     return service
 
 
-def get_pipeline_library(
-    session: AsyncSession = RequestSession,
-) -> PipelineLibrary:
-    return PipelineLibrary(session)
-
-
-def get_pipeline_blocks(session: AsyncSession = RequestSession) -> PipelineBlocks:
-    return PipelineBlocks(session)
-
-
-def get_pipeline_proposals(
-    session: AsyncSession = RequestSession,
-) -> PipelineProposals:
-    return PipelineProposals(session)
-
-
 def get_dojo_datasets(session: AsyncSession = RequestSession) -> DojoDatasets:
     return DojoDatasets(session)
 
@@ -254,17 +229,6 @@ def get_dojo_metrics(session: AsyncSession = RequestSession) -> DojoMetrics:
 
 def get_dojo_reports(session: AsyncSession = RequestSession) -> DojoReports:
     return DojoReports(session)
-
-
-def get_pipeline_activations(
-    session: AsyncSession = RequestSession,
-) -> PipelineActivations:
-    return PipelineActivations(session)
-
-
-def get_form_monitor_starter(session: AsyncSession = RequestSession):
-    """Start a setup-form monitor as its equivalent pipeline activation."""
-    return partial(start_form_monitor, session)
 
 
 def get_component_graph_monitor_starter(session: AsyncSession = RequestSession):

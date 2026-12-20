@@ -31,19 +31,8 @@ WITHOUT_THE_GRANT = [
     "list_devices",
     "list_readings",
     "profile_reading",
-    "search_components",
-    "get_component",
-    "list_designs",
-    "get_design",
-    "edit_design",
-    "validate_design",
     "test_design",
     "get_test",
-    "propose_design",
-    "list_proposals",
-    "withdraw_proposal",
-    "list_blocks",
-    "save_block",
     "list_my_tests",
     "delete_mine",
     "get_dataset",
@@ -77,10 +66,7 @@ class Stores:
     def __init__(self):
         self.data = AsyncMock()
         self.data.device_readings = MagicMock()
-        self.library = AsyncMock()
         self.monitors = AsyncMock()
-        self.proposals = AsyncMock()
-        self.activations = AsyncMock()
         self.datasets = AsyncMock()
         self.runs = AsyncMock()
         self.metrics = AsyncMock()
@@ -89,7 +75,6 @@ class Stores:
         self.pending = AsyncMock()
         self.experiments = AsyncMock()
         self.investigations = AsyncMock()
-        self.blocks = AsyncMock()
         self.conversations = AsyncMock()
         self.alarms = AsyncMock()
         self.system = AsyncMock()
@@ -98,10 +83,7 @@ class Stores:
         return {
             get_db_async: returning(AsyncMock()),
             providers.get_catalogue_data_service: returning(self.data),
-            providers.get_pipeline_library: returning(self.library),
             providers.get_radar_orchestration_service: returning(self.monitors),
-            providers.get_pipeline_proposals: returning(self.proposals),
-            providers.get_pipeline_activations: returning(self.activations),
             providers.get_dojo_datasets: returning(self.datasets),
             providers.get_dojo_runs: returning(self.runs),
             providers.get_dojo_metrics: returning(self.metrics),
@@ -110,7 +92,6 @@ class Stores:
             providers.get_dojo_pending_labels: returning(self.pending),
             providers.get_dojo_experiments: returning(self.experiments),
             providers.get_dojo_investigations: returning(self.investigations),
-            providers.get_pipeline_blocks: returning(self.blocks),
             providers.get_conversation_service: returning(self.conversations),
             providers.get_alarm_service: returning(self.alarms),
             providers.get_system_service: returning(self.system),
@@ -227,9 +208,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     assert in_shadow == granted
     assert [tool.name for tool in granted] == [
         *WITHOUT_THE_GRANT,
-        "start_monitor",
         "start_component_graph_monitor",
-        "get_start",
         "stop_monitor",
     ]
     for tool in granted:
@@ -240,9 +219,6 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     # A client may ask before it lets a tool change something others see.
     assert {tool.name for tool in granted if not tool.annotations.read_only_hint} == {
         "test_design",
-        "propose_design",
-        "withdraw_proposal",
-        "save_block",
         "delete_mine",
         "propose_labels",
         "run_experiment",
@@ -251,7 +227,6 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "write_component",
         "replay_component",
         "request_component_review",
-        "start_monitor",
         "start_component_graph_monitor",
         "stop_monitor",
     }
@@ -261,7 +236,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     }
     # An agent reads the whole list with every session, so it stays short.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 51_000
+    assert len(json.dumps(listing)) < 40_000
 
 
 def test_a_schema_says_nothing_twice():
@@ -386,92 +361,10 @@ async def test_a_tool_is_a_call_to_the_api_as_the_agent(gateway, key, stores):
         )
         assert looked["bucket_seconds"] == 60
 
-        found = said(
-            await client.call_tool(
-                "search_components",
-                {"query": "calm noise", "group": "prepare", "limit": 3},
-            )
-        )
-        assert found["components"][0]["id"] == "prepare.smooth"
-        step = said(
-            await client.call_tool("get_component", {"component_id": "prepare.smooth"})
-        )
-        assert "window_size" in step["parameter_schema"]["properties"]
-
-        start = said(
-            await client.call_tool(
-                "get_design", {"source": "starter", "id": "adaptive_stream"}
-            )
-        )
-        edited = said(
-            await client.call_tool(
-                "edit_design",
-                {
-                    "definition": start["definition"],
-                    "layout": start["layout"],
-                    "edits": [
-                        {
-                            "op": "add_step",
-                            "component": "prepare.smooth",
-                            "after": "input",
-                            # The starter's example Lags step follows the source.
-                            "before": "lags",
-                        },
-                        {"op": "set_label", "id": "prepare_smooth_1", "label": "Calm"},
-                        {"op": "set_label", "id": "input", "label": "Power"},
-                        # Null takes a title away; it is not an edit left out.
-                        {"op": "set_label", "id": "input", "label": None},
-                    ],
-                },
-            )
-        )
-        assert edited["added"] == ["prepare_smooth_1"]
-        assert edited["report"]["valid"]
-        assert {item["code"] for item in edited["report"]["issues"]} <= {
-            "point_detector_without_time"
-        }
-        # The report leaves out what the agent holds and what says nothing:
-        # the design, defaults, and the features after the detector.
-        assert edited["report"].keys() == {
-            "valid",
-            "issues",
-            "order",
-            "features",
-            # The smoothing step holds the first observations back.
-            "preparation_observations",
-            "ready_after",
-        }
-        assert edited["report"]["features"].keys() == {
-            "input",
-            "prepare_smooth_1",
-            "lags",
-            "detector",
-        }
-        assert "note" not in edited
-        empty = said(
-            await client.call_tool(
-                "edit_design",
-                {"edits": [{"op": "add_input", "id": "power"}]},
-            )
-        )
-        assert empty["note"].startswith("The design has no detector yet.")
-        labels = {
-            node["id"]: node.get("label") for node in edited["definition"]["nodes"]
-        }
-        assert (labels["prepare_smooth_1"], labels["input"]) == ("Calm", None)
-        # A design passes from tool to tool as it was answered.
-        checked = said(
-            await client.call_tool(
-                "validate_design", {"definition": edited["definition"]}
-            )
-        )
-        assert checked["valid"]
-
     assert stores.data.devices.await_args.kwargs == {"active": True}
     assert stores.data.device_readings.call_args.args == ("pump",)
     assert stores.data.profile.await_args.args == ("r-power",)
     assert stores.data.profile.await_args.kwargs == {"days": 14}
-    # Components and designs are worked out in process; nothing is stored.
     assert [call[0] for call in stores.asked()] == [
         "devices",
         "device_readings",
@@ -486,15 +379,22 @@ async def test_a_tool_is_a_call_to_the_api_as_the_agent(gateway, key, stores):
 async def test_a_refusal_reaches_the_agent_in_the_words_of_the_api(
     gateway, key, stores
 ):
-    design = starter()["definition"]
-    start = {"name": "Pump", "definition": design, "bindings": {"value": "r-power"}}
+    graph_start = {
+        "name": "Pump",
+        "graph": {"format": "aberration.graph/1", "inputs": [], "nodes": []},
+        "bindings": {"x": ["r-power"]},
+    }
     refusals = (
         # The tool refuses what it does not know, without a call.
         ("drop_database", {}, "There is no tool called drop_database"),
-        ("start_monitor", start, "This key may not start monitors"),
         (
-            "search_components",
-            {"query": "calm", "nope": 3},
+            "start_component_graph_monitor",
+            graph_start,
+            "This key may not start monitors",
+        ),
+        (
+            "profile_reading",
+            {"reading_id": "r-power", "nope": 3},
             "nope: Extra inputs are not permitted",
         ),
         (
@@ -502,28 +402,7 @@ async def test_a_refusal_reaches_the_agent_in_the_words_of_the_api(
             {"reading_id": "r-power", "days": 400},
             "days: Input should be less than or equal to 90",
         ),
-        ("get_component", {"component_id": "a/b"}, "'a/b' is not an id"),
-        # The route refuses, and says what to change.
-        (
-            "get_component",
-            {"component_id": "prepare.none"},
-            "Pipeline component not found",
-        ),
-        (
-            "get_design",
-            {"source": "starter", "id": "none"},
-            "No starter is called 'none'",
-        ),
-        (
-            "edit_design",
-            {"definition": design, "edits": [{"op": "remove_step", "id": "gone"}]},
-            "Edit 1 (remove_step): The design has no step 'gone'",
-        ),
-        (
-            "validate_design",
-            {"definition": {"nodes": 3}},
-            "definition.nodes: Input should be a valid list",
-        ),
+        ("get_monitor", {"monitor_id": "a/b"}, "'a/b' is not an id"),
     )
     async with connected(gateway) as client:
         for name, arguments, words in refusals:
@@ -881,17 +760,13 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
         stores.runs.list.return_value = {"items": [], "next_offset": None}
         await client.call_tool("delete_mine", {"dataset_id": "d1"})
         assert stores.datasets.remove.await_args.args == ("d1", key)
-        await client.call_tool("delete_mine", {"proposal_id": "p1"})
-        assert stores.proposals.remove.await_args.args == ("p1", key)
 
         for named in ({}, {"run_id": "run-1", "dataset_id": "d1"}):
             refused = await client.call_tool("delete_mine", named)
-            assert said(refused) == (
-                "Name one of run_id, dataset_id, experiment_id, "
-                "investigation_id, proposal_id or block_id"
+            assert (
+                said(refused)
+                == "Name one of run_id, dataset_id, experiment_id or investigation_id"
             )
-        await client.call_tool("delete_mine", {"block_id": "b1"})
-        assert stores.blocks.remove.await_args.args == ("b1", key)
         # What the key may not delete is refused in the API's words.
         stores.runs.get.side_effect = None
         stores.runs.get.return_value = dojo_run()
@@ -900,138 +775,6 @@ async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
         )
         refused = await client.call_tool("delete_mine", {"run_id": "run-2"})
         assert said(refused) == "A key cancels and deletes only the runs it queued"
-
-
-@pytest.mark.asyncio
-async def test_a_design_is_proposed_and_started_only_with_the_grant(
-    gateway, key, stores, no_pause
-):
-    activation = {
-        "id": "activation-1",
-        "phase": "requested",
-        "service_id": "service-1",
-        "run_id": "run-1",
-        "predecessor_service_id": None,
-        "error": None,
-        "created_at": THEN,
-        "updated_at": THEN,
-    }
-    phases = iter(
-        [activation | {"phase": "starting"}, activation | {"phase": "succeeded"}]
-    )
-    summary = {
-        key: value
-        for key, value in proposal().items()
-        if key not in {"definition", "layout", "bindings"}
-    }
-    stores.proposals.create.return_value = proposal(replace_service_id="service-9")
-    stores.proposals.get.return_value = proposal(
-        replace_service_id="service-9", test=TESTED
-    )
-    stores.proposals.list.return_value = {"items": [summary]}
-    stores.proposals.withdraw.return_value = proposal(status="withdrawn")
-    stores.activations.apply.return_value = activation
-    stores.activations.get.side_effect = lambda activation_id: next(phases)
-    design = starter()
-    start = {
-        "name": "Pump vibration",
-        "definition": design["definition"],
-        "layout": design["layout"],
-        "bindings": {"value": "r-power"},
-    }
-    async with connected(gateway) as client:
-        proposed = said(
-            await client.call_tool(
-                "propose_design",
-                start
-                | WHY
-                | {
-                    "test_run_id": "run-1",
-                    "replace_monitor_id": "service-9",
-                },
-            )
-        )
-        assert (proposed["id"], proposed["replace_monitor_id"]) == ("p1", "service-9")
-        # It answers as a member opens it, with the figures of its test.
-        assert proposed["test"] == TESTED
-        assert stores.proposals.get.await_args.args == ("p1",)
-        handed, author = stores.proposals.create.await_args.args
-        assert author is key
-        assert handed.name == "Pump vibration"
-        # The rationale is the proposal's reason, and kept as four fields.
-        assert handed.rationale.model_dump() == WHY["rationale"]
-        assert handed.reason == WHY["rationale"]["watches"]
-        assert handed.bindings == {"value": "r-power"}
-        assert handed.layout.model_dump(mode="json") == design["layout"]
-        assert (handed.test_run_id, handed.replace_service_id) == (
-            "run-1",
-            "service-9",
-        )
-
-        # The room to start is a hint: when it cannot be read, the proposal
-        # that was made still comes back.
-        stores.proposals.list.side_effect = [RuntimeError("busy")]
-        made = said(
-            await client.call_tool(
-                "propose_design", start | WHY | {"reason": "Catches the bearing fault."}
-            )
-        )
-        assert made["id"] == "p1" and "note" not in made
-        stores.proposals.list.side_effect = None
-        waiting = said(await client.call_tool("list_proposals", {"status": "open"}))
-        assert [item["id"] for item in waiting["items"]] == ["p1"]
-        assert stores.proposals.list.await_args.args == ("open",)
-        taken_back = said(
-            await client.call_tool("withdraw_proposal", {"proposal_id": "p1"})
-        )
-        assert taken_back["status"] == "withdrawn"
-
-        refused = await client.call_tool("start_monitor", start | WHY)
-        assert said(refused).startswith("This key may not start monitors")
-        assert "propose_design" in said(refused)
-        assert stores.activations.apply.await_count == 0
-
-        key.starts = "live"
-        # The rationale is required, and each field is short.
-        unexplained = await client.call_tool("start_monitor", start)
-        assert unexplained.is_error and "rationale" in said(unexplained)
-        rambling = WHY["rationale"] | {"limits": "x" * 201}
-        too_long = await client.call_tool(
-            "start_monitor", start | {"rationale": rambling}
-        )
-        assert too_long.is_error and "rationale.limits" in said(too_long)
-        assert stores.activations.apply.await_count == 0
-        started = said(
-            await client.call_tool("start_monitor", start | WHY | {"test_run_id": "t1"})
-        )
-        assert (started["id"], started["monitor_id"]) == ("activation-1", "service-1")
-        # The id of the run inside the monitor is no test's: agents took it for one.
-        assert "run_id" not in started
-        applied, caller = stores.activations.apply.await_args.args
-        assert caller is key
-        assert applied.rationale.model_dump() == WHY["rationale"]
-        assert applied.test_run_id == "t1"
-        assert applied.display_name == "Pump vibration"
-        assert applied.bindings == {"value": "r-power"}
-        assert applied.replace_service_id is None
-        assert applied.shadow is False
-        # In shadow the monitor records its alarms and raises none.
-        await client.call_tool("start_monitor", start | WHY | {"shadow": True})
-        assert stores.activations.apply.await_args.args[0].shadow
-        # A start is named even where the agent names none, and by the agent's
-        # own word where it repeats a call.
-        assert len(applied.idempotency_key) == 32
-        await client.call_tool(
-            "start_monitor", start | WHY | {"idempotency_key": "again"}
-        )
-        again = stores.activations.apply.await_args.args[0]
-        assert again.idempotency_key == "again"
-
-        settled = said(
-            await client.call_tool("get_start", {"activation_id": "activation-1"})
-        )
-        assert (settled["phase"], settled["monitor_id"]) == ("succeeded", "service-1")
-        assert "run_id" not in settled
 
 
 WHY = {
@@ -1122,126 +865,9 @@ async def test_an_agent_finds_watches_and_stops_its_own_monitors(gateway, key, s
 
 
 @pytest.mark.asyncio
-async def test_a_design_is_read_from_where_it_is(gateway, key, stores):
-    design = starter("static_baseline")
-    saved = {
-        "id": "pl-1",
-        "name": "Pumps",
-        "description": "For every pump of the plant.",
-        "archived": False,
-        "version": 3,
-        "draft": design["definition"],
-        "layout": design["layout"],
-        "created_at": THEN,
-        "updated_at": THEN,
-    }
-    listed = {
-        key: saved[key] for key in ("id", "name", "description", "archived", "version")
-    } | {"revision_count": 1, "created_at": THEN, "updated_at": THEN}
-    service = {
-        "id": "service-1",
-        "display_name": "Pump vibration",
-        "stream_ids": ["r-power"],
-        "status": True,
-        "service_name": "radar-service-1",
-    }
-    reading = {
-        "slot_id": "value",
-        "reading_id": "r-power",
-        "label": "Power",
-        "unit": "kW",
-        "device_id": "pump",
-        "entity_label": "Pump",
-        "source_id": "plant",
-        "source_label": "Plant",
-        "collection_policy": {},
-    }
-    runs = {
-        "run": {
-            "id": "run-7",
-            "service_id": "service-1",
-            "revision_id": "rev-2",
-            "pipeline_id": "pl-1",
-            "predecessor_run_id": None,
-            "status": "running",
-            "created_at": THEN,
-            "ended_at": None,
-            "execution": {
-                "definition": design["definition"],
-                "bindings": [{"slot_id": "value", "reading_id": "r-power"}],
-                "revision_id": "rev-2",
-                "run_id": "run-7",
-                "fingerprint": "fingerprint",
-            },
-            "binding_metadata": {
-                "system_revision": 4,
-                "collection_revision": 9,
-                "readings": [reading],
-            },
-        },
-        "history": [],
-        "definition": design["definition"],
-        "layout": design["layout"],
-    }
-    stores.library.list.return_value = {"items": [listed]}
-    stores.monitors.list_radar_services.return_value = [service]
-    stores.library.get.return_value = saved
-    stores.proposals.get.return_value = proposal()
-    stores.library.service.return_value = runs
-    async with connected(gateway) as client:
-        assert said(await client.call_tool("list_designs", {})) == {
-            "starters": [
-                {"id": item.id, "name": item.name}
-                for item in pipeline_catalog(True).templates
-            ],
-            "templates": [
-                {
-                    "id": "pl-1",
-                    "name": "Pumps",
-                    "description": "For every pump of the plant.",
-                }
-            ],
-            "monitors": [
-                {
-                    "id": "service-1",
-                    "display_name": "Pump vibration",
-                    "reading_ids": ["r-power"],
-                    "active": True,
-                    "shadow": False,
-                    "started_by": None,
-                }
-            ],
-        }
-        assert stores.library.list.await_args.args[0].limit == 100
-
-        async def read(source: str, key: str) -> dict:
-            return said(
-                await client.call_tool("get_design", {"source": source, "id": key})
-            )
-
-        template = await read("template", "pl-1")
-        assert template.keys() == {"name", "description", "definition", "layout"}
-        proposed = await read("proposal", "p1")
-        assert proposed["bindings"] == {"value": "r-power"}
-        monitored = await read("monitor", "service-1")
-        assert monitored.keys() == {"definition", "layout", "bindings"}
-        assert monitored["bindings"] == {"value": "r-power"}
-        # Each is the design itself, in the form the other tools take.
-        for held in (template, proposed, monitored):
-            checked = await client.call_tool(
-                "validate_design", {"definition": held["definition"]}
-            )
-            assert said(checked)["valid"]
-
-
-@pytest.mark.asyncio
 async def test_an_agent_reads_what_its_key_may_do_and_the_room_to_start(
     gateway, key, stores
 ):
-    stores.proposals.list.return_value = {
-        "items": [],
-        "capacity": {"running": 2, "limit": 2},
-    }
     stores.monitors.list_radar_services.return_value = [
         {"id": "m1", "status": True, "shadow": True},
         {"id": "m2", "status": True},
@@ -1252,19 +878,12 @@ async def test_an_agent_reads_what_its_key_may_do_and_the_room_to_start(
         assert access["may"].startswith("propose")
         assert access["monitors"] == {
             "running": 2,
-            "limit": 2,
-            "free": 0,
             "live": 1,
             "shadow": 1,
         }
-        assert access["open_proposals"] == 0
-        assert "places are taken" in access["note"]
         key.starts = "shadow"
-        stores.proposals.list.return_value["capacity"] = {"running": 1, "limit": 6}
         access = said(await client.call_tool("get_access", {}))
         assert "shadow" in access["may"]
-        assert access["monitors"]["free"] == 5
-        assert "note" not in access
 
 
 @pytest.mark.asyncio
@@ -1924,81 +1543,6 @@ SPREAD = {
     "evidence": "Tested in run Spread test.",
     "created_at": THEN,
 }
-
-
-@pytest.mark.asyncio
-async def test_an_agent_saves_a_scorer_it_invented_and_adds_it_to_a_design(
-    gateway, stores, key
-):
-    stores.blocks.list.return_value = {"items": [SPREAD]}
-    stores.blocks.create.return_value = SPREAD
-    start = starter()
-    calibration = next(
-        node["id"]
-        for node in start["definition"]["nodes"]
-        if node["kind"] == "calibration"
-    )
-    async with connected(gateway) as client:
-        listed = said(await client.call_tool("list_blocks", {}))
-        assert listed["blocks"][0]["evidence"] == "Tested in run Spread test."
-        assert "created_at" not in listed["blocks"][0]
-
-        saved = said(
-            await client.call_tool(
-                "save_block",
-                {
-                    "name": "Spread score",
-                    "description": SPREAD["description"],
-                    "steps": [
-                        {key: step[key] for key in ("component", "params")}
-                        for step in SPREAD["steps"]
-                    ],
-                    "run_id": "run-1",
-                },
-            )
-        )
-        assert saved["id"] == "b1"
-        change, author = stores.blocks.create.await_args.args
-        assert (change.run_id, author) == ("run-1", key)
-
-        # A scoring block before the calibration scores beside the detector.
-        edited = said(
-            await client.call_tool(
-                "edit_design",
-                {
-                    "definition": start["definition"],
-                    "layout": start["layout"],
-                    "edits": [
-                        {
-                            "op": "add_block",
-                            "block_id": "b1",
-                            "id": "spread",
-                            "after": "input",
-                            "before": calibration,
-                        }
-                    ],
-                },
-            )
-        )
-        assert edited["added"] == ["spread_1", "spread_2"]
-        edges = {(e["source"], e["target"]) for e in edited["definition"]["edges"]}
-        assert {
-            ("input", "spread_1"),
-            ("spread_1", "spread_2"),
-            ("spread_2", calibration),
-        } <= edges
-        assert ("detector", calibration) in edges
-        steps = {node["id"]: node for node in edited["definition"]["nodes"]}
-        assert steps["spread_1"]["label"] == "Spread"
-
-        missing = await client.call_tool(
-            "edit_design",
-            {
-                "definition": start["definition"],
-                "edits": [{"op": "add_block", "block_id": "b9"}],
-            },
-        )
-        assert said(missing) == "There is no block b9; list_blocks"
 
 
 @pytest.mark.asyncio

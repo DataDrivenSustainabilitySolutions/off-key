@@ -311,7 +311,6 @@ here; changes need `manage_monitors`.
 | Method | Path | Purpose | Key inputs |
 | --- | --- | --- | --- |
 | `GET` | `/monitors` | List monitors with their state, strategy and watched readings | Optional `active` |
-| `POST` | `/monitors` | Start a form-configured monitor as a pipeline (HTTP 202) | Monitoring configuration body |
 | `GET` | `/monitors/overview` | What the Monitoring page loads: every monitor, whether designs may be edited, and the selected monitor's pipeline state | Optional `selected_monitor_id` |
 | `GET` | `/monitors/{monitor_id}` | One monitor with the configuration it was started with | Path: `monitor_id` |
 | `POST` | `/monitors/component-graph` | Start a live or shadow monitor running a pinned `aberration.graph/1` component graph (HTTP 201) | Body: `display_name`, `graph`, `bindings`, optional `max_stale_ms`, `shadow`, `fuel` |
@@ -321,43 +320,6 @@ here; changes need `manage_monitors`.
 | `GET` | `/monitors/ended` | Stopped or deleted monitors, most recently ended first, with `ended_at`. A monitor that was replaced lives on in its successor and is not listed | `limit` (at most 200) |
 | `GET` | `/monitors/{monitor_id}/data` | What erasing an ended monitor removes: `alarms`, `results` and `runs` (its last run and every run it replaced); 404 for no ended monitor, 409 while it runs | Path: `monitor_id` |
 | `DELETE` | `/monitors/{monitor_id}/data` | Erase an ended monitor's results, alarms, runs and history, and answer with the counts erased; 404 for no ended monitor, 409 while it runs | Path: `monitor_id` |
-| `GET` | `/monitors/{monitor_id}/pipeline` | The design a monitor runs, its current run, recent history and validation | Optional `selected_node_id` |
-| `GET` | `/monitors/{monitor_id}/pipeline/history` | Earlier runs it replaced, newest first; the next page is the history of `next_monitor_id` | `limit` |
-| `GET` | `/monitors/{monitor_id}/pipeline/timeline` | The run's lifecycle events, oldest first, and how it ended | Path: `monitor_id` |
-| `GET` | `/monitors/{monitor_id}/pipeline/metadata` | Validation with the fields available at a node | `selected_node_id` |
-| `GET` | `/monitors/{monitor_id}/pipeline/state` | The diagnostic snapshot the running monitor last reported | Path: `monitor_id` |
-| `PUT` | `/monitors/{monitor_id}/pipeline/layout` | Store where its nodes sit on the canvas; the graph is unchanged | Body: layout |
-| `GET` | `/pipelines` | Saved designs, paged | `limit`, `offset`, `query`, `archived` |
-| `POST` | `/pipelines` | Save a new design as a draft | Body: `name`, `definition` |
-| `POST` | `/pipelines/apply` | Save, publish and activate a design in one step (HTTP 202) | Body: `definition`, `bindings`, `display_name`, `idempotency_key`, optional `replace_monitor_id` and `shadow` |
-| `POST` | `/pipelines/validate` | Check an unsaved design; with `selected_node_id` also its fields | Body: `definition` |
-| `POST` | `/pipelines/edit` | Change a design in small edits without saving it; answers with the changed design and its check | Body: `edits`, optional `definition` and `layout` |
-| `GET` | `/pipelines/{pipeline_id}` | One design with its draft, `version` and revisions | Path: `pipeline_id` |
-| `PATCH` | `/pipelines/{pipeline_id}` | Rename, describe or archive a design | Body: `expected_version` and changes |
-| `PUT` | `/pipelines/{pipeline_id}/draft` | Replace a design's draft graph and layout | Body: `expected_version`, `definition` |
-| `POST` | `/pipelines/{pipeline_id}/validate` | Check a graph against a saved design | Body: `definition` |
-| `GET` | `/pipelines/{pipeline_id}/revisions` | Published revisions, newest first | `limit`, `before` |
-| `POST` | `/pipelines/{pipeline_id}/revisions` | Freeze the draft as a revision monitors can run | Body: `expected_version` |
-| `GET` | `/pipelines/{pipeline_id}/revisions/{revision_id}` | One revision with its graph and fingerprint | Path ids |
-| `GET` | `/pipelines/{pipeline_id}/revisions/{revision_id}/metadata` | Validation of a revision with the fields at a node | `selected_node_id` |
-| `GET` | `/pipeline-components` | Components a design may use, each with its group, description and settings, and the starting templates | None |
-| `GET` | `/pipeline-components/search` | Components that fit a purpose, the best fit first, a few lines each | Optional `query`, `kind`, `group`, `learning`, `limit` |
-| `GET` | `/pipeline-components/{component_id}` | One component, with the JSON schema of its settings | None |
-| `GET` | `/pipeline-blocks` | Every saved block, by name: `items`, each with `id`, `name`, `description`, `steps` and `created_at` | None |
-| `POST` | `/pipeline-blocks` | Save a chain of steps as a block (HTTP 201). HTTP 409 when the name is taken or the library holds 100 blocks; 422 for a step a block cannot hold, such as a detector | Body: `name`, optional `description`, `steps` (1 to 16, each with `component` and optional `contract_version`, `params`, `label`) |
-| `DELETE` | `/pipeline-blocks/{block_id}` | Delete a block (HTTP 204); designs keep the steps they copied from it | Path: `block_id` |
-| `GET` | `/pipeline-proposals` | Proposals, the newest first, without their designs: `items`, each with `id`, `name`, `reason`, `author`, `author_kind`, `status`, `test_run_id`, `replace_monitor_id`, `missing_readings` and the decision, and `capacity`: the monitors that run or start (`running`) against the `limit` | Query: optional `status` (`open`, `accepted`, `declined` or `withdrawn`) |
-| `POST` | `/pipeline-proposals` | Hand a design to a member to decide on (HTTP 201). The design must check without errors. A `test_run_id` names a Dojo run that succeeded on this very design; a run that is missing, unfinished, of another design or that scored nothing answers HTTP 422, and titles do not count as a difference. HTTP 409 while 50 proposals wait for a decision | Body: `name`, `reason`, `definition`, optional `layout`, `bindings`, `test_run_id`, `replace_monitor_id` |
-| `GET` | `/pipeline-proposals/{proposal_id}` | One proposal with its `definition`, `layout` and `bindings` | Path: `proposal_id` |
-| `POST` | `/pipeline-proposals/{proposal_id}/decision` | Accept or decline a proposal. Members only: a key cannot decide. Accepting starts nothing: the web app accepts a proposal once the start of its design has been requested. HTTP 409 once it is decided or withdrawn | Body: `status` (`accepted` or `declined`), optional `note` for the author |
-| `POST` | `/pipeline-proposals/{proposal_id}/withdraw` | Take back a proposal that still waits. HTTP 403 for anyone but its author | Path: `proposal_id` |
-| `DELETE` | `/pipeline-proposals/{proposal_id}` | Delete a proposal once it was withdrawn or declined; 204. HTTP 403 for anyone but its author, 409 while it waits (withdraw it first) or once accepted, as an accepted proposal is why a monitor runs | Path: `proposal_id` |
-| `GET` | `/forecast-models` | Models of the forecast service that pretrained forecaster steps use, each with its download `status`, `progress` and `error`; `service` is `not_deployed` or `unreachable` when there is none to list | None |
-| `POST` | `/forecast-models/downloads` | Have the forecast service download a model's weights (HTTP 202); poll the list for progress | Body: `model` |
-| `POST` | `/pipeline-activations` | Run a published revision as a monitor (HTTP 202) | Body: `revision_id`, `bindings`, `display_name`, `idempotency_key`, optional `replace_monitor_id` and `shadow` |
-| `GET` | `/pipeline-activations/{activation_id}` | Progress of an activation: `phase`, `monitor_id`, issues | Path: `activation_id` |
-| `POST` | `/pipeline-activations/{activation_id}/cancel` | Cancel an activation that has not finished | Path: `activation_id` |
-| `GET` | `/detectors` | Detector models with family, cost and parameter schema | Optional `strategy` |
 | `GET` | `/evidence` | Inference evidence of the observations that covered one reading | `reading_id`, `limit` |
 | `GET` | `/evidence/chart` | Incrementally load chart evidence | `device_id`, or `reading_id` repeated for up to 200 readings, optional `monitor_id`, optional complete cursor, `limit` |
 

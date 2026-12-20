@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from off_key_api_gateway.providers import get_pipeline_activations
+from off_key_api_gateway.providers import get_component_graph_monitor_starter
 from off_key_core.auth.agents import (
     AGENT_KEY_PREFIX,
     OPEN_TO_AGENTS,
@@ -16,9 +16,8 @@ from off_key_core.auth.agents import (
     shadow_refusal,
 )
 from off_key_core.db.models import Agent, AgentOwner, HostedAgent, User
-from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.agents import AgentCreate, AgentUpdate
-from off_key_domain.errors import ConflictError, NotFoundError
+from off_key_domain.errors import ConflictError, NotFoundError, ValidationError
 from off_key_domain.services.accounts.agents import AgentService
 from sqlalchemy import select
 
@@ -110,27 +109,32 @@ async def test_a_member_hands_out_a_key_once_and_revokes_it(keys):
             await service.revoke(other.id, admin)
 
 
-def api(sessions, activations=None):
+def api(sessions, starter=None):
     """The API over the members' schema."""
     overrides = {}
-    if activations is not None:
-        overrides[get_pipeline_activations] = returning(activations)
+    if starter is not None:
+        overrides[get_component_graph_monitor_starter] = returning(starter)
     return gateway_app(sessions=sessions, overrides=overrides)
 
 
 def start_request(**fields) -> dict:
-    template = pipeline_catalog(True).templates[0]
     return {
-        "definition": template.definition.model_dump(mode="json"),
-        "bindings": {"value": "reading-1"},
         "display_name": "Pump vibration",
-        "idempotency_key": "one",
-        "rationale": {
-            "watches": "Vibration rising above its usual level.",
-            "why": "One streaming detector on the raw value.",
-            "evidence": "2 alarms in 3 days of history; no labels.",
-            "limits": "Misses slow drifts over weeks.",
+        "graph": {
+            "format": "aberration.graph/1",
+            "title": "Pump vibration",
+            "inputs": [{"id": "x", "reading": {"id": "reading-1"}}],
+            "nodes": [
+                {
+                    "id": "rule",
+                    "component": "zscore-rule@0.1.0",
+                    "digest": "sha256:" + "a" * 64,
+                }
+            ],
+            "wires": [{"from": "x", "to": "rule.x"}],
         },
+        "bindings": {"x": ["reading-1"]},
+        "shadow": False,
     } | fields
 
 
@@ -144,12 +148,11 @@ async def test_a_key_reaches_only_what_is_open_to_it(keys):
         token = access_token(admin)
     reached = []
 
-    class Activations:
-        async def apply(self, change, caller=None):
-            reached.append((change.display_name, change.shadow))
-            raise ValueError("Reached the activation service")
+    async def starter(change):
+        reached.append((change.display_name, change.shadow))
+        raise ValidationError("Reached the component-graph starter")
 
-    async with asgi_client(api(keys, Activations())) as client:
+    async with asgi_client(api(keys, starter)) as client:
         by_key = {"Authorization": f"Bearer {key}"}
         by_member = {"Authorization": f"Bearer {token}"}
 
@@ -162,22 +165,14 @@ async def test_a_key_reaches_only_what_is_open_to_it(keys):
         status, profile = await call("GET", "/agents/me")
         assert status == 200 and profile["name"] == "Designer"
         assert profile["starts"] == "nothing" and "key" not in profile
-        # It reads the catalog and checks a design it holds.
-        assert (await call("GET", "/pipeline-components/search?query=smooth"))[0] == 200
-        definition = start_request()["definition"]
-        status, report = await call(
-            "POST", "/pipelines/validate", json={"definition": definition}
-        )
-        assert status == 200 and "issues" in report
         # Anything not opened to keys needs a member, whatever the key may do.
         for method, path in (
             ("GET", "/me"),
             ("GET", "/agents"),
             ("POST", "/agents"),
             ("DELETE", f"/agents/{agent.id}"),
-            ("POST", "/pipelines"),
-            ("POST", "/pipeline-activations"),
-            ("PUT", "/monitors/service-1/pipeline/layout"),
+            ("PATCH", "/monitors/service-1"),
+            ("DELETE", "/monitors/service-1"),
         ):
             status, body = await call(method, path, json={})
             assert (status, body["detail"]) == (
@@ -185,46 +180,38 @@ async def test_a_key_reaches_only_what_is_open_to_it(keys):
                 "A key for an agent cannot do this. It needs a member.",
             ), path
         # Starting a service is allowed per key.
-        status, body = await call("POST", "/pipelines/apply", json=start_request())
+        status, body = await call(
+            "POST", "/monitors/component-graph", json=start_request()
+        )
         assert status == 403 and "may not start" in body["detail"]
         # A key that starts in shadow only starts no service that raises alarms.
         status, _ = await call(
             "PATCH", f"/agents/{agent.id}", by_member, json={"starts": "shadow"}
         )
         assert status == 200
-        status, body = await call("POST", "/pipelines/apply", json=start_request())
+        status, body = await call(
+            "POST", "/monitors/component-graph", json=start_request()
+        )
         assert status == 403 and "in shadow only" in body["detail"]
         assert reached == []
-        # A key says why it starts a monitor.
         status, body = await call(
-            "POST",
-            "/pipelines/apply",
-            json=start_request(shadow=True, rationale=None),
+            "POST", "/monitors/component-graph", json=start_request(shadow=True)
         )
-        assert status == 422 and body["detail"].startswith("A key starts a monitor")
-        status, body = await call(
-            "POST", "/pipelines/apply", json=start_request(shadow=True)
-        )
-        assert (status, body["detail"]) == (422, "Reached the activation service")
+        assert (status, body["detail"]) == (422, "Reached the component-graph starter")
         assert reached == [("Pump vibration", True)]
         status, _ = await call(
             "PATCH", f"/agents/{agent.id}", by_member, json={"starts": "live"}
         )
         assert status == 200
-        status, body = await call("POST", "/pipelines/apply", json=start_request())
-        assert (status, body["detail"]) == (422, "Reached the activation service")
+        status, body = await call(
+            "POST", "/monitors/component-graph", json=start_request()
+        )
+        assert (status, body["detail"]) == (422, "Reached the component-graph starter")
         assert (
             await call(
                 "PATCH", f"/agents/{agent.id}", by_member, json={"starts": "all"}
             )
         )[0] == 422
-        # Taking a running service away stays with a member.
-        status, body = await call(
-            "POST",
-            "/pipelines/apply",
-            json=start_request(replace_service_id="service-1"),
-        )
-        assert status == 403 and "needs a member" in body["detail"]
         assert reached == [("Pump vibration", True), ("Pump vibration", False)]
         # A member has no agent's profile, and a revoked or made-up key is nobody.
         assert (await call("GET", "/agents/me", by_member))[0] == 403

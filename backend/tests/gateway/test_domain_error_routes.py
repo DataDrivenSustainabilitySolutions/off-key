@@ -14,7 +14,6 @@ from off_key_domain.errors import (
     ValidationError,
 )
 from off_key_domain.services.catalogue.system import SystemService
-from off_key_domain.services.pipelines.library import PipelineLibrary
 
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.http import asgi_client
@@ -39,7 +38,6 @@ ROUTES = {
             "policy": {"mode": "sample", "interval_seconds": 2},
         },
     ),
-    "pipelines": ("GET", "/v1/pipelines/p1", None),
 }
 
 
@@ -67,7 +65,6 @@ async def test_domain_errors_map_to_the_same_status_and_detail(
     )
     app.dependency_overrides[get_db_async] = session
     monkeypatch.setattr(SystemService, "apply_collection", fail)
-    monkeypatch.setattr(PipelineLibrary, "get", fail)
     method, path, body = ROUTES[route]
 
     async with asgi_client(app) as client:

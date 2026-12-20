@@ -113,13 +113,9 @@ async def test_members_can_read_and_favorite_only_for_themselves(gateway, servic
         services.favorites.reset_mock()
         for method, path in (
             ("DELETE", "/members/19"),
-            ("POST", "/monitors"),
+            ("POST", "/monitors/component-graph"),
             ("POST", "/monitors/example/stop"),
             ("DELETE", "/monitors/example"),
-            ("POST", "/pipelines/apply"),
-            ("POST", "/pipeline-activations/example/cancel"),
-            ("POST", "/pipeline-blocks"),
-            ("DELETE", "/pipeline-blocks/example"),
             ("POST", "/alarms"),
             ("DELETE", "/alarms/example"),
             ("GET", "/members"),

@@ -22,45 +22,6 @@ export type AdaptiveLearningState = {
   reason: string | null;
 };
 
-export type AdaptiveStreamConfig = {
-  strategy?: "adaptive_stream";
-  aberrant_version?: string;
-  model_type?: string;
-  model_params?: Record<string, unknown>;
-  training_window_size?: number;
-  calibration_window_size?: number;
-  preprocessing_steps?: Array<StandardScalerConfig | MinMaxScalerConfig | IncrementalPCAConfig | RandomProjectionConfig>;
-  threshold_config?: AdaptiveThresholdConfig | FixedThresholdConfig;
-};
-
-export type AdaptiveThresholdConfig = {
-  mode?: "calibrated_quantile";
-  quantile?: number;
-};
-
-export type AddInput = {
-  op: "add_input";
-  id: string;
-  label?: string | null;
-  unit?: string | null;
-};
-
-export type AddNote = {
-  op: "add_note";
-  text: string;
-  beside?: string | null;
-};
-
-export type AddStep = {
-  op: "add_step";
-  component: string;
-  id?: string | null;
-  params?: Record<string, unknown>;
-  label?: string | null;
-  after?: string | null;
-  before?: string | null;
-};
-
 export type AgentCreate = {
   name: string;
   starts?: AgentStarts;
@@ -216,16 +177,6 @@ export type Autocorrelation = {
   seasons: Array<Season>;
 };
 
-export type AutomaticAlarmThresholdConfig = {
-  mode?: "automatic";
-};
-
-export type AutomaticThresholdCalibrationConfig = {
-  false_alarm_probability?: number;
-  horizon?: number;
-  simulation_count?: number;
-};
-
 export type BatchTrainingState = {
   state: string;
   training_samples: number;
@@ -244,24 +195,6 @@ export type BuildView = {
   build_seconds: number | null;
   card: Record<string, unknown> | null;
   wasm_digest: string | null;
-};
-
-export type CanvasNote = {
-  id: string;
-  x: number;
-  y: number;
-  text: string;
-};
-
-export type CanvasPosition = {
-  x: number;
-  y: number;
-};
-
-export type CanvasViewport = {
-  x: number;
-  y: number;
-  zoom?: number;
 };
 
 export type Catalogue = {
@@ -365,27 +298,6 @@ export type ComponentDraft = {
   conversation_id?: string | null;
 };
 
-export type ComponentField = {
-  name: string;
-  label: string;
-  type: "number" | "integer" | "boolean" | "string" | "enum" | "features" | "rename" | "number_pair" | "number_list" | "object" | "object_list";
-  default: unknown;
-  required: boolean;
-  has_default: boolean;
-  minimum?: number | null;
-  maximum?: number | null;
-  exclusive_minimum?: number | null;
-  exclusive_maximum?: number | null;
-  options?: Array<string> | null;
-  nullable: boolean;
-  description?: string;
-  advanced: boolean;
-  shown_when?: FieldCondition | null;
-  fields?: Array<ComponentField>;
-  discriminator?: string | null;
-  variants?: Record<string, Array<ComponentField>> | null;
-};
-
 export type ComponentGraphMonitorCreate = {
   display_name: string;
   graph: Record<string, unknown>;
@@ -408,35 +320,10 @@ export type ComponentPart = {
   component_id: string;
 };
 
-export type ComponentSearchPage = {
-  catalog_id: string;
-  total: number;
-  components: Array<ComponentSummary>;
-};
-
-export type ComponentSummary = {
-  id: string;
-  kind: "source" | "transform" | "merge" | "detector" | "calibration" | "policy" | "output";
-  group: "input" | "prepare" | "combine" | "normalize" | "reduce" | "route" | "forecaster" | "detector" | "calibration" | "policy" | "output";
-  label: string;
-  description: string;
-  library?: string | null;
-  learning: "none" | "batch" | "online" | "pretrained";
-  input_type?: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence" | null;
-  output_type: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence";
-  settings?: Array<string>;
-};
-
 export type ComponentTemplate = {
   source: string;
   wit: string;
   guide: string;
-};
-
-export type Connect = {
-  op: "connect";
-  source: string;
-  target: string;
 };
 
 export type Constraint = {
@@ -592,20 +479,6 @@ export type DeletionRefusal = {
   reason: string;
 };
 
-export type DesignEditRequest = {
-  definition?: PipelineDefinition;
-  layout?: PipelineLayout;
-  edits: Array<AddStep | RemoveStep | ReplaceStep | SetParams | SetLabel | Connect | Disconnect | AddInput | RemoveInput | SetSettings | AddNote | RemoveNote>;
-};
-
-export type DesignEditResult = {
-  definition: PipelineDefinition;
-  layout: PipelineLayout;
-  added: Array<string>;
-  also: Array<string>;
-  report: PipelineValidationReport;
-};
-
 export type DesignPart = {
   type?: "design";
   name?: string | null;
@@ -634,12 +507,6 @@ export type Device = {
   reading_ids: Array<string>;
   online: boolean;
   last_seen: string | null;
-};
-
-export type Disconnect = {
-  op: "disconnect";
-  source: string;
-  target: string;
 };
 
 export type DiscoveredDevice = {
@@ -875,33 +742,11 @@ export type FavoriteRef = {
   id: string;
 };
 
-export type FeatureDescription = {
-  name: string;
-  slots: Array<string>;
-  value_type: "number" | "boolean" | "text" | "identifier";
-  minimum?: number | null;
-  maximum?: number | null;
-  raw: boolean;
-  previous?: string | null;
-  steps: Array<string>;
-};
-
-export type FieldCondition = {
-  field: string;
-  equals?: Array<string | number | number | boolean | null> | null;
-  not_equals?: Array<string | number | number | boolean | null> | null;
-};
-
 export type FiredAt = {
   time: number;
   port: string;
   reason: string;
   strength: number | null;
-};
-
-export type FixedThresholdConfig = {
-  mode?: "fixed";
-  value: number;
 };
 
 export type ForecastEvidence = {
@@ -913,32 +758,6 @@ export type ForecastEvidence = {
   lower: number | null;
   upper: number | null;
   issued?: IssuedForecast | null;
-};
-
-export type ForecastModelCatalog = {
-  service: "available" | "unreachable" | "not_deployed";
-  models: Array<ForecastModelInfo>;
-};
-
-export type ForecastModelDownload = {
-  model: string;
-};
-
-export type ForecastModelInfo = {
-  id: string;
-  family: string;
-  label: string;
-  parameters?: number | null;
-  download_bytes: number;
-  licence: string;
-  source?: string | null;
-  revision?: string | null;
-  levels: Array<number>;
-  max_context: number;
-  max_horizon: number;
-  status: "not_downloaded" | "downloading" | "ready" | "failed";
-  progress?: number | null;
-  error?: string | null;
 };
 
 export type ForgotPasswordRequest = {
@@ -970,14 +789,6 @@ export type HTTPValidationError = {
 export type Health = {
   status: "healthy";
   service: string;
-};
-
-export type IncrementalPCAConfig = {
-  type?: "incremental_pca";
-  n_components: number;
-  warm_up?: number;
-  tol?: number;
-  forgetting_factor?: number | null;
 };
 
 export type IngestTokenCreate = {
@@ -1066,12 +877,6 @@ export type InvestigationView = {
   updated_at: string;
   context: string;
   record: Array<InvestigationEntry>;
-};
-
-export type IssueFix = {
-  start: number;
-  end: number;
-  text: string;
 };
 
 export type IssuedForecast = {
@@ -1248,11 +1053,6 @@ export type LiveView = {
   measurements: LiveMeasurements;
 };
 
-export type ManualAlarmThresholdConfig = {
-  mode?: "manual";
-  value?: number;
-};
-
 export type Measurement = {
   timestamp: string;
   value: number | boolean | string | null;
@@ -1361,16 +1161,6 @@ export type MethodMetrics = {
   false_alarms_per_day: number | null;
 };
 
-export type MinMaxScalerConfig = {
-  type?: "min_max_scaler";
-  feature_range?: [number, number];
-};
-
-export type MonitorCapacity = {
-  running: number;
-  limit: number;
-};
-
 export type MonitorDetail = {
   id: string;
   display_name?: string | null;
@@ -1419,20 +1209,6 @@ export type MonitorRecord = {
   at: string;
 };
 
-export type MonitorSetup = {
-  display_name: string;
-  reading_ids: Array<string>;
-  monitoring?: StaticBaselineConfig | AdaptiveStreamConfig;
-  performance_config?: MonitorTiming;
-};
-
-export type MonitorStarted = {
-  monitor_id: string;
-  activation_id: string;
-  phase: string;
-  reading_ids: Array<string>;
-};
-
 export type MonitorStop = {
   note?: string | null;
 };
@@ -1455,13 +1231,6 @@ export type MonitorSummary = {
   origin?: MonitorOrigin | null;
   alarms_24h: number;
   last_alarm_at?: string | null;
-};
-
-export type MonitorTiming = {
-  hold_intervals?: number;
-  minimum_hold_seconds?: number;
-  future_tolerance_seconds?: number;
-  out_of_order_seconds?: number;
 };
 
 export type Notice = {
@@ -1545,107 +1314,6 @@ export type PermissionInfo = {
   description: string;
 };
 
-export type PipelineActivationRequest = {
-  revision_id: string;
-  bindings: Record<string, string>;
-  display_name: string;
-  idempotency_key: string;
-  replace_monitor_id?: string | null;
-  shadow?: boolean;
-};
-
-export type PipelineActivationView = {
-  id: string;
-  phase: "requested" | "preflighting" | "validated" | "retiring" | "starting" | "awaiting_heartbeat" | "succeeded" | "cancelling" | "cancelled" | "failed";
-  monitor_id: string;
-  run_id: string;
-  predecessor_monitor_id: string | null;
-  retirement_started: boolean;
-  error: string | null;
-  issues: Array<PipelineIssue>;
-  created_at: string;
-  updated_at: string;
-};
-
-export type PipelineApplyRequest = {
-  definition: PipelineDefinition;
-  layout?: PipelineLayout;
-  bindings: Record<string, string>;
-  display_name: string;
-  idempotency_key: string;
-  replace_monitor_id?: string | null;
-  shadow?: boolean;
-  rationale?: MonitorRationale | null;
-  proposal_id?: string | null;
-  test_run_id?: string | null;
-};
-
-export type PipelineBlockCreate = {
-  name: string;
-  description?: string;
-  steps: Array<PipelineBlockStep>;
-  run_id?: string | null;
-};
-
-export type PipelineBlockList = {
-  items: Array<PipelineBlockView>;
-};
-
-export type PipelineBlockStep = {
-  component: string;
-  contract_version?: number;
-  params?: Record<string, unknown>;
-  label?: string | null;
-};
-
-export type PipelineBlockView = {
-  id: string;
-  name: string;
-  description: string;
-  steps: Array<PipelineBlockStep>;
-  author?: string | null;
-  author_kind?: "member" | "agent" | null;
-  run_id?: string | null;
-  evidence?: string | null;
-  created_at: string;
-};
-
-export type PipelineCatalog = {
-  schema_version: 1;
-  catalog_id: string;
-  authoring_enabled: boolean;
-  components: Array<PipelineComponent>;
-  templates: Array<PipelineTemplate>;
-};
-
-export type PipelineComponent = {
-  id: string;
-  contract_version: 1;
-  kind: "source" | "transform" | "merge" | "detector" | "calibration" | "policy" | "output";
-  group: "input" | "prepare" | "combine" | "normalize" | "reduce" | "route" | "forecaster" | "detector" | "calibration" | "policy" | "output";
-  label: string;
-  description: string;
-  details?: string;
-  library?: string | null;
-  learning: "none" | "batch" | "online" | "pretrained";
-  counterpart?: string | null;
-  parameter_schema?: Record<string, unknown>;
-  fields?: Array<ComponentField>;
-  input_type?: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence" | null;
-  output_type: "features" | "scores" | "forecasts" | "p_values" | "decisions" | "evidence";
-  family?: "conformal" | "bayesian" | "extreme_value" | null;
-  coverage?: "exchangeable" | "long_run" | "none" | null;
-  reference?: string | null;
-  calibration_window?: "quantile" | "tail" | "start" | null;
-};
-
-export type PipelineCreate = {
-  name: string;
-  description?: string;
-  definition: PipelineDefinition;
-  layout?: PipelineLayout;
-};
-
 export type PipelineDefinition = {
   schema_version?: 2;
   input_slots?: Array<InputSlot>;
@@ -1654,53 +1322,10 @@ export type PipelineDefinition = {
   settings?: PipelineSettings;
 };
 
-export type PipelineDraftSave = {
-  expected_version: number;
-  definition: PipelineDefinition;
-  layout?: PipelineLayout;
-  name?: string | null;
-  description?: string | null;
-};
-
 export type PipelineEdge = {
   source: string;
   target: string;
   order?: number;
-};
-
-export type PipelineHistoryPage = {
-  items: Array<PipelineRunSummary>;
-  next_monitor_id?: string | null;
-};
-
-export type PipelineIssue = {
-  code: string;
-  message: string;
-  node_id?: string | null;
-  parameter_path?: Array<string | number> | null;
-  severity: "error" | "warning";
-  fix?: IssueFix | null;
-};
-
-export type PipelineLayout = {
-  schema_version?: 1;
-  version?: number;
-  nodes?: Record<string, CanvasPosition>;
-  viewport?: CanvasViewport | null;
-  switched_off?: Record<string, SwitchedOffStep>;
-  notes?: Array<CanvasNote>;
-};
-
-export type PipelineListPage = {
-  items: Array<PipelineSummary>;
-  next_offset?: number | null;
-};
-
-export type PipelineMetadataChange = {
-  expected_version: number;
-  name: string;
-  description?: string;
-  archived?: boolean;
 };
 
 export type PipelineNode = {
@@ -1749,175 +1374,6 @@ export type PipelineObservationPasses = {
   learn: Record<string, PipelineNodePreview>;
 };
 
-export type PipelineProposalCreate = {
-  name: string;
-  reason?: string;
-  rationale?: MonitorRationale | null;
-  definition: PipelineDefinition;
-  layout?: PipelineLayout;
-  bindings?: Record<string, string>;
-  test_run_id?: string | null;
-  replace_monitor_id?: string | null;
-};
-
-export type PipelineProposalDecision = {
-  status: "accepted" | "declined";
-  note?: string | null;
-};
-
-export type PipelineProposalList = {
-  items: Array<PipelineProposalSummary>;
-  capacity?: MonitorCapacity | null;
-};
-
-export type PipelineProposalSummary = {
-  id: string;
-  name: string;
-  reason: string;
-  rationale?: MonitorRationale | null;
-  author: string;
-  author_kind: "agent" | "member";
-  status: "open" | "accepted" | "declined" | "withdrawn";
-  test_run_id: string | null;
-  replace_monitor_id: string | null;
-  decided_by: string | null;
-  decided_at: string | null;
-  decision_note: string | null;
-  created_at: string;
-  missing_readings: Array<string>;
-  readings: Array<ProposalReading>;
-  test?: ProposalTest | null;
-};
-
-export type PipelineProposalView = {
-  id: string;
-  name: string;
-  reason: string;
-  rationale?: MonitorRationale | null;
-  author: string;
-  author_kind: "agent" | "member";
-  status: "open" | "accepted" | "declined" | "withdrawn";
-  test_run_id: string | null;
-  replace_monitor_id: string | null;
-  decided_by: string | null;
-  decided_at: string | null;
-  decision_note: string | null;
-  created_at: string;
-  missing_readings: Array<string>;
-  readings: Array<ProposalReading>;
-  test?: ProposalTest | null;
-  definition: PipelineDefinition;
-  layout: PipelineLayout;
-  bindings: Record<string, string>;
-};
-
-export type PipelinePublish = {
-  expected_version: number;
-};
-
-export type PipelineRevisionPage = {
-  items: Array<PipelineRevisionSummary>;
-  next_before?: number | null;
-};
-
-export type PipelineRevisionSummary = {
-  id: string;
-  pipeline_id: string;
-  number: number;
-  fingerprint: string;
-  catalog_id: string;
-  created_at: string;
-};
-
-export type PipelineRevisionView = {
-  id: string;
-  pipeline_id: string;
-  number: number;
-  fingerprint: string;
-  catalog_id: string;
-  created_at: string;
-  definition: PipelineDefinition;
-};
-
-export type PipelineRunBindings = {
-  schema_version: 1;
-  catalogue_revision: number | null;
-  collection_revision: number;
-  readings: Array<PipelineRunReading>;
-};
-
-export type PipelineRunEventView = {
-  occurred_at: string;
-  source: "radar" | "tactic";
-  kind: string;
-  stage?: string | null;
-  detail: Record<string, unknown>;
-};
-
-export type PipelineRunExecution = {
-  schema_version: 1;
-  definition: PipelineDefinition;
-  bindings: Array<PipelineRunInput>;
-  revision_id: string;
-  run_id: string;
-  fingerprint: string;
-};
-
-export type PipelineRunInput = {
-  slot_id: string;
-  reading_id: string;
-  unit?: string | null;
-};
-
-export type PipelineRunReading = {
-  slot_id: string;
-  reading_id: string;
-  label: string;
-  unit: string | null;
-  device_id: string | null;
-  device_label?: string | null;
-  broker_id: string;
-  broker_label: string;
-  collection_policy: CollectionPolicy;
-};
-
-export type PipelineRunSummary = {
-  id: string;
-  monitor_id: string;
-  revision_id: string;
-  predecessor_run_id: string | null;
-  status: string;
-  created_at: string;
-  ended_at: string | null;
-  error?: string | null;
-};
-
-export type PipelineRunTimeline = {
-  run_id: string;
-  monitor_id: string;
-  status: string;
-  error?: string | null;
-  created_at: string;
-  ended_at?: string | null;
-  final_status?: Record<string, unknown> | null;
-  events: Array<PipelineRunEventView>;
-  truncated: boolean;
-};
-
-export type PipelineRunView = {
-  id: string;
-  monitor_id: string;
-  revision_id: string;
-  predecessor_run_id: string | null;
-  status: string;
-  created_at: string;
-  ended_at: string | null;
-  error?: string | null;
-  pipeline_id: string;
-  execution: PipelineRunExecution;
-  binding_metadata?: PipelineRunBindings | null;
-};
-
 export type PipelineRuntimeState = {
   run_id: string;
   revision_id: string;
@@ -1934,15 +1390,6 @@ export type PipelineRuntimeState = {
   preparation?: PreparationState | null;
 };
 
-export type PipelineServiceView = {
-  run: PipelineRunView;
-  history: Array<PipelineRunSummary>;
-  history_next_monitor_id?: string | null;
-  definition: PipelineDefinition;
-  layout: PipelineLayout;
-  validation?: PipelineValidationReport | null;
-};
-
 export type PipelineSettings = {
   training_window_size?: number;
   calibration_window_size?: number;
@@ -1950,60 +1397,6 @@ export type PipelineSettings = {
   seed?: number | null;
   conformal_strategy?: "split";
   learning?: LearnEverything | LearnSkippingAlarms;
-};
-
-export type PipelineSummary = {
-  id: string;
-  name: string;
-  description: string;
-  archived: boolean;
-  version: number;
-  revision_count: number;
-  created_at: string;
-  updated_at: string;
-};
-
-export type PipelineTemplate = {
-  id: string;
-  name: string;
-  definition: PipelineDefinition;
-  layout: PipelineLayout;
-};
-
-export type PipelineValidateRequest = {
-  definition: PipelineDefinition;
-  selected_node_id?: string | null;
-};
-
-export type PipelineValidationReport = {
-  valid: boolean;
-  issues: Array<PipelineIssue>;
-  definition: PipelineDefinition | null;
-  order: Array<string>;
-  features: Record<string, Array<FeatureDescription>>;
-  fingerprint?: string | null;
-  selected_node_id?: string | null;
-  features_complete: boolean;
-  provenance_complete: boolean;
-  definition_omitted: boolean;
-  issues_truncated: boolean;
-  preparation_observations: number;
-  ready_after: Record<string, number>;
-};
-
-export type PipelineView = {
-  id: string;
-  name: string;
-  description: string;
-  archived: boolean;
-  is_template: boolean;
-  version: number;
-  draft: PipelineDefinition;
-  layout: PipelineLayout;
-  revisions: Array<PipelineRevisionSummary>;
-  revision_next_before?: number | null;
-  created_at: string;
-  updated_at: string;
 };
 
 export type PipelineWorkspace = {
@@ -2031,14 +1424,6 @@ export type PolicyUpdate = {
 export type PolicyView = {
   default: "ask" | "reviewer" | "automatic";
   rules: Array<PolicyRule>;
-};
-
-export type PowerMartingaleTrackerConfig = {
-  tracker_id: string;
-  alarm_statistic?: "martingale" | "restarted_martingale" | "cusum" | "shiryaev_roberts";
-  threshold_config?: ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig;
-  betting_function?: "power";
-  epsilon?: number;
 };
 
 export type PreparationState = {
@@ -2074,31 +1459,9 @@ export type PromotionView = {
   decided_at: string | null;
 };
 
-export type ProposalFault = {
-  note: string;
-  outcome: "detected" | "missed" | "unscored";
-  delay_seconds: number | null;
-};
-
 export type ProposalPart = {
   type?: "proposal";
   proposal_id: string;
-};
-
-export type ProposalReading = {
-  id: string;
-  label: string;
-  device?: string | null;
-  unit?: string | null;
-};
-
-export type ProposalTest = {
-  scored_hours: number;
-  alarm_share?: number | null;
-  false_alarms: number;
-  false_alarms_per_day: number | null;
-  median_delay_seconds: number | null;
-  faults: Array<ProposalFault>;
 };
 
 export type PushIngestResponse = {
@@ -2116,12 +1479,6 @@ export type PushRejection = {
 
 export type RadarServiceLabel = {
   display_name: string;
-};
-
-export type RandomProjectionConfig = {
-  type?: "random_projection";
-  n_components: number;
-  seed?: number | null;
 };
 
 export type ReadingProfile = {
@@ -2182,29 +1539,6 @@ export type RecordingPreview = {
 export type RecordingStatus = {
   revision: number;
   runtime: CatalogueRuntime;
-};
-
-export type RemoveInput = {
-  op: "remove_input";
-  id: string;
-};
-
-export type RemoveNote = {
-  op: "remove_note";
-  id: string;
-};
-
-export type RemoveStep = {
-  op: "remove_step";
-  id: string;
-  reconnect?: boolean;
-};
-
-export type ReplaceStep = {
-  op: "replace_step";
-  id: string;
-  component: string;
-  params?: Record<string, unknown>;
 };
 
 export type ReplayCreate = {
@@ -2552,45 +1886,6 @@ export type SeriesShape = {
   high: Array<number | null>;
 };
 
-export type SetLabel = {
-  op: "set_label";
-  id: string;
-  label: string | null;
-};
-
-export type SetParams = {
-  op: "set_params";
-  id: string;
-  params?: Record<string, unknown>;
-  unset?: Array<string>;
-};
-
-export type SetSettings = {
-  op: "set_settings";
-  training_window_size?: number | null;
-  calibration_window_size?: number | null;
-  calibration_window_automatic?: boolean | null;
-  seed?: number | null;
-};
-
-export type SimpleJumperMartingaleTrackerConfig = {
-  tracker_id: string;
-  alarm_statistic?: "martingale" | "restarted_martingale" | "cusum" | "shiryaev_roberts";
-  threshold_config?: ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig;
-  betting_function?: "simple_jumper";
-  jump?: number;
-};
-
-export type SimpleMixtureMartingaleTrackerConfig = {
-  tracker_id: string;
-  alarm_statistic?: "martingale" | "restarted_martingale" | "cusum" | "shiryaev_roberts";
-  threshold_config?: ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig;
-  betting_function?: "simple_mixture";
-  epsilons?: Array<number> | null;
-  n_grid?: number;
-  min_epsilon?: number;
-};
-
 export type SourceCredentialMetadata = {
   id: string;
   protocol: "mqtt" | "http";
@@ -2642,27 +1937,6 @@ export type Spread = {
   repeats: number;
 };
 
-export type StandardScalerConfig = {
-  type?: "standard_scaler";
-  with_std?: boolean;
-};
-
-export type StaticBaselineConfig = {
-  strategy?: "static_baseline";
-  model_type?: string;
-  model_params?: Record<string, unknown>;
-  training_window_size?: number;
-  calibration_window_size?: number;
-  conformal_strategy?: "split";
-  seed?: number | null;
-  martingale_config?: StaticMartingaleConfig;
-};
-
-export type StaticMartingaleConfig = {
-  trackers?: Array<PowerMartingaleTrackerConfig | SimpleMixtureMartingaleTrackerConfig | SimpleJumperMartingaleTrackerConfig>;
-  automatic_threshold_calibration?: AutomaticThresholdCalibrationConfig;
-};
-
 export type StatisticEvidence = {
   value: number | null;
   is_infinite: boolean;
@@ -2700,12 +1974,6 @@ export type SuggestedLag = {
   observations: number;
   seconds: number;
   partial: number;
-};
-
-export type SwitchedOffStep = {
-  component: string;
-  contract_version?: number;
-  params?: Record<string, unknown>;
 };
 
 export type SystemChange = {
@@ -3091,72 +2359,12 @@ export class Client {
   }
 
   /**
-   * What the Monitoring page loads: every monitor, whether designs may be
-   * edited, and the live pipeline state of `selected_monitor_id`.
+   * What the Monitoring page loads: every monitor and the selected monitor id.
    *
    * `GET /v1/monitors/overview` · agent keys: any
    */
   get_monitor_overview(query: { selected_monitor_id?: string | null } = {}): Promise<PipelineWorkspace> {
     return this.call("GET", `/v1/monitors/overview`, { query });
-  }
-
-  /**
-   * The design a monitor runs, its current run, recent run history and
-   * validation, optionally for `selected_node_id`.
-   *
-   * `GET /v1/monitors/{monitor_id}/pipeline` · agent keys: any
-   */
-  get_monitor_pipeline(monitor_id: string, query: { selected_node_id?: string | null } = {}): Promise<PipelineServiceView> {
-    return this.call("GET", `/v1/monitors/${segment(monitor_id)}/pipeline`, { query });
-  }
-
-  /**
-   * Earlier runs this monitor replaced, most recent first. For the next page
-   * ask for the history of `next_monitor_id`.
-   *
-   * `GET /v1/monitors/{monitor_id}/pipeline/history` · agent keys: any
-   */
-  list_monitor_pipeline_history(monitor_id: string, query: { limit?: number } = {}): Promise<PipelineHistoryPage> {
-    return this.call("GET", `/v1/monitors/${segment(monitor_id)}/pipeline/history`, { query });
-  }
-
-  /**
-   * What a monitor's run went through, oldest event first, and how it ended.
-   *
-   * `GET /v1/monitors/{monitor_id}/pipeline/timeline` · agent keys: any
-   */
-  get_monitor_pipeline_timeline(monitor_id: string): Promise<PipelineRunTimeline> {
-    return this.call("GET", `/v1/monitors/${segment(monitor_id)}/pipeline/timeline`);
-  }
-
-  /**
-   * Validation of a monitor's design, with the fields available at
-   * `selected_node_id`.
-   *
-   * `GET /v1/monitors/{monitor_id}/pipeline/metadata` · agent keys: any
-   */
-  get_monitor_pipeline_metadata(monitor_id: string, query: { selected_node_id: string }): Promise<PipelineValidationReport> {
-    return this.call("GET", `/v1/monitors/${segment(monitor_id)}/pipeline/metadata`, { query });
-  }
-
-  /**
-   * The diagnostic snapshot a running monitor last reported for its nodes.
-   *
-   * `GET /v1/monitors/{monitor_id}/pipeline/state` · agent keys: any
-   */
-  get_monitor_pipeline_state(monitor_id: string): Promise<PipelineRuntimeState | null> {
-    return this.call("GET", `/v1/monitors/${segment(monitor_id)}/pipeline/state`);
-  }
-
-  /**
-   * Store where a monitor's nodes sit on the canvas; the graph is unchanged.
-   *
-   * Needs `manage_monitors`.
-   *
-   * `PUT /v1/monitors/{monitor_id}/pipeline/layout` · members only, not agent keys
-   */
-  save_monitor_pipeline_layout(monitor_id: string, body: PipelineLayout): Promise<PipelineLayout> {
-    return this.call("PUT", `/v1/monitors/${segment(monitor_id)}/pipeline/layout`, { body });
   }
 
   /**
@@ -3169,21 +2377,6 @@ export class Client {
    */
   list_monitors(query: { active?: boolean | null } = {}): Promise<Array<MonitorSummary>> {
     return this.call("GET", `/v1/monitors`, { query });
-  }
-
-  /**
-   * Start a monitor on catalogue readings. Needs `manage_monitors`.
-   *
-   * `reading_ids` are recorded numeric readings of one device, or broker
-   * readings without a device; `monitoring` is the strategy and its detector.
-   * It runs as a pipeline activation. Answers 202 with the activation to poll at
-   * `GET /v1/pipeline-activations/{activation_id}`. A monitor designed as a
-   * graph starts with `POST /v1/pipelines/apply` instead.
-   *
-   * `POST /v1/monitors` · members only, not agent keys
-   */
-  create_monitor(body: MonitorSetup): Promise<MonitorStarted> {
-    return this.call("POST", `/v1/monitors`, { body });
   }
 
   /**
@@ -3271,304 +2464,6 @@ export class Client {
    */
   erase_ended_monitor(monitor_id: string): Promise<EndedMonitorData> {
     return this.call("DELETE", `/v1/monitors/${segment(monitor_id)}/data`);
-  }
-
-  /**
-   * Start or replace a monitor from a design in one step. Needs `manage_monitors`.
-   *
-   * Saves the design, publishes a revision and activates it on the readings in
-   * `bindings` (input slot id to catalogue reading id). `replace_monitor_id`
-   * swaps out a running monitor. With `shadow` the monitor records each alarm
-   * it would raise as muted evidence and raises none; replacing it without
-   * `shadow` takes it live. Repeating a request with the same
-   * `idempotency_key` returns the first activation instead of starting another.
-   * `rationale` and `test_run_id` are kept with the monitor as why it runs.
-   * Answers 202: poll the activation until its `phase` settles. A key for an
-   * agent may start, not replace, must give a `rationale`, and one that starts
-   * in shadow only gets 403 without `shadow`.
-   *
-   * `POST /v1/pipelines/apply` · agent keys: start
-   */
-  apply_pipeline(body: PipelineApplyRequest): Promise<PipelineActivationView> {
-    return this.call("POST", `/v1/pipelines/apply`, { body });
-  }
-
-  /**
-   * Saved designs, paged.
-   *
-   * `GET /v1/pipelines` · agent keys: any
-   */
-  list_pipelines(query: { limit?: number; offset?: number; query?: string; archived?: boolean } = {}): Promise<PipelineListPage> {
-    return this.call("GET", `/v1/pipelines`, { query });
-  }
-
-  /**
-   * Save a new design as a draft. Needs `manage_monitors`.
-   *
-   * `POST /v1/pipelines` · members only, not agent keys
-   */
-  create_pipeline(body: PipelineCreate): Promise<PipelineView> {
-    return this.call("POST", `/v1/pipelines`, { body });
-  }
-
-  /**
-   * Check a design without saving it: issues, and with `selected_node_id` the
-   * fields available at that node.
-   *
-   * `POST /v1/pipelines/validate` · agent keys: any
-   */
-  validate_unsaved_design(body: PipelineValidateRequest): Promise<PipelineValidationReport> {
-    return this.call("POST", `/v1/pipelines/validate`, { body });
-  }
-
-  /**
-   * Change a design in small edits, without saving it. Needs `manage_monitors`.
-   *
-   * Send the `definition` and `layout` you hold with the `edits` to make, in
-   * order: `add_step`, `remove_step`, `replace_step`, `set_params`,
-   * `set_label`, `connect`, `disconnect`, `add_input`, `remove_input`,
-   * `set_settings`, `add_note` and `remove_note`. Left out, the design starts
-   * empty. The answer is the changed design, the ids the edits `added`, and
-   * the `report` a check gives: issues, and the features at every step.
-   *
-   * Either every edit is made or none. An edit that cannot be made, such as
-   * one that names a step the design does not have, answers 422 and says
-   * which edit it was. A design that results but would not run is no error;
-   * its issues are in the report. New steps get a place on the canvas beside
-   * the step they follow, so the design reads well when a person opens it.
-   *
-   * `POST /v1/pipelines/edit` · agent keys: any
-   */
-  edit_unsaved_design(body: DesignEditRequest): Promise<DesignEditResult> {
-    return this.call("POST", `/v1/pipelines/edit`, { body });
-  }
-
-  /**
-   * One design with its draft graph, its `version` and its revisions.
-   *
-   * `GET /v1/pipelines/{pipeline_id}` · agent keys: any
-   */
-  get_pipeline(pipeline_id: string): Promise<PipelineView> {
-    return this.call("GET", `/v1/pipelines/${segment(pipeline_id)}`);
-  }
-
-  /**
-   * Rename, describe or archive a design. Needs `manage_monitors`.
-   *
-   * Send the current `expected_version`; a stale one answers 409.
-   *
-   * `PATCH /v1/pipelines/{pipeline_id}` · members only, not agent keys
-   */
-  update_pipeline(pipeline_id: string, body: PipelineMetadataChange): Promise<PipelineView> {
-    return this.call("PATCH", `/v1/pipelines/${segment(pipeline_id)}`, { body });
-  }
-
-  /**
-   * Replace a design's draft graph and layout. Needs `manage_monitors`.
-   *
-   * Send the current `expected_version`; a stale one answers 409.
-   *
-   * `PUT /v1/pipelines/{pipeline_id}/draft` · members only, not agent keys
-   */
-  save_draft(pipeline_id: string, body: PipelineDraftSave): Promise<PipelineView> {
-    return this.call("PUT", `/v1/pipelines/${segment(pipeline_id)}/draft`, { body });
-  }
-
-  /**
-   * Check a graph against a saved design without saving it.
-   *
-   * `POST /v1/pipelines/{pipeline_id}/validate` · members only, not agent keys
-   */
-  validate_pipeline(pipeline_id: string, body: PipelineValidateRequest): Promise<PipelineValidationReport> {
-    return this.call("POST", `/v1/pipelines/${segment(pipeline_id)}/validate`, { body });
-  }
-
-  /**
-   * Published revisions of a design, newest first, paged by `next_before`.
-   *
-   * `GET /v1/pipelines/{pipeline_id}/revisions` · agent keys: any
-   */
-  list_pipeline_revisions(pipeline_id: string, query: { limit?: number; before?: number | null } = {}): Promise<PipelineRevisionPage> {
-    return this.call("GET", `/v1/pipelines/${segment(pipeline_id)}/revisions`, { query });
-  }
-
-  /**
-   * Freeze the current draft as a new revision that monitors can run.
-   *
-   * Needs `manage_monitors`. Send the current `expected_version`.
-   *
-   * `POST /v1/pipelines/{pipeline_id}/revisions` · members only, not agent keys
-   */
-  publish_revision(pipeline_id: string, body: PipelinePublish): Promise<PipelineRevisionView> {
-    return this.call("POST", `/v1/pipelines/${segment(pipeline_id)}/revisions`, { body });
-  }
-
-  /**
-   * One published revision with its graph and fingerprint.
-   *
-   * `GET /v1/pipelines/{pipeline_id}/revisions/{revision_id}` · agent keys: any
-   */
-  get_revision(pipeline_id: string, revision_id: string): Promise<PipelineRevisionView> {
-    return this.call("GET", `/v1/pipelines/${segment(pipeline_id)}/revisions/${segment(revision_id)}`);
-  }
-
-  /**
-   * Validation of a published revision, with the fields available at
-   * `selected_node_id`.
-   *
-   * `GET /v1/pipelines/{pipeline_id}/revisions/{revision_id}/metadata` · agent keys: any
-   */
-  get_revision_metadata(pipeline_id: string, revision_id: string, query: { selected_node_id: string }): Promise<PipelineValidationReport> {
-    return this.call("GET", `/v1/pipelines/${segment(pipeline_id)}/revisions/${segment(revision_id)}/metadata`, { query });
-  }
-
-  /**
-   * The components a design may use and the starting templates.
-   *
-   * Each component has its `group`, one `description`, `details` where there
-   * is more to know, and its settings as `fields` with help, bounds and
-   * defaults. Keys that would be empty are left out. The JSON schema of a
-   * component's settings is not part of the listing; read the component for it.
-   *
-   * `GET /v1/pipeline-components` · agent keys: any
-   */
-  list_pipeline_components(): Promise<PipelineCatalog> {
-    return this.call("GET", `/v1/pipeline-components`);
-  }
-
-  /**
-   * Find components by what they are for, a few lines each.
-   *
-   * `query` says what the step should do, such as `calm noise` or `seasonal
-   * forecast`; `kind`, `group` and `learning` narrow the answer. The best fit
-   * comes first. A component fits when its name, its description or one of its
-   * settings answers a word of the query, and rare words count for more than
-   * common ones. Without a query every component the filters leave is listed.
-   * Each answer has the component's `id`, `label`, `group`, one `description`
-   * and the names of its `settings`; read the component for the rest.
-   *
-   * `GET /v1/pipeline-components/search` · agent keys: any
-   */
-  search_pipeline_components(query: { query?: string; kind?: "source" | "transform" | "merge" | "detector" | "calibration" | "policy" | "output" | null; group?: "input" | "prepare" | "combine" | "normalize" | "reduce" | "route" | "forecaster" | "detector" | "calibration" | "policy" | "output" | null; learning?: "none" | "batch" | "online" | "pretrained" | null; limit?: number } = {}): Promise<ComponentSearchPage> {
-    return this.call("GET", `/v1/pipeline-components/search`, { query });
-  }
-
-  /**
-   * One component as the listing has it, with the JSON schema of its
-   * settings as `parameter_schema`.
-   *
-   * `GET /v1/pipeline-components/{component_id}` · agent keys: any
-   */
-  get_pipeline_component(component_id: string): Promise<PipelineComponent> {
-    return this.call("GET", `/v1/pipeline-components/${segment(component_id)}`);
-  }
-
-  /**
-   * Every saved block, by name. A block is a chain of steps with their
-   * settings that the composer copies into a design.
-   *
-   * `GET /v1/pipeline-blocks` · agent keys: any
-   */
-  list_pipeline_blocks(): Promise<PipelineBlockList> {
-    return this.call("GET", `/v1/pipeline-blocks`);
-  }
-
-  /**
-   * Save a chain of steps as a block. Needs `manage_monitors`, or a key.
-   *
-   * `steps` are in order, each feeding the next; a block holds steps that
-   * take features and give features, and may end in a detector, so that it
-   * scores. A key passes `run_id`, a finished Dojo run whose design ran
-   * these steps; the block keeps what the run found. Answers 409 for a name
-   * that is taken or once the library holds 100 blocks.
-   *
-   * `POST /v1/pipeline-blocks` · agent keys: any
-   */
-  create_pipeline_block(body: PipelineBlockCreate): Promise<PipelineBlockView> {
-    return this.call("POST", `/v1/pipeline-blocks`, { body });
-  }
-
-  /**
-   * Delete a block. Needs `manage_monitors`; a key deletes the blocks it saved.
-   *
-   * Designs that copied its steps keep them.
-   *
-   * `DELETE /v1/pipeline-blocks/{block_id}` · agent keys: any
-   */
-  delete_pipeline_block(block_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/pipeline-blocks/${segment(block_id)}`);
-  }
-
-  /**
-   * Proposals, the newest first, without their designs.
-   *
-   * A proposal is a design handed to a member to decide on. `decision_note`
-   * carries what the member answered.
-   *
-   * `GET /v1/pipeline-proposals` · agent keys: any
-   */
-  list_pipeline_proposals(query: { status?: "open" | "accepted" | "declined" | "withdrawn" | null } = {}): Promise<PipelineProposalList> {
-    return this.call("GET", `/v1/pipeline-proposals`, { query });
-  }
-
-  /**
-   * Hand a design to a member to decide on. Needs `manage_monitors`, or a key.
-   *
-   * Give the `name` the monitor would carry and the `reason` for it, with the
-   * `bindings` it would run on and, where there is one, the Dojo run that tested
-   * it as `test_run_id`. That run must have succeeded, on this very design:
-   * a run of another design answers 422, and titles do not count as a
-   * difference. `replace_monitor_id` names a running monitor the design is
-   * meant to take the place of. The design must check without errors.
-   * Answers 409 while 50 proposals wait for a decision.
-   *
-   * `POST /v1/pipeline-proposals` · agent keys: any
-   */
-  create_pipeline_proposal(body: PipelineProposalCreate): Promise<PipelineProposalView> {
-    return this.call("POST", `/v1/pipeline-proposals`, { body });
-  }
-
-  /**
-   * One proposal with its design, layout and bindings.
-   *
-   * `GET /v1/pipeline-proposals/{proposal_id}` · agent keys: any
-   */
-  get_pipeline_proposal(proposal_id: string): Promise<PipelineProposalView> {
-    return this.call("GET", `/v1/pipeline-proposals/${segment(proposal_id)}`);
-  }
-
-  /**
-   * Delete a proposal of yours once it was withdrawn or declined.
-   *
-   * Only its author can; others get 403. A proposal that waits answers 409
-   * until it is withdrawn, and an accepted one stays, as why a monitor runs.
-   *
-   * `DELETE /v1/pipeline-proposals/{proposal_id}` · agent keys: any
-   */
-  delete_pipeline_proposal(proposal_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/pipeline-proposals/${segment(proposal_id)}`);
-  }
-
-  /**
-   * Accept or decline a proposal. Needs `manage_monitors`; a key cannot decide.
-   *
-   * Accepting records the decision and starts nothing: start the design with
-   * `POST /v1/pipelines/apply`. Answers 409 once the proposal is decided or
-   * withdrawn.
-   *
-   * `POST /v1/pipeline-proposals/{proposal_id}/decision` · members only, not agent keys
-   */
-  decide_pipeline_proposal(proposal_id: string, body: PipelineProposalDecision): Promise<PipelineProposalView> {
-    return this.call("POST", `/v1/pipeline-proposals/${segment(proposal_id)}/decision`, { body });
-  }
-
-  /**
-   * Take back a proposal that still waits. Only its author can; others get 403.
-   *
-   * `POST /v1/pipeline-proposals/{proposal_id}/withdraw` · agent keys: any
-   */
-  withdraw_pipeline_proposal(proposal_id: string): Promise<PipelineProposalView> {
-    return this.call("POST", `/v1/pipeline-proposals/${segment(proposal_id)}/withdraw`);
   }
 
   /**
@@ -3756,76 +2651,6 @@ export class Client {
    */
   set_policy(body: PolicyUpdate): Promise<PolicyView> {
     return this.call("PUT", `/v1/component-policy`, { body });
-  }
-
-  /**
-   * The models of the deployment's forecast service, which pretrained
-   * forecaster steps use, each with its `status` (`not_downloaded`,
-   * `downloading` with `progress` from 0 to 1, `ready`, or `failed` with the
-   * `error`). `service` is `not_deployed` where the deployment has no forecast
-   * service, and `unreachable` while it does not answer; `models` is then empty.
-   *
-   * `GET /v1/forecast-models` · agent keys: any
-   */
-  list_forecast_models(): Promise<ForecastModelCatalog> {
-    return this.call("GET", `/v1/forecast-models`);
-  }
-
-  /**
-   * Have the forecast service download a model's weights. Needs `manage_monitors`.
-   *
-   * Answers 202 at once with the model's state: poll the list for its progress.
-   * A model that is ready or already downloading is left as it is, and a failed
-   * download starts again. Answers 409 where the deployment has no forecast
-   * service, 404 for a model it does not offer, and 503 while it does not answer.
-   *
-   * `POST /v1/forecast-models/downloads` · members only, not agent keys
-   */
-  download_forecast_model(body: ForecastModelDownload): Promise<ForecastModelInfo> {
-    return this.call("POST", `/v1/forecast-models/downloads`, { body });
-  }
-
-  /**
-   * Run a published revision as a monitor. Needs `manage_monitors`.
-   *
-   * `bindings` maps each input slot to a catalogue reading id. Answers 202 with
-   * an activation: poll it until its `phase` is `succeeded`, `failed` or
-   * `cancelled`. Repeating a request with the same `idempotency_key` returns the
-   * first activation instead of starting another.
-   *
-   * `POST /v1/pipeline-activations` · members only, not agent keys
-   */
-  activate_pipeline(body: PipelineActivationRequest): Promise<PipelineActivationView> {
-    return this.call("POST", `/v1/pipeline-activations`, { body });
-  }
-
-  /**
-   * Progress of an activation: its `phase`, the monitor it starts and any issues.
-   *
-   * `GET /v1/pipeline-activations/{activation_id}` · agent keys: any
-   */
-  get_activation(activation_id: string): Promise<PipelineActivationView> {
-    return this.call("GET", `/v1/pipeline-activations/${segment(activation_id)}`);
-  }
-
-  /**
-   * Cancel an activation that has not finished. Needs `manage_monitors`.
-   *
-   * `POST /v1/pipeline-activations/{activation_id}/cancel` · agent keys: start
-   */
-  cancel_activation(activation_id: string): Promise<PipelineActivationView> {
-    return this.call("POST", `/v1/pipeline-activations/${segment(activation_id)}/cancel`);
-  }
-
-  /**
-   * Detector models with their family, cost and parameter JSON schema.
-   *
-   * Filter by `strategy`. Cacheable for five minutes.
-   *
-   * `GET /v1/detectors` · agent keys: any
-   */
-  list_detectors(query: { strategy?: "static_baseline" | "adaptive_stream" | null } = {}): Promise<Record<string, unknown>> {
-    return this.call("GET", `/v1/detectors`, { query });
   }
 
   /**

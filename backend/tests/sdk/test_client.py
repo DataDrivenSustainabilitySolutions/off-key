@@ -5,18 +5,15 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NotRequired, get_origin, get_type_hints
+from typing import get_type_hints
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from aberration import ApiError, Client, TimedOut
 from aberration.api import (
-    ComponentField,
-    ComponentSummary,
     ExperimentView,
     Operations,
-    PipelineComponent,
 )
 from off_key_api_gateway import providers
 from off_key_api_gateway.app import build_app
@@ -300,19 +297,6 @@ def test_every_operation_an_agent_scripts_is_a_method_and_no_helper_hides_one():
     assert offered <= set(vars(Operations))
     assert offered.isdisjoint(helpers)
     assert "push_ingest_batch" not in offered
-
-
-def _optional_fields(model: type) -> set[str]:
-    hints = get_type_hints(model, include_extras=True)
-    return {field for field, hint in hints.items() if get_origin(hint) is NotRequired}
-
-
-def test_compacted_response_models_keep_omitted_fields_optional():
-    assert {"details", "parameter_schema", "fields"} <= _optional_fields(
-        PipelineComponent
-    )
-    assert {"description", "fields"} <= _optional_fields(ComponentField)
-    assert "settings" in _optional_fields(ComponentSummary)
 
 
 def test_optional_nullable_bodies_do_not_repeat_none():

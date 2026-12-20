@@ -44,75 +44,6 @@ class AdaptiveLearningState(TypedDict):
     reason: str | None
 
 
-class AdaptiveStreamConfig(TypedDict):
-    """Configuration for score-then-learn adaptive stream monitoring."""
-
-    strategy: NotRequired[Literal["adaptive_stream"]]
-    aberrant_version: NotRequired[str]
-    model_type: NotRequired[str]
-    model_params: NotRequired[dict[str, Any]]
-    training_window_size: NotRequired[int]
-    calibration_window_size: NotRequired[int]
-    preprocessing_steps: NotRequired[
-        list[
-            StandardScalerConfig
-            | MinMaxScalerConfig
-            | IncrementalPCAConfig
-            | RandomProjectionConfig
-        ]
-    ]
-    threshold_config: NotRequired[AdaptiveThresholdConfig | FixedThresholdConfig]
-
-
-class AdaptiveThresholdConfig(TypedDict):
-    """Frozen empirical quantile threshold resolved after calibration."""
-
-    mode: NotRequired[Literal["calibrated_quantile"]]
-    quantile: NotRequired[float]
-
-
-class AddInput(TypedDict):
-    """Declare a reading the design takes in."""
-
-    op: Literal["add_input"]
-    id: str
-    label: NotRequired[str | None]
-    unit: NotRequired[str | None]
-
-
-class AddNote(TypedDict):
-    """Put a note on the canvas, above the step it is about. Notes say why a
-    design is built the way it is; they change nothing about what it computes.
-    """
-
-    op: Literal["add_note"]
-    text: str
-    # Id of the step the note is about.
-    beside: NotRequired[str | None]
-
-
-class AddStep(TypedDict):
-    """Add a step. With ``after`` and ``before`` it goes on the connection
-    between the two. With one of them, a step that hands its features on goes
-    into the one connection on that side, so ``after: input`` puts it between
-    the input and the step that followed it; where that side has several
-    connections, or none, it is connected on that side only.
-    """
-
-    op: Literal["add_step"]
-    # Id of a component in the catalog.
-    component: str
-    # Name of the new step. Left out, it is made from the component.
-    id: NotRequired[str | None]
-    # Settings that differ from the component's defaults.
-    params: NotRequired[dict[str, Any]]
-    label: NotRequired[str | None]
-    # Id of the step whose output the new step takes.
-    after: NotRequired[str | None]
-    # Id of the step that takes the new step's output.
-    before: NotRequired[str | None]
-
-
 class AgentCreate(TypedDict):
     name: str
     # What the key may start without a member: `nothing`, services in `shadow`, which
@@ -366,22 +297,6 @@ class Autocorrelation(TypedDict):
     seasons: list[Season]
 
 
-class AutomaticAlarmThresholdConfig(TypedDict):
-    """Threshold resolved from the configured finite-horizon null target."""
-
-    mode: NotRequired[Literal["automatic"]]
-
-
-class AutomaticThresholdCalibrationConfig(TypedDict):
-    """Shared family-wise null target for automatically calibrated trackers."""
-
-    false_alarm_probability: NotRequired[float]
-    # Aligned observations per calibrated monitoring window; automatic tracker state
-    # resets before the next window
-    horizon: NotRequired[int]
-    simulation_count: NotRequired[int]
-
-
 class BatchTrainingState(TypedDict):
     state: str
     training_samples: int
@@ -401,30 +316,6 @@ class BuildView(TypedDict):
     build_seconds: float | None
     card: dict[str, Any] | None
     wasm_digest: str | None
-
-
-class CanvasNote(TypedDict):
-    """A note on the canvas: a few lines beside the steps they are about."""
-
-    # Tells the notes of a design apart.
-    id: str
-    x: float
-    y: float
-    # What the note says.
-    text: str
-
-
-class CanvasPosition(TypedDict):
-    """Where a card stands on the canvas, by its upper left corner."""
-
-    x: float
-    y: float
-
-
-class CanvasViewport(TypedDict):
-    x: float
-    y: float
-    zoom: NotRequired[float]
 
 
 class Catalogue(TypedDict):
@@ -584,39 +475,6 @@ class ComponentDraft(TypedDict):
     conversation_id: NotRequired[str | None]
 
 
-class ComponentField(TypedDict):
-    name: str
-    label: str
-    type: Literal[
-        "number",
-        "integer",
-        "boolean",
-        "string",
-        "enum",
-        "features",
-        "rename",
-        "number_pair",
-        "number_list",
-        "object",
-        "object_list",
-    ]
-    default: Any
-    required: bool
-    has_default: bool
-    minimum: NotRequired[float | None]
-    maximum: NotRequired[float | None]
-    exclusive_minimum: NotRequired[float | None]
-    exclusive_maximum: NotRequired[float | None]
-    options: NotRequired[list[str] | None]
-    nullable: bool
-    description: NotRequired[str]
-    advanced: bool
-    shown_when: NotRequired[FieldCondition | None]
-    fields: NotRequired[list[ComponentField]]
-    discriminator: NotRequired[str | None]
-    variants: NotRequired[dict[str, list[ComponentField]] | None]
-
-
 class ComponentGraphMonitorCreate(TypedDict):
     """Start a live or shadow monitor running a pinned `aberration.graph/1` graph."""
 
@@ -649,50 +507,6 @@ class ComponentPart(TypedDict):
     component_id: str
 
 
-class ComponentSearchPage(TypedDict):
-    """The components that fit a search, the best fit first."""
-
-    catalog_id: str
-    # How many components fit; the page may hold fewer.
-    total: int
-    components: list[ComponentSummary]
-
-
-class ComponentSummary(TypedDict):
-    """A component in a few lines: enough to choose it, not to configure it."""
-
-    id: str
-    kind: Literal[
-        "source", "transform", "merge", "detector", "calibration", "policy", "output"
-    ]
-    group: Literal[
-        "input",
-        "prepare",
-        "combine",
-        "normalize",
-        "reduce",
-        "route",
-        "forecaster",
-        "detector",
-        "calibration",
-        "policy",
-        "output",
-    ]
-    label: str
-    description: str
-    library: NotRequired[str | None]
-    learning: Literal["none", "batch", "online", "pretrained"]
-    input_type: NotRequired[
-        Literal["features", "scores", "forecasts", "p_values", "decisions", "evidence"]
-        | None
-    ]
-    output_type: Literal[
-        "features", "scores", "forecasts", "p_values", "decisions", "evidence"
-    ]
-    # Names of its settings. Read the component for what each does.
-    settings: NotRequired[list[str]]
-
-
 class ComponentTemplate(TypedDict):
     # A `src/lib.rs` to start a draft from.
     source: str
@@ -700,16 +514,6 @@ class ComponentTemplate(TypedDict):
     wit: str
     # How to write one, and the rules the host enforces.
     guide: str
-
-
-class Connect(TypedDict):
-    """Connect the output of one step to the input of another. A step with a
-    single input takes the new connection in place of the one it had.
-    """
-
-    op: Literal["connect"]
-    source: str
-    target: str
 
 
 class Constraint(TypedDict):
@@ -909,40 +713,6 @@ class DeletionRefusal(TypedDict):
     reason: str
 
 
-class DesignEditRequest(TypedDict):
-    """A design and the changes to make to it, in order."""
-
-    definition: NotRequired[PipelineDefinition]
-    layout: NotRequired[PipelineLayout]
-    edits: list[
-        AddStep
-        | RemoveStep
-        | ReplaceStep
-        | SetParams
-        | SetLabel
-        | Connect
-        | Disconnect
-        | AddInput
-        | RemoveInput
-        | SetSettings
-        | AddNote
-        | RemoveNote
-    ]
-
-
-class DesignEditResult(TypedDict):
-    """The design after the changes, and what a check says about it."""
-
-    definition: PipelineDefinition
-    layout: PipelineLayout
-    # Ids of the steps and notes the edits added, in their order.
-    added: list[str]
-    # What the edits changed beyond the steps they named, such as the alarm policy that
-    # follows a new calibration step.
-    also: list[str]
-    report: PipelineValidationReport
-
-
 class DesignPart(TypedDict):
     type: NotRequired[Literal["design"]]
     name: NotRequired[str | None]
@@ -984,14 +754,6 @@ class Device(TypedDict):
     online: bool
     # When data last arrived.
     last_seen: str | None
-
-
-class Disconnect(TypedDict):
-    """Remove the connection between two steps."""
-
-    op: Literal["disconnect"]
-    source: str
-    target: str
 
 
 class DiscoveredDevice(TypedDict):
@@ -1359,45 +1121,12 @@ class FavoriteRef(TypedDict):
     id: str
 
 
-class FeatureDescription(TypedDict):
-    name: str
-    slots: list[str]
-    value_type: Literal["number", "boolean", "text", "identifier"]
-    minimum: NotRequired[float | None]
-    maximum: NotRequired[float | None]
-    raw: bool
-    # The feature this one continues at the step before, as node.name. Readings have
-    # none, and neither have the features an Aggregate, a Formula or a projection makes.
-    previous: NotRequired[str | None]
-    # The steps that changed the feature or its name, in order.
-    steps: list[str]
-
-
-class FieldCondition(TypedDict):
-    """When a setting applies: while another setting of the same step holds one
-    of ``equals``, or none of ``not_equals``. Exactly one of the two is given.
-    """
-
-    field: str
-    equals: NotRequired[list[str | int | float | bool | None] | None]
-    not_equals: NotRequired[list[str | int | float | bool | None] | None]
-
-
 class FiredAt(TypedDict):
     # Milliseconds since the epoch.
     time: int
     port: str
     reason: str
     strength: float | None
-
-
-class FixedThresholdConfig(TypedDict):
-    """A threshold the design sets: a score at or above it alarms, with no
-    calibration.
-    """
-
-    mode: NotRequired[Literal["fixed"]]
-    value: float
 
 
 class ForecastEvidence(TypedDict):
@@ -1414,46 +1143,6 @@ class ForecastEvidence(TypedDict):
     lower: float | None
     upper: float | None
     issued: NotRequired[IssuedForecast | None]
-
-
-class ForecastModelCatalog(TypedDict):
-    """What the composer shows about pretrained forecasters.
-
-    ``service`` says whether the deployment has a forecast service and whether
-    it answers; ``models`` are its checkpoints with their download state.
-    """
-
-    service: Literal["available", "unreachable", "not_deployed"]
-    models: list[ForecastModelInfo]
-
-
-class ForecastModelDownload(TypedDict):
-    """The model whose weights the forecast service should download."""
-
-    model: str
-
-
-class ForecastModelInfo(TypedDict):
-    """A model the service offers, and whether it can answer now."""
-
-    id: str
-    family: str
-    label: str
-    # Parameter count, if the model has weights.
-    parameters: NotRequired[int | None]
-    # Size of the weights to download; 0 for none.
-    download_bytes: int
-    licence: str
-    # Where the weights come from, such as a Hub repo.
-    source: NotRequired[str | None]
-    revision: NotRequired[str | None]
-    levels: list[float]
-    max_context: int
-    max_horizon: int
-    status: Literal["not_downloaded", "downloading", "ready", "failed"]
-    # Download progress while downloading.
-    progress: NotRequired[float | None]
-    error: NotRequired[str | None]
 
 
 class ForgotPasswordRequest(TypedDict):
@@ -1494,14 +1183,6 @@ class HTTPValidationError(TypedDict):
 class Health(TypedDict):
     status: Literal["healthy"]
     service: str
-
-
-class IncrementalPCAConfig(TypedDict):
-    type: NotRequired[Literal["incremental_pca"]]
-    n_components: int
-    warm_up: NotRequired[int]
-    tol: NotRequired[float]
-    forgetting_factor: NotRequired[float | None]
 
 
 class IngestTokenCreate(TypedDict):
@@ -1616,17 +1297,6 @@ class InvestigationView(TypedDict):
     updated_at: str
     context: str
     record: list[InvestigationEntry]
-
-
-class IssueFix(TypedDict):
-    """A replacement that resolves an issue in the setting the issue names."""
-
-    # The first character replaced, from 0.
-    start: int
-    # The character after the last one replaced.
-    end: int
-    # What replaces them.
-    text: str
 
 
 class IssuedForecast(TypedDict):
@@ -1885,13 +1555,6 @@ class LiveView(TypedDict):
     measurements: LiveMeasurements
 
 
-class ManualAlarmThresholdConfig(TypedDict):
-    """Explicit numeric alarm threshold."""
-
-    mode: NotRequired[Literal["manual"]]
-    value: NotRequired[float]
-
-
 class Measurement(TypedDict):
     # When the value was measured.
     timestamp: str
@@ -2059,20 +1722,6 @@ class MethodMetrics(TypedDict):
     false_alarms_per_day: float | None
 
 
-class MinMaxScalerConfig(TypedDict):
-    type: NotRequired[Literal["min_max_scaler"]]
-    feature_range: NotRequired[tuple[float, float]]
-
-
-class MonitorCapacity(TypedDict):
-    """How many monitors may run at once, and how many run or start now."""
-
-    # Monitors that run or start now.
-    running: int
-    # Monitors that may run at once.
-    limit: int
-
-
 class MonitorDetail(TypedDict):
     """One monitor with the configuration it was started with."""
 
@@ -2148,28 +1797,6 @@ class MonitorRecord(TypedDict):
     at: str
 
 
-class MonitorSetup(TypedDict):
-    """A monitor set up with the forms: the readings to watch and how.
-
-    The readings belong to one device, or to one broker without a device.
-    TACTIC turns the setup into an equivalent bound pipeline.
-    """
-
-    display_name: str
-    reading_ids: list[str]
-    monitoring: NotRequired[StaticBaselineConfig | AdaptiveStreamConfig]
-    performance_config: NotRequired[MonitorTiming]
-
-
-class MonitorStarted(TypedDict):
-    """A monitor accepted for start; poll its activation until it settles."""
-
-    monitor_id: str
-    activation_id: str
-    phase: str
-    reading_ids: list[str]
-
-
 class MonitorStop(TypedDict):
     """Why a monitor stops, kept in its history for members to read."""
 
@@ -2206,20 +1833,6 @@ class MonitorSummary(TypedDict):
     # When the monitor last raised an alarm; null when it raised none in the last 30
     # days.
     last_alarm_at: NotRequired[str | None]
-
-
-class MonitorTiming(TypedDict):
-    """How long each reading's last value stays usable in an observation.
-
-    A monitor learns each reading's usual interval from its own arrivals. The
-    reading's last value counts for ``hold_intervals`` of those intervals, and
-    never for less than ``minimum_hold_seconds``.
-    """
-
-    hold_intervals: NotRequired[float]
-    minimum_hold_seconds: NotRequired[float]
-    future_tolerance_seconds: NotRequired[float]
-    out_of_order_seconds: NotRequired[float]
 
 
 class Notice(TypedDict):
@@ -2334,165 +1947,6 @@ class PermissionInfo(TypedDict):
     description: str
 
 
-class PipelineActivationRequest(TypedDict):
-    revision_id: str
-    bindings: dict[str, str]
-    display_name: str
-    idempotency_key: str
-    replace_monitor_id: NotRequired[str | None]
-    # A shadow run records every alarm it would raise as muted evidence and raises none,
-    # so nobody is alerted.
-    shadow: NotRequired[bool]
-
-
-class PipelineActivationView(TypedDict):
-    id: str
-    phase: Literal[
-        "requested",
-        "preflighting",
-        "validated",
-        "retiring",
-        "starting",
-        "awaiting_heartbeat",
-        "succeeded",
-        "cancelling",
-        "cancelled",
-        "failed",
-    ]
-    monitor_id: str
-    run_id: str
-    predecessor_monitor_id: str | None
-    retirement_started: bool
-    error: str | None
-    issues: list[PipelineIssue]
-    created_at: str
-    updated_at: str
-
-
-class PipelineApplyRequest(TypedDict):
-    """Apply the edited configuration without manual library/revision steps."""
-
-    definition: PipelineDefinition
-    layout: NotRequired[PipelineLayout]
-    bindings: dict[str, str]
-    display_name: str
-    idempotency_key: str
-    replace_monitor_id: NotRequired[str | None]
-    # A shadow run records every alarm it would raise as muted evidence and raises none,
-    # so nobody is alerted.
-    shadow: NotRequired[bool]
-    # Why the monitor runs, shown to members next to who started it. A key must give
-    # one.
-    rationale: NotRequired[MonitorRationale | None]
-    # The proposal this start accepts. The monitor then names the proposal's author and
-    # keeps its rationale and test, unless the request gives its own.
-    proposal_id: NotRequired[str | None]
-    # A Dojo run that tested this very design to its end, kept with the monitor as its
-    # evidence.
-    test_run_id: NotRequired[str | None]
-
-
-class PipelineBlockCreate(TypedDict):
-    """A chain of steps to keep under a name; each step feeds the next.
-
-    The last step may be a detector, so a block can be a whole scorer: the
-    steps that compute a score and the step that takes it as the score.
-    """
-
-    name: str
-    # What the block computes and when to reach for it.
-    description: NotRequired[str]
-    steps: list[PipelineBlockStep]
-    # A finished Dojo run whose design ran these steps in this order. A key saves a
-    # block only with one; the library shows what it found.
-    run_id: NotRequired[str | None]
-
-
-class PipelineBlockList(TypedDict):
-    """Every block of the library, by name."""
-
-    items: list[PipelineBlockView]
-
-
-class PipelineBlockStep(TypedDict):
-    """One step of a block: a component with its settings and its title."""
-
-    component: str
-    contract_version: NotRequired[int]
-    params: NotRequired[dict[str, Any]]
-    label: NotRequired[str | None]
-
-
-class PipelineBlockView(TypedDict):
-    id: str
-    name: str
-    description: str
-    steps: list[PipelineBlockStep]
-    # The member or agent who saved it.
-    author: NotRequired[str | None]
-    author_kind: NotRequired[Literal["member", "agent"] | None]
-    # The Dojo run that tested its steps.
-    run_id: NotRequired[str | None]
-    # What that run found, as it read when saved.
-    evidence: NotRequired[str | None]
-    created_at: str
-
-
-class PipelineCatalog(TypedDict):
-    schema_version: Literal[1]
-    catalog_id: str
-    authoring_enabled: bool
-    components: list[PipelineComponent]
-    templates: list[PipelineTemplate]
-
-
-class PipelineComponent(TypedDict):
-    id: str
-    contract_version: Literal[1]
-    kind: Literal[
-        "source", "transform", "merge", "detector", "calibration", "policy", "output"
-    ]
-    group: Literal[
-        "input",
-        "prepare",
-        "combine",
-        "normalize",
-        "reduce",
-        "route",
-        "forecaster",
-        "detector",
-        "calibration",
-        "policy",
-        "output",
-    ]
-    label: str
-    description: str
-    details: NotRequired[str]
-    library: NotRequired[str | None]
-    learning: Literal["none", "batch", "online", "pretrained"]
-    counterpart: NotRequired[str | None]
-    parameter_schema: NotRequired[dict[str, Any]]
-    fields: NotRequired[list[ComponentField]]
-    input_type: NotRequired[
-        Literal["features", "scores", "forecasts", "p_values", "decisions", "evidence"]
-        | None
-    ]
-    output_type: Literal[
-        "features", "scores", "forecasts", "p_values", "decisions", "evidence"
-    ]
-    family: NotRequired[Literal["conformal", "bayesian", "extreme_value"] | None]
-    coverage: NotRequired[Literal["exchangeable", "long_run", "none"] | None]
-    reference: NotRequired[str | None]
-    calibration_window: NotRequired[Literal["quantile", "tail", "start"] | None]
-
-
-class PipelineCreate(TypedDict):
-    name: str
-    description: NotRequired[str]
-    definition: PipelineDefinition
-    layout: NotRequired[PipelineLayout]
-
-
 class PipelineDefinition(TypedDict):
     """A monitoring design.
 
@@ -2508,14 +1962,6 @@ class PipelineDefinition(TypedDict):
     settings: NotRequired[PipelineSettings]
 
 
-class PipelineDraftSave(TypedDict):
-    expected_version: int
-    definition: PipelineDefinition
-    layout: NotRequired[PipelineLayout]
-    name: NotRequired[str | None]
-    description: NotRequired[str | None]
-
-
 class PipelineEdge(TypedDict):
     """A connection from the output of one step to the input of another."""
 
@@ -2525,48 +1971,6 @@ class PipelineEdge(TypedDict):
     target: str
     # Place among the inputs of a step that takes several.
     order: NotRequired[int]
-
-
-class PipelineHistoryPage(TypedDict):
-    items: list[PipelineRunSummary]
-    next_monitor_id: NotRequired[str | None]
-
-
-class PipelineIssue(TypedDict):
-    code: str
-    message: str
-    node_id: NotRequired[str | None]
-    parameter_path: NotRequired[list[str | int] | None]
-    severity: Literal["error", "warning"]
-    fix: NotRequired[IssueFix | None]
-
-
-class PipelineLayout(TypedDict):
-    """How a design is drawn; it has no effect on what the design computes."""
-
-    schema_version: NotRequired[Literal[1]]
-    version: NotRequired[int]
-    # The place of each card, by the step's id.
-    nodes: NotRequired[dict[str, CanvasPosition]]
-    viewport: NotRequired[CanvasViewport | None]
-    # Steps that are switched off, by id. In the definition such a step passes its
-    # features through; this keeps what it was.
-    switched_off: NotRequired[dict[str, SwitchedOffStep]]
-    # Notes on the canvas. They say why a design is built the way it is and have no
-    # effect on what it computes.
-    notes: NotRequired[list[CanvasNote]]
-
-
-class PipelineListPage(TypedDict):
-    items: list[PipelineSummary]
-    next_offset: NotRequired[int | None]
-
-
-class PipelineMetadataChange(TypedDict):
-    expected_version: int
-    name: str
-    description: NotRequired[str]
-    archived: NotRequired[bool]
 
 
 class PipelineNode(TypedDict):
@@ -2626,224 +2030,6 @@ class PipelineObservationPasses(TypedDict):
     learn: dict[str, PipelineNodePreview]
 
 
-class PipelineProposalCreate(TypedDict):
-    """A design handed to a member to decide on, with the reason for it."""
-
-    # The name the monitoring service would carry.
-    name: str
-    # Why this is worth running, for the member who decides: what it watches, what it
-    # would have caught and what it costs in alarms. Left out, it is the rationale's
-    # `watches`.
-    reason: NotRequired[str]
-    # Why it is worth running, in four short fields the member reads at a glance and the
-    # monitor keeps once started. A key must give one.
-    rationale: NotRequired[MonitorRationale | None]
-    definition: PipelineDefinition
-    layout: NotRequired[PipelineLayout]
-    # The reading each input would monitor, by input slot id.
-    bindings: NotRequired[dict[str, str]]
-    # A Dojo run that tested this very design to its end, as evidence. A run of another
-    # design is refused; titles do not count.
-    test_run_id: NotRequired[str | None]
-    # A running monitor this design is meant to take the place of.
-    replace_monitor_id: NotRequired[str | None]
-
-
-class PipelineProposalDecision(TypedDict):
-    """A member's answer to a proposal."""
-
-    status: Literal["accepted", "declined"]
-    # Why, for the author. An agent reads it before it tries again.
-    note: NotRequired[str | None]
-
-
-class PipelineProposalList(TypedDict):
-    """Proposals, the newest first, without their designs."""
-
-    items: list[PipelineProposalSummary]
-    # Room for monitors now. Starting a proposal needs one free place, unless it
-    # replaces a running monitor.
-    capacity: NotRequired[MonitorCapacity | None]
-
-
-class PipelineProposalSummary(TypedDict):
-    id: str
-    name: str
-    reason: str
-    rationale: NotRequired[MonitorRationale | None]
-    # The agent's name, or the member's email.
-    author: str
-    author_kind: Literal["agent", "member"]
-    status: Literal["open", "accepted", "declined", "withdrawn"]
-    test_run_id: str | None
-    replace_monitor_id: str | None
-    # The member who decided.
-    decided_by: str | None
-    decided_at: str | None
-    # What the member wrote with the decision, for the author.
-    decision_note: str | None
-    created_at: str
-    # Readings an open proposal binds that the catalogue no longer records, so it cannot
-    # start as proposed.
-    missing_readings: list[str]
-    # The readings it binds, named, in the order of its inputs.
-    readings: list[ProposalReading]
-    # The figures of its test, once they are calculated.
-    test: NotRequired[ProposalTest | None]
-
-
-class PipelineProposalView(TypedDict):
-    id: str
-    name: str
-    reason: str
-    rationale: NotRequired[MonitorRationale | None]
-    # The agent's name, or the member's email.
-    author: str
-    author_kind: Literal["agent", "member"]
-    status: Literal["open", "accepted", "declined", "withdrawn"]
-    test_run_id: str | None
-    replace_monitor_id: str | None
-    # The member who decided.
-    decided_by: str | None
-    decided_at: str | None
-    # What the member wrote with the decision, for the author.
-    decision_note: str | None
-    created_at: str
-    # Readings an open proposal binds that the catalogue no longer records, so it cannot
-    # start as proposed.
-    missing_readings: list[str]
-    # The readings it binds, named, in the order of its inputs.
-    readings: list[ProposalReading]
-    # The figures of its test, once they are calculated.
-    test: NotRequired[ProposalTest | None]
-    definition: PipelineDefinition
-    layout: PipelineLayout
-    bindings: dict[str, str]
-
-
-class PipelinePublish(TypedDict):
-    expected_version: int
-
-
-class PipelineRevisionPage(TypedDict):
-    items: list[PipelineRevisionSummary]
-    next_before: NotRequired[int | None]
-
-
-class PipelineRevisionSummary(TypedDict):
-    id: str
-    pipeline_id: str
-    number: int
-    fingerprint: str
-    catalog_id: str
-    created_at: str
-
-
-class PipelineRevisionView(TypedDict):
-    id: str
-    pipeline_id: str
-    number: int
-    fingerprint: str
-    catalog_id: str
-    created_at: str
-    definition: PipelineDefinition
-
-
-class PipelineRunBindings(TypedDict):
-    """The catalogue and recording revisions a run was bound against."""
-
-    schema_version: Literal[1]
-    catalogue_revision: int | None
-    collection_revision: int
-    readings: list[PipelineRunReading]
-
-
-class PipelineRunEventView(TypedDict):
-    """One lifecycle event: a stage change, an activation phase, a crash."""
-
-    occurred_at: str
-    source: Literal["radar", "tactic"]
-    kind: str
-    stage: NotRequired[str | None]
-    detail: dict[str, Any]
-
-
-class PipelineRunExecution(TypedDict):
-    """What a run executes: its definition and the readings bound to it."""
-
-    schema_version: Literal[1]
-    definition: PipelineDefinition
-    bindings: list[PipelineRunInput]
-    revision_id: str
-    run_id: str
-    fingerprint: str
-
-
-class PipelineRunInput(TypedDict):
-    """One input slot of a run and the reading bound to it."""
-
-    slot_id: str
-    reading_id: str
-    unit: NotRequired[str | None]
-
-
-class PipelineRunReading(TypedDict):
-    """A bound reading as the catalogue described it when the run started."""
-
-    slot_id: str
-    reading_id: str
-    label: str
-    unit: str | None
-    device_id: str | None
-    device_label: NotRequired[str | None]
-    broker_id: str
-    broker_label: str
-    collection_policy: CollectionPolicy
-
-
-class PipelineRunSummary(TypedDict):
-    id: str
-    monitor_id: str
-    revision_id: str
-    predecessor_run_id: str | None
-    status: str
-    created_at: str
-    ended_at: str | None
-    error: NotRequired[str | None]
-
-
-class PipelineRunTimeline(TypedDict):
-    """What a run went through, oldest event first, and how it ended.
-
-    ``final_status`` is the runtime status the run ended with, kept after its
-    service row is purged. ``truncated`` means older events were left out.
-    """
-
-    run_id: str
-    monitor_id: str
-    status: str
-    error: NotRequired[str | None]
-    created_at: str
-    ended_at: NotRequired[str | None]
-    final_status: NotRequired[dict[str, Any] | None]
-    events: list[PipelineRunEventView]
-    truncated: bool
-
-
-class PipelineRunView(TypedDict):
-    id: str
-    monitor_id: str
-    revision_id: str
-    predecessor_run_id: str | None
-    status: str
-    created_at: str
-    ended_at: str | None
-    error: NotRequired[str | None]
-    pipeline_id: str
-    execution: PipelineRunExecution
-    binding_metadata: NotRequired[PipelineRunBindings | None]
-
-
 class PipelineRuntimeState(TypedDict):
     """What RADAR reports about a running pipeline, as the workspace and the
     browser read it.
@@ -2864,15 +2050,6 @@ class PipelineRuntimeState(TypedDict):
     preparation: NotRequired[PreparationState | None]
 
 
-class PipelineServiceView(TypedDict):
-    run: PipelineRunView
-    history: list[PipelineRunSummary]
-    history_next_monitor_id: NotRequired[str | None]
-    definition: PipelineDefinition
-    layout: PipelineLayout
-    validation: NotRequired[PipelineValidationReport | None]
-
-
 class PipelineSettings(TypedDict):
     training_window_size: NotRequired[int]
     calibration_window_size: NotRequired[int]
@@ -2885,65 +2062,6 @@ class PipelineSettings(TypedDict):
     # What the detectors that keep learning take in once the monitor scores. The Prepare
     # stage, a calibration step that adapts and detectors fitted once are not affected.
     learning: NotRequired[LearnEverything | LearnSkippingAlarms]
-
-
-class PipelineSummary(TypedDict):
-    id: str
-    name: str
-    description: str
-    archived: bool
-    version: int
-    revision_count: int
-    created_at: str
-    updated_at: str
-
-
-class PipelineTemplate(TypedDict):
-    id: str
-    name: str
-    definition: PipelineDefinition
-    layout: PipelineLayout
-
-
-class PipelineValidateRequest(TypedDict):
-    definition: PipelineDefinition
-    selected_node_id: NotRequired[str | None]
-
-
-class PipelineValidationReport(TypedDict):
-    """Bounded presentation of a compilation; executable definitions stay canonical."""
-
-    valid: bool
-    issues: list[PipelineIssue]
-    definition: PipelineDefinition | None
-    order: list[str]
-    features: dict[str, list[FeatureDescription]]
-    fingerprint: NotRequired[str | None]
-    selected_node_id: NotRequired[str | None]
-    features_complete: bool
-    provenance_complete: bool
-    definition_omitted: bool
-    issues_truncated: bool
-    # Observations the Prepare stage takes before anything learns.
-    preparation_observations: int
-    # For each step of the Prepare stage, the observation, counted from 1, that gives
-    # its first output. Observations a Gate before the step holds back do not count.
-    ready_after: dict[str, int]
-
-
-class PipelineView(TypedDict):
-    id: str
-    name: str
-    description: str
-    archived: bool
-    is_template: bool
-    version: int
-    draft: PipelineDefinition
-    layout: PipelineLayout
-    revisions: list[PipelineRevisionSummary]
-    revision_next_before: NotRequired[int | None]
-    created_at: str
-    updated_at: str
 
 
 class PipelineWorkspace(TypedDict):
@@ -2978,20 +2096,6 @@ class PolicyView(TypedDict):
     # The level when no rule matches.
     default: Literal["ask", "reviewer", "automatic"]
     rules: list[PolicyRule]
-
-
-class PowerMartingaleTrackerConfig(TypedDict):
-    """Fixed-epsilon power betting tracker."""
-
-    tracker_id: str
-    alarm_statistic: NotRequired[
-        Literal["martingale", "restarted_martingale", "cusum", "shiryaev_roberts"]
-    ]
-    threshold_config: NotRequired[
-        ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig
-    ]
-    betting_function: NotRequired[Literal["power"]]
-    epsilon: NotRequired[float]
 
 
 class PreparationState(TypedDict):
@@ -3032,46 +2136,10 @@ class PromotionView(TypedDict):
     decided_at: str | None
 
 
-class ProposalFault(TypedDict):
-    """A labelled interval of the test history, and whether the design alarmed."""
-
-    # What the label says, such as the injected fault.
-    note: str
-    outcome: Literal["detected", "missed", "unscored"]
-    # From the start of the interval to the first alarm in it.
-    delay_seconds: float | None
-
-
 class ProposalPart(TypedDict):
     type: NotRequired[Literal["proposal"]]
     # The proposal propose_design made, for the member to start.
     proposal_id: str
-
-
-class ProposalReading(TypedDict):
-    """A reading a proposal binds, named as the catalogue names it."""
-
-    id: str
-    label: str
-    # The device the reading belongs to, by name.
-    device: NotRequired[str | None]
-    unit: NotRequired[str | None]
-
-
-class ProposalTest(TypedDict):
-    """What the test a proposal came with showed, in figures."""
-
-    # History the design scored.
-    scored_hours: float
-    # Share of the scored results that alarmed, faults or not: a design that alarms all
-    # the time catches every fault.
-    alarm_share: NotRequired[float | None]
-    false_alarms: int
-    false_alarms_per_day: float | None
-    median_delay_seconds: float | None
-    # The labelled faults of the test's dataset, which an agent usually injects into
-    # real history, in time order.
-    faults: list[ProposalFault]
 
 
 class PushIngestResponse(TypedDict):
@@ -3091,12 +2159,6 @@ class PushRejection(TypedDict):
 
 class RadarServiceLabel(TypedDict):
     display_name: str
-
-
-class RandomProjectionConfig(TypedDict):
-    type: NotRequired[Literal["random_projection"]]
-    n_components: int
-    seed: NotRequired[int | None]
 
 
 class ReadingProfile(TypedDict):
@@ -3203,43 +2265,6 @@ class RecordingPreview(TypedDict):
 class RecordingStatus(TypedDict):
     revision: int
     runtime: CatalogueRuntime
-
-
-class RemoveInput(TypedDict):
-    """Take a reading out of the design's inputs."""
-
-    op: Literal["remove_input"]
-    id: str
-
-
-class RemoveNote(TypedDict):
-    """Take a note off the canvas."""
-
-    op: Literal["remove_note"]
-    id: str
-
-
-class RemoveStep(TypedDict):
-    """Remove a step with its connections. A step with one input whose output
-    is the same kind of data, such as a transform, hands that input on to the
-    steps that took its output, unless ``reconnect`` is false. Other steps,
-    such as a calibration, leave the steps after them unconnected.
-    """
-
-    op: Literal["remove_step"]
-    id: str
-    reconnect: NotRequired[bool]
-
-
-class ReplaceStep(TypedDict):
-    """Make a step another component. Its id and connections stay, its
-    settings start from the new component's defaults.
-    """
-
-    op: Literal["replace_step"]
-    id: str
-    component: str
-    params: NotRequired[dict[str, Any]]
 
 
 class ReplayCreate(TypedDict):
@@ -3811,70 +2836,6 @@ class SeriesShape(TypedDict):
     high: list[float | None]
 
 
-class SetLabel(TypedDict):
-    """Title a step, or take its title away with null."""
-
-    op: Literal["set_label"]
-    id: str
-    label: str | None
-
-
-class SetParams(TypedDict):
-    """Change settings of a step. The settings named in ``params`` take the
-    given values, those named in ``unset`` return to their defaults, and the
-    others stay.
-    """
-
-    op: Literal["set_params"]
-    id: str
-    params: NotRequired[dict[str, Any]]
-    unset: NotRequired[list[str]]
-
-
-class SetSettings(TypedDict):
-    """Change how much the design learns from before it scores, or the seed
-    its random choices start from. What is left out stays as it is.
-    """
-
-    op: Literal["set_settings"]
-    training_window_size: NotRequired[int | None]
-    # A size set here is kept: the window stops sizing itself.
-    calibration_window_size: NotRequired[int | None]
-    # True lets the window size itself from the alarm rate again.
-    calibration_window_automatic: NotRequired[bool | None]
-    seed: NotRequired[int | None]
-
-
-class SimpleJumperMartingaleTrackerConfig(TypedDict):
-    """Simple Jumper adaptive betting tracker."""
-
-    tracker_id: str
-    alarm_statistic: NotRequired[
-        Literal["martingale", "restarted_martingale", "cusum", "shiryaev_roberts"]
-    ]
-    threshold_config: NotRequired[
-        ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig
-    ]
-    betting_function: NotRequired[Literal["simple_jumper"]]
-    jump: NotRequired[float]
-
-
-class SimpleMixtureMartingaleTrackerConfig(TypedDict):
-    """Uniform mixture over fixed power-betting epsilon values."""
-
-    tracker_id: str
-    alarm_statistic: NotRequired[
-        Literal["martingale", "restarted_martingale", "cusum", "shiryaev_roberts"]
-    ]
-    threshold_config: NotRequired[
-        ManualAlarmThresholdConfig | AutomaticAlarmThresholdConfig
-    ]
-    betting_function: NotRequired[Literal["simple_mixture"]]
-    epsilons: NotRequired[list[float] | None]
-    n_grid: NotRequired[int]
-    min_epsilon: NotRequired[float]
-
-
 class SourceCredentialMetadata(TypedDict):
     """Public metadata for a stored credential; never contains plaintext secrets."""
 
@@ -3934,37 +2895,6 @@ class Spread(TypedDict):
     repeats: int
 
 
-class StandardScalerConfig(TypedDict):
-    type: NotRequired[Literal["standard_scaler"]]
-    with_std: NotRequired[bool]
-
-
-class StaticBaselineConfig(TypedDict):
-    """Configuration for static baseline conformal monitoring."""
-
-    strategy: NotRequired[Literal["static_baseline"]]
-    model_type: NotRequired[str]
-    model_params: NotRequired[dict[str, Any]]
-    training_window_size: NotRequired[int]
-    calibration_window_size: NotRequired[int]
-    conformal_strategy: NotRequired[Literal["split"]]
-    seed: NotRequired[int | None]
-    martingale_config: NotRequired[StaticMartingaleConfig]
-
-
-class StaticMartingaleConfig(TypedDict):
-    """Typed martingale trackers fed by the same conformal p-value stream."""
-
-    trackers: NotRequired[
-        list[
-            PowerMartingaleTrackerConfig
-            | SimpleMixtureMartingaleTrackerConfig
-            | SimpleJumperMartingaleTrackerConfig
-        ]
-    ]
-    automatic_threshold_calibration: NotRequired[AutomaticThresholdCalibrationConfig]
-
-
 class StatisticEvidence(TypedDict):
     value: float | None
     is_infinite: bool
@@ -4017,14 +2947,6 @@ class SuggestedLag(TypedDict):
     seconds: float
     # Partial autocorrelation at this lag, from -1 to 1.
     partial: float
-
-
-class SwitchedOffStep(TypedDict):
-    """What a step was before it was switched off, to switch it on again as it was."""
-
-    component: str
-    contract_version: NotRequired[int]
-    params: NotRequired[dict[str, Any]]
 
 
 class SystemChange(TypedDict):
@@ -4378,8 +3300,7 @@ class Operations:
     def get_monitor_overview(
         self, *, selected_monitor_id: str | None = None
     ) -> PipelineWorkspace:
-        """What the Monitoring page loads: every monitor, whether designs may be
-        edited, and the live pipeline state of `selected_monitor_id`.
+        """What the Monitoring page loads: every monitor and the selected monitor id.
 
         `GET /v1/monitors/overview` · agent keys: any
         """
@@ -4387,80 +3308,6 @@ class Operations:
             "GET",
             "/v1/monitors/overview",
             query={"selected_monitor_id": selected_monitor_id},
-        )
-
-    def get_monitor_pipeline(
-        self, monitor_id: str, *, selected_node_id: str | None = None
-    ) -> PipelineServiceView:
-        """The design a monitor runs, its current run, recent run history and
-        validation, optionally for `selected_node_id`.
-
-        `GET /v1/monitors/{monitor_id}/pipeline` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/monitors/{_segment(monitor_id)}/pipeline",
-            query={"selected_node_id": selected_node_id},
-        )
-
-    def list_monitor_pipeline_history(
-        self, monitor_id: str, *, limit: int | None = None
-    ) -> PipelineHistoryPage:
-        """Earlier runs this monitor replaced, most recent first. For the next page
-        ask for the history of `next_monitor_id`.
-
-        `GET /v1/monitors/{monitor_id}/pipeline/history` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/monitors/{_segment(monitor_id)}/pipeline/history",
-            query={"limit": limit},
-        )
-
-    def get_monitor_pipeline_timeline(self, monitor_id: str) -> PipelineRunTimeline:
-        """What a monitor's run went through, oldest event first, and how it ended.
-
-        `GET /v1/monitors/{monitor_id}/pipeline/timeline` · agent keys: any
-        """
-        return self._call(
-            "GET", f"/v1/monitors/{_segment(monitor_id)}/pipeline/timeline"
-        )
-
-    def get_monitor_pipeline_metadata(
-        self, monitor_id: str, *, selected_node_id: str
-    ) -> PipelineValidationReport:
-        """Validation of a monitor's design, with the fields available at
-        `selected_node_id`.
-
-        `GET /v1/monitors/{monitor_id}/pipeline/metadata` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/monitors/{_segment(monitor_id)}/pipeline/metadata",
-            query={"selected_node_id": selected_node_id},
-        )
-
-    def get_monitor_pipeline_state(
-        self, monitor_id: str
-    ) -> PipelineRuntimeState | None:
-        """The diagnostic snapshot a running monitor last reported for its nodes.
-
-        `GET /v1/monitors/{monitor_id}/pipeline/state` · agent keys: any
-        """
-        return self._call("GET", f"/v1/monitors/{_segment(monitor_id)}/pipeline/state")
-
-    def save_monitor_pipeline_layout(
-        self, monitor_id: str, body: PipelineLayout
-    ) -> PipelineLayout:
-        """Store where a monitor's nodes sit on the canvas; the graph is unchanged.
-
-        Needs `manage_monitors`.
-
-        `PUT /v1/monitors/{monitor_id}/pipeline/layout` · members only, not agent
-        keys
-        """
-        return self._call(
-            "PUT", f"/v1/monitors/{_segment(monitor_id)}/pipeline/layout", body=body
         )
 
     def list_monitors(self, *, active: bool | None = None) -> list[MonitorSummary]:
@@ -4472,19 +3319,6 @@ class Operations:
         `GET /v1/monitors` · agent keys: any
         """
         return self._call("GET", "/v1/monitors", query={"active": active})
-
-    def create_monitor(self, body: MonitorSetup) -> MonitorStarted:
-        """Start a monitor on catalogue readings. Needs `manage_monitors`.
-
-        `reading_ids` are recorded numeric readings of one device, or broker
-        readings without a device; `monitoring` is the strategy and its detector.
-        It runs as a pipeline activation. Answers 202 with the activation to poll at
-        `GET /v1/pipeline-activations/{activation_id}`. A monitor designed as a
-        graph starts with `POST /v1/pipelines/apply` instead.
-
-        `POST /v1/monitors` · members only, not agent keys
-        """
-        return self._call("POST", "/v1/monitors", body=body)
 
     def list_ended_monitors(self, *, limit: int | None = None) -> list[EndedMonitor]:
         """Monitors that were stopped or deleted, the most recently ended first.
@@ -4565,356 +3399,6 @@ class Operations:
         `DELETE /v1/monitors/{monitor_id}/data` · members only, not agent keys
         """
         return self._call("DELETE", f"/v1/monitors/{_segment(monitor_id)}/data")
-
-    def apply_pipeline(self, body: PipelineApplyRequest) -> PipelineActivationView:
-        """Start or replace a monitor from a design in one step. Needs
-        `manage_monitors`.
-
-        Saves the design, publishes a revision and activates it on the readings in
-        `bindings` (input slot id to catalogue reading id). `replace_monitor_id`
-        swaps out a running monitor. With `shadow` the monitor records each alarm
-        it would raise as muted evidence and raises none; replacing it without
-        `shadow` takes it live. Repeating a request with the same
-        `idempotency_key` returns the first activation instead of starting another.
-        `rationale` and `test_run_id` are kept with the monitor as why it runs.
-        Answers 202: poll the activation until its `phase` settles. A key for an
-        agent may start, not replace, must give a `rationale`, and one that starts
-        in shadow only gets 403 without `shadow`.
-
-        `POST /v1/pipelines/apply` · agent keys: start
-        """
-        return self._call("POST", "/v1/pipelines/apply", body=body)
-
-    def list_pipelines(
-        self,
-        *,
-        limit: int | None = None,
-        offset: int | None = None,
-        query: str | None = None,
-        archived: bool | None = None,
-    ) -> PipelineListPage:
-        """Saved designs, paged.
-
-        `GET /v1/pipelines` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/pipelines",
-            query={
-                "limit": limit,
-                "offset": offset,
-                "query": query,
-                "archived": archived,
-            },
-        )
-
-    def create_pipeline(self, body: PipelineCreate) -> PipelineView:
-        """Save a new design as a draft. Needs `manage_monitors`.
-
-        `POST /v1/pipelines` · members only, not agent keys
-        """
-        return self._call("POST", "/v1/pipelines", body=body)
-
-    def validate_unsaved_design(
-        self, body: PipelineValidateRequest
-    ) -> PipelineValidationReport:
-        """Check a design without saving it: issues, and with `selected_node_id` the
-        fields available at that node.
-
-        `POST /v1/pipelines/validate` · agent keys: any
-        """
-        return self._call("POST", "/v1/pipelines/validate", body=body)
-
-    def edit_unsaved_design(self, body: DesignEditRequest) -> DesignEditResult:
-        """Change a design in small edits, without saving it. Needs `manage_monitors`.
-
-        Send the `definition` and `layout` you hold with the `edits` to make, in
-        order: `add_step`, `remove_step`, `replace_step`, `set_params`,
-        `set_label`, `connect`, `disconnect`, `add_input`, `remove_input`,
-        `set_settings`, `add_note` and `remove_note`. Left out, the design starts
-        empty. The answer is the changed design, the ids the edits `added`, and
-        the `report` a check gives: issues, and the features at every step.
-
-        Either every edit is made or none. An edit that cannot be made, such as
-        one that names a step the design does not have, answers 422 and says
-        which edit it was. A design that results but would not run is no error;
-        its issues are in the report. New steps get a place on the canvas beside
-        the step they follow, so the design reads well when a person opens it.
-
-        `POST /v1/pipelines/edit` · agent keys: any
-        """
-        return self._call("POST", "/v1/pipelines/edit", body=body)
-
-    def get_pipeline(self, pipeline_id: str) -> PipelineView:
-        """One design with its draft graph, its `version` and its revisions.
-
-        `GET /v1/pipelines/{pipeline_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/pipelines/{_segment(pipeline_id)}")
-
-    def update_pipeline(
-        self, pipeline_id: str, body: PipelineMetadataChange
-    ) -> PipelineView:
-        """Rename, describe or archive a design. Needs `manage_monitors`.
-
-        Send the current `expected_version`; a stale one answers 409.
-
-        `PATCH /v1/pipelines/{pipeline_id}` · members only, not agent keys
-        """
-        return self._call("PATCH", f"/v1/pipelines/{_segment(pipeline_id)}", body=body)
-
-    def save_draft(self, pipeline_id: str, body: PipelineDraftSave) -> PipelineView:
-        """Replace a design's draft graph and layout. Needs `manage_monitors`.
-
-        Send the current `expected_version`; a stale one answers 409.
-
-        `PUT /v1/pipelines/{pipeline_id}/draft` · members only, not agent keys
-        """
-        return self._call(
-            "PUT", f"/v1/pipelines/{_segment(pipeline_id)}/draft", body=body
-        )
-
-    def validate_pipeline(
-        self, pipeline_id: str, body: PipelineValidateRequest
-    ) -> PipelineValidationReport:
-        """Check a graph against a saved design without saving it.
-
-        `POST /v1/pipelines/{pipeline_id}/validate` · members only, not agent keys
-        """
-        return self._call(
-            "POST", f"/v1/pipelines/{_segment(pipeline_id)}/validate", body=body
-        )
-
-    def list_pipeline_revisions(
-        self, pipeline_id: str, *, limit: int | None = None, before: int | None = None
-    ) -> PipelineRevisionPage:
-        """Published revisions of a design, newest first, paged by `next_before`.
-
-        `GET /v1/pipelines/{pipeline_id}/revisions` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/pipelines/{_segment(pipeline_id)}/revisions",
-            query={"limit": limit, "before": before},
-        )
-
-    def publish_revision(
-        self, pipeline_id: str, body: PipelinePublish
-    ) -> PipelineRevisionView:
-        """Freeze the current draft as a new revision that monitors can run.
-
-        Needs `manage_monitors`. Send the current `expected_version`.
-
-        `POST /v1/pipelines/{pipeline_id}/revisions` · members only, not agent keys
-        """
-        return self._call(
-            "POST", f"/v1/pipelines/{_segment(pipeline_id)}/revisions", body=body
-        )
-
-    def get_revision(self, pipeline_id: str, revision_id: str) -> PipelineRevisionView:
-        """One published revision with its graph and fingerprint.
-
-        `GET /v1/pipelines/{pipeline_id}/revisions/{revision_id}` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/pipelines/{_segment(pipeline_id)}/revisions/{_segment(revision_id)}",
-        )
-
-    def get_revision_metadata(
-        self, pipeline_id: str, revision_id: str, *, selected_node_id: str
-    ) -> PipelineValidationReport:
-        """Validation of a published revision, with the fields available at
-        `selected_node_id`.
-
-        `GET /v1/pipelines/{pipeline_id}/revisions/{revision_id}/metadata` · agent
-        keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/pipelines/{_segment(pipeline_id)}/revisions/{_segment(revision_id)}/metadata",
-            query={"selected_node_id": selected_node_id},
-        )
-
-    def list_pipeline_components(self) -> PipelineCatalog:
-        """The components a design may use and the starting templates.
-
-        Each component has its `group`, one `description`, `details` where there
-        is more to know, and its settings as `fields` with help, bounds and
-        defaults. Keys that would be empty are left out. The JSON schema of a
-        component's settings is not part of the listing; read the component for it.
-
-        `GET /v1/pipeline-components` · agent keys: any
-        """
-        return self._call("GET", "/v1/pipeline-components")
-
-    def search_pipeline_components(
-        self,
-        *,
-        query: str | None = None,
-        kind: Literal[
-            "source",
-            "transform",
-            "merge",
-            "detector",
-            "calibration",
-            "policy",
-            "output",
-        ]
-        | None = None,
-        group: Literal[
-            "input",
-            "prepare",
-            "combine",
-            "normalize",
-            "reduce",
-            "route",
-            "forecaster",
-            "detector",
-            "calibration",
-            "policy",
-            "output",
-        ]
-        | None = None,
-        learning: Literal["none", "batch", "online", "pretrained"] | None = None,
-        limit: int | None = None,
-    ) -> ComponentSearchPage:
-        """Find components by what they are for, a few lines each.
-
-        `query` says what the step should do, such as `calm noise` or `seasonal
-        forecast`; `kind`, `group` and `learning` narrow the answer. The best fit
-        comes first. A component fits when its name, its description or one of its
-        settings answers a word of the query, and rare words count for more than
-        common ones. Without a query every component the filters leave is listed.
-        Each answer has the component's `id`, `label`, `group`, one `description`
-        and the names of its `settings`; read the component for the rest.
-
-        `GET /v1/pipeline-components/search` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/pipeline-components/search",
-            query={
-                "query": query,
-                "kind": kind,
-                "group": group,
-                "learning": learning,
-                "limit": limit,
-            },
-        )
-
-    def get_pipeline_component(self, component_id: str) -> PipelineComponent:
-        """One component as the listing has it, with the JSON schema of its
-        settings as `parameter_schema`.
-
-        `GET /v1/pipeline-components/{component_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/pipeline-components/{_segment(component_id)}")
-
-    def list_pipeline_blocks(self) -> PipelineBlockList:
-        """Every saved block, by name. A block is a chain of steps with their
-        settings that the composer copies into a design.
-
-        `GET /v1/pipeline-blocks` · agent keys: any
-        """
-        return self._call("GET", "/v1/pipeline-blocks")
-
-    def create_pipeline_block(self, body: PipelineBlockCreate) -> PipelineBlockView:
-        """Save a chain of steps as a block. Needs `manage_monitors`, or a key.
-
-        `steps` are in order, each feeding the next; a block holds steps that
-        take features and give features, and may end in a detector, so that it
-        scores. A key passes `run_id`, a finished Dojo run whose design ran
-        these steps; the block keeps what the run found. Answers 409 for a name
-        that is taken or once the library holds 100 blocks.
-
-        `POST /v1/pipeline-blocks` · agent keys: any
-        """
-        return self._call("POST", "/v1/pipeline-blocks", body=body)
-
-    def delete_pipeline_block(self, block_id: str) -> None:
-        """Delete a block. Needs `manage_monitors`; a key deletes the blocks it saved.
-
-        Designs that copied its steps keep them.
-
-        `DELETE /v1/pipeline-blocks/{block_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/pipeline-blocks/{_segment(block_id)}")
-
-    def list_pipeline_proposals(
-        self,
-        *,
-        status: Literal["open", "accepted", "declined", "withdrawn"] | None = None,
-    ) -> PipelineProposalList:
-        """Proposals, the newest first, without their designs.
-
-        A proposal is a design handed to a member to decide on. `decision_note`
-        carries what the member answered.
-
-        `GET /v1/pipeline-proposals` · agent keys: any
-        """
-        return self._call("GET", "/v1/pipeline-proposals", query={"status": status})
-
-    def create_pipeline_proposal(
-        self, body: PipelineProposalCreate
-    ) -> PipelineProposalView:
-        """Hand a design to a member to decide on. Needs `manage_monitors`, or a key.
-
-        Give the `name` the monitor would carry and the `reason` for it, with the
-        `bindings` it would run on and, where there is one, the Dojo run that tested
-        it as `test_run_id`. That run must have succeeded, on this very design:
-        a run of another design answers 422, and titles do not count as a
-        difference. `replace_monitor_id` names a running monitor the design is
-        meant to take the place of. The design must check without errors.
-        Answers 409 while 50 proposals wait for a decision.
-
-        `POST /v1/pipeline-proposals` · agent keys: any
-        """
-        return self._call("POST", "/v1/pipeline-proposals", body=body)
-
-    def get_pipeline_proposal(self, proposal_id: str) -> PipelineProposalView:
-        """One proposal with its design, layout and bindings.
-
-        `GET /v1/pipeline-proposals/{proposal_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/pipeline-proposals/{_segment(proposal_id)}")
-
-    def delete_pipeline_proposal(self, proposal_id: str) -> None:
-        """Delete a proposal of yours once it was withdrawn or declined.
-
-        Only its author can; others get 403. A proposal that waits answers 409
-        until it is withdrawn, and an accepted one stays, as why a monitor runs.
-
-        `DELETE /v1/pipeline-proposals/{proposal_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/pipeline-proposals/{_segment(proposal_id)}")
-
-    def decide_pipeline_proposal(
-        self, proposal_id: str, body: PipelineProposalDecision
-    ) -> PipelineProposalView:
-        """Accept or decline a proposal. Needs `manage_monitors`; a key cannot decide.
-
-        Accepting records the decision and starts nothing: start the design with
-        `POST /v1/pipelines/apply`. Answers 409 once the proposal is decided or
-        withdrawn.
-
-        `POST /v1/pipeline-proposals/{proposal_id}/decision` · members only, not
-        agent keys
-        """
-        return self._call(
-            "POST",
-            f"/v1/pipeline-proposals/{_segment(proposal_id)}/decision",
-            body=body,
-        )
-
-    def withdraw_pipeline_proposal(self, proposal_id: str) -> PipelineProposalView:
-        """Take back a proposal that still waits. Only its author can; others get 403.
-
-        `POST /v1/pipeline-proposals/{proposal_id}/withdraw` · agent keys: any
-        """
-        return self._call(
-            "POST", f"/v1/pipeline-proposals/{_segment(proposal_id)}/withdraw"
-        )
 
     def assistant_status(self) -> AssistantStatus:
         """Whether the server can run the assistant, and which model it runs.
@@ -5095,71 +3579,6 @@ class Operations:
         `PUT /v1/component-policy` · members only, not agent keys
         """
         return self._call("PUT", "/v1/component-policy", body=body)
-
-    def list_forecast_models(self) -> ForecastModelCatalog:
-        """The models of the deployment's forecast service, which pretrained
-        forecaster steps use, each with its `status` (`not_downloaded`,
-        `downloading` with `progress` from 0 to 1, `ready`, or `failed` with the
-        `error`). `service` is `not_deployed` where the deployment has no forecast
-        service, and `unreachable` while it does not answer; `models` is then empty.
-
-        `GET /v1/forecast-models` · agent keys: any
-        """
-        return self._call("GET", "/v1/forecast-models")
-
-    def download_forecast_model(self, body: ForecastModelDownload) -> ForecastModelInfo:
-        """Have the forecast service download a model's weights. Needs
-        `manage_monitors`.
-
-        Answers 202 at once with the model's state: poll the list for its progress.
-        A model that is ready or already downloading is left as it is, and a failed
-        download starts again. Answers 409 where the deployment has no forecast
-        service, 404 for a model it does not offer, and 503 while it does not answer.
-
-        `POST /v1/forecast-models/downloads` · members only, not agent keys
-        """
-        return self._call("POST", "/v1/forecast-models/downloads", body=body)
-
-    def activate_pipeline(
-        self, body: PipelineActivationRequest
-    ) -> PipelineActivationView:
-        """Run a published revision as a monitor. Needs `manage_monitors`.
-
-        `bindings` maps each input slot to a catalogue reading id. Answers 202 with
-        an activation: poll it until its `phase` is `succeeded`, `failed` or
-        `cancelled`. Repeating a request with the same `idempotency_key` returns the
-        first activation instead of starting another.
-
-        `POST /v1/pipeline-activations` · members only, not agent keys
-        """
-        return self._call("POST", "/v1/pipeline-activations", body=body)
-
-    def get_activation(self, activation_id: str) -> PipelineActivationView:
-        """Progress of an activation: its `phase`, the monitor it starts and any issues.
-
-        `GET /v1/pipeline-activations/{activation_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/pipeline-activations/{_segment(activation_id)}")
-
-    def cancel_activation(self, activation_id: str) -> PipelineActivationView:
-        """Cancel an activation that has not finished. Needs `manage_monitors`.
-
-        `POST /v1/pipeline-activations/{activation_id}/cancel` · agent keys: start
-        """
-        return self._call(
-            "POST", f"/v1/pipeline-activations/{_segment(activation_id)}/cancel"
-        )
-
-    def list_detectors(
-        self, *, strategy: Literal["static_baseline", "adaptive_stream"] | None = None
-    ) -> dict[str, Any]:
-        """Detector models with their family, cost and parameter JSON schema.
-
-        Filter by `strategy`. Cacheable for five minutes.
-
-        `GET /v1/detectors` · agent keys: any
-        """
-        return self._call("GET", "/v1/detectors", query={"strategy": strategy})
 
     def list_evidence(
         self, *, reading_id: str, limit: int | None = None

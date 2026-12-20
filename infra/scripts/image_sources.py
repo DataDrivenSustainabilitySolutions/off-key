@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 COMMON = (".github", "infra/scripts", "infra/tests/rehearsal_releases.py")
 INPUTS = {
     "core": ("backend",),
-    "mqtt_radar": ("backend",),
+    "mqtt_radar": ("backend", "components"),
     "forecast": ("backend",),
     "frontend": ("frontend",),
 }

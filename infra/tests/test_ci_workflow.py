@@ -352,7 +352,14 @@ class CiWorkflowTests(unittest.TestCase):
                 if entry["service"] == "frontend":
                     self.assertEqual(entry["target"], "production")
                     continue
-                self.assertEqual(entry["target"], "")
+                expected_target = "radar" if entry["service"] == "mqtt-radar" else ""
+                expected_contexts = (
+                    "components=./components"
+                    if entry["service"] == "mqtt-radar"
+                    else ""
+                )
+                self.assertEqual(entry["target"], expected_target)
+                self.assertEqual(entry["build_contexts"], expected_contexts)
                 from rehearsal_releases import PACKAGE_NAMES
 
                 expected_pkg = PACKAGE_NAMES.get(

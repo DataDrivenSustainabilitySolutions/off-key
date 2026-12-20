@@ -99,15 +99,27 @@ def build_arguments(service, source, revision, project):
     ]
     if source is None:
         return args + ["--target", "production", str(Path(project) / "frontend")]
-    return args + [
-        "--build-arg",
-        f"SERVICE_NAME={PACKAGE_NAMES.get(service, service)}",
-        "--build-arg",
-        f"SERVICE_ROOT={source}",
-        "--build-arg",
-        f"GIT_COMMIT={image_revision}",
-        str(Path(project) / "backend"),
-    ]
+    extra = []
+    if service == "off-key-mqtt-radar":
+        extra = [
+            "--target",
+            "radar",
+            "--build-context",
+            f"components={Path(project) / 'components'}",
+        ]
+    return (
+        args
+        + extra
+        + [
+            "--build-arg",
+            f"SERVICE_NAME={PACKAGE_NAMES.get(service, service)}",
+            "--build-arg",
+            f"SERVICE_ROOT={source}",
+            "--build-arg",
+            f"GIT_COMMIT={image_revision}",
+            str(Path(project) / "backend"),
+        ]
+    )
 
 
 def push_local(reference):

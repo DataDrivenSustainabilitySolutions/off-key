@@ -2259,6 +2259,36 @@ async def start_monitor(api: Api, args: Start):
     return _start(started)
 
 
+class ComponentGraphStart(Args):
+    name: str = Field(min_length=1, max_length=120, description="Monitor name.")
+    graph: dict[str, Any] = Field(description="Pinned aberration.graph/1 document.")
+    bindings: dict[str, list[str]] = Field(
+        min_length=1, description="Reading IDs per graph input ID."
+    )
+    max_stale_ms: int | None = Field(
+        default=None, ge=0, le=86_400_000, description="Hold-last stale limit in ms."
+    )
+    shadow: bool = Field(
+        default=True,
+        description="Shadow records without alarms and allows 'tested' components.",
+    )
+
+
+@tool(ComponentGraphStart, changes=True, starts=True)
+async def start_component_graph_monitor(api: Api, args: ComponentGraphStart):
+    """Start a live or shadow RADAR monitor from a pinned `aberration.graph/1`
+    component graph."""
+    payload: dict[str, Any] = {
+        "display_name": args.name,
+        "graph": args.graph,
+        "bindings": args.bindings,
+        "shadow": args.shadow,
+    }
+    if args.max_stale_ms is not None:
+        payload["max_stale_ms"] = args.max_stale_ms
+    return await api.post("/v1/monitors/component-graph", payload)
+
+
 def _start(activation: dict[str, Any]) -> dict[str, Any]:
     """A start without the id of its run inside the monitor, which no tool
     reads and which agents took for a test's `run_id`."""

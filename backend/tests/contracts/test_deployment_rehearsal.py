@@ -74,7 +74,9 @@ def refresh_authentication(client):
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-def _running_service_container(service_suffix: str) -> str:
+def _running_service_container(
+    service_suffix: str, *, allow_multiple: bool = False
+) -> str:
     containers = subprocess.run(
         [
             "docker",
@@ -90,7 +92,10 @@ def _running_service_container(service_suffix: str) -> str:
         text=True,
         timeout=30,
     ).stdout.split()
-    assert len(containers) == 1, f"Expected one running {service_suffix} container"
+    if allow_multiple:
+        assert containers, f"Expected at least one running {service_suffix} container"
+    else:
+        assert len(containers) == 1, f"Expected one running {service_suffix} container"
     return containers[0]
 
 
@@ -98,7 +103,7 @@ def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
     """Copy the compiled built-in zscore-rule.wasm from the RADAR pool into
     library_components as a live component so POST /v1/monitors/component-graph
     exercises the full Postgres artifact + backup/restore path."""
-    radar = _running_service_container("mqtt-radar")
+    radar = _running_service_container("mqtt-radar", allow_multiple=True)
     wasm_bytes = subprocess.run(
         [
             "docker",

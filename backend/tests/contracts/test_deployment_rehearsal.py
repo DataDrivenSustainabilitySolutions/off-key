@@ -438,6 +438,7 @@ def test_redeploy_restores_state_and_resumes_once():
                 assert workers[0]["id"] == saved.monitor_id
                 saved.releases += 1
                 exercise_component_graph(client, entity, saved, batch=saved.releases)
+                saved_data = get_measurements(client, entity).json()
                 assert_one_graph_workload(
                     saved.monitor_id, current_release["images"]["mqtt_radar"]
                 )

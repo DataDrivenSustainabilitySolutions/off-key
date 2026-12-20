@@ -65,7 +65,7 @@ class ComponentGraphRunner:
         self._max_stale_ms = max_stale_ms
         self._timeout_seconds = timeout_seconds
         self._process: asyncio.subprocess.Process | None = None
-        self._latest: dict[str, tuple[int, list[float | None]]] = {}
+        self._latest: dict[str, list[tuple[int, float] | None]] = {}
 
     async def start(self, restore_path: Path | None = None) -> None:
         if self._process is not None:
@@ -88,6 +88,23 @@ class ComponentGraphRunner:
             stderr=asyncio.subprocess.PIPE,
         )
 
+    def _resolve_lanes(
+        self,
+        time_ms: int,
+        slots: list[tuple[int, float] | None],
+        fresh: list[float | None] | None,
+    ) -> list[float | None]:
+        assert self._max_stale_ms is not None
+        resolved: list[float | None] = []
+        for index, slot in enumerate(slots):
+            if fresh is not None and fresh[index] is not None:
+                resolved.append(fresh[index])
+            elif slot is not None and 0 <= time_ms - slot[0] <= self._max_stale_ms:
+                resolved.append(slot[1])
+            else:
+                resolved.append(None)
+        return resolved
+
     def _align(
         self, time_ms: int, inputs: Mapping[str, Sequence[float | None]]
     ) -> dict[str, list[float | None]]:
@@ -97,17 +114,30 @@ class ComponentGraphRunner:
         if self._max_stale_ms is None:
             return cleaned
         for name, values in cleaned.items():
-            if any(v is not None for v in values):
-                self._latest[name] = (time_ms, values)
-        aligned: dict[str, list[float | None]] = dict(cleaned)
-        for name, (seen_at, values) in self._latest.items():
-            if name in aligned and any(v is not None for v in aligned[name]):
-                continue
-            if time_ms - seen_at <= self._max_stale_ms:
-                aligned[name] = list(values)
-            elif name in aligned:
-                aligned[name] = [None] * len(values)
+            slots = self._latest.get(name)
+            if slots is None or len(slots) != len(values):
+                slots = [None] * len(values)
+                self._latest[name] = slots
+            for index, value in enumerate(values):
+                if value is not None:
+                    slots[index] = (time_ms, value)
+        aligned: dict[str, list[float | None]] = {}
+        for name, slots in self._latest.items():
+            fresh = cleaned.get(name)
+            resolved = self._resolve_lanes(time_ms, slots, fresh)
+            if fresh is not None or any(v is not None for v in resolved):
+                aligned[name] = resolved
         return aligned
+
+    async def _kill(self) -> None:
+        process = self._process
+        self._process = None
+        if process is None:
+            return
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+        await process.wait()
 
     async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
         if (
@@ -119,13 +149,20 @@ class ComponentGraphRunner:
         encoded = (json.dumps(payload) + "\n").encode("utf-8")
         self._process.stdin.write(encoded)
         await self._process.stdin.drain()
-        async with asyncio.timeout(self._timeout_seconds):
-            line = await self._process.stdout.readline()
+        try:
+            async with asyncio.timeout(self._timeout_seconds):
+                line = await self._process.stdout.readline()
+        except TimeoutError as exc:
+            await self._kill()
+            raise ComponentStepError(
+                f"Component host timed out after {self._timeout_seconds:g}s."
+            ) from exc
         if not line:
             stderr = b""
             if self._process.stderr is not None:
                 stderr = await self._process.stderr.read()
             detail = stderr.decode("utf-8", "replace").strip()
+            await self._kill()
             raise ComponentStepError(
                 detail or "Component host closed stdout unexpectedly."
             )

@@ -1,13 +1,14 @@
 """Deployment polling stays within the monitors endpoint's 60/minute rate limit."""
 
 import httpx
+
 from tests.support import deployment
 
 MONITORS_FETCH_LIMIT_PER_MINUTE = 60
 
 
 def test_wait_until_service_accepts_data_stays_within_monitors_rate_limit(monkeypatch):
-    """Back-to-back waits over 65 seconds must stay below 60 GET /v1/monitors per minute."""
+    """Back-to-back waits over 65s stay below 60 GET /v1/monitors calls per minute."""
     now = 0.0
     request_times: list[float] = []
 

@@ -133,25 +133,29 @@ def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
         "wasm = EXCLUDED.wasm, wasm_digest = EXCLUDED.wasm_digest "
         "RETURNING id;"
     )
-    row_id = subprocess.run(
-        [
-            "docker",
-            "exec",
-            "-i",
-            postgres,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-tA",
-        ],
-        input=sql,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    ).stdout.strip()
+    row_id = (
+        subprocess.run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                postgres,
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "-tAq",
+            ],
+            input=sql,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        .stdout.splitlines()[0]
+        .strip()
+    )
     return row_id, digest
 
 

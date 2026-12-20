@@ -100,7 +100,29 @@ RUN --mount=type=bind,source=scripts/split_runtime_layers.py,target=/tmp/split_r
     python /tmp/split_runtime_layers.py /app /code /application
 
 ########################################################################################################################
-FROM python:3.14-slim-trixie
+FROM rust:slim-trixie AS components-host
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gcc \
+        libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /components
+COPY --from=components Cargo.toml Cargo.lock ./
+COPY --from=components guest ./guest
+COPY --from=components wit ./wit
+COPY --from=components host ./host
+COPY --from=components builtin ./builtin
+COPY --from=components agent ./agent
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/components/target \
+    cargo build --release --locked -p aberration-host \
+    && install -m 0755 target/release/aberration-host /usr/local/bin/aberration-host
+
+########################################################################################################################
+FROM python:3.14-slim-trixie AS runtime
 
 # Optional: add the application virtualenv to search path.
 ENV PATH=/app/bin:$PATH
@@ -137,3 +159,10 @@ COPY --from=builder --chown=app:app /application /app
 USER app
 
 WORKDIR /app
+
+FROM runtime AS radar
+COPY --from=components-host /usr/local/bin/aberration-host /usr/local/bin/aberration-host
+ENV COMPONENT_HOST=/usr/local/bin/aberration-host
+
+# Keep the default target free of the components build context for core and forecast.
+FROM runtime AS default

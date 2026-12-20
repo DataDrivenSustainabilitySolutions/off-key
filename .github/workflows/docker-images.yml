@@ -26,6 +26,7 @@ jobs:
             context: ./frontend
             file: ./frontend/Dockerfile
             build_args: ""
+            build_contexts: ""
             target: production
           - service: core
             image_name: off-key-core
@@ -34,6 +35,7 @@ jobs:
             build_args: |
               SERVICE_NAME=aberration-core
               SERVICE_ROOT=services/core
+            build_contexts: ""
             target: ""
           - service: mqtt-radar
             image_name: off-key-mqtt-radar
@@ -42,7 +44,8 @@ jobs:
             build_args: |
               SERVICE_NAME=off-key-radar
               SERVICE_ROOT=services/radar
-            target: ""
+            build_contexts: components=./components
+            target: radar
           - service: forecast
             image_name: off-key-forecast
             context: ./backend
@@ -50,6 +53,7 @@ jobs:
             build_args: |
               SERVICE_NAME=off-key-forecast
               SERVICE_ROOT=services/forecast/service
+            build_contexts: ""
             target: ""
 
     steps:
@@ -101,6 +105,7 @@ jobs:
           file: ${{ matrix.file }}
           # The same target, build arguments and revision label as CI's images job.
           target: ${{ matrix.target }}
+          build-contexts: ${{ matrix.build_contexts }}
           build-args: |
             ${{ matrix.build_args }}
             GIT_COMMIT=${{ steps.source.outputs.revision }}

@@ -166,6 +166,9 @@ services:
     # environment, so the database and the checkpoint secret stay here.
     build:
       context: ./backend/
+      target: radar
+      additional_contexts:
+        components: ./components
       args:
         SERVICE_NAME: off-key-radar
         SERVICE_ROOT: services/radar
@@ -201,6 +204,9 @@ services:
     # Replays Dojo runs from the RADAR image; each replica runs one at a time.
     build:
       context: ./backend/
+      target: radar
+      additional_contexts:
+        components: ./components
       args:
         SERVICE_NAME: off-key-radar
         SERVICE_ROOT: services/radar

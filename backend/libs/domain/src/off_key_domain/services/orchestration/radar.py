@@ -112,6 +112,7 @@ class RadarOrchestrationService:
             service_name=service_name,
             activation_id=activation_id,
             reading_ids=reading_ids or None,
+            shadow=config.shadow,
         )
         db_service_id = execution_service_id or str(uuid.uuid4())
         config_fingerprint = build_monitor_launch(
@@ -165,6 +166,7 @@ class RadarOrchestrationService:
                 service_name=service_name,
                 activation_id=activation_id,
                 reading_ids=reading_ids or None,
+                shadow=config.shadow,
             )
 
         # Commit desired state and its sensor claim before any external mutation.
@@ -231,8 +233,9 @@ class RadarOrchestrationService:
         service_name: str,
         activation_id: str | None = None,
         reading_ids: list[str] | None = None,
+        shadow: bool = False,
     ) -> None:
-        """Serialize claims and reject overlap with another active service."""
+        """Serialize claims and reject live-monitor overlap on the same reading."""
         bind = getattr(self.session, "bind", None)
         dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
         if dialect_name == "postgresql":
@@ -245,7 +248,7 @@ class RadarOrchestrationService:
 
         active_services = await self._reconcile_active_topic_claims()
         activations = await self._pipeline_claims(
-            topics, activation_id, reading_ids=reading_ids
+            topics, activation_id, reading_ids=reading_ids, shadow=shadow
         )
         limit = get_tactic_settings().config.radar_max_active_monitors
         if (
@@ -259,8 +262,12 @@ class RadarOrchestrationService:
                 f"RADAR capacity reached ({limit} active or pending monitors). "
                 "Stop a monitor or increase the operator capacity limit."
             )
+        if shadow:
+            return
         for active_service in active_services:
             if active_service.service_name == service_name:
+                continue
+            if bool((active_service.launch_config or {}).get("shadow")):
                 continue
             shared_reading = first_reading_overlap(
                 reading_ids or [], claimed_reading_ids(active_service)
@@ -273,11 +280,20 @@ class RadarOrchestrationService:
                 )
 
     async def _pipeline_claims(
-        self, topics, activation_id, *, reading_ids: list[str] | None = None
+        self,
+        topics,
+        activation_id,
+        *,
+        reading_ids: list[str] | None = None,
+        shadow: bool = False,
     ):
         activations = await pending_activations(self.session)
+        if shadow:
+            return activations
         for activation in activations:
             if activation.id == activation_id:
+                continue
+            if bool((activation.launch_config or {}).get("shadow")):
                 continue
             if (
                 first_reading_overlap(

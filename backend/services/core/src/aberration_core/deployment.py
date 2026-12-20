@@ -232,11 +232,13 @@ async def verify_monitor(session, service_id, *, lock: bool = False):
         with_for_update=lock,
         populate_existing=True,
     )
+    is_component_graph = bool(
+        (getattr(service, "launch_config", None) or {}).get("component_graph")
+    )
     if (
-        run is None
-        or run.ended_at is not None
-        or run.status == "failed"
-        or service is None
+        service is None
+        or (run is None and not is_component_graph)
+        or (run is not None and (run.ended_at is not None or run.status == "failed"))
         or not service.active
         or service.operational_updated_at is None
         or heartbeat_age_seconds(service.operational_updated_at)

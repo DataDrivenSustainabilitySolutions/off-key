@@ -27,8 +27,8 @@ def build_monitor_launch(
     filled in, against the detector catalogue. A persisted launch was validated
     when it was saved, so rebuilding it skips the check.
     """
-    monitoring = config.monitoring
-    if validate_params:
+    if config.component_graph is None and validate_params:
+        monitoring = config.monitoring
         try:
             validate_model_params(
                 monitoring.model_type,
@@ -49,6 +49,7 @@ def build_monitor_launch(
         lifecycle_version=lifecycle_version,
         collection_fingerprint=collection_fingerprint,
         pipeline=config.pipeline,
+        component_graph=config.component_graph,
         performance=config.performance_config,
         limits=get_tactic_settings().config.radar_defaults,
         shadow=config.shadow,

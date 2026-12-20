@@ -10,9 +10,17 @@ plain text, never followed.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
+from ..models.pipeline_digest import digest
 from .conversations import Identifier
+from .pipelines import BoundInput
 
 Stage = Literal["draft", "tested", "reviewed", "live"]
 Target = Literal["shadow", "live"]
@@ -20,6 +28,47 @@ Level = Literal["ask", "reviewer", "automatic"]
 ComponentRole = Literal["transform", "model", "calibrator", "rule", "post-processing"]
 ComponentName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{1,62}$")]
 MAX_SOURCE = 200_000
+
+
+class ComponentGraphExecutionConfig(BaseModel):
+    """A pinned aberration.graph/1 document and its live reading bindings."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    graph: dict[str, Any]
+    bindings: list[BoundInput] = Field(min_length=1)
+    # Ordered input_key list per graph input id (matches graph["inputs"] lanes).
+    input_lanes: dict[str, list[str]] = Field(min_length=1)
+    max_stale_ms: int | None = Field(default=None, ge=0, le=86_400_000)
+    fuel: int = Field(default=10_000_000, ge=1_000, le=1_000_000_000)
+    held_seconds: dict[str, float] = Field(default_factory=dict)
+    # Optional overrides for local/test runs; defaults to COMPONENT_HOST / library dir.
+    host_command: list[str] | None = None
+    library_dir: str | None = None
+
+    @model_validator(mode="after")
+    def validate_graph_and_lanes(self) -> "ComponentGraphExecutionConfig":
+        if self.graph.get("format") != "aberration.graph/1":
+            raise ValueError("Component graph format must be 'aberration.graph/1'")
+        bound_keys = {item.input_key for item in self.bindings}
+        for input_id, keys in self.input_lanes.items():
+            if not keys:
+                raise ValueError(f"Graph input {input_id!r} must bind at least one key")
+            missing = [key for key in keys if key not in bound_keys]
+            if missing:
+                raise ValueError(
+                    f"Graph input {input_id!r} references unbound keys: {missing}"
+                )
+        return self
+
+    @property
+    def fingerprint(self) -> str:
+        return digest(
+            self.model_dump(
+                mode="json",
+                exclude={"host_command", "library_dir"},
+            )
+        )
 
 
 class _Body(BaseModel):

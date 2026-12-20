@@ -119,6 +119,7 @@ class RadarService:
         self._checkpoint_received_count = 0
         self._checkpoint_gap: tuple | None = None
         self._fatal_error: Exception | None = None
+        self._component_library_tmpdir: Any = None
         self.recovery_status: dict = {"storage": "none", "restored": False}
 
         # Logging context
@@ -258,6 +259,9 @@ class RadarService:
         self.message_processor = None
         self.coverage = None
         self._detector_runtime = None
+        if self._component_library_tmpdir is not None:
+            self._component_library_tmpdir.cleanup()
+            self._component_library_tmpdir = None
 
         logger.info("RADAR service stopped")
         if final_checkpoint_error is not None:
@@ -341,6 +345,42 @@ class RadarService:
         anomaly_config = AnomalyDetectionConfig.model_validate(
             self.config.model_dump(include=set(AnomalyDetectionConfig.model_fields))
         )
+        if anomaly_config.component_graph is not None and (
+            anomaly_config.component_graph.library_dir is None
+        ):
+            import os
+            import tempfile
+            from pathlib import Path
+
+            from .component_artifacts import materialize_graph_components
+            from .component_detector import DEFAULT_LIBRARY_DIR
+
+            self._component_library_tmpdir = tempfile.TemporaryDirectory(
+                prefix="radar-component-lib-"
+            )
+            fallback = Path(
+                os.environ.get("COMPONENT_LIBRARY_DIR", DEFAULT_LIBRARY_DIR)
+            )
+            session_factory = (
+                get_radar_async_session_factory()
+                if self.config.db_write_enabled
+                else None
+            )
+            materialized_dir = await materialize_graph_components(
+                anomaly_config.component_graph.graph,
+                Path(self._component_library_tmpdir.name),
+                session_factory=session_factory,
+                fallback_dir=fallback,
+                allow_unreviewed=anomaly_config.shadow,
+            )
+            anomaly_config = anomaly_config.model_copy(
+                update={
+                    "component_graph": anomaly_config.component_graph.model_copy(
+                        update={"library_dir": str(materialized_dir)}
+                    )
+                }
+            )
+
         service_cls = self._detector_service_class(anomaly_config)
         restored = None
         codec = self._checkpoint_codec

@@ -6,7 +6,7 @@ workload travels as environment strings: the child's environment holds only
 what the pool itself was deployed with (database, secrets, service addresses).
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -14,7 +14,8 @@ from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
 from ..models.pipeline_digest import digest
 from .collection_policy import IngestMaxPastSeconds
-from .pipelines import BoundInput, PipelineExecutionConfig
+from .components import ComponentGraphExecutionConfig
+from .pipelines import PipelineExecutionConfig
 from .radar import PerformanceConfig
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -28,47 +29,6 @@ def _log_level(value: str) -> str:
 
 LogLevel = Annotated[str, AfterValidator(_log_level)]
 MemoryLimitMb = Annotated[int, Field(ge=128, le=16384)]
-
-
-class ComponentGraphExecutionConfig(BaseModel):
-    """A pinned aberration.graph/1 document and its live reading bindings."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    graph: dict[str, Any]
-    bindings: list[BoundInput] = Field(min_length=1)
-    # Ordered input_key list per graph input id (matches graph["inputs"] lanes).
-    input_lanes: dict[str, list[str]] = Field(min_length=1)
-    max_stale_ms: int | None = Field(default=None, ge=0, le=86_400_000)
-    fuel: int = Field(default=10_000_000, ge=1_000, le=1_000_000_000)
-    held_seconds: dict[str, float] = Field(default_factory=dict)
-    # Optional overrides for local/test runs; defaults to COMPONENT_HOST / library dir.
-    host_command: list[str] | None = None
-    library_dir: str | None = None
-
-    @model_validator(mode="after")
-    def validate_graph_and_lanes(self) -> "ComponentGraphExecutionConfig":
-        if self.graph.get("format") != "aberration.graph/1":
-            raise ValueError("Component graph format must be 'aberration.graph/1'")
-        bound_keys = {item.input_key for item in self.bindings}
-        for input_id, keys in self.input_lanes.items():
-            if not keys:
-                raise ValueError(f"Graph input {input_id!r} must bind at least one key")
-            missing = [key for key in keys if key not in bound_keys]
-            if missing:
-                raise ValueError(
-                    f"Graph input {input_id!r} references unbound keys: {missing}"
-                )
-        return self
-
-    @property
-    def fingerprint(self) -> str:
-        return digest(
-            self.model_dump(
-                mode="json",
-                exclude={"host_command", "library_dir"},
-            )
-        )
 
 
 class RadarLimits(BaseModel):

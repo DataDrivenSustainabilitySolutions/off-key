@@ -289,6 +289,23 @@ export type ComponentDraft = {
   conversation_id?: string | null;
 };
 
+export type ComponentGraphMonitorCreate = {
+  display_name: string;
+  graph: Record<string, unknown>;
+  bindings: Record<string, Array<string>>;
+  max_stale_ms?: number | null;
+  shadow?: boolean;
+  fuel?: number;
+};
+
+export type ComponentGraphMonitorStarted = {
+  monitor_id: string;
+  display_name: string;
+  reading_ids: Array<string>;
+  shadow: boolean;
+  stage: string;
+};
+
 export type ComponentPart = {
   type: "component";
   component_id: string;

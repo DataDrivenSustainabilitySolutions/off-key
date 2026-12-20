@@ -617,6 +617,32 @@ class ComponentField(TypedDict):
     variants: NotRequired[dict[str, list[ComponentField]] | None]
 
 
+class ComponentGraphMonitorCreate(TypedDict):
+    """Start a live or shadow monitor running a pinned `aberration.graph/1` graph."""
+
+    display_name: str
+    # Pinned aberration.graph/1 document.
+    graph: dict[str, Any]
+    # Ordered catalogue reading IDs for each graph input ID.
+    bindings: dict[str, list[str]]
+    # Hold-last stale input limit in milliseconds.
+    max_stale_ms: NotRequired[int | None]
+    # Shadow monitors learn and score without raising alarms and may run 'tested'
+    # components.
+    shadow: NotRequired[bool]
+    fuel: NotRequired[int]
+
+
+class ComponentGraphMonitorStarted(TypedDict):
+    """Confirmation returned when a component-graph monitor is started."""
+
+    monitor_id: str
+    display_name: str
+    reading_ids: list[str]
+    shadow: bool
+    stage: str
+
+
 class ComponentPart(TypedDict):
     type: NotRequired[Literal["component"]]
     # A library version, as write_component answered its `id`.
@@ -4469,6 +4495,19 @@ class Operations:
         `GET /v1/monitors/ended` · agent keys: any
         """
         return self._call("GET", "/v1/monitors/ended", query={"limit": limit})
+
+    def create_component_graph_monitor(
+        self, body: ComponentGraphMonitorCreate
+    ) -> ComponentGraphMonitorStarted:
+        """Start a live or shadow monitor running a pinned `aberration.graph/1` graph.
+
+        Live monitors require every referenced component to be built and promoted to
+        `reviewed` or `live` (or present with an exact digest match in the local
+        library); shadow monitors also allow `tested` components and raise no alarms.
+
+        `POST /v1/monitors/component-graph` · agent keys: start
+        """
+        return self._call("POST", "/v1/monitors/component-graph", body=body)
 
     def get_monitor(self, monitor_id: str) -> MonitorDetail:
         """One monitor with the configuration it was started with.

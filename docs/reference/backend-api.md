@@ -314,6 +314,7 @@ here; changes need `manage_monitors`.
 | `POST` | `/monitors` | Start a form-configured monitor as a pipeline (HTTP 202) | Monitoring configuration body |
 | `GET` | `/monitors/overview` | What the Monitoring page loads: every monitor, whether designs may be edited, and the selected monitor's pipeline state | Optional `selected_monitor_id` |
 | `GET` | `/monitors/{monitor_id}` | One monitor with the configuration it was started with | Path: `monitor_id` |
+| `POST` | `/monitors/component-graph` | Start a live or shadow monitor running a pinned `aberration.graph/1` component graph (HTTP 201) | Body: `display_name`, `graph`, `bindings`, optional `max_stale_ms`, `shadow`, `fuel` |
 | `PATCH` | `/monitors/{monitor_id}` | Rename a monitor | Body: `display_name` |
 | `POST` | `/monitors/{monitor_id}/stop` | Stop a monitor and remove its workload; it moves to `/monitors/ended` with its results and alarms | Path: `monitor_id` |
 | `DELETE` | `/monitors/{monitor_id}` | Delete a monitor and its workload; 204. It moves to `/monitors/ended` with its results and alarms, unless `erase` is set | Optional `erase` |

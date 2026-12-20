@@ -386,6 +386,23 @@ export type ComponentField = {
   variants?: Record<string, Array<ComponentField>> | null;
 };
 
+export type ComponentGraphMonitorCreate = {
+  display_name: string;
+  graph: Record<string, unknown>;
+  bindings: Record<string, Array<string>>;
+  max_stale_ms?: number | null;
+  shadow?: boolean;
+  fuel?: number;
+};
+
+export type ComponentGraphMonitorStarted = {
+  monitor_id: string;
+  display_name: string;
+  reading_ids: Array<string>;
+  shadow: boolean;
+  stage: string;
+};
+
 export type ComponentPart = {
   type?: "component";
   component_id: string;
@@ -3179,6 +3196,19 @@ export class Client {
    */
   list_ended_monitors(query: { limit?: number } = {}): Promise<Array<EndedMonitor>> {
     return this.call("GET", `/v1/monitors/ended`, { query });
+  }
+
+  /**
+   * Start a live or shadow monitor running a pinned `aberration.graph/1` graph.
+   *
+   * Live monitors require every referenced component to be built and promoted to
+   * `reviewed` or `live` (or present with an exact digest match in the local
+   * library); shadow monitors also allow `tested` components and raise no alarms.
+   *
+   * `POST /v1/monitors/component-graph` · agent keys: start
+   */
+  create_component_graph_monitor(body: ComponentGraphMonitorCreate): Promise<ComponentGraphMonitorStarted> {
+    return this.call("POST", `/v1/monitors/component-graph`, { body });
   }
 
   /**

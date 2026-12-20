@@ -71,6 +71,43 @@ class ComponentGraphExecutionConfig(BaseModel):
         )
 
 
+class ComponentGraphMonitorCreate(BaseModel):
+    """Start a live or shadow monitor running a pinned `aberration.graph/1` graph."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=120, strict=True)
+    graph: dict[str, Any] = Field(description="Pinned aberration.graph/1 document.")
+    bindings: dict[str, list[str]] = Field(
+        min_length=1,
+        description="Ordered catalogue reading IDs for each graph input ID.",
+    )
+    max_stale_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=86_400_000,
+        description="Hold-last stale input limit in milliseconds.",
+    )
+    shadow: bool = Field(
+        default=False,
+        description=(
+            "Shadow monitors learn and score without raising alarms and may run "
+            "'tested' components."
+        ),
+    )
+    fuel: int = Field(default=10_000_000, ge=1_000, le=1_000_000_000)
+
+
+class ComponentGraphMonitorStarted(BaseModel):
+    """Confirmation returned when a component-graph monitor is started."""
+
+    monitor_id: str
+    display_name: str
+    reading_ids: list[str]
+    shadow: bool
+    stage: str
+
+
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

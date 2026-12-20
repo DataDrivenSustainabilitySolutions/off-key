@@ -3,6 +3,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from off_key_core.auth.agents import OPEN_TO_AGENTS, STARTS_SERVICES
 from off_key_core.db.models import Agent, User
+from off_key_core.schemas.components import (
+    ComponentGraphMonitorCreate,
+    ComponentGraphMonitorStarted,
+)
 from off_key_core.schemas.pipelines import (
     MAX_RATIONALE_TEXT,
     ComponentField,
@@ -27,6 +31,7 @@ from off_key_domain.services.orchestration.radar import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...providers import (
+    get_component_graph_monitor_starter,
     get_ended_monitors,
     get_form_monitor_starter,
     get_radar_orchestration_service,
@@ -165,6 +170,27 @@ async def create_monitor(
         phase=activation.phase,
         reading_ids=monitor.reading_ids,
     )
+
+
+@router.post(
+    "/component-graph",
+    response_model=ComponentGraphMonitorStarted,
+    status_code=201,
+    openapi_extra=STARTS_SERVICES,
+)
+@shared_limit_execute
+async def create_component_graph_monitor(
+    request: Request,
+    monitor: ComponentGraphMonitorCreate,
+    start_component_graph=Depends(get_component_graph_monitor_starter),
+):
+    """Start a live or shadow monitor running a pinned `aberration.graph/1` graph.
+
+    Live monitors require every referenced component to be built and promoted to
+    `reviewed` or `live` (or present with an exact digest match in the local
+    library); shadow monitors also allow `tested` components and raise no alarms.
+    """
+    return await start_component_graph(monitor)
 
 
 @router.get("/{monitor_id}", response_model=MonitorDetail, openapi_extra=OPEN_TO_AGENTS)

@@ -193,9 +193,60 @@ class SavedGraphMonitor:
     releases: int = 0
 
 
+def _dump_radar_diagnostics() -> str:
+    parts: list[str] = []
+    try:
+        postgres = _running_service_container("postgres")
+        rows = subprocess.run(
+            [
+                "docker",
+                "exec",
+                postgres,
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "-c",
+                "SELECT id, state, desired, runtime, attempts, exit_code, detail "
+                "FROM radar_workloads ORDER BY created_at DESC LIMIT 10;",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        parts.append("radar_workloads:\n" + rows.stdout + rows.stderr)
+    except Exception as exc:
+        parts.append(f"radar_workloads query failed: {exc}")
+    logs = subprocess.run(
+        [
+            "docker",
+            "service",
+            "logs",
+            "--tail",
+            "80",
+            f"{REHEARSAL_STACK}_mqtt-radar",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    parts.append("mqtt-radar logs:\n" + logs.stdout + logs.stderr)
+    return "\n".join(parts)
+
+
+def wait_for_rehearsal_monitor(client, monitor_id: str) -> None:
+    try:
+        wait_until_service_accepts_data(client, monitor_id)
+    except BaseException as exc:
+        pytest.fail(f"{exc}\n\n{_dump_radar_diagnostics()}")
+
+
 def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: int):
     """Send real MQTT telemetry and wait for fresh component_graph evidence."""
-    wait_until_service_accepts_data(client, saved.monitor_id)
+    wait_for_rehearsal_monitor(client, saved.monitor_id)
     publisher = MQTTClient(
         CallbackAPIVersion.VERSION2, client_id=f"rehearsal-graph-{saved.monitor_id}"
     )

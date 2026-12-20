@@ -739,7 +739,7 @@ class PipelineActivations:
     async def _validated(self, row, token):
         row = await self._owned_row(row.id, token, "validated")
         config = RadarStartConfig.model_validate(row.launch_config)
-        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
+        reading_ids = [binding.reading_id for binding in config.bindings]
         fingerprint = await monitoring_collection_fingerprint(
             self.session, config.topics, reading_ids=reading_ids or None
         )
@@ -770,9 +770,10 @@ class PipelineActivations:
             run.launch_config = row.launch_config
             await self.session.commit()
         config = RadarStartConfig.model_validate(row.launch_config)
+        assert config.pipeline is not None
         report = await validator.run(row.id, config.pipeline, row.image_digest)
         row = await self._owned_row(row.id, token, "preflighting")
-        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
+        reading_ids = [binding.reading_id for binding in config.bindings]
         expected = await monitoring_collection_fingerprint(
             self.session, config.topics, reading_ids=reading_ids or None
         )

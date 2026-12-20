@@ -85,7 +85,7 @@ class RadarOrchestrationService:
                 "Monitors start only from a pipeline activation or a release"
             )
         topics = config.topics
-        reading_ids = [binding.reading_id for binding in config.pipeline.bindings]
+        reading_ids = [binding.reading_id for binding in config.bindings]
         service_name = config.service_name
         await lock_collection_configuration(self.session)
         await require_application_writes(

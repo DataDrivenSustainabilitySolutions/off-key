@@ -780,10 +780,11 @@ class MonitorSetup(BaseModel):
 
 
 class RadarStartConfig(_MonitorLaunch):
-    """One validated pipeline launch, from activation to orchestration."""
+    """One validated monitor launch, from activation to orchestration."""
 
     launch_version: Literal[2] = 2
-    pipeline: PipelineExecutionConfig
+    pipeline: PipelineExecutionConfig | None = None
+    component_graph: Any | None = None
     # A property of the start, not of what is executed: a shadow run and a live
     # one of the same pipeline learn the same state.
     shadow: bool = Field(default=False, description=SHADOW)
@@ -797,22 +798,16 @@ class RadarStartConfig(_MonitorLaunch):
     catalogue_revision: int | None = Field(default=None, ge=0)
     collection_revision: int | None = Field(default=None, ge=0)
 
-    @model_validator(mode="after")
-    def validate_pipeline(self) -> "RadarStartConfig":
-        from off_key_core.models.pipelines import (
-            derive_monitoring_config,
-            execution_fingerprint,
-        )
+    @property
+    def bindings(self):
+        if self.component_graph is not None:
+            return self.component_graph.bindings
+        assert self.pipeline is not None
+        return self.pipeline.bindings
 
-        derived = derive_monitoring_config(self.pipeline.definition)
-        if "monitoring" in self.model_fields_set and self.monitoring != derived:
-            raise ValueError(
-                "Monitoring configuration must equal the executable pipeline definition"
-            )
-        self.monitoring = derived
-        bindings = self.pipeline.bindings
+    def _validate_bindings(self, bindings, label: str) -> None:
         if set(self.topics) != {binding.accepted_topic for binding in bindings}:
-            raise ValueError("Pipeline bindings must exactly match subscription topics")
+            raise ValueError(f"{label} bindings must exactly match subscription topics")
         keys_by_topic = dict(zip(self.topics, self.sensor_keys(), strict=True))
         if any(
             binding.input_key != keys_by_topic[binding.accepted_topic]
@@ -823,6 +818,38 @@ class RadarStartConfig(_MonitorLaunch):
             binding.input_key for binding in bindings
         }:
             raise ValueError("Silence limits must name bound input keys")
+
+    @model_validator(mode="after")
+    def validate_pipeline(self) -> "RadarStartConfig":
+        from off_key_core.models.pipelines import (
+            derive_monitoring_config,
+            execution_fingerprint,
+        )
+
+        from .components import ComponentGraphExecutionConfig
+
+        if (self.pipeline is None) == (self.component_graph is None):
+            raise ValueError(
+                "RadarStartConfig requires exactly one of "
+                "'pipeline' or 'component_graph'"
+            )
+        if self.component_graph is not None:
+            graph_cfg = ComponentGraphExecutionConfig.model_validate(
+                self.component_graph
+            )
+            self.component_graph = graph_cfg
+            self._validate_bindings(graph_cfg.bindings, "Component graph")
+            return self
+
+        assert self.pipeline is not None
+        derived = derive_monitoring_config(self.pipeline.definition)
+        if "monitoring" in self.model_fields_set and self.monitoring != derived:
+            raise ValueError(
+                "Monitoring configuration must equal the executable pipeline definition"
+            )
+        self.monitoring = derived
+        bindings = self.pipeline.bindings
+        self._validate_bindings(bindings, "Pipeline")
         if self.pipeline.fingerprint != execution_fingerprint(
             self.pipeline.definition, bindings
         ):

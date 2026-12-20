@@ -72,6 +72,13 @@ async def prepare_release_monitors(session, operation, workloads):
             snapshots[index] = monitor
             operation.monitors = list(snapshots)
             await session.commit()
+        if config.pipeline is None:
+            snapshots[index] = monitor | {
+                "preflight": {"status": "skipped_component_graph"}
+            }
+            operation.monitors = list(snapshots)
+            await session.commit()
+            continue
         report = await preflight.run(
             f"release-{config.pipeline.run_id}", config.pipeline, image
         )

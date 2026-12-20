@@ -5,6 +5,8 @@ import { ComponentLibrary } from "./ComponentLibrary";
 import { ComposerCanvas } from "./ComposerCanvas";
 import { NodePanel } from "./NodePanel";
 import { ReplayScrubber } from "./ReplayScrubber";
+import { StartMonitorPanel } from "./StartMonitorPanel";
+import { composerApi, mergeLibraryEntries } from "./api";
 import { readingsOf, type ReadingTicks } from "./browserReplay";
 import type { ReplayReply, ReplayRequest } from "./replayWorker";
 import { anyFirings, parseRecording, type Recording } from "./recording";
@@ -40,14 +42,17 @@ function download(graph: Graph) {
 
 /**
  * The graph composer: any component from the library, wired wherever the ports' types fit.
- * It edits a graph in the `aberration.graph/1` format; live monitors still run the pipeline editor's designs.
+ * It edits a graph in the `aberration.graph/1` format, replays it in the browser, and starts live or shadow monitors.
  */
 export function GraphComposer() {
-  const library = useMemo(() => libraryOf(ENTRIES), []);
+  const [liveEntries, setLiveEntries] = useState<LibraryEntry[]>([]);
+  const entries = useMemo(() => mergeLibraryEntries(ENTRIES, liveEntries), [liveEntries]);
+  const library = useMemo(() => libraryOf(entries), [entries]);
   const [graph, setGraph] = useState<Graph>(EXAMPLE);
   const [positions, setPositions] = useState<Positions>(() => placeAll(EXAMPLE));
   const [chosen, setSelected] = useState<string>();
   const [preview, setPreview] = useState<string>();
+  const [startingMonitor, setStartingMonitor] = useState(false);
   const [error, setError] = useState("");
   const [canvasKey, setCanvasKey] = useState(0);
   const [recording, setRecording] = useState<Recording>();
@@ -60,6 +65,13 @@ export function GraphComposer() {
   const worker = useRef<Worker>(undefined);
   const readings = useRef<Readings>(undefined);
   const recordingFile = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void composerApi.loadLiveLibraryEntries({ signal: controller.signal })
+      .then(loaded => { if (!controller.signal.aborted) setLiveEntries(loaded); })
+      .catch(() => { /* Fall back to the built-in component library when the API is unavailable. */ });
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     let current = true;
     void graphDigest(graph).then(value => { if (current) setDigest(value); });
@@ -125,7 +137,7 @@ export function GraphComposer() {
         };
         running.onerror = stop("The replay could not start in this browser. Reload the page and replay again.");
         running.onmessageerror = stop("The replay's result could not be read. Reload the page and replay again.");
-        const message: ReplayRequest = { graph, entries: ENTRIES, readings: ticks };
+        const message: ReplayRequest = { graph, entries, readings: ticks };
         running.postMessage(message);
       });
       if (opened.current !== request) return;
@@ -140,7 +152,7 @@ export function GraphComposer() {
   const remove = (id: string) => { setGraph(removeItem(graph, id)); setSelected(undefined); };
   const add = (entry: LibraryEntry) => {
     const { graph: next, id } = addNode(graph, entry);
-    setGraph(next); setPositions({ ...positions, [id]: placeNew(positions) }); setSelected(id); setPreview(undefined);
+    setGraph(next); setPositions({ ...positions, [id]: placeNew(positions) }); setSelected(id); setPreview(undefined); setStartingMonitor(false);
   };
   const addInput = () => {
     const taken = new Set([...graph.inputs.map(input => input.id), ...graph.nodes.map(node => node.id)]);
@@ -148,9 +160,10 @@ export function GraphComposer() {
     for (let n = 2; taken.has(id); n += 1) id = `reading-${n}`;
     setGraph({ ...graph, inputs: [...graph.inputs, { id, reading: { source: "", entity: "", field: "" } }] });
     setPositions({ ...positions, [id]: placeNew(positions, 0) });
-    setSelected(id); setPreview(undefined);
+    setSelected(id); setPreview(undefined); setStartingMonitor(false);
   };
   const previewed = preview ? library.get(preview) : undefined;
+  const hasPanel = Boolean(startingMonitor || previewed || selected);
 
   return <section className="cp-composer" aria-label="Graph composer">
     <header className="cp-toolbar">
@@ -174,6 +187,10 @@ export function GraphComposer() {
           {running ? "Replaying…" : "Replay in the browser"}</button>
         <button type="button" onClick={() => recordingFile.current?.click()}>Open recording</button>
         {recording && <button type="button" onClick={() => { stopReplay(); setRecording(undefined); }}>Close replay</button>}
+        <button type="button" className="is-primary" disabled={issues.length > 0}
+          title={issues.length ? "Fix what keeps this graph from running first." : undefined}
+          onClick={() => { setStartingMonitor(open => !open); setPreview(undefined); setSelected(undefined); }}>
+          Start monitor</button>
         <input ref={recordingFile} type="file" accept=".jsonl,.json" hidden aria-label="Recording file"
           onChange={event => {
             const chosen = event.target.files?.[0];
@@ -192,9 +209,8 @@ export function GraphComposer() {
       </div>
     </header>
     <p className="cp-intro">
-      A preview of graphs made of components. Draw a wire from an output dot to an input dot: wires only join ports whose
-      types fit, and each wire says what it carries. Choose a step for its card and settings. Live monitors still run the
-      designs made in the pipeline editor.
+      Draw a wire from an output dot to an input dot: wires only join ports whose types fit, and each wire says what it carries.
+      Choose a step for its card and settings, replay it here, or start it as a shadow or live monitor.
     </p>
     {error && <p className="cp-error" role="alert">{error}</p>}
     <p className={`cp-status${issues.length ? " has-issues" : ""}`} role="status">
@@ -203,18 +219,19 @@ export function GraphComposer() {
       {issues.some(issue => !issue.node) && ` ${issues.filter(issue => !issue.node).map(issue => issue.message).join(" ")}`}
     </p>
     {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} caption={caption} />}
-    <div className={`cp-workspace${previewed || selected ? " has-panel" : ""}`}>
-      <ComponentLibrary entries={ENTRIES} open={preview} onOpen={component => { setPreview(component); setSelected(undefined); }} />
+    <div className={`cp-workspace${hasPanel ? " has-panel" : ""}`}>
+      <ComponentLibrary entries={entries} open={preview} onOpen={component => { setPreview(component); setSelected(undefined); setStartingMonitor(false); }} />
       <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected} values={values}
-        onChange={setGraph} onMove={setPositions} onSelect={id => { setSelected(id); if (id) setPreview(undefined); }} />
-      {(previewed || selected) && <aside className="cp-panel" aria-label="Details">
-        {previewed ? <section className="cp-panel-section" aria-label="Library card">
-          <CardView entry={previewed} />
-          <div className="cp-panel-actions">
-            <button type="button" className="is-primary" onClick={() => add(previewed)}>Add to graph</button>
-          </div>
-        </section>
-          : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} onChange={setGraph} onRemove={remove} />}
+        onChange={setGraph} onMove={setPositions} onSelect={id => { setSelected(id); if (id) { setPreview(undefined); setStartingMonitor(false); } }} />
+      {hasPanel && <aside className="cp-panel" aria-label="Details">
+        {startingMonitor ? <StartMonitorPanel key={canvasKey} graph={graph} disabled={issues.length > 0} onClose={() => setStartingMonitor(false)} />
+          : previewed ? <section className="cp-panel-section" aria-label="Library card">
+            <CardView entry={previewed} />
+            <div className="cp-panel-actions">
+              <button type="button" className="is-primary" onClick={() => add(previewed)}>Add to graph</button>
+            </div>
+          </section>
+            : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} onChange={setGraph} onRemove={remove} />}
       </aside>}
     </div>
   </section>;

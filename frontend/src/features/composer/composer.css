@@ -309,3 +309,25 @@
 .cp-port-value { max-width: 100%; }
 .cp-node[data-kind="input"] .cp-node-ports { grid-template-columns: minmax(0, 1fr); }
 .cp-node-ports ul:empty { display: none; }
+
+.cp-start-form { display: grid; gap: 10px; }
+.cp-start-field { display: grid; gap: 4px; font-size: var(--text-caption); color: hsl(var(--muted-foreground)); }
+.cp-start-field input {
+  padding: 6px 8px;
+  border: 1px solid hsl(var(--input));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: var(--text-body);
+}
+.cp-start-toggle { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); cursor: pointer; }
+.cp-start-toggle input { width: 16px; height: 16px; accent-color: hsl(var(--primary)); }
+.cp-success {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in srgb, var(--cp-features) 45%, transparent);
+  background: color-mix(in srgb, var(--cp-features) 10%, transparent);
+  color: hsl(var(--foreground));
+  font-size: var(--text-caption);
+}
+.cp-success a { color: var(--cp-features); font-weight: 500; text-decoration: underline; }

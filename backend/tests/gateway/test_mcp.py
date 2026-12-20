@@ -228,6 +228,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     assert [tool.name for tool in granted] == [
         *WITHOUT_THE_GRANT,
         "start_monitor",
+        "start_component_graph_monitor",
         "get_start",
         "stop_monitor",
     ]
@@ -251,6 +252,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "replay_component",
         "request_component_review",
         "start_monitor",
+        "start_component_graph_monitor",
         "stop_monitor",
     }
     # Deleting cannot be undone, and only what the key made can be deleted.
@@ -259,7 +261,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
     }
     # An agent reads the whole list with every session, so it stays short.
     listing = [tool.model_dump(mode="json", exclude_none=True) for tool in granted]
-    assert len(json.dumps(listing)) < 49_000
+    assert len(json.dumps(listing)) < 51_000
 
 
 def test_a_schema_says_nothing_twice():

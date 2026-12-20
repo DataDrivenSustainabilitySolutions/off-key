@@ -112,6 +112,7 @@ WORKDIR /components
 COPY --from=components Cargo.toml Cargo.lock ./
 COPY --from=components guest ./guest
 COPY --from=components wit ./wit
+COPY --from=components template ./template
 COPY --from=components host ./host
 COPY --from=components builtin ./builtin
 COPY --from=components agent ./agent

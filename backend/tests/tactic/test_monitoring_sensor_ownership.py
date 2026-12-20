@@ -138,6 +138,59 @@ async def test_sensor_claim_stays_reserved_until_reconciliation_confirms_stop():
 
 
 @pytest.mark.asyncio
+async def test_shadow_monitor_can_share_readings_with_active_live_monitor():
+    session = AsyncMock()
+    session.bind = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    live_service = SimpleNamespace(
+        stop_requested_at=None,
+        service_name="radar-live",
+        workload_id="ctr-live",
+        topics=["telemetry/charger-1/L1"],
+        launch_config=_launch("charger-1-L1"),
+        active=True,
+        operational_status={},
+        operational_stage="operational",
+        operational_updated_at=None,
+    )
+    session.execute.return_value = _query_result([live_service])
+    service = _service_with_session(session)
+
+    await service._assert_topics_available(
+        topics=["telemetry/charger-1/L1"],
+        service_name="radar-shadow-candidate",
+        reading_ids=["charger-1-L1"],
+        shadow=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_live_monitor_can_start_alongside_active_shadow_monitor():
+    session = AsyncMock()
+    session.bind = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    shadow_launch = {**_launch("charger-1-L1"), "shadow": True}
+    shadow_service = SimpleNamespace(
+        stop_requested_at=None,
+        service_name="radar-shadow",
+        workload_id="ctr-shadow",
+        topics=["telemetry/charger-1/L1"],
+        launch_config=shadow_launch,
+        active=True,
+        operational_status={},
+        operational_stage="operational",
+        operational_updated_at=None,
+    )
+    session.execute.return_value = _query_result([shadow_service])
+    service = _service_with_session(session)
+
+    await service._assert_topics_available(
+        topics=["telemetry/charger-1/L1"],
+        service_name="radar-live",
+        reading_ids=["charger-1-L1"],
+        shadow=False,
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("workload_status", ["error", "unknown", "no_tasks", "pending"])
 async def test_unverified_or_starting_workload_keeps_sensor_claim(workload_status):
     session = AsyncMock()

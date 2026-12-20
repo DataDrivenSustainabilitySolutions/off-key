@@ -23,6 +23,7 @@ from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.db.workloads import RadarWorkload
 from off_key_core.schemas.components import ComponentGraphExecutionConfig
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import StaticBaselineConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
 from sqlalchemy import create_engine, insert, select, text
@@ -532,8 +533,16 @@ def test_current_image_pool_runs_and_restores_component_graph_monitor(pool_runti
         lifecycle_version=1,
         component_graph=ComponentGraphExecutionConfig(
             graph=graph,
-            bindings={"x": [topic]},
-            shadow=False,
+            bindings=[
+                BoundInput(
+                    slot_id="x",
+                    reading_id=topic,
+                    entity_id="pool-graph",
+                    accepted_topic=topic,
+                    input_key="temp",
+                )
+            ],
+            input_lanes={"x": ["temp"]},
         ),
         log_max_lateness_seconds=3600.0,
         limits=RadarLimits(

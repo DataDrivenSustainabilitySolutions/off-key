@@ -292,4 +292,3 @@ def test_component_graph_result_projects_to_evidence_and_anomalies(tmp_path: Pat
         assert prepared_shadow.anomalies == []
     finally:
         shadow_service.shutdown()
-

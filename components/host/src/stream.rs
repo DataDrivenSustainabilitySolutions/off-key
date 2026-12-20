@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use wasmtime::error::{Context, Result, bail};
 
 use crate::engine::PortValue;
-use crate::record::{Keyframe, Loaded, Readings, Run};
+use crate::record::{HOST_VERSION, KEYFRAMES_FORMAT, Keyframe, Loaded, Readings, Run};
 
 pub struct Options {
     pub library: PathBuf,
@@ -38,28 +38,30 @@ impl Default for Options {
 }
 
 pub fn stream(loaded: &Loaded, options: &Options) -> Result<()> {
-    let mut run = match &options.restore {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let out = io::BufWriter::new(stdout.lock());
+    stream_io(loaded, options, stdin.lock(), out)
+}
+
+pub fn stream_io<R: BufRead, W: Write>(
+    loaded: &Loaded,
+    options: &Options,
+    reader: R,
+    mut out: W,
+) -> Result<()> {
+    let (mut run, mut tick_count, mut last_time) = match &options.restore {
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .with_context(|| format!("cannot read keyframe {}", path.display()))?;
-            let line = text
-                .lines()
-                .rev()
-                .find(|line| !line.trim().is_empty())
-                .with_context(|| format!("keyframe file {} is empty", path.display()))?;
-            let keyframe = Keyframe::parse(line)?;
-            Run::restore(loaded, options.fuel, &keyframe)?
+            let keyframe = parse_restore_text(&text, &loaded.graph.digest)?;
+            let run = Run::restore(loaded, options.fuel, &keyframe)?;
+            (run, keyframe.tick, keyframe.time)
         }
-        None => Run::start(loaded, options.fuel)?,
+        None => (Run::start(loaded, options.fuel)?, 0usize, 0i64),
     };
 
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let mut out = io::BufWriter::new(stdout.lock());
-    let mut tick_count: usize = 0;
-    let mut last_time: i64 = 0;
-
-    for raw in stdin.lock().lines() {
+    for raw in reader.lines() {
         let line = raw.context("failed to read stdin")?;
         if line.trim().is_empty() {
             continue;
@@ -97,17 +99,55 @@ pub fn stream(loaded: &Loaded, options: &Options) -> Result<()> {
             times: vec![time],
             inputs,
         };
-        let line = run.step(&readings, 0, options.bits).map_err(|stopped| {
-            let _ = writeln!(out, "{}", stopped.json());
-            let _ = out.flush();
-            wasmtime::Error::msg(stopped.reason)
-        })?;
+        let line = run
+            .step(&readings, 0, options.bits)
+            .map_err(|mut stopped| {
+                stopped.tick = tick_count;
+                let _ = writeln!(out, "{}", stopped.json());
+                let _ = out.flush();
+                wasmtime::Error::msg(stopped.reason)
+            })?;
         writeln!(out, "{line}")?;
         out.flush()?;
         tick_count += 1;
         last_time = time;
     }
     Ok(())
+}
+
+fn parse_restore_text(text: &str, graph: &str) -> Result<Keyframe> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.is_empty() {
+        bail!("keyframe file is empty");
+    }
+    if lines.len() >= 2 {
+        #[derive(serde::Deserialize)]
+        struct Header {
+            format: String,
+            graph: String,
+            host: String,
+        }
+        let head: Header =
+            serde_json::from_str(lines[0]).context("cannot read keyframes header")?;
+        if head.format != KEYFRAMES_FORMAT {
+            bail!(
+                "the keyframes file is {:?}, not {KEYFRAMES_FORMAT}",
+                head.format
+            );
+        }
+        if head.graph != graph || head.host != HOST_VERSION {
+            bail!(
+                "the keyframes are of graph {} on host {}; this is graph {graph} on host {HOST_VERSION}",
+                head.graph,
+                head.host
+            );
+        }
+    }
+    Keyframe::parse(lines[lines.len() - 1])
 }
 
 fn parse_inputs(loaded: &Loaded, raw: Option<&Value>) -> Result<Vec<Vec<Vec<Option<PortValue>>>>> {
@@ -117,6 +157,11 @@ fn parse_inputs(loaded: &Loaded, raw: Option<&Value>) -> Result<Vec<Vec<Vec<Opti
         Some(Value::Object(map)) => map,
         Some(_) => bail!("\"inputs\" must be a JSON object"),
     };
+    for key in provided.keys() {
+        if !loaded.layout.inputs.iter().any(|input| &input.id == key) {
+            bail!("unknown input {key:?}");
+        }
+    }
     let mut inputs = Vec::with_capacity(loaded.layout.inputs.len());
     for input in &loaded.layout.inputs {
         let mut lanes = vec![None; input.columns.len()];
@@ -166,7 +211,28 @@ mod tests {
     }
 
     #[test]
-    fn parse_inputs_rejects_wrong_type() {
+    fn parse_restore_text_validates_header_and_parses_single_line() {
+        let keyframe_line = json!({"tick": 7, "time": 7000, "readings": "", "nodes": {}});
+        let single = parse_restore_text(&keyframe_line.to_string(), "sha256:g").unwrap();
+        assert_eq!(single.tick, 7);
+        assert_eq!(single.time, 7000);
+
+        let good_header = json!({
+            "format": KEYFRAMES_FORMAT,
+            "graph": "sha256:g",
+            "host": HOST_VERSION,
+            "every": 250,
+        });
+        let two_line = format!("{good_header}\n{keyframe_line}\n");
+        let parsed = parse_restore_text(&two_line, "sha256:g").unwrap();
+        assert_eq!(parsed.tick, 7);
+
+        let wrong_graph = parse_restore_text(&two_line, "sha256:other").unwrap_err();
+        assert!(wrong_graph.to_string().contains("sha256:other"));
+    }
+
+    #[test]
+    fn parse_inputs_rejects_wrong_type_and_unknown_input() {
         let err = crate::record::load(
             std::path::Path::new("../fixtures/graphs/smooth-then-spike.json"),
             std::path::Path::new("../dist"),
@@ -174,6 +240,12 @@ mod tests {
         if let Ok(loaded) = err {
             let bad = json!(42);
             assert!(parse_inputs(&loaded, Some(&bad)).is_err());
+
+            let unknown = json!({"no_such_input": [1.0]});
+            let msg = parse_inputs(&loaded, Some(&unknown))
+                .unwrap_err()
+                .to_string();
+            assert!(msg.contains("unknown input"));
         }
     }
 }

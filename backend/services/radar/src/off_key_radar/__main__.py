@@ -38,15 +38,15 @@ async def main():
     # Every later line names its run, so one filter finds a run's whole log.
     bind_log_context(
         service_id=cfg.service_id,
-        run_id=cfg.pipeline.run_id,
-        revision_id=cfg.pipeline.revision_id,
+        run_id=cfg.pipeline.run_id if cfg.pipeline is not None else None,
+        revision_id=cfg.pipeline.revision_id if cfg.pipeline is not None else None,
     )
     logger.info("event=radar.service_bootstrap_start")
     logger.info(
         "event=radar.configuration_summary",
         extra={
             "topics": cfg.subscription_topics,
-            "model_type": cfg.monitoring.model_type,
+            "model_type": cfg.model_label,
             "db_write_enabled": cfg.db_write_enabled,
             "log_level": cfg.log_level,
         },

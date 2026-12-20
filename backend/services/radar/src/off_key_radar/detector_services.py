@@ -8,10 +8,13 @@ a boundary, runs as an adaptive stream.
 from off_key_core.models.pipeline_calibration import calibrator_id
 
 from .adaptive_detector import AdaptiveStreamDetectionService
+from .component_detector import ComponentGraphDetectionService
 from .detector import StaticConformalDetectionService
 
 
 def detector_service_class(config):
+    if config.component_graph is not None:
+        return ComponentGraphDetectionService
     adapting = any(
         node.kind == "calibration" and calibrator_id(node.component) is not None
         for node in config.pipeline.definition.nodes

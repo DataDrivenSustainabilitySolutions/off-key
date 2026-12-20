@@ -1,0 +1,291 @@
+"""Live RADAR detector backed by a pinned WebAssembly component graph."""
+
+import asyncio
+import json
+import math
+import os
+import tempfile
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
+
+from .component_runner import ComponentGraphRunner, ComponentStepError
+from .config.config import AnomalyDetectionConfig
+from .execution_errors import FatalExecutionError
+from .models import AnomalyResult
+
+DEFAULT_HOST_BINARY = "aberration-host"
+DEFAULT_LIBRARY_DIR = "components/dist"
+
+
+def _is_event(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("reason"), str)
+        and isinstance(value.get("strength"), int | float)
+        and not isinstance(value.get("strength"), bool)
+    )
+
+
+def _extract_events(ports: dict[str, Any]) -> list[dict[str, Any]]:
+    fired: list[dict[str, Any]] = []
+    for port, value in ports.items():
+        if "." not in port or value is None:
+            continue
+        if _is_event(value):
+            fired.append(
+                {
+                    "port": port,
+                    "lane": 0,
+                    "reason": value["reason"],
+                    "strength": float(value["strength"]),
+                }
+            )
+        elif isinstance(value, list):
+            for lane, item in enumerate(value):
+                if _is_event(item):
+                    fired.append(
+                        {
+                            "port": port,
+                            "lane": lane,
+                            "reason": item["reason"],
+                            "strength": float(item["strength"]),
+                        }
+                    )
+    return fired
+
+
+def _extract_score(ports: dict[str, Any], events: list[dict[str, Any]]) -> float:
+    if events:
+        strengths = [
+            float(ev["strength"])
+            for ev in events
+            if math.isfinite(float(ev["strength"]))
+        ]
+        if strengths:
+            return max(strengths)
+    numeric: list[float] = []
+    for port, value in ports.items():
+        if "." not in port or value is None:
+            continue
+        items = value if isinstance(value, list) else [value]
+        numeric.extend(
+            float(item)
+            for item in items
+            if isinstance(item, int | float)
+            and not isinstance(item, bool)
+            and math.isfinite(float(item))
+        )
+    return max(numeric) if numeric else 0.0
+
+
+def _resolve_host_command(cfg: ComponentGraphExecutionConfig) -> list[str]:
+    if cfg.host_command:
+        return list(cfg.host_command)
+    return [os.environ.get("COMPONENT_HOST", DEFAULT_HOST_BINARY)]
+
+
+def _resolve_library_dir(cfg: ComponentGraphExecutionConfig) -> Path:
+    if cfg.library_dir:
+        return Path(cfg.library_dir)
+    return Path(os.environ.get("COMPONENT_LIBRARY_DIR", DEFAULT_LIBRARY_DIR))
+
+
+class ComponentGraphDetectionService:
+    """Run a pinned `aberration.graph/1` monitor via `aberration-host stream`."""
+
+    def __init__(
+        self,
+        config: AnomalyDetectionConfig,
+        *,
+        restore_keyframe: dict[str, Any] | None = None,
+    ) -> None:
+        if config.component_graph is None:
+            raise ValueError(
+                "ComponentGraphDetectionService requires config.component_graph"
+            )
+        self.config = config
+        self._graph_config = config.component_graph
+        self.processed_count = 0
+        self.last_checkpoint = 0
+        self.anomaly_count = 0
+        self._last_ports: dict[str, Any] = {}
+        self._last_fired: list[dict[str, Any]] = []
+        self._last_observation_at: datetime | None = None
+        self._last_input_timestamps: dict[str, Any] = {}
+
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="radar-component-graph-")
+        tmp_path = Path(self._tmpdir.name)
+        graph_path = tmp_path / "graph.json"
+        graph_path.write_text(
+            json.dumps(self._graph_config.graph, sort_keys=True),
+            encoding="utf-8",
+        )
+        restore_path: Path | None = None
+        if restore_keyframe is not None:
+            restore_path = tmp_path / "restore.jsonl"
+            restore_path.write_text(
+                json.dumps(restore_keyframe, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+
+        self._loop_runner = asyncio.Runner()
+        self._runner = ComponentGraphRunner(
+            command=_resolve_host_command(self._graph_config),
+            graph_path=graph_path,
+            library_dir=_resolve_library_dir(self._graph_config),
+            fuel=self._graph_config.fuel,
+            max_stale_ms=self._graph_config.max_stale_ms,
+        )
+        try:
+            self._loop_runner.run(self._runner.start(restore_path=restore_path))
+        except Exception:
+            self.shutdown()
+            raise
+
+    @classmethod
+    def from_checkpoint_data(
+        cls,
+        checkpoint: dict[str, Any],
+        config: AnomalyDetectionConfig,
+    ) -> "ComponentGraphDetectionService":
+        keyframe = checkpoint.get("keyframe")
+        if not isinstance(keyframe, dict):
+            raise ValueError("Component graph checkpoint is missing 'keyframe'")
+        service = cls(config, restore_keyframe=keyframe)
+        service.processed_count = int(checkpoint.get("processed_count", 0))
+        service.last_checkpoint = int(
+            checkpoint.get("last_checkpoint", service.processed_count)
+        )
+        service.anomaly_count = int(checkpoint.get("anomaly_count", 0))
+        return service
+
+    def process_data_point(
+        self,
+        data: dict[str, Any],
+        topic: str | None = None,
+        charger_id: str | None = None,
+        timestamp: float | None = None,
+    ) -> AnomalyResult:
+        now_seconds = timestamp if timestamp is not None else time.time()
+        time_ms = round(now_seconds * 1000)
+        inputs: dict[str, list[float | None]] = {}
+        for input_id, keys in self._graph_config.input_lanes.items():
+            lanes: list[float | None] = []
+            for key in keys:
+                raw = data.get(key)
+                if raw is None or isinstance(raw, bool):
+                    lanes.append(None)
+                elif isinstance(raw, int | float):
+                    lanes.append(float(raw))
+                else:
+                    lanes.append(None)
+            inputs[input_id] = lanes
+
+        try:
+            response = self._loop_runner.run(self._runner.step(time_ms, inputs))
+        except ComponentStepError as error:
+            raise FatalExecutionError(str(error)) from error
+
+        ports = response.get("ports")
+        if not isinstance(ports, dict):
+            ports = {}
+        events = _extract_events(ports)
+        score = _extract_score(ports, events)
+        is_anomaly = bool(events) and not self.config.shadow
+        severity = (
+            "normal" if not is_anomaly else ("high" if score >= 10.0 else "medium")
+        )
+
+        self.processed_count += 1
+        if is_anomaly:
+            self.anomaly_count += 1
+        self._last_ports = ports
+        self._last_fired = events
+
+        event_time = datetime.fromtimestamp(now_seconds, tz=UTC)
+        return AnomalyResult(
+            anomaly_score=score,
+            is_anomaly=is_anomaly,
+            severity=severity,
+            timestamp=event_time,
+            model_info={
+                "model_type": "component_graph",
+                "strategy": "component_graph",
+                "graph_title": self._graph_config.graph.get("title"),
+                "fired": events,
+                "shadow": self.config.shadow,
+            },
+            raw_data=dict(data),
+            processed_features=ports,
+            topic=topic,
+            charger_id=charger_id,
+            context={
+                "component_graph": {
+                    "phase": "operational",
+                    "fired": events,
+                    "ports": ports,
+                }
+            },
+        )
+
+    def get_model_info(self) -> dict[str, Any]:
+        return {
+            "model_type": "component_graph",
+            "strategy": "component_graph",
+            "processed_count": self.processed_count,
+            "anomaly_count": self.anomaly_count,
+            "phase": self.checkpoint_phase(),
+            "graph_title": self._graph_config.graph.get("title"),
+        }
+
+    def checkpoint_phase(self) -> str:
+        return "operational"
+
+    def export_checkpoint(self) -> dict[str, Any]:
+        try:
+            keyframe = self._loop_runner.run(self._runner.snapshot())
+        except ComponentStepError as error:
+            raise FatalExecutionError(str(error)) from error
+        self.last_checkpoint = self.processed_count
+        return {
+            "processed_count": self.processed_count,
+            "last_checkpoint": self.last_checkpoint,
+            "anomaly_count": self.anomaly_count,
+            "keyframe": keyframe,
+        }
+
+    def refresh_background_state(self) -> None:
+        return None
+
+    def wait_for_background(self) -> None:
+        return None
+
+    def get_pipeline_state(self) -> dict[str, Any] | None:
+        return {
+            "engine": "component_graph",
+            "processed_count": self.processed_count,
+            "ports": dict(self._last_ports),
+            "fired": list(self._last_fired),
+            "observed_at": (
+                self._last_observation_at.isoformat()
+                if self._last_observation_at is not None
+                else None
+            ),
+        }
+
+    def attach_observation_metadata(
+        self, timestamp: datetime, input_timestamps: dict[str, Any]
+    ) -> None:
+        self._last_observation_at = timestamp
+        self._last_input_timestamps = dict(input_timestamps)
+
+    def shutdown(self) -> None:
+        try:
+            self._loop_runner.run(self._runner.close())
+        finally:
+            self._loop_runner.close()
+            self._tmpdir.cleanup()

@@ -6,15 +6,15 @@ workload travels as environment strings: the child's environment holds only
 what the pool itself was deployed with (database, secrets, service addresses).
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
 from ..models.pipeline_digest import digest
 from .collection_policy import IngestMaxPastSeconds
-from .pipelines import PipelineExecutionConfig
+from .pipelines import BoundInput, PipelineExecutionConfig
 from .radar import PerformanceConfig
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -28,6 +28,47 @@ def _log_level(value: str) -> str:
 
 LogLevel = Annotated[str, AfterValidator(_log_level)]
 MemoryLimitMb = Annotated[int, Field(ge=128, le=16384)]
+
+
+class ComponentGraphExecutionConfig(BaseModel):
+    """A pinned aberration.graph/1 document and its live reading bindings."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    graph: dict[str, Any]
+    bindings: list[BoundInput] = Field(min_length=1)
+    # Ordered input_key list per graph input id (matches graph["inputs"] lanes).
+    input_lanes: dict[str, list[str]] = Field(min_length=1)
+    max_stale_ms: int | None = Field(default=None, ge=0, le=86_400_000)
+    fuel: int = Field(default=10_000_000, ge=1_000, le=1_000_000_000)
+    held_seconds: dict[str, float] = Field(default_factory=dict)
+    # Optional overrides for local/test runs; defaults to COMPONENT_HOST / library dir.
+    host_command: list[str] | None = None
+    library_dir: str | None = None
+
+    @model_validator(mode="after")
+    def validate_graph_and_lanes(self) -> "ComponentGraphExecutionConfig":
+        if self.graph.get("format") != "aberration.graph/1":
+            raise ValueError("Component graph format must be 'aberration.graph/1'")
+        bound_keys = {item.input_key for item in self.bindings}
+        for input_id, keys in self.input_lanes.items():
+            if not keys:
+                raise ValueError(f"Graph input {input_id!r} must bind at least one key")
+            missing = [key for key in keys if key not in bound_keys]
+            if missing:
+                raise ValueError(
+                    f"Graph input {input_id!r} references unbound keys: {missing}"
+                )
+        return self
+
+    @property
+    def fingerprint(self) -> str:
+        return digest(
+            self.model_dump(
+                mode="json",
+                exclude={"host_command", "library_dir"},
+            )
+        )
 
 
 class RadarLimits(BaseModel):
@@ -58,7 +99,8 @@ class MonitorLaunch(BaseModel):
     lifecycle_version: int = Field(ge=1)
     # The collection rules the bound readings had when the launch was made.
     collection_fingerprint: str = ""
-    pipeline: PipelineExecutionConfig
+    pipeline: PipelineExecutionConfig | None = None
+    component_graph: ComponentGraphExecutionConfig | None = None
     performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
     limits: RadarLimits = Field(default_factory=RadarLimits)
     # A shadow run learns and scores as any other and raises no alarm.
@@ -75,19 +117,27 @@ class MonitorLaunch(BaseModel):
     catalogue_revision: int | None = Field(default=None, ge=0)
     collection_revision: int | None = Field(default=None, ge=0)
 
+    @model_validator(mode="after")
+    def require_one_execution_target(self) -> "MonitorLaunch":
+        if (self.pipeline is None) == (self.component_graph is None):
+            raise ValueError(
+                "MonitorLaunch requires exactly one of 'pipeline' or 'component_graph'"
+            )
+        return self
+
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
-        return digest(
-            self.model_dump(
-                mode="json",
-                exclude={
-                    "service_id",
-                    "lifecycle_version",
-                    "catalogue_revision",
-                    "collection_revision",
-                },
-            )
-        )
+        excluded = {
+            "service_id",
+            "lifecycle_version",
+            "catalogue_revision",
+            "collection_revision",
+        }
+        if self.component_graph is None:
+            excluded.add("component_graph")
+        if self.pipeline is None:
+            excluded.add("pipeline")
+        return digest(self.model_dump(mode="json", exclude=excluded))
 
 
 class PreflightLaunch(BaseModel):
@@ -102,6 +152,7 @@ class PreflightLaunch(BaseModel):
 
 __all__ = [
     "LOG_LEVELS",
+    "ComponentGraphExecutionConfig",
     "LogLevel",
     "MonitorLaunch",
     "PreflightLaunch",

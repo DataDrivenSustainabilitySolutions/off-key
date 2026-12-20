@@ -490,6 +490,8 @@ class DatabaseWriter:
 
     def _run_event_rows(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         execution = self.config.pipeline
+        if execution is None:
+            return []
         return [
             run_event_parameters(
                 run_id=execution.run_id,

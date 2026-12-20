@@ -9,7 +9,11 @@ from datetime import datetime
 from typing import Any
 
 # Detector context keys, in precedence order, and the phase that scores live data.
-INFERENCE_PHASES = {"static_conformal": "ready", "adaptive_stream": "operational"}
+INFERENCE_PHASES = {
+    "static_conformal": "ready",
+    "adaptive_stream": "operational",
+    "component_graph": "operational",
+}
 HELD_BACK_PHASE = "held_back"
 
 

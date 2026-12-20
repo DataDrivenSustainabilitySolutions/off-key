@@ -114,16 +114,28 @@ class RuntimeCheckpointCodec:
             raise ValueError("Database checkpoints require an authentication secret")
         self.service_id = service_id
         self.secret = secret
-        configuration = {
-            "monitoring": config.monitoring.model_dump(mode="json"),
-            "subscription_topics": sorted(config.subscription_topics),
-            "sensor_key_strategy": config.sensor_key_strategy,
-            "timing": config.timing().model_dump(mode="json"),
-            # Presentation metadata is deliberately absent from compatibility.
-            "pipeline_fingerprint": config.pipeline.fingerprint,
-        }
+        if config.component_graph is not None:
+            configuration = {
+                "engine": "component_graph",
+                "subscription_topics": sorted(config.subscription_topics),
+                "sensor_key_strategy": config.sensor_key_strategy,
+                "timing": config.timing().model_dump(mode="json"),
+                "component_graph_fingerprint": config.component_graph.fingerprint,
+            }
+            runtime_info = {"checkpoint_format": "2", "engine": "component_graph"}
+        else:
+            assert config.monitoring is not None and config.pipeline is not None
+            configuration = {
+                "monitoring": config.monitoring.model_dump(mode="json"),
+                "subscription_topics": sorted(config.subscription_topics),
+                "sensor_key_strategy": config.sensor_key_strategy,
+                "timing": config.timing().model_dump(mode="json"),
+                # Presentation metadata is deliberately absent from compatibility.
+                "pipeline_fingerprint": config.pipeline.fingerprint,
+            }
+            runtime_info = model_runtime()
         self.configuration_fingerprint = self._fingerprint(configuration)
-        self.runtime_fingerprint = self._fingerprint(model_runtime())
+        self.runtime_fingerprint = self._fingerprint(runtime_info)
 
     @staticmethod
     def _fingerprint(value: dict[str, Any]) -> str:

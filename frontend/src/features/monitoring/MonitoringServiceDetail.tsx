@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Pin } from "lucide-react";
 import toast from "react-hot-toast";
@@ -20,25 +20,20 @@ import type { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache"
 import type { SystemDocument } from "@/types/system";
 import { modelName, serviceName, strategyName, type MonitoringInput } from "@/domain/monitoring/serviceModel";
 import { serviceState } from "@/lib/monitor-state";
-import type { PipelineState } from "../pipelines/PipelineDiagnostics";
 import { RationaleCard } from "../workspace/RationaleCard";
 import { describeErase } from "@/domain/monitoring/endedMonitor";
 import { ShadowReview } from "./ShadowReview";
 import { LOCALE } from "@/lib/locale";
 
-const PipelineRun = lazy(() => import("../pipelines/PipelineRunView"));
-
 type Configuration = { monitoring: Record<string, JsonValue>; performance_config: Record<string, JsonValue> };
 type Props = { service: ActiveService; inputs: MonitoringInput[]; document: SystemDocument; historyCache?: ReadingHistoryCache; canEdit: boolean; favourite: boolean;
-  pipelineState?: PipelineState;
   onFavourite: () => void; onRename: (name: string) => Promise<void>; onBack: () => void; onDeleted: () => Promise<void>; onStopped?: () => void | Promise<void> };
 const formatSetting = (value: JsonValue) => typeof value === "number" ? value.toLocaleString(LOCALE) : String(value);
-const allTabs = [{ id: "overview", label: "Overview" }, { id: "evidence", label: "Evidence" }, { id: "pipeline", label: "Pipeline" }, { id: "configuration", label: "Configuration" }];
-// An ended monitor's design and settings are on its Pipeline tab.
+const allTabs = [{ id: "overview", label: "Overview" }, { id: "evidence", label: "Evidence" }, { id: "configuration", label: "Configuration" }];
 const endedTabs = allTabs.filter(item => item.id !== "configuration");
 
 
-export default function MonitoringServiceDetail({ service, inputs, document, historyCache, canEdit, favourite, pipelineState, onFavourite, onRename, onBack, onDeleted, onStopped }: Props) {
+export default function MonitoringServiceDetail({ service, inputs, document, historyCache, canEdit, favourite, onFavourite, onRename, onBack, onDeleted, onStopped }: Props) {
   const [params, setParams] = useSearchParams();
   const ended = !!service.ended_at;
   const tabs = ended ? endedTabs : allTabs;
@@ -126,7 +121,6 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
         chooseTab(tabs[next]!.id); window.document.getElementById(`monitor-tab-${tabs[next]!.id}`)?.focus();
       }}>{item.label}</button>)}</div>
     <div className="mn-detail-panel" role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`}>
-      {tab === "pipeline" && <Suspense fallback={<p role="status">Opening pipeline…</p>}><PipelineRun key={service.id} serviceId={service.id} canEdit={canEdit} state={pipelineState} /></Suspense>}
       {tab === "overview" && <>
         {service.shadow && !ended && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => setParams(takeLive(params, service.id))} onStopped={onStopped} />}
         {service.operational_status.error && <p className="ex-preview-error" role="alert">{service.operational_status.error}</p>}

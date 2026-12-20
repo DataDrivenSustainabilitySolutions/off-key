@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DojoWorkspace } from "@/features/dojo/DojoWorkspace";
 import { dojoApi } from "@/features/dojo/api";
-import { pipelinesApi } from "@/features/pipelines/api";
 import type { Comparison, DatasetView, LabelView, MethodMetrics, RunMetrics, RunSummary } from "@/types/dojo.generated";
 import { DOJO_LIMITS } from "@/types/dojo.generated";
 import { fromLocalInput, toLocalInput } from "@/features/dojo/model";
@@ -45,7 +44,6 @@ vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   createRun: vi.fn(), cancelRun: vi.fn(), deleteRun: vi.fn(), promoteRun: vi.fn(), results: vi.fn(), metrics: vi.fn(), compare: vi.fn(),
   calibration: vi.fn(), experiments: vi.fn(), investigations: vi.fn(),
 } }));
-vi.mock("@/features/pipelines/api", () => ({ pipelinesApi: { catalog: vi.fn(), list: vi.fn(), get: vi.fn() } }));
 
 const T0 = "2024-01-01T00:00:00Z";
 const dataset: DatasetView = {
@@ -171,45 +169,9 @@ describe("Designs workspace", () => {
     expect(screen.queryByRole("button", { name: "Load more runs" })).toBeNull();
   });
 
-  it("loads designs beyond the first page", async () => {
-    vi.mocked(pipelinesApi.catalog).mockResolvedValue({ templates: [] } as never);
-    vi.mocked(pipelinesApi.list).mockImplementation(async query => (query?.offset === 100
-      ? { items: [{ id: "older", name: "Older design" }], next_offset: null }
-      : { items: [{ id: "newer", name: "Newer design" }], next_offset: 100 }) as never);
-    mount("/designs?dataset=d1&tab=runs");
-    fireEvent.click(await screen.findByRole("button", { name: "New run" }));
-    await screen.findByRole("option", { name: "Newer design" });
-    fireEvent.click(await screen.findByRole("button", { name: "Load more designs" }));
-    await screen.findByRole("option", { name: "Older design" });
-    expect(screen.getByRole("option", { name: "Newer design" })).toBeTruthy();
-  });
-
-  it("ignores a superseded design response even when it arrives last", async () => {
-    vi.mocked(pipelinesApi.catalog).mockResolvedValue({ templates: [] } as never);
-    vi.mocked(pipelinesApi.list).mockResolvedValue({ items: [{ id: "a", name: "A" }, { id: "b", name: "B" }], next_offset: null } as never);
-    const design = (id: string) => ({ strategy: "adaptive_stream", input_slots: [{ id: "value", label: "Voltage" }], nodes: [{ id }], edges: [], settings: {} });
-    const a = design("a"), b = design("b");
-    let resolveA!: (value: unknown) => void;
-    let resolveB!: (value: unknown) => void;
-    vi.mocked(pipelinesApi.get).mockImplementation(id => new Promise(resolve => {
-      if (id === "a") resolveA = resolve; else resolveB = resolve;
-    }) as never);
-    vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/designs?dataset=d1&tab=runs");
-    fireEvent.click(await screen.findByRole("button", { name: "New run" }));
-    await screen.findByRole("option", { name: "A" });
-    const chooser = screen.getByLabelText("Design");
-    fireEvent.change(chooser, { target: { value: "design:a" } });
-    fireEvent.change(chooser, { target: { value: "design:b" } });
-    await act(async () => { resolveB({ draft: b }); });
-    await act(async () => { resolveA({ draft: a }); });
-    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
-    await waitFor(() => expect(dojoApi.createRun).toHaveBeenCalledWith(expect.objectContaining({ definition: b, name: "B" })));
-  });
-
   it("lets members pick a source directly inside Copy recorded readings without a sidebar selection bar", async () => {
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Valve 2" });
-    const router = mount("/designs");
+    const router = mount("/designs?view=datasets");
     expect((await screen.findByRole("link", { name: "Pump trips" })).getAttribute("href")).toBe("/designs?dataset=d1");
     expect(screen.queryByLabelText("Selected source")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy recorded readings" }));
@@ -229,7 +191,7 @@ describe("Designs workspace", () => {
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "d2", name: "Pump 1" });
     const copy = async (choose: (dialog: HTMLElement) => void) => {
       cleanup();
-      const router = mount("/designs");
+      const router = mount("/designs?view=datasets");
       fireEvent.click(await screen.findByRole("button", { name: "Copy recorded readings" }));
       const dialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
       expect((within(dialog).getByRole("radio", { name: "Everything stored" }) as HTMLInputElement).checked).toBe(true);
@@ -368,52 +330,6 @@ describe("Designs workspace", () => {
     await screen.findByRole("button", { name: "Mark in the chart" });
     expect(screen.queryByRole("region", { name: "Recorded alarms" })).toBeNull();
     expect(dojoApi.labelSuggestions).not.toHaveBeenCalled();
-  });
-
-  it("binds a template's inputs to the dataset's series and queues a run", async () => {
-    vi.mocked(pipelinesApi.catalog).mockResolvedValue({ templates: [{ id: "t1", name: "Isolation forest", layout: { nodes: {} },
-      definition: { strategy: "adaptive_stream", input_slots: [{ id: "current", label: "Current", unit: "A" }, { id: "voltage", label: "Line", unit: "V" }],
-        nodes: [], edges: [], settings: {} } }] } as never);
-    vi.mocked(pipelinesApi.list).mockResolvedValue({ items: [], next_offset: null });
-    vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/designs?dataset=d1&tab=runs");
-    fireEvent.click(await screen.findByRole("button", { name: "New run" }));
-    const dialog = await screen.findByRole("dialog", { name: "New run" });
-    await within(dialog).findByRole("option", { name: "Isolation forest" });
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Design" }), { target: { value: "template:t1" } });
-    expect((await within(dialog).findByRole("combobox", { name: "Series for Current" }) as HTMLSelectElement).value).toBe("s2");
-    expect((within(dialog).getByRole("combobox", { name: "Series for Line" }) as HTMLSelectElement).value).toBe("s1");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
-    await waitFor(() => expect(dojoApi.createRun).toHaveBeenCalledWith(expect.objectContaining({
-      dataset_id: "d1", name: "Isolation forest", bindings: { current: "s2", voltage: "s1" },
-      alignment: { hold_intervals: 3, minimum_hold_seconds: 30 } })));
-  });
-
-  it("asks for a comparison of calibration methods only where a design has a score boundary", async () => {
-    const design = (id: string, name: string, policy: string) => ({ id, name, layout: { nodes: {} }, definition: {
-      schema_version: 2, input_slots: [{ id: "current", label: "Current", unit: "A" }], edges: [], settings: {},
-      nodes: [{ id: "calibrate", kind: "calibration", component: "calibrate.fixed_split" },
-        { id: "policy", kind: "policy", component: policy }] } });
-    vi.mocked(pipelinesApi.catalog).mockResolvedValue({ templates: [design("t1", "Threshold", "policy.quantile"),
-      design("t2", "Martingale", "policy.martingale")] } as never);
-    vi.mocked(pipelinesApi.list).mockResolvedValue({ items: [], next_offset: null });
-    vi.mocked(dojoApi.createRun).mockResolvedValue({} as never);
-    mount("/designs?dataset=d1&tab=runs");
-    fireEvent.click(await screen.findByRole("button", { name: "New run" }));
-    const dialog = await screen.findByRole("dialog", { name: "New run" });
-    await within(dialog).findByRole("option", { name: "Martingale" });
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Design" }), { target: { value: "template:t2" } });
-    const refused = await within(dialog).findByRole("checkbox", { name: "Compare calibration methods" }) as HTMLInputElement;
-    expect(refused.disabled).toBe(true);
-    within(dialog).getByText(/alarms on a conformal martingale/);
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Design" }), { target: { value: "template:t1" } });
-    await within(dialog).findByText(/The run takes longer/);
-    const offered = within(dialog).getByRole("checkbox", { name: "Compare calibration methods" }) as HTMLInputElement;
-    expect(offered.disabled).toBe(false);
-    fireEvent.click(offered);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
-    await waitFor(() => expect(dojoApi.createRun).toHaveBeenCalledWith(expect.objectContaining({
-      name: "Threshold", compare_calibration: true })));
   });
 
   it("ranks the calibration methods a run also tried", async () => {
@@ -567,7 +483,7 @@ describe("Designs workspace", () => {
       items: [{ ...dataset, labels_hidden: true }], next_offset: null,
     });
     access.guest = true;
-    mount("/designs");
+    mount("/designs?view=datasets");
     await screen.findByRole("link", { name: "Pump trips" });
     expect(screen.getByText(/labels hidden/)).toBeTruthy();
     cleanup();
@@ -580,7 +496,7 @@ describe("Designs workspace", () => {
   it("passes hide_labels from CSV and recorded-history import dialogs", async () => {
     vi.mocked(dojoApi.importCsv).mockResolvedValue({ ...dataset, id: "csv-1", labels_hidden: true });
     vi.mocked(dojoApi.importHistory).mockResolvedValue({ ...dataset, id: "hist-1", labels_hidden: true });
-    mount("/designs");
+    mount("/designs?view=datasets");
     fireEvent.click(await screen.findByRole("button", { name: "Upload CSV" }));
     const csvDialog = await screen.findByRole("dialog", { name: "Upload CSV" });
     const fileInput = csvDialog.querySelector('input[type="file"]') as HTMLInputElement;
@@ -592,7 +508,7 @@ describe("Designs workspace", () => {
     ));
 
     cleanup();
-    mount("/designs");
+    mount("/designs?view=datasets");
     fireEvent.click(await screen.findByRole("button", { name: "Copy recorded readings" }));
     const historyDialog = await screen.findByRole("dialog", { name: "Copy recorded readings" });
     fireEvent.click(within(historyDialog).getByRole("checkbox", { name: "Hide labels from agent keys" }));
@@ -604,7 +520,7 @@ describe("Designs workspace", () => {
 
   it("explains the missing permission instead of showing datasets", async () => {
     access.allowed = false;
-    mount("/designs");
+    mount("/designs?view=datasets");
     await screen.findByRole("heading", { name: "Designs are not open to you" });
     expect(dojoApi.datasets).not.toHaveBeenCalled();
   });

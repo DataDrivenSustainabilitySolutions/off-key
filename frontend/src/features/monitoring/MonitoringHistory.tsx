@@ -21,7 +21,6 @@ import { combineHistory, DEFAULT_HISTORY_PREFERENCE, historyInterval, presentHis
 import { summarizeDetection } from "@/features/charts/detection-summary";
 import { useHistoryWidth } from "@/features/charts/use-history-width";
 import type { HistoryPreference } from "@/types/telemetry-history";
-import { useHistoryPresentation } from "./useHistoryPresentation";
 import { forecastKeyEntries } from "@/features/charts/forecast-key";
 import { latestScoreText } from "@/features/charts/latest-score";
 import { ForecastCoverage, ForecastOptions } from "./ForecastControls";
@@ -55,7 +54,6 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
   const [chosenLead, setChosenLead] = useNavigationDraft<string>(`${key}:lead`, "");
   const [showScores, setShowScores] = useNavigationDraft<boolean>(`${key}:scores`, false);
   const [showResiduals, setShowResiduals] = useNavigationDraft<boolean>(`${key}:residuals`, false);
-  const presentation = useHistoryPresentation(service.id);
   const selectedInputs = useMemo(() => {
     const retained = chartable.filter(input => chosen.includes(input.stream.id)).slice(0, MAX_VISIBLE_READINGS);
     return retained.length ? retained : chartable.slice(0, MAX_VISIBLE_READINGS);
@@ -68,11 +66,11 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
     [service.id, history.monitoring.evidence, inputs]);
   const selection = useDetectorSelection(detectors, service.id);
   const { model: completeModel } = useMemo(() => buildServiceHistoryModel({ serviceId: service.id, inputs: selectedInputs, allInputs: inputs,
-    histories, evidence: history.monitoring.evidence, dark: resolvedTheme === "dark", selectedDetectorIds: selection.selectedDetectorIds, operational, presentation: presentation.presentation }),
-  [service.id, selectedInputs, inputs, histories, history.monitoring.evidence, resolvedTheme, selection.selectedDetectorIds, operational, presentation.presentation]);
+    histories, evidence: history.monitoring.evidence, dark: resolvedTheme === "dark", selectedDetectorIds: selection.selectedDetectorIds, operational }),
+  [service.id, selectedInputs, inputs, histories, history.monitoring.evidence, resolvedTheme, selection.selectedDetectorIds, operational]);
   const forecasts = completeModel.forecasts ?? [];
   const lead = forecasts.some(forecast => forecastLeadKey(forecast.lead) === chosenLead) ? chosenLead : forecastLeadKey(forecasts[0]?.lead ?? null);
-  const intervalLabel = presentation.presentation?.intervalLabel ?? "Calibrated interval";
+  const intervalLabel = "Calibrated interval";
   const origin = service.origin;
   const markers = useMemo(() => historyMarkers(origin?.history ?? []), [origin]);
   const rationale = origin?.rationale ?? undefined;
@@ -174,7 +172,6 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
     </details>}
     {selection.controlCatalog.length > 1 && <TelemetryDetectorControls detectors={selection.controlCatalog}
       selected={selection.selectedDetectorIds} unavailableIds={selection.unavailableIds} onSelect={selection.onSelect} />}
-    {forecasts.length > 0 && presentation.error && <p className="mn-history-problem" role="status">{presentation.error} <button onClick={presentation.retry}>Retry</button></p>}
     {model.extent ? <>
       {!latest && <p className="ex-history-monitoring" role="status">{loading ? "Loading history…" : `${phase} · awaiting evaluated observations`}</p>}
       <div className="ex-history-navigation" role="group" aria-label="Chart navigation" tabIndex={0} onKeyDown={navigate}

@@ -25,7 +25,7 @@ export function DojoWorkspace() {
   const experimentId = params.get("experiment");
   const investigationId = params.get("investigation");
   const requested = params.get("view");
-  const view: DojoView = requested === "experiments" || requested === "investigations" || requested === "graphs" ? requested : "datasets";
+  const view: DojoView = requested === "datasets" || requested === "experiments" || requested === "investigations" ? requested : "graphs";
   const [runError, setRunError] = useState<{ run: string; message: string }>();
   // A link to one run, such as a proposal's test, names only the run: its dataset is read first.
   useEffect(() => {
@@ -48,8 +48,8 @@ export function DojoWorkspace() {
     const query = url.toString();
     return `/designs${query ? `?${query}` : ""}`;
   };
-  const open = (dataset: DatasetView) => navigate(href({ dataset: dataset.id, tab: null, run: null }));
-  const datasetHref = (id: string) => href({ dataset: id, tab: null, run: null });
+  const open = (dataset: DatasetView) => navigate(href({ view: null, dataset: dataset.id, tab: null, run: null }));
+  const datasetHref = (id: string) => href({ view: null, dataset: id, tab: null, run: null });
   const experimentsHref = href({ view: "experiments", experiment: null, dataset: null, tab: null, run: null });
   const investigationsHref = href({ view: "investigations", investigation: null, experiment: null, dataset: null, tab: null, run: null });
 
@@ -60,15 +60,15 @@ export function DojoWorkspace() {
         ? <div className="dj-empty"><h2>The run could not be opened</h2><p>{runError.message}</p></div>
         : <p className="dj-help" role="status">Opening the run…</p>
       : datasetId ? <DatasetDetail key={datasetId} id={datasetId} tab={datasetTab(params.get("tab"))} run={runId ?? undefined}
-        listHref={href({ view: null, dataset: null, tab: null, run: null })}
+        listHref={href({ view: "datasets", dataset: null, tab: null, run: null })}
         onTab={(tab: DatasetTab) => setParams(previous => { const next = new URLSearchParams(previous); next.set("tab", tab); return next; },
           { replace: true })}
-        onDeleted={() => navigate(href({ dataset: null, tab: null, run: null }), { replace: true })} />
+        onDeleted={() => navigate(href({ view: "datasets", dataset: null, tab: null, run: null }), { replace: true })} />
       : investigationId ? <InvestigationPage key={investigationId} id={investigationId} listHref={investigationsHref}
         onDeleted={() => navigate(investigationsHref, { replace: true })} />
       : experimentId ? <ExperimentPage key={experimentId} id={experimentId} listHref={experimentsHref}
         onDeleted={() => navigate(experimentsHref, { replace: true })} />
-      : <DatasetList view={view} viewHref={next => href({ view: next === "datasets" ? null : next })} datasetHref={datasetHref}
+      : <DatasetList view={view} viewHref={next => href({ view: next === "graphs" ? null : next })} datasetHref={datasetHref}
         experimentHref={id => href({ experiment: id, view: null })} investigationHref={id => href({ investigation: id, view: null })}
         onCreated={open} document={document} graphs={<GraphComposer />} />}
   </main>;

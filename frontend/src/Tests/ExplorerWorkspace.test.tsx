@@ -110,7 +110,6 @@ function fileFor(document: SystemDocument) {
 
 beforeAll(async () => {
   await import("@/features/readings/ExplorerPreview");
-  await import("@/features/pipelines/PipelineWorkspace");
 });
 
 import pipelineCatalogFixture from "./support/fixtures/pipelineCatalog.generated.json";
@@ -160,106 +159,11 @@ function withServices(services: ActiveService[]) {
 }
 
 describe("service-centred monitoring workspace", () => {
-  it("says how many proposals wait and opens them, and says nothing when none does", async () => {
-    const view = mount();
-    await loaded();
-    expect(screen.queryByRole("button", { name: /^Proposals/ })).toBeNull();
-    view.unmount();
-    const proposal = { id: "p1", name: "Pump vibration", reason: "The bearing ran hot.", author: "Night shift agent", author_kind: "agent",
-      status: "open", test_run_id: null, replace_monitor_id: null, decided_by: null, decided_at: null, decision_note: null,
-      created_at: "2026-11-12T08:00:00Z" };
-    const get = vi.mocked(apiUtils.get).getMockImplementation()!;
-    vi.mocked(apiUtils.get).mockImplementation(async (endpoint, options) => endpoint === "/v1/pipeline-proposals"
-      ? { items: [proposal] } : endpoint === "/v1/pipeline-components" ? { catalog_id: "c", authoring_enabled: true, templates: [], components: [] }
-        : get(endpoint, options));
+  it("opens the graph composer in Designs when Create is clicked", async () => {
     const { router } = mount();
-    const waiting = await screen.findByRole("button", { name: "Proposals 1" });
-    expect(vi.mocked(apiUtils.get).mock.calls.find(([endpoint]) => endpoint === "/v1/pipeline-proposals")?.[1])
-      .toMatchObject({ params: { status: "open" } });
-    fireEvent.click(waiting);
-    expect(router.state.location.search).toBe("?view=proposals");
-    expect(await screen.findByRole("heading", { name: "Proposals" })).toBeTruthy();
-    expect(await screen.findByRole("article", { name: "Pump vibration" })).toBeTruthy();
-    expect(document.title).toContain("Proposals");
-  });
-
-  it("waits for the catalogue before initializing a visual creation draft", async () => {
-    let acceptSystem!: (value: SystemSnapshot) => void;
-    let acceptWorkspace!: (value: { monitors: ActiveService[]; authoring_enabled: boolean }) => void;
-    const systemPending = new Promise<SystemSnapshot>((resolve) => { acceptSystem = resolve; });
-    const workspacePending = new Promise<{ monitors: ActiveService[]; authoring_enabled: boolean }>((resolve) => { acceptWorkspace = resolve; });
-    const catalogPending = new Promise<never>(() => {});
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? systemPending
-      : endpoint.startsWith("/v1/monitors/overview") ? workspacePending
-      : endpoint === "/v1/pipeline-components" ? catalogPending : otherwise(endpoint));
-    mount("/?create=monitoring&target=room-input");
-    await screen.findByText("Opening monitoring setup…", { exact: true });
-    await act(async () => { acceptWorkspace({ monitors: [], authoring_enabled: true }); });
-    expect(screen.getByText("Opening monitoring setup…", { exact: true })).toBeTruthy();
-    expect(apiUtils.get).not.toHaveBeenCalledWith("/v1/pipeline-components", expect.anything());
-    await act(async () => { acceptSystem(snapshot()); });
-    await waitFor(() => expect(apiUtils.get).toHaveBeenCalledWith("/v1/pipeline-components", expect.anything()));
-  });
-
-  it("offers only receiving entities in the input picker, including the exact broker and entity labels", async () => {
-    const current = snapshot();
-    current.document.devices.push({ id: "quiet", label: "Quiet charger", kind: "charger", broker_id: "broker" });
-    current.document.readings.push({ id: "quiet-reading", label: "Quiet voltage", broker_id: "broker", device_id: "quiet", topic: "quiet/voltage", value_type: "number", category: "Test" });
-    current.runtime.mode = "collection";
-    current.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 3600 };
-    current.runtime.bindings!["quiet-reading"] = { broker_id: "broker", policy: { mode: "original", interval_seconds: 10 } };
-    current.runtime.ingress = { revision: 1, status: "applied", sources: { broker: { state: "connected" } },
-      readings: { temperature: { fresh_received_at: new Date().toISOString() } } };
-    current.runtime.latest_readings = { "quiet-reading": { value: 230, received_at: new Date().toISOString(), is_snapshot: true } };
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
-    mount();
-    // The role shows Create at once; it is enabled once the catalogue and monitors have loaded.
-    const create = await screen.findByRole("button", { name: /^Create$/ });
-    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(create);
-    const picker = await screen.findByRole("button", { name: "Choose monitoring inputs" });
-    fireEvent.click(picker);
-    const choices = within(await screen.findByRole("dialog", { name: "Choose monitoring inputs" }));
-    expect(choices.getByRole("button", { name: /Building broker \/ Room station/ })).toBeTruthy();
-    expect(choices.queryByRole("button", { name: /Quiet charger/ })).toBeNull();
-    const search = choices.getByRole("searchbox", { name: "Search sources" });
-    fireEvent.change(search, { target: { value: "Quiet charger" } });
-    expect(await choices.findByText("No matching inputs receiving data.")).toBeTruthy();
-    fireEvent.change(search, { target: { value: "Air temperature" } });
-    await choices.findByRole("button", { name: /Building broker \/ Room station/ });
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    fireEvent.keyDown(search, { key: "Enter" });
-    expect(picker.textContent).toContain("Building broker / Room station");
-    expect(screen.queryByRole("dialog", { name: "Choose monitoring inputs" })).toBeNull();
-    expect(apiUtils.put).not.toHaveBeenCalled();
-    expect(vi.mocked(apiUtils.post).mock.calls.filter(([endpoint]) => endpoint !== "/v1/pipelines/validate")).toEqual([]);
-  });
-
-  it("refreshes and expires input choices while open without clearing the selected entity", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    const current = snapshot();
-    current.runtime.mode = "collection";
-    current.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 3600 };
-    current.runtime.ingress = { revision: 1, status: "applied", sources: { broker: { state: "connected" } }, readings: {} };
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
-    mount("/?create=monitoring&reading=temperature");
-    const picker = await screen.findByRole("button", { name: "Choose monitoring inputs" });
-    fireEvent.click(picker);
-    const choices = within(await screen.findByRole("dialog", { name: "Choose monitoring inputs" }));
-    expect(choices.getByText("No inputs receiving data.")).toBeTruthy();
-    const receivedAt = new Date().toISOString();
-    vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/pipelines/validate"
-      ? { valid: true, issues: [], features: {} }
-      : { revision: current.revision, runtime: { ...current.runtime,
-        ingress: { ...current.runtime.ingress, readings: { temperature: { fresh_received_at: receivedAt } } } } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    expect(choices.getByRole("button", { name: /Building broker \/ Room station/ })).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(115_000); });
-    expect(choices.getByText("No inputs receiving data.")).toBeTruthy();
-    expect(picker.textContent).toContain("Building broker / Room station");
-    expect(apiUtils.put).not.toHaveBeenCalled();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/designs"));
   });
 
   it("filters online topics without changing selection or search and restores hidden readings when disabled", async () => {
@@ -426,26 +330,6 @@ describe("service-centred monitoring workspace", () => {
     expect(document.title).toBe("Room climate – Configuration – Monitoring – Aberration");
   });
 
-  it("enables service setup when recording is acknowledged after a Sources detour", async () => {
-    const saved = snapshot();
-    saved.runtime.collection!.status = "applying";
-    saved.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 10 };
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? saved
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true }
-      : otherwise(endpoint));
-    vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/recording/status"
-      ? { revision: saved.revision, runtime: { ...saved.runtime, collection: { revision: 1, status: "applied" } } }
-      : endpoint === "/v1/pipelines/validate" ? { valid: true, issues: [], features: {} } : {});
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    mount("/?create=monitoring&reading=temperature");
-    await screen.findByText(/Waiting for recording settings to apply\./);
-    expect(screen.getByRole("button", { name: "Start monitoring" })).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    await waitFor(() => expect(screen.queryByText(/Waiting for recording settings to apply\./)).toBeNull());
-    expect(apiUtils.post).toHaveBeenCalledWith("/v1/recording/status", { reading_ids: ["temperature", "humidity"] }, expect.anything());
-    expect(apiUtils.put).not.toHaveBeenCalled();
-  });
-
   it("opens a recorded reading without requiring Connect or creating a preview lease", async () => {
     const saved = snapshot();
     saved.runtime.bindings!.temperature!.policy = { mode: "sample", interval_seconds: 10 };
@@ -564,15 +448,6 @@ describe("service-centred monitoring workspace", () => {
     const pinned = await screen.findByRole("region", { name: "Pinned" });
     fireEvent.click(within(pinned).getByRole("button", { name: "Climate monitor" }));
     expect(await screen.findByRole("region", { name: "Monitor details" })).toBeTruthy();
-  });
-
-  it("opens input setup from a stable reading ID but keeps collection off until explicitly applied", async () => {
-    withServices([]); mount("/?create=monitoring&reading=temperature");
-    const setup = await screen.findByRole("region", { name: "Monitoring workbench" });
-    expect(within(setup).getByRole("button", { name: "Choose monitoring inputs" }).textContent).toContain("Room station");
-    expect(within(setup).getByRole("link", { name: "Turn on recording in Sources" })).toBeTruthy();
-    expect(vi.mocked(apiUtils.post).mock.calls.filter(([endpoint]) => endpoint !== "/v1/pipelines/validate")).toEqual([]);
-    expect(apiUtils.put).not.toHaveBeenCalled();
   });
 });
 

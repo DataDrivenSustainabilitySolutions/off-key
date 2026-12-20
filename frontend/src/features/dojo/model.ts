@@ -1,8 +1,10 @@
 import type { InputSlot, PipelineDefinition } from "@/types/pipelines.generated";
 import type { DatasetSeriesView, LabelSuggestion, MethodMetrics, RunPromotion, RunSummary } from "@/types/dojo.generated";
 import { templateHref } from "@/domain/monitoring/monitoringView";
-import { featureName } from "../pipelines/slots";
 import { dateTimeFormat, LOCALE } from "@/lib/locale";
+
+const featureName = (label: string) =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "reading";
 
 export type ChartPoint = [number, number];
 

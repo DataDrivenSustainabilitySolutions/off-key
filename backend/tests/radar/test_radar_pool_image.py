@@ -602,7 +602,7 @@ def test_current_image_pool_runs_and_restores_component_graph_monitor(pool_runti
             row = connection.execute(
                 text(
                     "SELECT count(*) AS total, "
-                    "count(*) FILTER (WHERE is_anomaly) AS anomalies "
+                    "count(*) FILTER (WHERE alarm) AS anomalies "
                     "FROM monitoring_evidence WHERE service_id=:id"
                 ),
                 {"id": service_id},
@@ -646,6 +646,7 @@ def test_current_image_pool_runs_and_restores_component_graph_monitor(pool_runti
         wait_for(lambda: checkpoint_count() > before, timeout=90)
         wait_for(lambda: evidence_counts()[0] > before_evidence, timeout=90)
     except BaseException:
+        print(docker("logs", "--tail", "200", pool, check=False))
         print(docker("logs", "--tail", "30", database, check=False))
         print(
             json.dumps(
@@ -658,5 +659,4 @@ def test_current_image_pool_runs_and_restores_component_graph_monitor(pool_runti
                 default=str,
             )
         )
-        print(docker("logs", "--tail", "200", pool, check=False))
         raise

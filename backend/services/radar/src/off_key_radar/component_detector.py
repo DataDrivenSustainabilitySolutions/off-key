@@ -5,10 +5,12 @@ import json
 import math
 import os
 import tempfile
+import threading
 import time
+from collections.abc import Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
 
@@ -19,6 +21,30 @@ from .models import AnomalyResult
 
 DEFAULT_HOST_BINARY = "aberration-host"
 DEFAULT_LIBRARY_DIR = "components/dist"
+_T = TypeVar("_T")
+
+
+class _AsyncLoopThread:
+    """Dedicated background event loop driving ComponentGraphRunner safely."""
+
+    def __init__(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self._loop.run_forever,
+            name="radar-component-graph-loop",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def run(self, coro: Coroutine[Any, Any, _T]) -> _T:
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+
+    def close(self) -> None:
+        if self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5.0)
+        if not self._loop.is_closed():
+            self._loop.close()
 
 
 def _is_event(value: Any) -> bool:
@@ -132,7 +158,7 @@ class ComponentGraphDetectionService:
                 encoding="utf-8",
             )
 
-        self._loop_runner = asyncio.Runner()
+        self._loop_runner = _AsyncLoopThread()
         self._runner = ComponentGraphRunner(
             command=_resolve_host_command(self._graph_config),
             graph_path=graph_path,

@@ -226,3 +226,20 @@ def test_component_graph_runs_through_message_processor(tmp_path: Path):
         assert result.anomaly_score == 20.0
     finally:
         service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_component_graph_detector_starts_inside_running_event_loop(
+    tmp_path: Path,
+):
+    """RadarService._setup_anomaly_detection runs inside an active asyncio loop."""
+    cfg = _config(tmp_path)
+    service = ComponentGraphDetectionService(cfg)
+    try:
+        result = service.process_data_point(
+            {"temperature": 75.0}, timestamp=1766000001.0
+        )
+        assert result.is_anomaly
+        assert result.anomaly_score == 25.0
+    finally:
+        service.shutdown()

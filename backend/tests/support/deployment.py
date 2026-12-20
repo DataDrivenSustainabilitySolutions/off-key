@@ -25,6 +25,9 @@ def wait_for_activation(
     pytest.fail(f"Monitor start did not create its worker; last phase: {phase}")
 
 
+MONITOR_POLL_INTERVAL_SECONDS = 2.5
+
+
 def wait_until_service_accepts_data(
     client: httpx.Client,
     monitor_id: str,
@@ -52,7 +55,7 @@ def wait_until_service_accepts_data(
                 pytest.fail(
                     f"Adaptive service entered terminal stage {stage!r}: {last_status}"
                 )
-        time.sleep(1)
+        time.sleep(MONITOR_POLL_INTERVAL_SECONDS)
     pytest.fail(
         f"Adaptive service did not become ready within {timeout:g} seconds; "
         f"last status: {last_status}"

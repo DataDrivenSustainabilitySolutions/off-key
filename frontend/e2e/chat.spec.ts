@@ -202,7 +202,7 @@ for (const theme of ["light", "dark"] as const) {
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-phone-${theme}`);
     await page.getByRole("button", { name: "Design", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Design" }).locator(".react-flow__node")).toHaveCount(6);
+    await expect(page.getByRole("region", { name: "Design" }).getByText("6 steps")).toBeVisible();
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-phone-canvas-${theme}`);
   });

@@ -164,10 +164,10 @@ async def test_activation_binding_and_persisted_union_claims(pipeline_database):
             if item.definition.id == "current"
         )
         assert row.claim_reading_ids == ["current"]
-        with pytest.raises(ValueError, match="pending pipeline activation"):
-            await RadarOrchestrationService(session)._assert_topics_available(
-                topics=[topic], service_name="legacy", reading_ids=["current"]
-            )
+        # Shadow activations do not block a live monitor on the same reading.
+        await RadarOrchestrationService(session)._assert_topics_available(
+            topics=[topic], service_name="legacy", reading_ids=["current"]
+        )
         await session.rollback()
         with pytest.raises(ValueError, match="pending pipeline activations"):
             await reserve(session, "a" * 40)

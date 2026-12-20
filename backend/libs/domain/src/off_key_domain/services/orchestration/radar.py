@@ -80,7 +80,11 @@ class RadarOrchestrationService:
         execution_service_id: str | None = None,
     ) -> MonitoringService:
         """Claim catalog sensors and launch the validated RADAR configuration."""
-        if activation_id is None and deployment_revision is None:
+        if (
+            activation_id is None
+            and deployment_revision is None
+            and config.component_graph is None
+        ):
             raise ValueError(
                 "Monitors start only from a pipeline activation or a release"
             )
@@ -99,6 +103,7 @@ class RadarOrchestrationService:
         )
         if (
             activation_id is not None
+            and activation is not None
             and activation.collection_fingerprint != collection_fingerprint
         ):
             raise ValueError("Monitoring inputs changed since preflight")

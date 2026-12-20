@@ -37,6 +37,9 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestService,
 )
 from off_key_domain.services.components.library import ComponentLibrary
+from off_key_domain.services.components.monitors import (
+    start_component_graph_monitor,
+)
 from off_key_domain.services.data import (
     AlarmService,
     CatalogueDataService,
@@ -262,6 +265,11 @@ def get_pipeline_activations(
 def get_form_monitor_starter(session: AsyncSession = RequestSession):
     """Start a setup-form monitor as its equivalent pipeline activation."""
     return partial(start_form_monitor, session)
+
+
+def get_component_graph_monitor_starter(session: AsyncSession = RequestSession):
+    """Start a live or shadow monitor running a pinned component graph."""
+    return partial(start_component_graph_monitor, session)
 
 
 def get_member_service(session: AsyncSession = RequestSession) -> MemberService:

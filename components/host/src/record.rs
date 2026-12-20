@@ -326,9 +326,9 @@ fn carries(port: &Port, value: &PortValue) -> Result<(), String> {
 
 /// The readings for each graph input, one entry per tick.
 pub struct Readings {
-    times: Vec<i64>,
+    pub(crate) times: Vec<i64>,
     /// `inputs[i][t]`: graph input `i` at tick `t`.
-    inputs: Vec<Vec<Vec<Option<PortValue>>>>,
+    pub(crate) inputs: Vec<Vec<Vec<Option<PortValue>>>>,
 }
 
 pub fn read_readings(layout: &Layout, path: &Path) -> Result<Readings> {
@@ -407,7 +407,7 @@ pub struct Stopped {
 }
 
 impl Stopped {
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         json!({"failure": {
             "node": self.node,
             "instance": self.instance,
@@ -457,7 +457,7 @@ impl<'a> Run<'a> {
     }
 
     /// Rebuild every instance from a keyframe's snapshots.
-    fn restore(loaded: &'a Loaded, fuel: u64, keyframe: &Keyframe) -> Result<Run<'a>> {
+    pub(crate) fn restore(loaded: &'a Loaded, fuel: u64, keyframe: &Keyframe) -> Result<Run<'a>> {
         let mut instances = Vec::new();
         for node in &loaded.layout.nodes {
             let Some(snapshots) = keyframe.nodes.get(&node.id) else {
@@ -494,7 +494,7 @@ impl<'a> Run<'a> {
     /// instance is then replaced by one restored from its snapshot, so a
     /// replay that starts from this keyframe continues from exactly the
     /// state this one does, fuel and memory included.
-    fn keyframe(
+    pub(crate) fn keyframe(
         &mut self,
         tick: usize,
         time: i64,
@@ -624,7 +624,7 @@ pub struct Keyframe {
 }
 
 impl Keyframe {
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         use base64::Engine as _;
         let nodes: Map<String, Value> = self
             .nodes
@@ -642,7 +642,7 @@ impl Keyframe {
         json!({"tick": self.tick, "time": self.time, "readings": self.readings, "nodes": nodes})
     }
 
-    fn parse(line: &str) -> Result<Keyframe> {
+    pub(crate) fn parse(line: &str) -> Result<Keyframe> {
         use base64::Engine as _;
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]

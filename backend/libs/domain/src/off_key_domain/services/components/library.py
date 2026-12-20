@@ -471,7 +471,9 @@ class ComponentLibrary:
                 raise ValidationError(
                     f"{reading} has no recorded numbers in the last {change.days} days."
                 )
-        csv, times = readings_csv(list(bindings), columns)
+        csv, times = readings_csv(
+            list(bindings), columns, max_stale_ms=change.max_stale_ms
+        )
         assert row.wasm is not None
         await self.session.commit()
         ran = await self.sandbox.replay(row.wasm, csv, change.settings, FUEL)

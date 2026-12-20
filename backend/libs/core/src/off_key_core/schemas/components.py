@@ -127,6 +127,15 @@ class ReplayCreate(_Body):
         default_factory=dict,
         description="Settings by name; the card's defaults fill in.",
     )
+    max_stale_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=86_400_000,
+        description=(
+            "Hold each input port's latest fresh value across ticks until it is "
+            "older than this many milliseconds; unset leaves missing cells empty."
+        ),
+    )
 
 
 class ReplayView(BaseModel):

@@ -2,8 +2,6 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import type { CollectionPolicy } from "../../src/types/collection";
 import type { SystemSnapshot } from "../../src/types/system";
 
-/** The monitor setup target of a device's readings, as setup links carry it. */
-export const fixtureTarget = (deviceId: string) => `device:${deviceId}`;
 /** The catalogue reading `addTestCharger` creates for one key. */
 export const fixtureReadingId = (deviceId: string, key: string) => `${deviceId}:${key.replaceAll("/", ":")}`;
 

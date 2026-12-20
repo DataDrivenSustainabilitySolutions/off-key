@@ -26,9 +26,6 @@ export function scopeReadingIds(index: NavigationIndex, node: ExplorerNode): str
   return [...result];
 }
 
-/** Whether the collector has applied the current catalogue, so monitors can start. */
-export const collectionApplied = (runtime?: SystemRuntime) => runtime?.collection?.status === "applied";
-
 /** Whether an MQTT topic is the prefix itself or lies below it, segment by segment. */
 export const topicWithinPrefix = (topic: string, prefix: string) => topic === prefix || topic.startsWith(`${prefix}/`);
 
@@ -40,16 +37,6 @@ export function recordingScopeReadingIds(document: SystemDocument, node: Explore
     && (scope.kind === "broker" || scope.kind === "reading" && stream.id === scope.reading_id
       || scope.kind === "topic" && topicWithinPrefix(stream.topic, scope.topic_prefix ?? "")))
     .map(stream => stream.id);
-}
-
-export function sourceHref(readingIds: string[], document?: SystemDocument, returnTo?: string) {
-  const first = document?.readings.find(stream => readingIds.includes(stream.id));
-  const query = new URLSearchParams();
-  if (first) query.set("broker", first.broker_id);
-  if (readingIds.length === 1) query.set("reading", readingIds[0]!);
-  if (first || readingIds.length === 1) query.set("tab", "recording");
-  if (returnTo?.startsWith("/?")) query.set("returnTo", returnTo);
-  return `/sources${query.size ? `?${query}` : ""}`;
 }
 
 export function originLabel(runtime: SystemRuntime | undefined, id: string, document: SystemDocument) {

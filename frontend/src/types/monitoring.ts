@@ -63,7 +63,7 @@ interface MonitoringActivity {
   persistence_stalled: boolean;
 }
 
-export interface OperationalStatus {
+interface OperationalStatus {
   stage: OperationalStage;
   detail?: string | null;
   progress?: OperationalProgress | null;

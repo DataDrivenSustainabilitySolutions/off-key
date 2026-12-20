@@ -37,18 +37,6 @@ export const fieldDefaults = (fields: readonly FieldDescriptor[]): Parameters =>
 export const objectValue = (value: JsonValue | undefined): Parameters =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-export function hasParameterControl(fields: FieldDescriptor[], path: ParameterPath | null | undefined): boolean {
-  if (!path?.length) return false;
-  const field = fields.find(item => item.name === path[0]);
-  if (!field) return false;
-  if (path.length === 1) return true;
-  if (field.type === "object" || field.type === "object_list") {
-    const nested = field.variants ? Object.values(field.variants).flat() : field.fields ?? [];
-    return hasParameterControl(nested, path.slice(field.type === "object_list" ? 2 : 1));
-  }
-  return ["number_pair", "number_list", "features", "rename"].includes(field.type);
-}
-
 export function initialValue(field: FieldDescriptor): JsonValue {
   if (hasDefault(field) && field.default != null) return structuredClone(field.default);
   switch (field.type) {

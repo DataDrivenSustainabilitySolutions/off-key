@@ -252,6 +252,12 @@ class ComponentGraphDetectionService:
             context={
                 "component_graph": {
                     "phase": "operational",
+                    "sequence_number": self.processed_count,
+                    "tested_count": self.processed_count,
+                    "anomaly_score": score,
+                    "threshold": 1.0,
+                    "alarm_fired": is_anomaly,
+                    "alarm_muted": bool(events) and self.config.shadow,
                     "fired": events,
                     "ports": ports,
                 }

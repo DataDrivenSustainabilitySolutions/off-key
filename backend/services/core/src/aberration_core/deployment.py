@@ -39,7 +39,11 @@ RELEASE_ABORTED_DETAIL = (
 
 
 def _has_launch(configuration: dict) -> bool:
-    return all(key in configuration for key in _LAUNCH_KEYS)
+    if not all(key in configuration for key in ("service_name", "topics")):
+        return False
+    return bool(configuration.get("component_graph")) or bool(
+        configuration.get("monitoring")
+    )
 
 
 async def prepare_operation(session, workloads, revision: str):

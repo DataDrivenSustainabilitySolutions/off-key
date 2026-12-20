@@ -38,6 +38,10 @@ def _reviewed_saved_launch(value: dict) -> dict:
 
 def normalize_saved_launch(value: dict) -> RadarStartConfig:
     """A saved launch compiled by this release, for the image it resolves."""
+    if value.get("component_graph"):
+        copied = deepcopy(value)
+        copied["runtime_image"] = None
+        return RadarStartConfig.model_validate(copied)
     if not value.get("pipeline"):
         raise ValueError("An active monitor's saved launch has no pipeline")
     value = _reviewed_saved_launch(value)

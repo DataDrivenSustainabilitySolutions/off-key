@@ -280,7 +280,12 @@ def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: in
         rows: list[dict] = []
         while time.monotonic() < deadline:
             rows = get_json(
-                client, "/v1/evidence/chart", params={"monitor_id": saved.monitor_id}
+                client,
+                "/v1/evidence/chart",
+                params={
+                    "reading_id": entity.readings["temperature"],
+                    "monitor_id": saved.monitor_id,
+                },
             )
             if len(rows) > saved.evidence_count and any(
                 row.get("strategy") == "component_graph" for row in rows

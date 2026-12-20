@@ -218,7 +218,8 @@ def monitoring_evidence_table(metadata: MetaData) -> Table:
         ),
         CheckConstraint(
             "(strategy = 'static_baseline' AND p_value IS NOT NULL) OR "
-            "(strategy = 'adaptive_stream' AND anomaly_score IS NOT NULL "
+            "(strategy IN ('adaptive_stream', 'component_graph') "
+            "AND anomaly_score IS NOT NULL "
             "AND anomaly_score <> 'NaN'::double precision "
             "AND anomaly_score NOT IN "
             "('Infinity'::double precision, '-Infinity'::double precision))",

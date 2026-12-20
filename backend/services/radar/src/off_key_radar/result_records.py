@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 VALUE_TYPES = {
     "static_conformal": "conformal_pvalue",
     "adaptive_stream": "anomaly_score",
+    "component_graph": "anomaly_score",
 }
 
 
@@ -246,6 +247,8 @@ class ResultProjector:
         """Map detector output to stored anomaly semantics."""
         alignment_context = (result.context or {}).get("alignment", {})
         strategy = _strategy(result)
+        if strategy == "component_graph":
+            return "component_graph"
         if strategy == "static_conformal":
             if bool(alignment_context.get("aligned_vector")):
                 return "ml_conformal_static_multivariate"
@@ -330,7 +333,15 @@ class ResultProjector:
                         reading_id: timestamp.isoformat()
                         for reading_id, timestamp in result.readings.items()
                     },
-                    "strategy": ("static_baseline" if is_static else "adaptive_stream"),
+                    "strategy": (
+                        "static_baseline"
+                        if is_static
+                        else (
+                            "component_graph"
+                            if context_key == "component_graph"
+                            else "adaptive_stream"
+                        )
+                    ),
                     "model_type": (
                         (result.context or {}).get("model_type")
                         or result.model_info.get("model_type")

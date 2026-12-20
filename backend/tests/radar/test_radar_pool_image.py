@@ -22,6 +22,8 @@ from off_key_core.db.locks import TELEMETRY_LOG_LOCK
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.models import MonitoringService
 from off_key_core.db.workloads import RadarWorkload
+from off_key_core.schemas.components import ComponentGraphExecutionConfig
+from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import StaticBaselineConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
 from sqlalchemy import create_engine, insert, select, text
@@ -471,4 +473,190 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
             )
         )
         print(docker("logs", "--tail", "200", pool, check=False))
+        raise
+
+
+def _builtin_component_digest(image: str, name: str) -> str:
+    """Read the pinned sha256 digest of a built-in .wasm component in the image."""
+    raw = docker(
+        "run",
+        "--rm",
+        "--entrypoint",
+        "sha256sum",
+        image,
+        f"/usr/local/share/aberration/components/{name}.wasm",
+    )
+    digest = raw.split()[0]
+    assert len(digest) == 64, raw
+    return f"sha256:{digest}"
+
+
+def test_current_image_pool_runs_and_restores_component_graph_monitor(pool_runtime):
+    owner, _label, image, engine, database, pool = pool_runtime
+    service_id = owner + "-graph-monitor"
+    topic = "telemetry/pool-graph/temp"
+    digest = _builtin_component_digest(image, "zscore-rule")
+
+    graph = {
+        "format": "aberration.graph/1",
+        "title": "Pool z-score spike",
+        "inputs": [
+            {
+                "id": "x",
+                "reading": {"source": "pool", "entity": "oven", "field": "temp"},
+            }
+        ],
+        "nodes": [
+            {
+                "id": "spike",
+                "component": "zscore-rule@0.1.0",
+                "digest": digest,
+                "settings": {"size": 5, "threshold": 3.0, "direction": "both"},
+            }
+        ],
+        "wires": [{"from": "x", "to": "spike.x"}],
+    }
+
+    with engine.begin() as connection:
+        connection.execute(
+            insert(MonitoringService).values(
+                id=service_id,
+                service_name="radar-" + service_id,
+                topics=[topic],
+                desired_state="running",
+                lifecycle_version=1,
+            )
+        )
+
+    launch = MonitorLaunch(
+        service_id=service_id,
+        lifecycle_version=1,
+        component_graph=ComponentGraphExecutionConfig(
+            graph=graph,
+            bindings=[
+                BoundInput(
+                    slot_id="x",
+                    reading_id=topic,
+                    entity_id="pool-graph",
+                    accepted_topic=topic,
+                    input_key="temp",
+                )
+            ],
+            input_lanes={"x": ["temp"]},
+        ),
+        log_max_lateness_seconds=3600.0,
+        limits=RadarLimits(
+            checkpoint_interval=5,
+            health_check_interval=0.5,
+            db_batch_timeout=0.2,
+            memory_limit_mb=384,
+        ),
+    )
+    workload_id = uuid.uuid4().hex
+    with engine.begin() as connection:
+        connection.execute(
+            insert(RadarWorkload).values(
+                id=workload_id,
+                name="radar-" + service_id,
+                kind="monitor",
+                labels={"radar_service_id": service_id},
+                runtime=image,
+                module="off_key_radar",
+                launch=launch.model_dump(mode="json"),
+                memory_limit_bytes=512 * 1024 * 1024,
+                restart=True,
+            )
+        )
+
+    def workload():
+        with engine.connect() as connection:
+            return connection.execute(
+                select(RadarWorkload.__table__).where(RadarWorkload.id == workload_id)
+            ).one()
+
+    def status():
+        with engine.connect() as connection:
+            return (
+                connection.scalar(
+                    text("SELECT operational_status FROM services WHERE id=:id"),
+                    {"id": service_id},
+                )
+                or {}
+            )
+
+    def checkpoint_count():
+        with engine.connect() as connection:
+            return (
+                connection.scalar(
+                    text(
+                        "SELECT processed_count FROM radar_runtime_checkpoints "
+                        "WHERE service_id=:id"
+                    ),
+                    {"id": service_id},
+                )
+                or 0
+            )
+
+    def evidence_counts():
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT count(*) AS total, "
+                    "count(*) FILTER (WHERE alarm) AS anomalies "
+                    "FROM monitoring_evidence WHERE service_id=:id"
+                ),
+                {"id": service_id},
+            ).one()
+            return int(row.total), int(row.anomalies)
+
+    try:
+        wait_for(lambda: status().get("updated_at"), timeout=120)
+        for index in range(10):
+            log_reading(engine, topic, 20.0 + math.sin(index) * 0.2, datetime.now(UTC))
+            time.sleep(0.05)
+        log_reading(engine, topic, 200.0, datetime.now(UTC))
+
+        wait_for(lambda: evidence_counts()[1] >= 1, timeout=90)
+        wait_for(lambda: checkpoint_count() >= 10, timeout=90)
+        before = checkpoint_count()
+        before_evidence, before_anomalies = evidence_counts()
+        assert before_evidence >= 11
+        assert before_anomalies >= 1
+        assert workload().state == "running"
+
+        killed = docker("exec", pool, "/app/bin/python", "-c", _KILL_MONITOR)
+        assert killed, "The component-graph monitor child was not found in the replica"
+        restarted = wait_for(
+            lambda: (
+                (row := workload()).state == "running" and row.attempts == 2 and row
+            ),
+            timeout=120,
+        )
+        (crash,) = restarted.crashes
+        assert crash["exit_code"] == 137
+
+        wait_for(lambda: status().get("recovery", {}).get("restored"), timeout=120)
+        assert status()["recovery"]["restored_processed_count"] >= before
+        assert not status()["coverage"]["has_gaps"]
+
+        for index in range(6):
+            log_reading(engine, topic, 20.0 + index * 0.05, datetime.now(UTC))
+            time.sleep(0.05)
+
+        wait_for(lambda: checkpoint_count() > before, timeout=90)
+        wait_for(lambda: evidence_counts()[0] > before_evidence, timeout=90)
+    except BaseException:
+        print(docker("logs", "--tail", "200", pool, check=False))
+        print(docker("logs", "--tail", "30", database, check=False))
+        print(
+            json.dumps(
+                {
+                    "workload": str(workload()._asdict()),
+                    "runtime_status": status(),
+                    "checkpoint_count": checkpoint_count(),
+                    "evidence_counts": evidence_counts(),
+                },
+                default=str,
+            )
+        )
         raise

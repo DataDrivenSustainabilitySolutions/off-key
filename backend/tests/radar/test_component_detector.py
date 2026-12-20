@@ -226,3 +226,69 @@ def test_component_graph_runs_through_message_processor(tmp_path: Path):
         assert result.anomaly_score == 20.0
     finally:
         service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_component_graph_detector_starts_inside_running_event_loop(
+    tmp_path: Path,
+):
+    """RadarService._setup_anomaly_detection runs inside an active asyncio loop."""
+    cfg = _config(tmp_path)
+    service = ComponentGraphDetectionService(cfg)
+    try:
+        result = service.process_data_point(
+            {"temperature": 75.0}, timestamp=1766000001.0
+        )
+        assert result.is_anomaly
+        assert result.anomaly_score == 25.0
+    finally:
+        service.shutdown()
+
+
+def test_component_graph_result_projects_to_evidence_and_anomalies(tmp_path: Path):
+    from off_key_radar.result_records import ResultProjector
+
+    projector = ResultProjector("graph-monitor-1")
+    now = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
+
+    live_service = ComponentGraphDetectionService(_config(tmp_path, shadow=False))
+    try:
+        normal = live_service.process_data_point(
+            {"temperature": 25.0}, timestamp=now.timestamp()
+        )
+        normal.readings = {"reading-temp-1": now}
+        prepared_normal = projector.prepare(normal)
+        assert len(prepared_normal.evidence) == 1
+        assert prepared_normal.evidence[0]["strategy"] == "component_graph"
+        assert prepared_normal.evidence[0]["sequence_number"] == 1
+        assert prepared_normal.evidence[0]["alarm"] is False
+        assert prepared_normal.anomalies == []
+
+        spike = live_service.process_data_point(
+            {"temperature": 75.0}, timestamp=now.timestamp() + 1.0
+        )
+        spike.readings = {"reading-temp-1": now}
+        prepared_spike = projector.prepare(spike)
+        assert len(prepared_spike.evidence) == 1
+        assert prepared_spike.evidence[0]["strategy"] == "component_graph"
+        assert prepared_spike.evidence[0]["alarm"] is True
+        assert prepared_spike.evidence[0]["muted"] is False
+        assert len(prepared_spike.anomalies) == 1
+        assert prepared_spike.anomalies[0]["anomaly_type"] == "component_graph"
+        assert prepared_spike.anomalies[0]["value_type"] == "anomaly_score"
+    finally:
+        live_service.shutdown()
+
+    shadow_service = ComponentGraphDetectionService(_config(tmp_path, shadow=True))
+    try:
+        shadow_spike = shadow_service.process_data_point(
+            {"temperature": 75.0}, timestamp=now.timestamp() + 2.0
+        )
+        shadow_spike.readings = {"reading-temp-1": now}
+        prepared_shadow = projector.prepare(shadow_spike)
+        assert len(prepared_shadow.evidence) == 1
+        assert prepared_shadow.evidence[0]["alarm"] is False
+        assert prepared_shadow.evidence[0]["muted"] is True
+        assert prepared_shadow.anomalies == []
+    finally:
+        shadow_service.shutdown()

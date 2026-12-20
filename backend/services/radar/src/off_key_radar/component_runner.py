@@ -148,7 +148,17 @@ class ComponentGraphRunner:
             raise ComponentStepError("Component graph runner is not started.")
         encoded = (json.dumps(payload) + "\n").encode("utf-8")
         self._process.stdin.write(encoded)
-        await self._process.stdin.drain()
+        try:
+            await self._process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            stderr = b""
+            if self._process.stderr is not None:
+                stderr = await self._process.stderr.read()
+            detail = stderr.decode("utf-8", "replace").strip()
+            await self._kill()
+            raise ComponentStepError(
+                detail or "Component host closed stdin unexpectedly."
+            ) from exc
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 line = await self._process.stdout.readline()

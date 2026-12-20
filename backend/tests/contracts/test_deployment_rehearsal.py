@@ -168,7 +168,16 @@ def component_graph_payload(
         "graph": {
             "format": "aberration.graph/1",
             "title": display_name,
-            "inputs": [{"id": "x", "reading": {"id": reading_id}}],
+            "inputs": [
+                {
+                    "id": "x",
+                    "reading": {
+                        "source": "rehearsal",
+                        "entity": reading_id,
+                        "field": "temperature",
+                    },
+                }
+            ],
             "nodes": [
                 {
                     "id": "spike",

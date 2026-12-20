@@ -90,13 +90,17 @@ class RadarService:
             max_string_length=self.config.max_string_length,
         )
 
+        active_target = (
+            getattr(self.config, "component_graph", None) or self.config.pipeline
+        )
+        assert active_target is not None
         # Extracted components
         self.health_monitor = HealthMonitor(
             health_check_interval=self.config.health_check_interval,
             silence_after_seconds=self.config.silence_after_seconds,
             reading_ids={
                 binding.input_key: binding.reading_id
-                for binding in self.config.pipeline.bindings
+                for binding in active_target.bindings
             },
         )
         self.message_processor: MessageProcessor | None = None
@@ -162,9 +166,9 @@ class RadarService:
                 detector=self.detector,
                 feature_validator=self.feature_validator,
                 memory_manager=self.memory_manager,
-                inputs=self.config.pipeline.bindings,
+                inputs=self.config.bindings,
                 timing=self.config.timing(),
-                held=self.config.pipeline.held_seconds,
+                held=self.config.held_seconds,
                 coverage=self.coverage,
                 clock=self.log_clock,
                 monotonic=self.log_clock,
@@ -204,7 +208,7 @@ class RadarService:
                 extra={
                     **self._log_context,
                     "subscribed_topics": self.config.subscription_topics,
-                    "model_type": self.config.monitoring.model_type,
+                    "model_type": self.config.model_label,
                     "db_enabled": self.config.db_write_enabled,
                 },
             )
@@ -359,8 +363,8 @@ class RadarService:
 
         logger.info(
             "Anomaly detection setup complete with model: "
-            f"{anomaly_config.monitoring.model_type} "
-            f"strategy={anomaly_config.monitoring.strategy}"
+            f"{anomaly_config.model_label} "
+            f"strategy={anomaly_config.strategy_label}"
         )
 
         logger.info(
@@ -368,7 +372,7 @@ class RadarService:
             extra={
                 **self._log_context,
                 "required_sensors": sorted(
-                    binding.input_key for binding in self.config.pipeline.bindings
+                    binding.input_key for binding in self.config.bindings
                 ),
                 "timing": self.config.timing().model_dump(mode="json"),
             },
@@ -392,7 +396,7 @@ class RadarService:
         """Place the reader at the restored position, or the newest row."""
         self.telemetry_log = TelemetryLogReader(
             get_radar_async_session_factory(),
-            [binding.reading_id for binding in self.config.pipeline.bindings],
+            [binding.reading_id for binding in self.config.bindings],
             clock=self.log_clock,
             coverage=self.coverage,
             poll_seconds=self.config.log_poll_seconds,

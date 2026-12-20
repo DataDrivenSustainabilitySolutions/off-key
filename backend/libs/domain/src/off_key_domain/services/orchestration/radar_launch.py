@@ -64,7 +64,14 @@ def build_radar_workload_labels(
     launch: MonitorLaunch, radar_image: str
 ) -> dict[str, str]:
     """The labels a monitor's workload row carries."""
-    monitoring = derive_monitoring_config(launch.pipeline.definition)
+    if launch.component_graph is not None:
+        strategy = "component_graph"
+        model_type = "component_graph"
+    else:
+        assert launch.pipeline is not None
+        monitoring = derive_monitoring_config(launch.pipeline.definition)
+        strategy = monitoring.strategy
+        model_type = monitoring.model_type
     return {
         "owner": "tactic_middleware",
         "started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -72,8 +79,8 @@ def build_radar_workload_labels(
         "env": get_radar_runtime_settings().ENVIRONMENT,
         "service_type": "radar",
         "managed_by": "tactic",
-        "monitoring_strategy": monitoring.strategy,
-        "radar_model_type": monitoring.model_type,
+        "monitoring_strategy": strategy,
+        "radar_model_type": model_type,
         "radar_config_fingerprint": launch.fingerprint(),
         "radar_image": radar_image,
         "radar_service_id": launch.service_id,

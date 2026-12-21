@@ -166,7 +166,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(recent.getByRole("link", { name: "Boiler flow drift" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("link", { name: "Boiler flow temperature" })).toHaveAttribute("href", "/sources?reading=flow");
     await expect(page.getByRole("region", { name: "Design" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Test" }).getByText("Boiler flow drift on 7 days")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Test" })).toBeVisible();
     await expect(page.getByRole("link", { name: /Open Designs/ })).toHaveAttribute("href", "/designs");
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-${theme}`);

@@ -40,6 +40,7 @@ class _StubDetector:
         timestamp=None,
     ):
         self.processed_count += 1
+        phase = "operational" if self.processed_count >= 4 else "warming_up"
         return AnomalyResult(
             anomaly_score=0.1,
             is_anomaly=False,
@@ -56,16 +57,17 @@ class _StubDetector:
             charger_id=charger_id,
             context={
                 "component_graph": {
-                    "phase": "operational",
+                    "phase": phase,
                     "sequence_number": self.processed_count,
                 }
             },
         )
 
     def get_model_info(self) -> dict:
+        phase = "operational" if self.processed_count >= 4 else "warming_up"
         return {
-            "state": "operational",
-            "phase": "operational",
+            "state": phase,
+            "phase": phase,
             "strategy": "component_graph",
             "model_type": "component_graph",
             "processed_count": self.processed_count,

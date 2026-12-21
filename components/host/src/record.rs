@@ -1,13 +1,17 @@
 //! Run a graph of components on recorded readings and record every port at
 //! every tick, as `aberration.recording/1`.
 
+use crate::builtin_remote::{
+    self, CallOutcome, DisabledHostCaller, ForecastRecord, HostCaller, MAX_FORECAST_BATCH,
+    StdioHostCaller,
+};
 use crate::engine::{self, Card, Host, Port, PortType, PortValue, Running, Setting, Shape, Tick};
 use crate::graph::{self, Graph, Kind, Layout, Width};
 use crate::replay::{differs_at, read_expected, settings, value_json};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use wasmtime::error::{Context, Result, bail, format_err};
@@ -33,6 +37,8 @@ pub struct Options {
     /// The first and last tick to record, counted from 0 in the readings.
     pub from: usize,
     pub to: Option<usize>,
+    /// Enable interactive stdio JSON-RPC calls to the parent process for remote model nodes.
+    pub host_calls: bool,
 }
 
 impl Default for Options {
@@ -47,6 +53,7 @@ impl Default for Options {
             every: None,
             from: 0,
             to: None,
+            host_calls: false,
         }
     }
 }
@@ -60,6 +67,12 @@ pub struct Loaded {
     uses: Vec<usize>,
     /// Each graph node's settings, typed by its card.
     settings: Vec<Vec<Setting>>,
+}
+
+impl Loaded {
+    pub fn has_remote(&self) -> bool {
+        self.hosts.iter().any(Host::is_remote)
+    }
 }
 
 fn problems(heading: &str, problems: Vec<String>) -> wasmtime::Error {
@@ -132,6 +145,15 @@ pub fn pin(path: &Path, library: &Path) -> Result<Graph> {
     for node in &mut graph.nodes {
         let pinned = (|| -> Result<String, String> {
             let (name, version) = named(&node.component)?;
+            if let Some(remote) = builtin_remote::lookup(name) {
+                if remote.card().version != version {
+                    return Err(format!(
+                        "{name} is version {}, not {version}",
+                        remote.card().version
+                    ));
+                }
+                return Ok(remote.digest().to_string());
+            }
             let file = library.join(format!("{name}.wasm"));
             let (host, digest) = compile(&engine, &file)?;
             if host.card().version != version {
@@ -160,6 +182,7 @@ pub fn load(path: &Path, library: &Path) -> Result<Loaded> {
     let mut hosts: Vec<Host> = Vec::new();
     // Each library file once, with the digest of the bytes that were compiled.
     let mut by_file: HashMap<PathBuf, (usize, String)> = HashMap::new();
+    let mut by_remote: HashMap<String, (usize, String)> = HashMap::new();
     let mut uses = Vec::new();
     let mut found = Vec::new();
     for node in &graph.nodes {
@@ -171,6 +194,28 @@ pub fn load(path: &Path, library: &Path) -> Result<Loaded> {
                     node.component
                 ));
             };
+            if let Some(remote) = builtin_remote::lookup(name) {
+                if !by_remote.contains_key(name) {
+                    let actual = remote.digest().to_string();
+                    check_card(remote.card())?;
+                    hosts.push(Host::remote(remote));
+                    by_remote.insert(name.to_string(), (hosts.len() - 1, actual));
+                }
+                let (index, actual) = &by_remote[name];
+                if actual != digest {
+                    return Err(format!(
+                        "host built-in {name} is {actual}, but the graph pins {digest}"
+                    ));
+                }
+                let index = *index;
+                if hosts[index].card().version != version {
+                    return Err(format!(
+                        "{name} is version {}, not {version}",
+                        hosts[index].card().version
+                    ));
+                }
+                return Ok(index);
+            }
             let file = library.join(format!("{name}.wasm"));
             if !by_file.contains_key(&file) {
                 let (host, actual) = compile(&engine, &file)?;
@@ -398,6 +443,7 @@ pub fn read_readings(layout: &Layout, path: &Path) -> Result<Readings> {
 }
 
 /// Why a replay stopped at a node.
+#[derive(Debug)]
 pub struct Stopped {
     pub node: String,
     pub instance: usize,
@@ -540,6 +586,17 @@ impl<'a> Run<'a> {
         index: usize,
         bits: bool,
     ) -> Result<Value, Stopped> {
+        self.step_with_caller(readings, index, bits, &mut DisabledHostCaller)
+    }
+
+    /// Run every node on tick `index` using `caller` for any host-backed remote model nodes.
+    pub fn step_with_caller(
+        &mut self,
+        readings: &Readings,
+        index: usize,
+        bits: bool,
+        caller: &mut dyn HostCaller,
+    ) -> Result<Value, Stopped> {
         let layout = &self.loaded.layout;
         let time = readings.times[index];
         for (slot, kind) in layout.slots.iter().enumerate() {
@@ -548,8 +605,105 @@ impl<'a> Run<'a> {
         for (i, input) in readings.inputs.iter().enumerate() {
             self.values[i] = Flow::Lanes(input[index].clone());
         }
+        let mut forecasts: Vec<ForecastRecord> = Vec::new();
         for (position, node) in layout.nodes.iter().enumerate() {
-            let card = self.loaded.hosts[self.loaded.uses[node.index]].card();
+            let host = &self.loaded.hosts[self.loaded.uses[node.index]];
+            let card = host.card();
+            if host.is_remote() {
+                let mut need_lanes: Vec<usize> = Vec::new();
+                let mut windows: Vec<Vec<Option<f64>>> = Vec::new();
+                let mut model_horizon: Option<(String, usize)> = None;
+                for (instance, running) in self.instances[position].iter_mut().enumerate() {
+                    let remote = running
+                        .as_remote_mut()
+                        .expect("remote host always creates remote instances");
+                    if remote.needs_forecast() {
+                        need_lanes.push(instance);
+                        windows.push(remote.window());
+                        model_horizon.get_or_insert_with(|| {
+                            (remote.config().model.clone(), remote.config().horizon)
+                        });
+                    }
+                }
+                if let Some((model, horizon)) = model_horizon {
+                    for (chunk_lanes, chunk_windows) in need_lanes
+                        .chunks(MAX_FORECAST_BATCH)
+                        .zip(windows.chunks(MAX_FORECAST_BATCH))
+                    {
+                        match caller.forecast(&model, horizon, chunk_windows) {
+                            CallOutcome::Ok(reply) => {
+                                if reply.quantiles.len() != chunk_lanes.len() {
+                                    return Err(Stopped {
+                                        node: node.id.clone(),
+                                        instance: chunk_lanes[0],
+                                        tick: index,
+                                        time,
+                                        reason: format!(
+                                            "forecast host returned {} series for {} requested",
+                                            reply.quantiles.len(),
+                                            chunk_lanes.len()
+                                        ),
+                                    });
+                                }
+                                for (&lane, step_qs) in
+                                    chunk_lanes.iter().zip(reply.quantiles.iter())
+                                {
+                                    let remote = self.instances[position][lane]
+                                        .as_remote_mut()
+                                        .expect("remote instance");
+                                    if let Err(error) =
+                                        remote.apply_forecast(&reply.levels, step_qs)
+                                    {
+                                        return Err(Stopped {
+                                            node: node.id.clone(),
+                                            instance: lane,
+                                            tick: index,
+                                            time,
+                                            reason: format!("{error:#}"),
+                                        });
+                                    }
+                                }
+                            }
+                            CallOutcome::Retryable => {}
+                            CallOutcome::Fatal(reason) => {
+                                return Err(Stopped {
+                                    node: node.id.clone(),
+                                    instance: chunk_lanes[0],
+                                    tick: index,
+                                    time,
+                                    reason,
+                                });
+                            }
+                        }
+                    }
+                }
+                for (instance, running) in self.instances[position].iter_mut().enumerate() {
+                    let stopped = |reason: String| Stopped {
+                        node: node.id.clone(),
+                        instance,
+                        tick: index,
+                        time,
+                        reason,
+                    };
+                    let observed = feed(&card.inputs[0], &self.values[node.inputs[0]], instance)
+                        .and_then(number_of);
+                    let remote = running.as_remote_mut().expect("remote instance");
+                    let (outputs, evidence) = remote.advance(observed);
+                    if let Some(fc) = evidence {
+                        forecasts.push(ForecastRecord {
+                            node: node.id.clone(),
+                            lane: instance,
+                            lead: fc.lead,
+                            expected: fc.expected,
+                            lower: fc.lower,
+                            upper: fc.upper,
+                        });
+                    }
+                    store_outputs(card, &mut self.values, node.outputs, instance, outputs)
+                        .map_err(stopped)?;
+                }
+                continue;
+            }
             for (instance, running) in self.instances[position].iter_mut().enumerate() {
                 let stopped = |reason: String| Stopped {
                     node: node.id.clone(),
@@ -570,27 +724,318 @@ impl<'a> Run<'a> {
                 let outputs = running.step(&tick);
                 self.most_fuel[position] = self.most_fuel[position].max(running.used());
                 let outputs = outputs.map_err(|error| stopped(format!("{error:#}")))?;
-                for (k, (port, output)) in card.outputs.iter().zip(outputs).enumerate() {
-                    if let Some(value) = &output {
-                        carries(port, value).map_err(stopped)?;
+                store_outputs(card, &mut self.values, node.outputs, instance, outputs)
+                    .map_err(stopped)?;
+            }
+        }
+        Ok(tick_line(layout, &self.values, time, bits, &forecasts))
+    }
+
+    /// Run a contiguous segment `[start..=end]` in topological node order so
+    /// remote model nodes batch up to `MAX_FORECAST_BATCH` windows per host call,
+    /// producing identical results to stepping tick by tick.
+    pub fn step_segment(
+        &mut self,
+        readings: &Readings,
+        start: usize,
+        end: usize,
+        bits: bool,
+        caller: &mut dyn HostCaller,
+    ) -> (Vec<Value>, Option<Stopped>) {
+        let layout = &self.loaded.layout;
+        let seg_len = end - start + 1;
+        let mut slot_flows: Vec<Vec<Flow>> = layout
+            .slots
+            .iter()
+            .map(|(_, kind)| vec![Flow::empty(kind); seg_len])
+            .collect();
+        for (i, input) in readings.inputs.iter().enumerate() {
+            for offset in 0..seg_len {
+                slot_flows[i][offset] = Flow::Lanes(input[start + offset].clone());
+            }
+        }
+        let mut tick_forecasts: Vec<Vec<ForecastRecord>> = vec![Vec::new(); seg_len];
+        let mut valid_len = seg_len;
+        let mut earliest_stop: Option<Stopped> = None;
+
+        for (position, node) in layout.nodes.iter().enumerate() {
+            let host = &self.loaded.hosts[self.loaded.uses[node.index]];
+            let card = host.card();
+            if host.is_remote() {
+                let n_lanes = self.instances[position].len();
+                let mut observed_all: Vec<Vec<Option<f64>>> = vec![vec![None; valid_len]; n_lanes];
+                for offset in 0..valid_len {
+                    for (instance, lane_obs) in observed_all.iter_mut().enumerate() {
+                        lane_obs[offset] = feed(
+                            &card.inputs[0],
+                            &slot_flows[node.inputs[0]][offset],
+                            instance,
+                        )
+                        .and_then(number_of);
                     }
-                    match &mut self.values[node.outputs + k] {
-                        Flow::Lanes(lanes) => lanes[instance] = output,
-                        Flow::Vector(vector) => {
-                            *vector = match output {
-                                Some(PortValue::Vector(xs)) => Some(xs),
-                                _ => None,
+                }
+                // Pass 1: dry-schedule every trigger window across all lanes in this segment.
+                let mut triggers: Vec<(usize, usize, Vec<Option<f64>>)> = Vec::new();
+                let mut model_horizon: Option<(String, usize)> = None;
+                for (instance, running) in self.instances[position].iter_mut().enumerate() {
+                    let remote = running.as_remote_mut().expect("remote instance");
+                    model_horizon.get_or_insert_with(|| {
+                        (remote.config().model.clone(), remote.config().horizon)
+                    });
+                    let mut planner = remote.clone();
+                    for (offset, &obs) in observed_all[instance].iter().enumerate() {
+                        if let Some(window) = planner.plan_tick(obs) {
+                            triggers.push((offset, instance, window));
+                        }
+                    }
+                }
+                // Sort triggers chronologically so fatal stops pinpoint the earliest tick.
+                triggers.sort_by_key(|&(offset, instance, _)| (offset, instance));
+
+                // Pass 2: fetch forecasts in batches of MAX_FORECAST_BATCH.
+                type ForecastWindow = (Vec<f64>, Vec<Vec<f64>>);
+                let mut fetched: HashMap<(usize, usize), ForecastWindow> = HashMap::new();
+                if let Some((model, horizon)) = model_horizon {
+                    for chunk in triggers.chunks(MAX_FORECAST_BATCH) {
+                        let batch: Vec<Vec<Option<f64>>> =
+                            chunk.iter().map(|(_, _, w)| w.clone()).collect();
+                        match caller.forecast(&model, horizon, &batch) {
+                            CallOutcome::Ok(reply) => {
+                                if reply.quantiles.len() != chunk.len() {
+                                    let (offset, instance, _) = chunk[0];
+                                    valid_len = valid_len.min(offset);
+                                    earliest_stop = Some(Stopped {
+                                        node: node.id.clone(),
+                                        instance,
+                                        tick: start + offset,
+                                        time: readings.times[start + offset],
+                                        reason: format!(
+                                            "forecast host returned {} series for {} requested",
+                                            reply.quantiles.len(),
+                                            chunk.len()
+                                        ),
+                                    });
+                                    break;
+                                }
+                                for ((offset, instance, _), qs) in chunk.iter().zip(reply.quantiles)
+                                {
+                                    fetched
+                                        .insert((*instance, *offset), (reply.levels.clone(), qs));
+                                }
+                            }
+                            CallOutcome::Retryable => {}
+                            CallOutcome::Fatal(reason) => {
+                                let (offset, instance, _) = chunk[0];
+                                valid_len = valid_len.min(offset);
+                                earliest_stop = Some(Stopped {
+                                    node: node.id.clone(),
+                                    instance,
+                                    tick: start + offset,
+                                    time: readings.times[start + offset],
+                                    reason,
+                                });
+                                break;
                             }
                         }
                     }
                 }
+
+                // Pass 3: advance real instances causally with fetched forecasts.
+                let remote_limit = valid_len;
+                'remote_ticks: for offset in 0..remote_limit {
+                    let index = start + offset;
+                    let time = readings.times[index];
+                    for (instance, running) in self.instances[position].iter_mut().enumerate() {
+                        let remote = running.as_remote_mut().expect("remote instance");
+                        if let Some((levels, qs)) = fetched.remove(&(instance, offset))
+                            && let Err(error) = remote.apply_forecast(&levels, &qs)
+                        {
+                            valid_len = offset;
+                            earliest_stop = Some(Stopped {
+                                node: node.id.clone(),
+                                instance,
+                                tick: index,
+                                time,
+                                reason: format!("{error:#}"),
+                            });
+                            break 'remote_ticks;
+                        }
+                        let (outputs, evidence) = remote.advance(observed_all[instance][offset]);
+                        if let Some(fc) = evidence {
+                            tick_forecasts[offset].push(ForecastRecord {
+                                node: node.id.clone(),
+                                lane: instance,
+                                lead: fc.lead,
+                                expected: fc.expected,
+                                lower: fc.lower,
+                                upper: fc.upper,
+                            });
+                        }
+                        if let Err(reason) = store_outputs_at(
+                            card,
+                            &mut slot_flows,
+                            node.outputs,
+                            offset,
+                            instance,
+                            outputs,
+                        ) {
+                            valid_len = offset;
+                            earliest_stop = Some(Stopped {
+                                node: node.id.clone(),
+                                instance,
+                                tick: index,
+                                time,
+                                reason,
+                            });
+                            break 'remote_ticks;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            let wasm_limit = valid_len;
+            'wasm_ticks: for offset in 0..wasm_limit {
+                let index = start + offset;
+                let time = readings.times[index];
+                for (instance, running) in self.instances[position].iter_mut().enumerate() {
+                    let tick = Tick {
+                        time,
+                        inputs: card
+                            .inputs
+                            .iter()
+                            .zip(&node.inputs)
+                            .map(|(port, &slot)| feed(port, &slot_flows[slot][offset], instance))
+                            .collect(),
+                    };
+                    let outputs = running.step(&tick);
+                    self.most_fuel[position] = self.most_fuel[position].max(running.used());
+                    let outputs = match outputs {
+                        Ok(values) => values,
+                        Err(error) => {
+                            valid_len = offset;
+                            earliest_stop = Some(Stopped {
+                                node: node.id.clone(),
+                                instance,
+                                tick: index,
+                                time,
+                                reason: format!("{error:#}"),
+                            });
+                            break 'wasm_ticks;
+                        }
+                    };
+                    if let Err(reason) = store_outputs_at(
+                        card,
+                        &mut slot_flows,
+                        node.outputs,
+                        offset,
+                        instance,
+                        outputs,
+                    ) {
+                        valid_len = offset;
+                        earliest_stop = Some(Stopped {
+                            node: node.id.clone(),
+                            instance,
+                            tick: index,
+                            time,
+                            reason,
+                        });
+                        break 'wasm_ticks;
+                    }
+                }
             }
         }
-        let mut ports = Map::new();
-        for ((key, _), flow) in layout.slots.iter().zip(&self.values) {
-            ports.insert(key.clone(), flow.json(bits));
+
+        let mut lines = Vec::with_capacity(valid_len);
+        for offset in 0..valid_len {
+            let time = readings.times[start + offset];
+            let mut ports = Map::new();
+            for (slot_idx, (key, _)) in layout.slots.iter().enumerate() {
+                ports.insert(key.clone(), slot_flows[slot_idx][offset].json(bits));
+            }
+            if tick_forecasts[offset].is_empty() {
+                lines.push(json!({"time": time, "ports": ports}));
+            } else {
+                lines.push(
+                    json!({"time": time, "ports": ports, "forecasts": tick_forecasts[offset]}),
+                );
+            }
         }
-        Ok(json!({"time": time, "ports": ports}))
+        (lines, earliest_stop)
+    }
+}
+
+fn number_of(value: PortValue) -> Option<f64> {
+    match value {
+        PortValue::Number(x) if x.is_finite() => Some(x),
+        _ => None,
+    }
+}
+
+fn store_outputs(
+    card: &Card,
+    values: &mut [Flow],
+    base_slot: usize,
+    instance: usize,
+    outputs: Vec<Option<PortValue>>,
+) -> Result<(), String> {
+    for (k, (port, output)) in card.outputs.iter().zip(outputs).enumerate() {
+        if let Some(value) = &output {
+            carries(port, value)?;
+        }
+        match &mut values[base_slot + k] {
+            Flow::Lanes(lanes) => lanes[instance] = output,
+            Flow::Vector(vector) => {
+                *vector = match output {
+                    Some(PortValue::Vector(xs)) => Some(xs),
+                    _ => None,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn store_outputs_at(
+    card: &Card,
+    slot_flows: &mut [Vec<Flow>],
+    base_slot: usize,
+    offset: usize,
+    instance: usize,
+    outputs: Vec<Option<PortValue>>,
+) -> Result<(), String> {
+    for (k, (port, output)) in card.outputs.iter().zip(outputs).enumerate() {
+        if let Some(value) = &output {
+            carries(port, value)?;
+        }
+        match &mut slot_flows[base_slot + k][offset] {
+            Flow::Lanes(lanes) => lanes[instance] = output,
+            Flow::Vector(vector) => {
+                *vector = match output {
+                    Some(PortValue::Vector(xs)) => Some(xs),
+                    _ => None,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn tick_line(
+    layout: &Layout,
+    values: &[Flow],
+    time: i64,
+    bits: bool,
+    forecasts: &[ForecastRecord],
+) -> Value {
+    let mut ports = Map::new();
+    for ((key, _), flow) in layout.slots.iter().zip(values) {
+        ports.insert(key.clone(), flow.json(bits));
+    }
+    if forecasts.is_empty() {
+        json!({"time": time, "ports": ports})
+    } else {
+        json!({"time": time, "ports": ports, "forecasts": forecasts})
     }
 }
 
@@ -939,35 +1384,106 @@ pub fn record(loaded: &Loaded, readings_path: &Path, options: &Options) -> Resul
         None => (Run::start(loaded, options.fuel)?, 0),
     };
     sink.line(&header(loaded, &readings, (from, to), every))?;
+    if let Sink::Write(out) = &mut sink {
+        out.flush()?;
+    }
     let started = Instant::now();
     let mut stopped = None;
     let mut ticks = 0;
-    for index in first..=to {
-        let outcome = if index > first && index % every == 0 {
-            run.keyframe(index, readings.times[index], digest.digest(), options.fuel)
-                .map(Some)
-        } else {
-            Ok(None)
-        };
-        let outcome = outcome.and_then(|keyframe| {
-            digest.add(&readings, index);
-            run.step(&readings, index, options.bits)
-                .map(|line| (keyframe, line))
-        });
-        match outcome {
-            Ok((keyframe, line)) => {
-                if let (Some(keyframe), Some((out, _, _))) = (keyframe, &mut keyframes_out) {
-                    writeln!(out, "{}", keyframe.json())?;
+    if loaded.has_remote() {
+        let mut stdin_reader = BufReader::new(std::io::stdin().lock());
+        let mut seg_start = first;
+        while seg_start <= to {
+            if seg_start > first && keyframes_out.is_some() && seg_start % every == 0 {
+                match run.keyframe(
+                    seg_start,
+                    readings.times[seg_start],
+                    digest.digest(),
+                    options.fuel,
+                ) {
+                    Ok(keyframe) => {
+                        if let Some((out, _, _)) = &mut keyframes_out {
+                            writeln!(out, "{}", keyframe.json())?;
+                        }
+                    }
+                    Err(stop) => {
+                        sink.line(&stop.json())?;
+                        stopped = Some(stop);
+                        break;
+                    }
                 }
+            }
+            let seg_end = if keyframes_out.is_some() {
+                let next_boundary = ((seg_start / every) + 1) * every;
+                to.min(next_boundary - 1)
+            } else {
+                to
+            };
+            let (lines, seg_stop) = if options.host_calls {
+                match &mut sink {
+                    Sink::Write(out) => {
+                        out.flush()?;
+                        let mut caller = StdioHostCaller::new(&mut stdin_reader, out);
+                        run.step_segment(&readings, seg_start, seg_end, options.bits, &mut caller)
+                    }
+                    Sink::Compare { .. } => {
+                        let mut out = BufWriter::new(std::io::stdout().lock());
+                        let mut caller = StdioHostCaller::new(&mut stdin_reader, &mut out);
+                        run.step_segment(&readings, seg_start, seg_end, options.bits, &mut caller)
+                    }
+                }
+            } else {
+                run.step_segment(
+                    &readings,
+                    seg_start,
+                    seg_end,
+                    options.bits,
+                    &mut DisabledHostCaller,
+                )
+            };
+            for (offset, line) in lines.into_iter().enumerate() {
+                let index = seg_start + offset;
+                digest.add(&readings, index);
                 if index >= from {
                     ticks += 1;
                     sink.line(&line)?;
                 }
             }
-            Err(stop) => {
+            if let Some(stop) = seg_stop {
                 sink.line(&stop.json())?;
                 stopped = Some(stop);
                 break;
+            }
+            seg_start = seg_end + 1;
+        }
+    } else {
+        for index in first..=to {
+            let outcome = if index > first && index % every == 0 {
+                run.keyframe(index, readings.times[index], digest.digest(), options.fuel)
+                    .map(Some)
+            } else {
+                Ok(None)
+            };
+            let outcome = outcome.and_then(|keyframe| {
+                digest.add(&readings, index);
+                run.step(&readings, index, options.bits)
+                    .map(|line| (keyframe, line))
+            });
+            match outcome {
+                Ok((keyframe, line)) => {
+                    if let (Some(keyframe), Some((out, _, _))) = (keyframe, &mut keyframes_out) {
+                        writeln!(out, "{}", keyframe.json())?;
+                    }
+                    if index >= from {
+                        ticks += 1;
+                        sink.line(&line)?;
+                    }
+                }
+                Err(stop) => {
+                    sink.line(&stop.json())?;
+                    stopped = Some(stop);
+                    break;
+                }
             }
         }
     }
@@ -1275,5 +1791,111 @@ mod tests {
         let mut lines = file(&[250]);
         lines.push("null".into());
         assert!(error(&lines).starts_with("a keyframe line has no tick"));
+    }
+
+    #[test]
+    fn remote_forecast_batched_segment_matches_tick_by_tick_stream() {
+        use crate::builtin_remote::{ForecastReply, HostCaller, timestral_host};
+
+        struct CountingCaller {
+            calls: usize,
+            total_series: usize,
+        }
+        impl HostCaller for CountingCaller {
+            fn forecast(
+                &mut self,
+                _model: &str,
+                horizon: usize,
+                series: &[Vec<Option<f64>>],
+            ) -> CallOutcome<ForecastReply> {
+                self.calls += 1;
+                self.total_series += series.len();
+                let quantiles = series
+                    .iter()
+                    .map(|win| {
+                        let base = win.iter().rev().flatten().copied().next().unwrap_or(0.0);
+                        (0..horizon)
+                            .map(|_| vec![base - 2.0, base, base + 2.0])
+                            .collect()
+                    })
+                    .collect();
+                CallOutcome::Ok(ForecastReply {
+                    levels: vec![0.05, 0.50, 0.95],
+                    quantiles,
+                })
+            }
+        }
+
+        let host = timestral_host();
+        let graph_json = json!({
+            "format": "aberration.graph/1",
+            "title": "Timestral parity",
+            "inputs": [{
+                "id": "zones",
+                "readings": [
+                    {"source": "s", "entity": "z1", "field": "t"},
+                    {"source": "s", "entity": "z2", "field": "t"}
+                ]
+            }],
+            "nodes": [{
+                "id": "fc",
+                "component": format!("{}@{}", host.name, host.card.version),
+                "digest": host.digest,
+                "settings": {"context": 16, "horizon": 4, "stride": 4}
+            }],
+            "wires": [{"from": "zones", "to": "fc.x"}]
+        });
+        let dir =
+            std::env::temp_dir().join(format!("aberration-remote-parity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let graph_path = dir.join("graph.json");
+        std::fs::write(&graph_path, graph_json.to_string()).unwrap();
+
+        let loaded = load(&graph_path, &dir).unwrap();
+        assert!(loaded.has_remote());
+
+        let times: Vec<i64> = (0..32).map(|i| 1_700_000_000_000 + i * 1000).collect();
+        let lane_data: Vec<Vec<Option<PortValue>>> = (0..32)
+            .map(|i| {
+                vec![
+                    Some(PortValue::Number(if i == 16 { 26.0 } else { 20.0 })),
+                    Some(PortValue::Number(50.0 + (i as f64) * 0.25)),
+                ]
+            })
+            .collect();
+        let readings = Readings {
+            times,
+            inputs: vec![lane_data],
+        };
+
+        let mut tick_run = Run::start(&loaded, 10_000_000).unwrap();
+        let mut tick_caller = CountingCaller {
+            calls: 0,
+            total_series: 0,
+        };
+        let tick_lines: Vec<Value> = (0..32)
+            .map(|i| {
+                tick_run
+                    .step_with_caller(&readings, i, false, &mut tick_caller)
+                    .unwrap()
+            })
+            .collect();
+
+        let mut batch_run = Run::start(&loaded, 10_000_000).unwrap();
+        let mut batch_caller = CountingCaller {
+            calls: 0,
+            total_series: 0,
+        };
+        let (batch_lines, stop) =
+            batch_run.step_segment(&readings, 0, 31, false, &mut batch_caller);
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(stop.is_none());
+        assert_eq!(tick_caller.calls, 4);
+        assert_eq!(batch_caller.calls, 1);
+        assert_eq!(tick_caller.total_series, 8);
+        assert_eq!(batch_caller.total_series, 8);
+        assert_eq!(tick_lines, batch_lines);
     }
 }

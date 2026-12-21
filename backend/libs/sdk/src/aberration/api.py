@@ -994,6 +994,38 @@ class Health(TypedDict):
     service: str
 
 
+class HostBuiltinComponentView(TypedDict):
+    component: str
+    name: str
+    version: str
+    digest: str
+    runtime: str
+    card: dict[str, Any]
+
+
+class HostModelDownloadRequest(TypedDict):
+    model: str
+
+
+class HostModelStatus(TypedDict):
+    id: str
+    family: str
+    label: str
+    parameters: NotRequired[int | None]
+    download_bytes: int
+    status: Literal["not_downloaded", "downloading", "ready", "failed"]
+    progress: NotRequired[float | None]
+    error: NotRequired[str | None]
+
+
+class HostModelsView(TypedDict):
+    configured: bool
+    available: bool
+    error: NotRequired[str | None]
+    components: list[HostBuiltinComponentView]
+    models: list[HostModelStatus]
+
+
 class IngestTokenCreate(TypedDict):
     name: str
     expires_at: NotRequired[str | None]
@@ -2708,6 +2740,20 @@ class Operations:
         `GET /v1/components/template` · agent keys: any
         """
         return self._call("GET", "/v1/components/template")
+
+    def list_host_models(self) -> HostModelsView:
+        """Host-backed built-in components (Timestral) and forecast service status.
+
+        `GET /v1/components/host-models` · agent keys: any
+        """
+        return self._call("GET", "/v1/components/host-models")
+
+    def download_host_model(self, body: HostModelDownloadRequest) -> HostModelStatus:
+        """Ask the forecast service to start downloading weights for one checkpoint.
+
+        `POST /v1/components/host-models/download` · agent keys: any
+        """
+        return self._call("POST", "/v1/components/host-models/download", body=body)
 
     def replay_component_graph(self, body: GraphReplayCreate) -> GraphReplayView:
         """Replay a pinned `aberration.graph/1` component graph over recorded

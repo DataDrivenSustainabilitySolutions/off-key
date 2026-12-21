@@ -23,6 +23,7 @@
 //! each node's digest from the library. The formats are in
 //! `components/README.md`.
 
+mod builtin_remote;
 mod engine;
 mod graph;
 mod record;
@@ -51,8 +52,15 @@ fn run() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let command = args
         .next()
-        .context("say what to do: describe, replay, pin or record")?;
+        .context("say what to do: describe, builtins, replay, pin, record or stream")?;
     match command.as_str() {
+        "builtins" => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&builtin_remote::builtins_json())?
+            );
+            Ok(())
+        }
         "describe" => {
             let component: PathBuf = args
                 .next()
@@ -117,6 +125,7 @@ fn run() -> Result<()> {
                     "--every" => options.every = Some(value()?.parse()?),
                     "--from" => options.from = value()?.parse()?,
                     "--to" => options.to = Some(value()?.parse()?),
+                    "--host-calls" => options.host_calls = true,
                     other => bail!("unknown option {other}"),
                 }
             }

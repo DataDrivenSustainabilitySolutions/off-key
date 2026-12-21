@@ -1177,17 +1177,28 @@ class LibraryRef(Args):
         default=None, description="Read this version; left out, list the library."
     )
     name: str | None = Field(default=None, description="List only this name.")
+    host_models: bool = Field(
+        default=False,
+        description=(
+            "List host-backed pretrained models (e.g. timestral-forecaster@0.1.0) "
+            "with pinned digests and forecast service status."
+        ),
+    )
 
 
 @tool(LibraryRef)
 async def read_library(api: Api, args: LibraryRef):
     """The component library, newest first, with each version's stage: draft,
-    tested, reviewed or live. You see your own drafts and every version past
-    draft. With component_id, one version: card, source, diff to the version
-    before, its versions, replays and promotions."""
+    tested, reviewed or live. With component_id, one version: card, source, diff,
+    replays and promotions. With host_models=true, list host-backed pretrained
+    models such as Timestral."""
+    if args.host_models:
+        return await api.get("/v1/components/host-models")
     if args.component_id:
         return await api.get(f"/v1/components/{_segment(args.component_id)}")
-    return await api.get("/v1/components", _sent(args))
+    params = _sent(args)
+    params.pop("host_models", None)
+    return await api.get("/v1/components", params)
 
 
 @tool(Nothing)

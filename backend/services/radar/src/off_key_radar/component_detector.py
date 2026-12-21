@@ -7,12 +7,14 @@ import os
 import tempfile
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
+from off_key_core.components import graph_uses_remote_forecast, handle_host_call
 from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
+from off_key_core.utils.forecast_client import ForecastClientSettings, service_client
 
 from .component_runner import ComponentGraphRunner, ComponentStepError
 from .config.config import AnomalyDetectionConfig
@@ -56,6 +58,68 @@ def _wired_sources(graph: dict[str, Any]) -> frozenset[str]:
         for wire in wires
         if isinstance(wire, dict) and isinstance(wire.get("from"), str)
     )
+
+
+def _node_input_sources(
+    graph: dict[str, Any], input_lanes: Mapping[str, list[str]]
+) -> dict[str, tuple[str | None, list[str]]]:
+    """Trace each node's upstream input id and bound reading keys."""
+    wires = graph.get("wires")
+    if not isinstance(wires, list):
+        return {}
+    parent_of: dict[str, str] = {}
+    for wire in wires:
+        if not isinstance(wire, dict):
+            continue
+        src = wire.get("from")
+        dst = wire.get("to")
+        if isinstance(src, str) and isinstance(dst, str):
+            dst_node = dst.split(".", 1)[0]
+            src_node = src.split(".", 1)[0]
+            parent_of.setdefault(dst_node, src_node)
+    resolved: dict[str, tuple[str | None, list[str]]] = {}
+    for node in parent_of:
+        cur = node
+        seen: set[str] = set()
+        while cur in parent_of and cur not in seen:
+            seen.add(cur)
+            cur = parent_of[cur]
+        if cur in input_lanes:
+            resolved[node] = (cur, list(input_lanes[cur]))
+    return resolved
+
+
+def _extract_forecasts(
+    raw: Any,
+    node_inputs: Mapping[str, tuple[str | None, list[str]]],
+) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        node = item.get("node")
+        lane = item.get("lane", 0)
+        expected = item.get("expected")
+        if not isinstance(node, str) or not isinstance(lane, int):
+            continue
+        if not isinstance(expected, int | float) or isinstance(expected, bool):
+            continue
+        slot, keys = node_inputs.get(node, (None, []))
+        target = keys[lane] if 0 <= lane < len(keys) else f"{node}[{lane}]"
+        out.append(
+            {
+                "detector_id": node,
+                "target": target,
+                "slot": slot,
+                "lead": item.get("lead"),
+                "expected": float(expected),
+                "lower": item.get("lower"),
+                "upper": item.get("upper"),
+            }
+        )
+    return out
 
 
 def _is_event(value: Any) -> bool:
@@ -140,6 +204,16 @@ def _resolve_library_dir(cfg: ComponentGraphExecutionConfig) -> Path:
     return Path(os.environ.get("COMPONENT_LIBRARY_DIR", DEFAULT_LIBRARY_DIR))
 
 
+def _default_host_call_handler(
+    graph: dict[str, Any],
+) -> Callable[[Mapping[str, Any]], dict[str, Any]] | None:
+    if not graph_uses_remote_forecast(graph):
+        return None
+    settings = ForecastClientSettings()
+    client = service_client() if settings.FORECAST_API_URL.strip() else None
+    return lambda msg: handle_host_call(msg, client, retryable_unavailable=True)
+
+
 class ComponentGraphDetectionService:
     """Run a pinned `aberration.graph/1` monitor via `aberration-host stream`."""
 
@@ -148,6 +222,7 @@ class ComponentGraphDetectionService:
         config: AnomalyDetectionConfig,
         *,
         restore_keyframe: dict[str, Any] | None = None,
+        host_call_handler: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         if config.component_graph is None:
             raise ValueError(
@@ -156,6 +231,9 @@ class ComponentGraphDetectionService:
         self.config = config
         self._graph_config = config.component_graph
         self._wired_sources = _wired_sources(self._graph_config.graph)
+        self._node_inputs = _node_input_sources(
+            self._graph_config.graph, self._graph_config.input_lanes
+        )
         self.processed_count = 0
         self.last_checkpoint = 0
         self.anomaly_count = 0
@@ -179,6 +257,11 @@ class ComponentGraphDetectionService:
                 encoding="utf-8",
             )
 
+        effective_handler = (
+            host_call_handler
+            if host_call_handler is not None
+            else _default_host_call_handler(self._graph_config.graph)
+        )
         self._loop_runner = _AsyncLoopThread()
         self._runner = ComponentGraphRunner(
             command=_resolve_host_command(self._graph_config),
@@ -186,6 +269,7 @@ class ComponentGraphDetectionService:
             library_dir=_resolve_library_dir(self._graph_config),
             fuel=self._graph_config.fuel,
             max_stale_ms=self._graph_config.max_stale_ms,
+            host_call_handler=effective_handler,
         )
         try:
             self._loop_runner.run(self._runner.start(restore_path=restore_path))
@@ -241,6 +325,7 @@ class ComponentGraphDetectionService:
         if not isinstance(ports, dict):
             ports = {}
         events = _extract_events(ports, wired_sources=self._wired_sources)
+        forecasts = _extract_forecasts(response.get("forecasts"), self._node_inputs)
         score = _extract_score(ports, events, wired_sources=self._wired_sources)
         is_anomaly = bool(events) and not self.config.shadow
         severity = (
@@ -254,6 +339,21 @@ class ComponentGraphDetectionService:
         self._last_fired = events
 
         event_time = datetime.fromtimestamp(now_seconds, tz=UTC)
+        context: dict[str, Any] = {
+            "component_graph": {
+                "phase": "operational",
+                "sequence_number": self.processed_count,
+                "tested_count": self.processed_count,
+                "anomaly_score": score,
+                "threshold": 1.0,
+                "alarm_fired": is_anomaly,
+                "alarm_muted": bool(events) and self.config.shadow,
+                "fired": events,
+                "ports": ports,
+            }
+        }
+        if forecasts:
+            context["forecasts"] = forecasts
         return AnomalyResult(
             anomaly_score=score,
             is_anomaly=is_anomaly,
@@ -270,19 +370,7 @@ class ComponentGraphDetectionService:
             processed_features=ports,
             topic=topic,
             charger_id=charger_id,
-            context={
-                "component_graph": {
-                    "phase": "operational",
-                    "sequence_number": self.processed_count,
-                    "tested_count": self.processed_count,
-                    "anomaly_score": score,
-                    "threshold": 1.0,
-                    "alarm_fired": is_anomaly,
-                    "alarm_muted": bool(events) and self.config.shadow,
-                    "fired": events,
-                    "ports": ports,
-                }
-            },
+            context=context,
         )
 
     def get_model_info(self) -> dict[str, Any]:

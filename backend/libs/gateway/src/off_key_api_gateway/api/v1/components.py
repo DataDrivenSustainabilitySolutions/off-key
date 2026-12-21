@@ -5,11 +5,14 @@ Agent keys reach every route here but deciding a review and setting the
 policy, which stay with members.
 """
 
+import asyncio
+import os
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from off_key_core.auth.agents import OPEN_TO_AGENTS
 from off_key_core.auth.permissions import Permission
+from off_key_core.components import HOST_BUILTINS
 from off_key_core.db.models import Agent, User
 from off_key_core.schemas.components import (
     BuildView,
@@ -17,6 +20,10 @@ from off_key_core.schemas.components import (
     ComponentTemplate,
     GraphReplayCreate,
     GraphReplayView,
+    HostBuiltinComponentView,
+    HostModelDownloadRequest,
+    HostModelStatus,
+    HostModelsView,
     LibraryComponentSummary,
     LibraryComponentView,
     PolicyUpdate,
@@ -31,6 +38,11 @@ from off_key_core.schemas.components import (
     SavedGraphUpdate,
     SavedGraphView,
 )
+from off_key_core.utils.forecast_client import (
+    ForecastClientSettings,
+    ForecastServiceError,
+    service_client,
+)
 from off_key_domain.services.components.graphs import SavedGraphLibrary
 from off_key_domain.services.components.library import ComponentLibrary
 
@@ -43,6 +55,26 @@ router = APIRouter(
     route_class=DomainErrorRoute, dependencies=[Depends(caller_may_design)]
 )
 policy_router = APIRouter(route_class=DomainErrorRoute)
+
+
+def _forecast_url() -> str:
+    return (
+        ForecastClientSettings().FORECAST_API_URL
+        or os.environ.get("TACTIC_FORECAST_API_URL", "")
+    ).strip()
+
+
+def _to_host_model_status(info) -> HostModelStatus:
+    return HostModelStatus(
+        id=info.id,
+        family=info.family,
+        label=info.label,
+        parameters=info.parameters,
+        download_bytes=info.download_bytes,
+        status=info.status,
+        progress=info.progress,
+        error=info.error,
+    )
 
 
 @router.get(
@@ -64,6 +96,71 @@ async def component_template(
 ):
     """A `src/lib.rs` to start a draft from, the WIT contract and how to write one."""
     return library.template()
+
+
+@router.get(
+    "/host-models",
+    response_model=HostModelsView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def list_host_models():
+    """Host-backed built-in components (Timestral) and forecast service status."""
+    components = [
+        HostBuiltinComponentView(
+            component=spec.component,
+            name=spec.name,
+            version=spec.version,
+            digest=spec.digest,
+            runtime=spec.runtime,
+            card=spec.card,
+        )
+        for spec in HOST_BUILTINS.values()
+    ]
+    url = _forecast_url()
+    if not url:
+        return HostModelsView(
+            configured=False,
+            available=False,
+            error="FORECAST_API_URL is not configured on this server.",
+            components=components,
+            models=[],
+        )
+    try:
+        client = service_client(url=url)
+        infos = await asyncio.to_thread(client.models)
+    except ForecastServiceError as exc:
+        return HostModelsView(
+            configured=True,
+            available=False,
+            error=str(exc),
+            components=components,
+            models=[],
+        )
+    return HostModelsView(
+        configured=True,
+        available=True,
+        components=components,
+        models=[_to_host_model_status(info) for info in infos],
+    )
+
+
+@router.post(
+    "/host-models/download",
+    response_model=HostModelStatus,
+    status_code=202,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def download_host_model(body: HostModelDownloadRequest):
+    """Ask the forecast service to start downloading weights for one checkpoint."""
+    url = _forecast_url()
+    if not url:
+        raise HTTPException(503, "FORECAST_API_URL is not configured on this server.")
+    try:
+        client = service_client(url=url)
+        info = await asyncio.to_thread(client.request_download, body.model)
+    except ForecastServiceError as exc:
+        raise HTTPException(exc.status or 503, str(exc)) from None
+    return _to_host_model_status(info)
 
 
 @router.post(

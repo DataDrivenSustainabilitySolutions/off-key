@@ -231,6 +231,147 @@ async def sealed(
     )
 
 
+MAX_HOST_CALLS = 256
+
+
+async def _maybe_handle_host_call(
+    raw: bytes,
+    stdin: asyncio.StreamWriter,
+    host_call_handler,
+    calls: int,
+) -> tuple[bool, int]:
+    if b'"call"' not in raw:
+        return False, calls
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return False, calls
+    if not isinstance(parsed, dict) or "call" not in parsed:
+        return False, calls
+    calls += 1
+    if calls > MAX_HOST_CALLS:
+        reply: dict[str, Any] = {
+            "ok": False,
+            "error": (
+                f"Replay exceeded {MAX_HOST_CALLS} host model calls; "
+                "increase stride or shorten the replay window."
+            ),
+            "retryable": False,
+        }
+    else:
+        reply = await asyncio.to_thread(host_call_handler, parsed)
+    stdin.write((json.dumps(reply) + "\n").encode("utf-8"))
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        await stdin.drain()
+    return True, calls
+
+
+async def sealed_interactive(
+    command: Sequence[str],
+    *,
+    mounts: Sequence[Mount],
+    env: dict[str, str],
+    cwd: Path,
+    seconds: float,
+    scratch: Path,
+    host_call_handler,
+    memory: int | None = None,
+) -> Finished:
+    """Run a network-sealed command while servicing stdio JSON-RPC host calls.
+
+    The sealed child keeps ``--net`` isolation; any stdout JSON line containing
+    ``"call"`` is handled on the parent host and its JSON reply is written back
+    to child stdin, while normal recording lines are accumulated into stdout.
+    """
+    started = time.monotonic()
+    root = scratch / ".seal" / uuid4().hex
+    root.mkdir(parents=True)
+    chroot = shutil.which("chroot", path="/usr/sbin:/usr/bin:/sbin:/bin") or "chroot"
+    spec = [
+        part
+        for kind, source, target in mounts
+        for part in (kind, str(source), str(target))
+    ]
+    process = await asyncio.create_subprocess_exec(
+        *UNSHARE,
+        "/bin/sh",
+        "-c",
+        SEAL,
+        "seal",
+        str(root),
+        chroot,
+        *spec,
+        "--",
+        str(cwd),
+        *command,
+        cwd=scratch,
+        env=env,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        limit=16 * 1024 * 1024,
+        start_new_session=True,
+        preexec_fn=_limits(int(seconds * 4) + 1, memory),
+    )
+    assert (
+        process.stdin is not None
+        and process.stdout is not None
+        and process.stderr is not None
+    )
+    err = asyncio.ensure_future(_read_capped(process.stderr, MAX_LOG, True))
+    kept = bytearray()
+    timed_out = overflowed = False
+    calls = 0
+    deadline = started + seconds
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                _kill(process.pid)
+                break
+            try:
+                raw = await asyncio.wait_for(
+                    process.stdout.readline(), timeout=remaining
+                )
+            except TimeoutError:
+                timed_out = True
+                _kill(process.pid)
+                break
+            if not raw:
+                break
+            handled, calls = await _maybe_handle_host_call(
+                raw, process.stdin, host_call_handler, calls
+            )
+            if handled:
+                continue
+            kept += raw
+            if len(kept) > MAX_OUTPUT:
+                overflowed = True
+                _kill(process.pid)
+                break
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+        stderr, _ = await err
+        await process.wait()
+    except BaseException:
+        _kill(process.pid)
+        err.cancel()
+        await process.wait()
+        raise
+    finally:
+        with contextlib.suppress(OSError):
+            root.rmdir()
+    return Finished(
+        process.returncode,
+        bytes(kept[:MAX_OUTPUT]),
+        stderr,
+        time.monotonic() - started,
+        timed_out,
+        overflowed,
+    )
+
+
 def _kill(pid: int) -> None:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(pid, signal.SIGKILL)
@@ -361,6 +502,26 @@ class Sandbox:
             cwd=cwd,
             seconds=seconds,
             scratch=self.settings.COMPONENT_BUILD_DIR,
+            memory=memory,
+        )
+
+    async def _sealed_interactive(
+        self,
+        command: Sequence[str],
+        cwd: Path,
+        seconds: float,
+        host_call_handler,
+        memory: int | None = None,
+    ) -> Finished:
+        assert self.settings.COMPONENT_BUILD_DIR
+        return await sealed_interactive(
+            command,
+            mounts=self._mounts(),
+            env=self._env(),
+            cwd=cwd,
+            seconds=seconds,
+            scratch=self.settings.COMPONENT_BUILD_DIR,
+            host_call_handler=host_call_handler,
             memory=memory,
         )
 
@@ -560,6 +721,8 @@ class Sandbox:
         artifacts: dict[str, bytes],
         csv: str,
         fuel: int,
+        *,
+        host_call_handler=None,
     ) -> Ran:
         """Replay readings through a pinned multi-node component graph."""
         await self.ready()
@@ -572,20 +735,30 @@ class Sandbox:
                 (library_dir / f"{name}.wasm").write_bytes(wasm)
             (work / "graph.json").write_text(json.dumps(graph))
             (work / "readings.csv").write_text(csv)
-            finished = await self._sealed(
-                [
-                    str(self.settings.COMPONENT_HOST.resolve()),
-                    "record",
-                    str(work / "graph.json"),
-                    str(work / "readings.csv"),
-                    "--library",
-                    str(library_dir),
-                    "--fuel",
-                    str(fuel),
-                ],
-                work,
-                self.settings.COMPONENT_REPLAY_SECONDS,
-            )
+            cmd = [
+                str(self.settings.COMPONENT_HOST.resolve()),
+                "record",
+                str(work / "graph.json"),
+                str(work / "readings.csv"),
+                "--library",
+                str(library_dir),
+                "--fuel",
+                str(fuel),
+            ]
+            if host_call_handler is not None:
+                cmd.append("--host-calls")
+                finished = await self._sealed_interactive(
+                    cmd,
+                    work,
+                    self.settings.COMPONENT_REPLAY_SECONDS,
+                    host_call_handler,
+                )
+            else:
+                finished = await self._sealed(
+                    cmd,
+                    work,
+                    self.settings.COMPONENT_REPLAY_SECONDS,
+                )
         finally:
             shutil.rmtree(work, ignore_errors=True)
         ran = Ran(seconds=finished.seconds)

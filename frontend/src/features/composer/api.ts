@@ -2,6 +2,9 @@ import { apiUtils, type ApiRequestOptions } from "@/lib/api-client";
 import type {
   ComponentGraphMonitorCreate,
   ComponentGraphMonitorStarted,
+  HostBuiltinComponentView,
+  HostModelStatus,
+  HostModelsView,
   LibraryComponentSummary,
   LibraryComponentView,
   PromotionView,
@@ -16,6 +19,7 @@ import type { MonitorDetail } from "@/types/pipelines.generated";
 import type { LibraryEntry } from "./graph";
 
 const COMPONENTS_ENDPOINT = "/v1/components";
+const HOST_MODELS_ENDPOINT = "/v1/components/host-models";
 const GRAPHS_ENDPOINT = "/v1/components/graphs";
 const MONITORS_ENDPOINT = "/v1/monitors/component-graph";
 const MONITOR_DETAIL_ENDPOINT = "/v1/monitors";
@@ -50,11 +54,28 @@ export function toLibraryEntry(view: LibraryComponentView): LibraryEntry | null 
     card: view.card,
     author: { kind: view.written_by, name: view.author_name },
     builtIn: false,
+    runtime: "wasm",
     source: { path: `components/${view.name}/src/lib.rs`, text: view.source },
     id: view.id,
     stage: view.stage,
     reviewedFor: view.reviewed_for,
     promotions: view.promotions,
+  };
+}
+
+function hostBuiltinToLibraryEntry(view: HostBuiltinComponentView): LibraryEntry | null {
+  if (!isCard(view.card)) return null;
+  return {
+    component: view.component,
+    digest: view.digest,
+    card: view.card,
+    author: { kind: "member", name: "Aberration model service" },
+    builtIn: true,
+    runtime: view.runtime,
+    source: {
+      path: "components/host/src/builtin_remote.rs",
+      text: "// Host-backed component executed through the forecast model service.",
+    },
   };
 }
 
@@ -70,6 +91,12 @@ export const composerApi = {
   listComponents: (options?: ApiRequestOptions) =>
     apiUtils.get<LibraryComponentSummary[]>(COMPONENTS_ENDPOINT, options),
 
+  listHostModels: (options?: ApiRequestOptions) =>
+    apiUtils.get<HostModelsView>(HOST_MODELS_ENDPOINT, options),
+
+  downloadHostModel: (model: string, options?: ApiRequestOptions) =>
+    apiUtils.post<HostModelStatus>(`${HOST_MODELS_ENDPOINT}/download`, { model }, options),
+
   getComponent: (id: string, options?: ApiRequestOptions) =>
     apiUtils.get<LibraryComponentView>(`${COMPONENTS_ENDPOINT}/${encodeURIComponent(id)}`, options),
 
@@ -83,19 +110,33 @@ export const composerApi = {
       options,
     ),
 
-  /** Load all built components from the backend library, skipping any that lack a card or digest. */
+  /** Load all built components and host-backed models from the backend library. */
   async loadLiveLibraryEntries(options?: ApiRequestOptions): Promise<LibraryEntry[]> {
-    const summaries = await composerApi.listComponents(options);
-    const built = summaries.filter(item => item.build_state === "built" && Boolean(item.wasm_digest));
-    if (built.length === 0) return [];
-    const results = await Promise.allSettled(
-      built.map(item => composerApi.getComponent(item.id, options)),
-    );
+    const [componentsResult, hostModelsResult] = await Promise.allSettled([
+      composerApi.listComponents(options),
+      composerApi.listHostModels(options),
+    ]);
     const entries: LibraryEntry[] = [];
-    for (const result of results) {
-      if (result.status !== "fulfilled") continue;
-      const entry = toLibraryEntry(result.value);
-      if (entry) entries.push(entry);
+    if (hostModelsResult.status === "fulfilled") {
+      for (const item of hostModelsResult.value.components) {
+        const entry = hostBuiltinToLibraryEntry(item);
+        if (entry) entries.push(entry);
+      }
+    }
+    if (componentsResult.status === "fulfilled") {
+      const built = componentsResult.value.filter(
+        item => item.build_state === "built" && Boolean(item.wasm_digest),
+      );
+      if (built.length > 0) {
+        const results = await Promise.allSettled(
+          built.map(item => composerApi.getComponent(item.id, options)),
+        );
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
+          const entry = toLibraryEntry(result.value);
+          if (entry) entries.push(entry);
+        }
+      }
     }
     return entries;
   },

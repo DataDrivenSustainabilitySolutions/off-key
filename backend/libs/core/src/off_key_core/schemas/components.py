@@ -345,6 +345,38 @@ class SavedGraphView(SavedGraphSummary):
     layout: dict[str, Any]
 
 
+class HostModelStatus(BaseModel):
+    id: str
+    family: str
+    label: str
+    parameters: int | None = None
+    download_bytes: int = 0
+    status: Literal["not_downloaded", "downloading", "ready", "failed"]
+    progress: float | None = None
+    error: str | None = None
+
+
+class HostBuiltinComponentView(BaseModel):
+    component: str
+    name: str
+    version: str
+    digest: str
+    runtime: str
+    card: dict[str, Any]
+
+
+class HostModelsView(BaseModel):
+    configured: bool
+    available: bool
+    error: str | None = None
+    components: list[HostBuiltinComponentView]
+    models: list[HostModelStatus]
+
+
+class HostModelDownloadRequest(_Body):
+    model: str = Field(min_length=1, max_length=200)
+
+
 class ReviewRequest(_Body):
     target: Target = Field(
         description="`shadow` for monitors that alert nobody, `live` for those that do."

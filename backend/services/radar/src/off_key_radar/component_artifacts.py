@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from off_key_core.components import is_host_builtin, lookup_host_builtin
 from off_key_core.db.components import ComponentPromotion, LibraryComponent
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -28,7 +29,12 @@ def _sha256_digest(data: bytes) -> str:
 
 
 def required_components(graph: dict[str, Any]) -> dict[str, str]:
-    """Return ``{name: digest}`` for every node in an ``aberration.graph/1`` graph."""
+    """Return ``{name: digest}`` for WebAssembly nodes in ``aberration.graph/1``.
+
+    Host-backed built-in components are validated against their canonical digest
+    here and omitted from the returned map since ``aberration-host`` provides
+    them directly without a ``.wasm`` artifact on disk.
+    """
     nodes = graph.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise ValueError("Component graph must declare at least one node")
@@ -45,6 +51,12 @@ def required_components(graph: dict[str, Any]) -> dict[str, str]:
             raise ValueError(f"Invalid component name: {name!r}")
         if not isinstance(digest, str) or not DIGEST_RE.match(digest):
             raise ValueError(f"Invalid digest for component {name!r}: {digest!r}")
+        if lookup_host_builtin(name) is not None:
+            if not is_host_builtin(name, digest):
+                raise ValueError(
+                    f"Host built-in component {name!r} digest mismatch: {digest!r}"
+                )
+            continue
         previous = needed.get(name)
         if previous is not None and previous != digest:
             raise ValueError(

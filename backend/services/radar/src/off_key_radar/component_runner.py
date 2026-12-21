@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ DEFAULT_TIMEOUT_SECONDS = 5.0
 # routinely exceed asyncio's 64 KiB StreamReader default on a single JSON line.
 MAX_LINE_BYTES = 16 * 1024 * 1024
 MAX_STDERR_BYTES = 64 * 1024
+MAX_HOST_CALLS_PER_STEP = 16
 
 
 class ComponentStepError(RuntimeError):
@@ -59,6 +60,7 @@ class ComponentGraphRunner:
         fuel: int = DEFAULT_FUEL,
         max_stale_ms: int | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        host_call_handler: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None,
     ):
         if max_stale_ms is not None and max_stale_ms < 0:
             raise ValueError("max_stale_ms must be zero or positive")
@@ -68,6 +70,7 @@ class ComponentGraphRunner:
         self._fuel = fuel
         self._max_stale_ms = max_stale_ms
         self._timeout_seconds = timeout_seconds
+        self._host_call_handler = host_call_handler
         self._process: asyncio.subprocess.Process | None = None
         self._stderr_buffer = bytearray()
         self._stderr_task: asyncio.Task[None] | None = None
@@ -180,13 +183,8 @@ class ComponentGraphRunner:
             await process.wait()
         await self._stop_stderr_task()
 
-    async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
-        if (
-            self._process is None
-            or self._process.stdin is None
-            or self._process.stdout is None
-        ):
-            raise ComponentStepError("Component graph runner is not started.")
+    async def _write_line(self, payload: Mapping[str, Any]) -> None:
+        assert self._process is not None and self._process.stdin is not None
         encoded = (json.dumps(payload) + "\n").encode("utf-8")
         self._process.stdin.write(encoded)
         try:
@@ -197,6 +195,9 @@ class ComponentGraphRunner:
             raise ComponentStepError(
                 detail or "Component host closed stdin unexpectedly."
             ) from exc
+
+    async def _read_message(self) -> dict[str, Any]:
+        assert self._process is not None and self._process.stdout is not None
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 line = await self._process.stdout.readline()
@@ -224,16 +225,52 @@ class ComponentGraphRunner:
         if not isinstance(message, dict):
             await self._kill()
             raise ComponentStepError("Component host returned a non-object JSON line.")
-        if isinstance(failure := message.get("failure"), dict):
-            await self._kill()
-            raise ComponentStepError(
-                str(failure.get("reason") or "Component step failed."),
-                node=failure.get("node"),
-                instance=failure.get("instance"),
-                tick=failure.get("tick"),
-                time=failure.get("time"),
-            )
         return message
+
+    async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if (
+            self._process is None
+            or self._process.stdin is None
+            or self._process.stdout is None
+        ):
+            raise ComponentStepError("Component graph runner is not started.")
+        await self._write_line(payload)
+        calls = 0
+        while True:
+            message = await self._read_message()
+            if "call" in message:
+                calls += 1
+                if calls > MAX_HOST_CALLS_PER_STEP:
+                    reply: dict[str, Any] = {
+                        "ok": False,
+                        "error": (
+                            f"Tick exceeded {MAX_HOST_CALLS_PER_STEP} host model calls."
+                        ),
+                        "retryable": False,
+                    }
+                elif self._host_call_handler is None:
+                    reply = {
+                        "ok": False,
+                        "error": (
+                            "Graph requested a host model call, but no inference "
+                            "handler is configured."
+                        ),
+                        "retryable": False,
+                    }
+                else:
+                    reply = await asyncio.to_thread(self._host_call_handler, message)
+                await self._write_line(reply)
+                continue
+            if isinstance(failure := message.get("failure"), dict):
+                await self._kill()
+                raise ComponentStepError(
+                    str(failure.get("reason") or "Component step failed."),
+                    node=failure.get("node"),
+                    instance=failure.get("instance"),
+                    tick=failure.get("tick"),
+                    time=failure.get("time"),
+                )
+            return message
 
     async def step(
         self, time_ms: int, inputs: Mapping[str, Sequence[float | None]]

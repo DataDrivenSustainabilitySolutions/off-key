@@ -293,6 +293,13 @@ export function GraphComposer() {
     setRunning(true);
     setError("");
     try {
+      const remoteStep = graph.nodes.find(node => library.get(node.component)?.runtime === "remote-forecast");
+      if (remoteStep) {
+        throw new Error(
+          `Step "${remoteStep.id}" runs on the forecast model service and cannot replay in the browser. `
+          + "Start a shadow monitor here or ask the assistant in Chat to replay this graph on live history or a Dojo dataset.",
+        );
+      }
       const kept = readings.current && sameInputs(readings.current.inputs, graph.inputs) ? readings.current.ticks : undefined;
       const ticks = kept ?? (sameInputs(EXAMPLE.inputs, graph.inputs) ? readingsOf(await loadExample(), EXAMPLE) : undefined);
       if (!ticks) {

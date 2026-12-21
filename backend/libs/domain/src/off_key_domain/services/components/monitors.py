@@ -6,6 +6,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+from off_key_core.components import (
+    graph_uses_remote_forecast,
+    is_host_builtin,
+    lookup_host_builtin,
+)
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.components import ComponentPromotion, LibraryComponent
 from off_key_core.db.models import Agent, User
@@ -16,6 +21,7 @@ from off_key_core.schemas.components import (
 )
 from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import RadarStartConfig, validate_service_name
+from off_key_core.utils.forecast_client import ForecastClientSettings
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,6 +124,16 @@ async def _verify_graph_components(
     fallback_dir: Path | None = None,
 ) -> None:
     needed = _required_graph_nodes(graph)
+    if graph_uses_remote_forecast(graph):
+        forecast_url = (
+            ForecastClientSettings().FORECAST_API_URL
+            or os.environ.get("TACTIC_FORECAST_API_URL", "")
+        ).strip()
+        if not forecast_url:
+            raise ValidationError(
+                "This graph uses a pretrained forecaster, but FORECAST_API_URL "
+                "is not configured."
+            )
     live_approved = exists(
         select(ComponentPromotion.id).where(
             ComponentPromotion.component_id == LibraryComponent.id,
@@ -127,6 +143,12 @@ async def _verify_graph_components(
         )
     )
     for name, digest in needed.items():
+        if lookup_host_builtin(name) is not None:
+            if is_host_builtin(name, digest):
+                continue
+            raise ValidationError(
+                f"Host built-in component {name!r} digest mismatch: {digest}"
+            )
         if _has_local_artifact(fallback_dir, name, digest):
             continue
         stage_condition = (

@@ -658,6 +658,38 @@ export type Health = {
   service: string;
 };
 
+export type HostBuiltinComponentView = {
+  component: string;
+  name: string;
+  version: string;
+  digest: string;
+  runtime: string;
+  card: Record<string, unknown>;
+};
+
+export type HostModelDownloadRequest = {
+  model: string;
+};
+
+export type HostModelStatus = {
+  id: string;
+  family: string;
+  label: string;
+  parameters?: number | null;
+  download_bytes: number;
+  status: "not_downloaded" | "downloading" | "ready" | "failed";
+  progress?: number | null;
+  error?: string | null;
+};
+
+export type HostModelsView = {
+  configured: boolean;
+  available: boolean;
+  error?: string | null;
+  components: Array<HostBuiltinComponentView>;
+  models: Array<HostModelStatus>;
+};
+
 export type IngestTokenCreate = {
   name: string;
   expires_at?: string | null;
@@ -2093,6 +2125,24 @@ export class Client {
    */
   component_template(): Promise<ComponentTemplate> {
     return this.call("GET", `/v1/components/template`);
+  }
+
+  /**
+   * Host-backed built-in components (Timestral) and forecast service status.
+   *
+   * `GET /v1/components/host-models` · agent keys: any
+   */
+  list_host_models(): Promise<HostModelsView> {
+    return this.call("GET", `/v1/components/host-models`);
+  }
+
+  /**
+   * Ask the forecast service to start downloading weights for one checkpoint.
+   *
+   * `POST /v1/components/host-models/download` · agent keys: any
+   */
+  download_host_model(body: HostModelDownloadRequest): Promise<HostModelStatus> {
+    return this.call("POST", `/v1/components/host-models/download`, { body });
   }
 
   /**

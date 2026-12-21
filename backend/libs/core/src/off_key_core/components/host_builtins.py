@@ -78,7 +78,22 @@ _TIMESTRAL_CARD: dict[str, Any] = {
             ),
             "type": "score",
             "shape": "per-feature",
-        }
+        },
+        {
+            "name": "residual",
+            "description": (
+                "Signed forecast error (observed minus forecast median) for "
+                "downstream calibration, smoothing, or rules."
+            ),
+            "type": "features",
+            "shape": "per-feature",
+        },
+        {
+            "name": "expected",
+            "description": "Forecast median value for each input feature.",
+            "type": "features",
+            "shape": "per-feature",
+        },
     ],
     "settings": [
         {
@@ -148,11 +163,13 @@ def is_host_builtin(name: str, digest: str | None = None) -> bool:
     return digest is None or spec.digest == digest
 
 
-def graph_uses_remote_forecast(graph: Mapping[str, Any]) -> bool:
-    """Whether any node in ``graph`` references a remote-forecast host built-in."""
+def graph_remote_forecast_models(graph: Mapping[str, Any]) -> list[str]:
+    """Return unique forecast model IDs referenced by remote-forecast nodes."""
     nodes = graph.get("nodes")
     if not isinstance(nodes, list):
-        return False
+        return []
+    models: list[str] = []
+    seen: set[str] = set()
     for node in nodes:
         if not isinstance(node, Mapping):
             continue
@@ -161,9 +178,23 @@ def graph_uses_remote_forecast(graph: Mapping[str, Any]) -> bool:
             continue
         name = spec_str.split("@", 1)[0]
         builtin = HOST_BUILTINS.get(name)
-        if builtin is not None and builtin.runtime == "remote-forecast":
-            return True
-    return False
+        if builtin is None or builtin.runtime != "remote-forecast":
+            continue
+        settings = node.get("settings")
+        model = (
+            settings.get("model")
+            if isinstance(settings, Mapping) and isinstance(settings.get("model"), str)
+            else TIMESTRAL_MODELS[0]
+        )
+        if model not in seen:
+            seen.add(model)
+            models.append(model)
+    return models
+
+
+def graph_uses_remote_forecast(graph: Mapping[str, Any]) -> bool:
+    """Whether any node in ``graph`` references a remote-forecast host built-in."""
+    return bool(graph_remote_forecast_models(graph))
 
 
 def handle_host_call(

@@ -441,6 +441,9 @@ class ComponentGraphMonitorStarted(TypedDict):
     reading_ids: list[str]
     shadow: bool
     stage: str
+    # Pretrained model checkpoints whose download was triggered or is still in progress
+    # on the model service.
+    pending_models: list[str]
 
 
 class ComponentPart(TypedDict):
@@ -918,8 +921,11 @@ class GraphReplayCreate(TypedDict):
     # Pinned aberration.graph/1 component graph definition.
     graph: dict[str, Any]
     # Map each graph input id to reading id(s) (or Dojo series names/ids when dataset_id
-    # is set).
-    bindings: dict[str, list[str]]
+    # is set). Omit only when supplying readings_csv.
+    bindings: NotRequired[dict[str, list[str]] | None]
+    # Optional inline readings CSV (`time,<input>,...`) for replaying composer
+    # recordings on the server without catalogue bindings.
+    readings_csv: NotRequired[str | None]
     # Optional Dojo dataset id to replay against instead of live telemetry history;
     # enables fault-injected replay and label scoring.
     dataset_id: NotRequired[str | None]
@@ -928,6 +934,9 @@ class GraphReplayCreate(TypedDict):
     # Hold each input's latest fresh value across ticks until older than this many
     # milliseconds.
     max_stale_ms: NotRequired[int | None]
+    # When true, include the full `aberration.recording/1` NDJSON recording so the
+    # composer can inspect every port across every tick.
+    include_recording: NotRequired[bool]
 
 
 class GraphReplayLabels(TypedDict):
@@ -955,6 +964,8 @@ class GraphReplayView(TypedDict):
     seconds: float
     # Detection metrics against the Dojo dataset's visible labels.
     label_evaluation: NotRequired[GraphReplayLabels | None]
+    # Full `aberration.recording/1` NDJSON lines when `include_recording` was requested.
+    recording: NotRequired[str | None]
 
 
 class HTTPValidationError(TypedDict):

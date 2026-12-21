@@ -160,6 +160,7 @@ describe("composer live API integration", () => {
       reading_ids: ["r-z1", "r-z2", "r-z3", "r-ex"],
       shadow: true,
       stage: "tested",
+      pending_models: [],
     });
 
     render(<MemoryRouter><StartMonitorPanel graph={EXAMPLE} disabled={false} onClose={() => {}} /></MemoryRouter>);

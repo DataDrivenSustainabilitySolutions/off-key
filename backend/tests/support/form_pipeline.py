@@ -111,7 +111,7 @@ def stored_revision(launch: RadarStartConfig) -> list:
             pipeline_id="form-design",
             number=1,
             definition=graph,
-            fingerprint=launch.component_graph.fingerprint(),
+            fingerprint=launch.component_graph.fingerprint,
             catalog_id="fixture",
         ),
     ]

@@ -697,6 +697,7 @@ impl<'a> Run<'a> {
                             expected: fc.expected,
                             lower: fc.lower,
                             upper: fc.upper,
+                            future: remote.future_steps(),
                         });
                     }
                     store_outputs(card, &mut self.values, node.outputs, instance, outputs)
@@ -869,6 +870,7 @@ impl<'a> Run<'a> {
                                 expected: fc.expected,
                                 lower: fc.lower,
                                 upper: fc.upper,
+                                future: remote.future_steps(),
                             });
                         }
                         if let Err(reason) = store_outputs_at(

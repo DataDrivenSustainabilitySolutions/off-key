@@ -146,9 +146,9 @@ async def pending_monitor(sessions, workloads, *, code=None, runtime=RUNTIME):
 
 
 def launch_for_reading(service_name, topic, reading_id):
-    """A stored launch whose only pipeline binding claims this catalogue reading."""
+    """A stored launch whose only binding claims this catalogue reading."""
     launch = form_launch(service_name=service_name, topics=[topic])
-    launch.pipeline.bindings[0].reading_id = reading_id
+    launch.component_graph.bindings[0].reading_id = reading_id
     return launch.model_dump(mode="json")
 
 
@@ -315,7 +315,7 @@ async def test_deleted_intent_fences_late_worker_and_orphan_cleanup(
             include_workload_status=True
         )
         assert {item["id"] for item in overview} == {service_id, other_id}
-        assert all(item["model_type"] == "pyod_iforest" for item in overview)
+        assert all(item["model_type"] == "component_graph" for item in overview)
         await require_monitor_admission(service_id, 1, session_factory=sessions)
     async with sessions.begin() as session:
         await session.execute(

@@ -200,6 +200,9 @@ def test_radar_detector_streams_timestral_emits_forecasts_and_checkpoints(tmp_pa
         assert len(calls) == 1
         assert len(calls[0]["payload"]["series"]) == 2
         assert res.anomaly_score == pytest.approx(3.0)
+        assert res.processed_features["fc.score"][0] == pytest.approx(3.0)
+        assert res.processed_features["fc.residual"][0] == pytest.approx(6.0)
+        assert res.processed_features["fc.expected"][0] == pytest.approx(20.0)
         normalized = _normalize_forecasts(res.context.get("forecasts"))
         assert len(normalized) == 2
         assert normalized[0]["detector_id"] == "fc"
@@ -208,6 +211,14 @@ def test_radar_detector_streams_timestral_emits_forecasts_and_checkpoints(tmp_pa
         assert normalized[0]["expected"] == pytest.approx(20.0)
         assert normalized[0]["lower"] == pytest.approx(18.0)
         assert normalized[0]["upper"] == pytest.approx(22.0)
+        issued = normalized[0].get("issued")
+        assert issued is not None
+        assert issued["time_basis"] == "estimated_cadence"
+        assert issued["step_seconds"] == pytest.approx(1.0)
+        assert issued["origin_step"] == 17
+        assert [pt["lead"] for pt in issued["points"]] == [1, 2, 3]
+        assert issued["points"][0]["expected"] == pytest.approx(20.0)
+        assert issued["points"][0]["target_time"] is not None
 
         # Snapshot mid-horizon (3 cached steps left); next tick needs 0 HTTP calls.
         checkpoint = detector.export_checkpoint()
@@ -217,8 +228,178 @@ def test_radar_detector_streams_timestral_emits_forecasts_and_checkpoints(tmp_pa
         )
         assert len(calls) == 1
         assert res_next.anomaly_score == pytest.approx(1.0)
+        next_issued = _normalize_forecasts(res_next.context.get("forecasts"))[0][
+            "issued"
+        ]
+        assert [pt["lead"] for pt in next_issued["points"]] == [1, 2]
     finally:
         detector.shutdown()
+
+
+def test_radar_detector_tracks_waiting_for_model_on_retryable_503(tmp_path):
+    if not HOST_BIN.is_file():
+        pytest.skip("requires built components/target/release/aberration-host")
+    calls: list[dict] = []
+    ready = {"ok": False}
+
+    def toggling_transport(
+        method: str, url: str, body: bytes | None, headers: dict[str, str]
+    ):
+        status = 200 if ready["ok"] else 503
+        return _fake_forecast_transport(calls, status=status)(
+            method, url, body, headers
+        )
+
+    client = ForecastClient("http://forecast.test", transport=toggling_transport)
+    graph = _timestral_graph(context=16, horizon=4, stride=4)
+    cfg = AnomalyDetectionConfig(
+        shadow=True,
+        component_graph=ComponentGraphExecutionConfig(
+            graph=graph,
+            bindings=[
+                BoundInput(
+                    slot_id="zones",
+                    reading_id="oven/z1",
+                    entity_id="oven-1",
+                    accepted_topic="telemetry/oven-1/z1",
+                    input_key="oven/z1",
+                ),
+                BoundInput(
+                    slot_id="zones",
+                    reading_id="oven/z2",
+                    entity_id="oven-1",
+                    accepted_topic="telemetry/oven-1/z2",
+                    input_key="oven/z2",
+                ),
+            ],
+            input_lanes={"zones": ["oven/z1", "oven/z2"]},
+            host_command=[str(HOST_BIN)],
+            library_dir=str(tmp_path),
+        ),
+    )
+    detector = ComponentGraphDetectionService(
+        cfg,
+        host_call_handler=lambda msg: handle_host_call(
+            msg, client, retryable_unavailable=True
+        ),
+    )
+    try:
+        for i in range(16):
+            detector.process_data_point(
+                {"oven/z1": 20.0, "oven/z2": 50.0}, timestamp=1_700_000_000 + i
+            )
+        # Tick 16 hits 503 downloading -> retryable skip, waiting_for_model surfaced.
+        res_wait = detector.process_data_point(
+            {"oven/z1": 26.0, "oven/z2": 50.0}, timestamp=1_700_000_016
+        )
+        assert res_wait.context["component_graph"]["waiting_for_model"] == (
+            "mistralai/Timestral-5M"
+        )
+        assert detector.get_model_info()["waiting_for_model"] == (
+            "mistralai/Timestral-5M"
+        )
+
+        # Once weights become ready, waiting_for_model clears immediately.
+        ready["ok"] = True
+        res_ready = detector.process_data_point(
+            {"oven/z1": 26.0, "oven/z2": 50.0}, timestamp=1_700_000_017
+        )
+        assert "waiting_for_model" not in res_ready.context["component_graph"]
+        assert "waiting_for_model" not in detector.get_model_info()
+    finally:
+        detector.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_ensure_remote_forecast_models_auto_triggers_download(monkeypatch):
+    from off_key_domain.errors import ValidationError
+    from off_key_domain.services.components.monitors import (
+        ensure_remote_forecast_models,
+    )
+
+    downloads: list[str] = []
+
+    def transport(method: str, url: str, body: bytes | None, headers: dict[str, str]):
+        if method == "GET" and url.endswith("/v1/models"):
+            return 200, json.dumps(
+                {
+                    "models": [
+                        {
+                            "id": "mistralai/Timestral-5M",
+                            "family": "timestral",
+                            "label": "Timestral 5M",
+                            "parameters": 5_000_000,
+                            "download_bytes": 21_000_000,
+                            "status": "not_downloaded",
+                            "max_context": 2048,
+                            "max_horizon": 128,
+                            "levels": [0.05, 0.5, 0.95],
+                            "revision": "main",
+                            "licence": "Modified MIT",
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+        if method == "POST" and url.endswith("/v1/downloads"):
+            payload = json.loads((body or b"{}").decode("utf-8"))
+            downloads.append(payload["model"])
+            return 202, json.dumps(
+                {
+                    "id": payload["model"],
+                    "family": "timestral",
+                    "label": "Timestral 5M",
+                    "parameters": 5_000_000,
+                    "download_bytes": 21_000_000,
+                    "status": "downloading",
+                    "progress": 0.0,
+                    "max_context": 2048,
+                    "max_horizon": 128,
+                    "levels": [0.05, 0.5, 0.95],
+                    "revision": "main",
+                    "licence": "Modified MIT",
+                }
+            ).encode("utf-8")
+        raise AssertionError(f"Unexpected call: {method} {url}")
+
+    monkeypatch.setattr(
+        "off_key_domain.services.components.monitors.service_client",
+        lambda url=None, timeout=None: ForecastClient(
+            url or "http://forecast.test", transport=transport
+        ),
+    )
+    graph = _timestral_graph()
+    pending = await ensure_remote_forecast_models(
+        graph, "http://forecast.test", fail_if_pending=False
+    )
+    assert pending == ["mistralai/Timestral-5M"]
+    assert downloads == ["mistralai/Timestral-5M"]
+
+    with pytest.raises(ValidationError, match="Downloading weights"):
+        await ensure_remote_forecast_models(
+            graph, "http://forecast.test", fail_if_pending=True
+        )
+
+
+def test_parse_inline_readings_csv_validates_columns_and_ticks():
+    from off_key_domain.errors import ValidationError
+    from off_key_domain.services.components.library import ComponentLibrary
+
+    csv_text = "time,zones[0],zones[1]\n1000,20.0,50.0\n2000,21.5,\n"
+    normalized, times = ComponentLibrary._parse_inline_readings_csv(
+        csv_text, [("zones", 2)], max_ticks=10
+    )
+    assert times == [1000, 2000]
+    assert normalized.startswith("time,zones[0],zones[1]\n")
+
+    with pytest.raises(ValidationError, match="header must match"):
+        ComponentLibrary._parse_inline_readings_csv(
+            "time,wrong\n1000,1.0\n", [("zones", 2)], max_ticks=10
+        )
+
+    with pytest.raises(ValidationError, match="maximum is 1"):
+        ComponentLibrary._parse_inline_readings_csv(
+            csv_text, [("zones", 2)], max_ticks=1
+        )
 
 
 @pytest.mark.asyncio
@@ -272,4 +453,7 @@ async def test_record_host_calls_batches_multiple_stride_windows(tmp_path):
     tick_lines = [line for line in recorded if "ports" in line]
     assert len(tick_lines) == 32
     assert tick_lines[16]["ports"]["fc.score"][0] == pytest.approx(3.0)
+    assert tick_lines[16]["ports"]["fc.residual"][0] == pytest.approx(6.0)
+    assert tick_lines[16]["ports"]["fc.expected"][0] == pytest.approx(20.0)
     assert len(tick_lines[16]["forecasts"]) == 2
+    assert len(tick_lines[16]["forecasts"][0]["future"]) == 3

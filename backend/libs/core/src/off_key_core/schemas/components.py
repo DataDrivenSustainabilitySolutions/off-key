@@ -106,6 +106,13 @@ class ComponentGraphMonitorStarted(BaseModel):
     reading_ids: list[str]
     shadow: bool
     stage: str
+    pending_models: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Pretrained model checkpoints whose download was triggered or is still "
+            "in progress on the model service."
+        ),
+    )
 
 
 class _Body(BaseModel):
@@ -252,12 +259,20 @@ class GraphReplayCreate(_Body):
     graph: dict[str, Any] = Field(
         description="Pinned aberration.graph/1 component graph definition."
     )
-    bindings: dict[str, list[str]] = Field(
-        min_length=1,
+    bindings: dict[str, list[str]] | None = Field(
+        default=None,
         max_length=32,
         description=(
             "Map each graph input id to reading id(s) (or Dojo series names/ids "
-            "when dataset_id is set)."
+            "when dataset_id is set). Omit only when supplying readings_csv."
+        ),
+    )
+    readings_csv: str | None = Field(
+        default=None,
+        max_length=2_000_000,
+        description=(
+            "Optional inline readings CSV (`time,<input>,...`) for replaying "
+            "composer recordings on the server without catalogue bindings."
         ),
     )
     dataset_id: Identifier | None = Field(
@@ -280,6 +295,13 @@ class GraphReplayCreate(_Body):
         description=(
             "Hold each input's latest fresh value across ticks until older than "
             "this many milliseconds."
+        ),
+    )
+    include_recording: bool = Field(
+        default=False,
+        description=(
+            "When true, include the full `aberration.recording/1` NDJSON recording "
+            "so the composer can inspect every port across every tick."
         ),
     )
 
@@ -308,6 +330,13 @@ class GraphReplayView(BaseModel):
     label_evaluation: GraphReplayLabels | None = Field(
         default=None,
         description="Detection metrics against the Dojo dataset's visible labels.",
+    )
+    recording: str | None = Field(
+        default=None,
+        description=(
+            "Full `aberration.recording/1` NDJSON lines when `include_recording` "
+            "was requested."
+        ),
     )
 
 

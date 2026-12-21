@@ -4,20 +4,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationView, MessageView } from "@/types/api.generated";
 import { blocks, draftTitle, inlineMarkdown, latestDesign, stateLine, stepLine, withNewer } from "@/features/conversations/model";
 
-const { api, auth } = vi.hoisted(() => ({
+const { api, auth, library, composer } = vi.hoisted(() => ({
   api: {
     assistant: vi.fn(), agents: vi.fn(), list: vi.fn(), create: vi.fn(), read: vi.fn(),
     post: vi.fn(), update: vi.fn(), remove: vi.fn(),
   },
+  library: { list: vi.fn() },
+  composer: { listSavedGraphs: vi.fn() },
   auth: { can: ((permission: string) => permission === "manage_monitors") as (permission: string) => boolean },
 }));
 vi.mock("@/features/conversations/api", () => ({
   conversationsApi: api,
+  libraryApi: library,
   conversationsChanged: vi.fn(),
   onConversationsChanged: () => () => undefined,
 }));
+vi.mock("@/features/composer/api", () => ({ composerApi: composer }));
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
-vi.mock("@/features/dojo/api", () => ({ dojoApi: { run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })) } }));
+vi.mock("@/features/dojo/api", () => ({
+  dojoApi: {
+    run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })),
+    datasets: vi.fn(async () => ({ items: [{ id: "d1", name: "Pump trips", series_count: 2, point_count: 240 }], next_offset: null })),
+  },
+}));
 
 const { Chat } = await import("@/features/conversations/Chat");
 
@@ -68,6 +77,8 @@ beforeEach(() => {
   api.assistant.mockResolvedValue({ available: true, model: "claude-opus-5-5", reason: null });
   api.agents.mockResolvedValue([{ id: 10, name: "Claude Code" }]);
   api.read.mockImplementation(async () => conversation());
+  library.list.mockResolvedValue([]);
+  composer.listSavedGraphs.mockResolvedValue([]);
 });
 
 describe("the conversation model", () => {
@@ -101,15 +112,18 @@ describe("the conversation model", () => {
     expect(stepLine({ tool: "profile_reading", reading_id: "pump/flow", failed: false }, "Pump flow")).toBe("Profiled Pump flow");
     expect(stepLine({ tool: "find_alarms", failed: false })).toBe("Read the alarms");
     expect(stepLine({ tool: "get_monitor", failed: true })).toBe("Read a monitor (failed)");
+    expect(stepLine({ tool: "replay_graph", failed: false })).toBe("Replayed a component graph on recorded values");
+    expect(stepLine({ tool: "get_system_health", failed: false })).toBe("Checked system health");
     expect(stepLine({ tool: "new_tool", failed: false })).toBe("New tool");
   });
 });
 
 describe("Chat", () => {
-  it("starts a conversation with the assistant from the first message", async () => {
+  it("starts a conversation with the assistant from the first message and links composer to /designs", async () => {
     api.create.mockResolvedValue(conversation({ id: "c9" }));
     visit();
     expect(await screen.findByRole("button", { name: "Answered by Assistant. Choose who answers" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the composer" }).getAttribute("href")).toBe("/designs");
     fireEvent.click(screen.getByRole("button", { name: /drifts slowly/ }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(api.create).toHaveBeenCalledWith({
@@ -118,6 +132,54 @@ describe("Chat", () => {
       message: { parts: [{ type: "text", text: "Tell me when a temperature drifts slowly, not just when it jumps." }] },
     }));
     await waitFor(() => expect(screen.getByRole("status", { name: "Location" }).textContent).toBe("/chat/c9"));
+  });
+
+  it("autocompletes @-mentions across components, datasets, and health and attaches structured references on send", async () => {
+    library.list.mockResolvedValue([{
+      id: "sha256:abc", name: "slow-drift", version: 2, stage: "reviewed", title: "Slow drift",
+      role: "rule", build_state: "built", written_by: "agent", author_name: "Claude", parent_id: null,
+      wasm_digest: "sha256:wasm", created_at: "2026-12-18T10:00:00Z",
+    }]);
+    composer.listSavedGraphs.mockResolvedValue([{
+      id: "g1", name: "Oven guard", updated_at: "2026-12-18T10:00:00Z", created_at: "2026-12-18T10:00:00Z",
+    }]);
+    api.create.mockResolvedValue(conversation({ id: "c10" }));
+    visit("/chat?monitor=mon-42&label=Oven+watch");
+    await screen.findByRole("button", { name: "Answered by Assistant. Choose who answers" });
+    expect(within(screen.getByRole("list", { name: "References" })).getByRole("link", { name: "Oven watch" }).getAttribute("href"))
+      .toBe("/?service=mon-42");
+
+    const textbox = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    fireEvent.change(textbox, { target: { value: "Reuse @slow", selectionStart: 11 } });
+    const listbox = await screen.findByRole("listbox", { name: "Mention an item in the workspace" });
+    expect(within(listbox).getByRole("option", { name: /Slow drift/ })).toBeTruthy();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(textbox.value).toBe("Reuse @slow-drift ");
+    expect(api.create).not.toHaveBeenCalled();
+
+    // Category prefix filtering (@ds:) narrows to Dojo datasets.
+    fireEvent.change(textbox, { target: { value: "Reuse @slow-drift on @ds:pump", selectionStart: 29 } });
+    const dsList = await screen.findByRole("listbox", { name: "Mention an item in the workspace" });
+    expect(within(dsList).getByRole("option", { name: /Pump trips/ })).toBeTruthy();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(textbox.value).toBe("Reuse @slow-drift on @pump-trips ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+      message: {
+        parts: [
+          { type: "text", text: "Reuse @slow-drift on @pump-trips" },
+          {
+            type: "references",
+            references: [
+              { kind: "monitor", id: "mon-42", label: "Oven watch" },
+              { kind: "component", id: "sha256:abc", label: "Slow drift" },
+              { kind: "dataset", id: "d1", label: "Pump trips" },
+            ],
+          },
+        ],
+      },
+    })));
   });
 
   it("starts about the readings the member came from, without a design pane", async () => {

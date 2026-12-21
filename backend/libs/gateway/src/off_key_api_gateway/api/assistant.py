@@ -32,6 +32,7 @@ from off_key_core.schemas.conversations import (
     ChoicesPart,
     MessageCreate,
     ReadingsPart,
+    ReferencesPart,
 )
 from off_key_domain.services.pipelines.conversations import ConversationService
 from pydantic import ValidationError
@@ -63,8 +64,10 @@ CONVERSATION_TOOLS = {
 ATTACH: BetaToolParam = {
     "name": "attach_to_reply",
     "description": (
-        "Show the member readings as chips, or ask them to choose, beside your "
-        "next reply. Any component you wrote or replayed is attached for you."
+        "Show the member readings or app references (monitors, datasets, "
+        "graphs, components, devices) as clickable chips, or ask them to "
+        "choose, beside your next reply. Any component you wrote or replayed "
+        "is attached for you."
     ),
     "input_schema": {
         "type": "object",
@@ -73,6 +76,35 @@ ATTACH: BetaToolParam = {
                 "type": "array",
                 "items": {"type": "string", "minLength": 1, "maxLength": 200},
                 "maxItems": 64,
+            },
+            "references": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": [
+                                "monitor",
+                                "dataset",
+                                "device",
+                                "group",
+                                "broker",
+                                "component",
+                                "graph",
+                                "alarm",
+                                "health",
+                            ],
+                        },
+                        "id": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "label": {"type": "string", "maxLength": 160},
+                        "start": {"type": "string", "maxLength": 64},
+                        "end": {"type": "string", "maxLength": 64},
+                    },
+                    "required": ["kind", "id"],
+                    "additionalProperties": False,
+                },
             },
             "question": {"type": "string", "minLength": 1, "maxLength": 500},
             "options": {
@@ -93,15 +125,21 @@ SYSTEM = (
 You answer a member in a chat of the web app. They may ask about anything the \
 installation records: how readings behaved, what changed, which alarms were \
 raised and why, what looks unusual without having raised an alarm, or they may \
-want a new monitor. Look before you answer: read the readings, profiles, \
-values and alarms the question is about, and say what you saw, with times and \
-numbers. Say so when the data does not show something, rather than guess. \
-Readings shown beside the member's message are what they were looking at. \
-Reply in a few short plain sentences, in their words, not tool names. \
-attach_to_reply shows readings beside your reply, or offers choices to tap. \
-When they want something watched, ask before you guess at what, check \
-read_library or write a component, replay it on history with replay_component \
-or replay_graph, and request review when ready."""
+want a new monitor. Look before you answer: use get_system_health for a fast \
+overview of what needs attention, read the readings, monitors, datasets, saved \
+graphs, profiles, values and alarms the question is about, and say what you \
+saw, with times and numbers. Say so when the data does not show something, \
+rather than guess. Readings and [Referenced: ...] items shown beside the \
+member's message carry exact ids (and optional time windows) for what they \
+were looking at. Reply in a few short plain sentences, in their words, not \
+tool names. attach_to_reply shows readings, app references (monitors, \
+datasets, graphs, components, devices) as clickable chips, or offers choices \
+to tap. When they want something watched, ask before you guess at what, check \
+read_library or list_saved_graphs, write or compose components, replay on \
+history with replay_component or replay_graph, save reusable graphs with \
+save_graph, and request review when ready. When a member writes @name, treat \
+it as a direct reference to a monitor, dataset, device, broker, component, \
+saved graph, reading, or @health and inspect it before answering."""
 )
 
 
@@ -126,9 +164,23 @@ def _design_said(part: Mapping[str, Any]) -> str:
     return f"[Design shown: {json.dumps(shown, separators=(',', ':'))}]"
 
 
+def _references_said(part: Mapping[str, Any]) -> str:
+    formatted: list[str] = []
+    for item in part.get("references") or ():
+        base = f"{item['kind']}:{item['id']}"
+        extras: list[str] = []
+        if item.get("label"):
+            extras.append(str(item["label"]))
+        if item.get("start") or item.get("end"):
+            extras.append(f"{item.get('start') or ''}..{item.get('end') or ''}")
+        formatted.append(f"{base} ({', '.join(extras)})" if extras else base)
+    return f"[Referenced: {', '.join(formatted)}]"
+
+
 SAID: dict[str, Callable[[Mapping[str, Any]], str]] = {
     "text": lambda part: part["text"],
     "readings": lambda part: f"[Readings shown: {', '.join(part['reading_ids'])}]",
+    "references": _references_said,
     "design": _design_said,
     "test": lambda part: f"[Test shown: run_id {part['run_id']}]",
     "proposal": lambda part: f"[Proposal handed over: {part['proposal_id']}]",
@@ -173,6 +225,7 @@ class Shown:
 
     def __init__(self) -> None:
         self.readings: list[str] = []
+        self.references: list[dict[str, Any]] = []
         self.choices: dict[str, Any] | None = None
         self.design: dict[str, Any] | None = None
         self.run_id: str | None = None
@@ -208,12 +261,20 @@ class Shown:
         Each call replaces what it names and keeps the rest.
         """
         readings = arguments.get("reading_ids")
+        references = arguments.get("references")
         question, options = arguments.get("question"), arguments.get("options")
         try:
             if readings:
                 readings = ReadingsPart.model_validate(
                     {"reading_ids": readings}
                 ).reading_ids
+            if references:
+                references = [
+                    item.model_dump(exclude_none=True)
+                    for item in ReferencesPart.model_validate(
+                        {"references": references}
+                    ).references
+                ]
             if question or options:
                 choices = ChoicesPart.model_validate(
                     {"question": question, "options": options}
@@ -222,6 +283,8 @@ class Shown:
             return str(error.errors(include_url=False, include_input=False))
         if readings:
             self.readings = readings
+        if references:
+            self.references = references
         if question or options:
             self.choices = choices.model_dump(exclude={"type"})
         return None
@@ -233,6 +296,8 @@ class Shown:
         parts.append({"type": "text", "text": text[:20_000]})
         if self.readings:
             parts.append({"type": "readings", "reading_ids": self.readings})
+        if self.references:
+            parts.append({"type": "references", "references": self.references})
         parts += component_parts(self.wrote, self.replayed)
         if self.choices:
             parts.append({"type": "choices", **self.choices})

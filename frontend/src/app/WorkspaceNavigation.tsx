@@ -3,14 +3,14 @@ import { Link, useLocation } from "react-router-dom";
 import { MessageSquarePlus } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { isActiveApplicationPath, NEW_CHAT_HREF, workspaceNavItems } from "../features/workspace/application-navigation";
-import { useDojoAccess } from "../features/dojo/access";
+import { useDesignsAccess } from "../features/dojo/access";
 
 /** The workspace destinations, at the top of the sidebar, below the way to start a new chat. */
 export function WorkspaceNavigation({ hrefs, hasSelectedSource = false, onNavigate, toggle }: {
   hrefs?: Record<string, string>; hasSelectedSource?: boolean; onNavigate?: () => void; toggle: ReactNode;
 }) {
   const { pathname } = useLocation();
-  const dojo = useDojoAccess();
+  const designs = useDesignsAccess();
   const { can } = useAuth();
   const heading = useId();
   return <nav className="app-sidebar-workspaces" aria-labelledby={heading}>
@@ -22,7 +22,7 @@ export function WorkspaceNavigation({ hrefs, hasSelectedSource = false, onNaviga
       <MessageSquarePlus size={16} strokeWidth={1.6} aria-hidden="true" /><span>New chat</span>
     </Link>}
     <ul className="app-sidebar-items">
-      {workspaceNavItems.filter(item => !item.dojo || dojo).map(item => <li key={item.href}>
+      {workspaceNavItems.filter(item => !item.dojo || designs).map(item => <li key={item.href}>
         <Link className="app-sidebar-item" to={hrefs?.[item.href] ?? item.href} onClick={onNavigate}
           aria-current={!(item.href === "/sources" && hasSelectedSource) && isActiveApplicationPath(pathname, item.href) ? "page" : undefined}>
           <item.icon size={16} strokeWidth={1.6} aria-hidden="true" /><span>{item.label}</span>

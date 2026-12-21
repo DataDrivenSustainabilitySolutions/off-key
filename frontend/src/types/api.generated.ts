@@ -648,14 +648,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -785,6 +785,19 @@ export type RecordingPreview = {
 export type RecordingStatus = {
   revision: number;
   runtime: CatalogueRuntime;
+};
+
+export type Reference = {
+  kind: "monitor" | "dataset" | "device" | "group" | "broker" | "component" | "graph" | "alarm" | "health";
+  id: string;
+  label?: string | null;
+  start?: string | null;
+  end?: string | null;
+};
+
+export type ReferencesPart = {
+  type: "references";
+  references: Array<Reference>;
 };
 
 export type ReplayCreate = {

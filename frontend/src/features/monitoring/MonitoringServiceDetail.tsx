@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Pin } from "lucide-react";
 import toast from "react-hot-toast";
 import { apiUtils } from "@/lib/api-client";
@@ -15,7 +15,7 @@ import { formatDateTime } from "@/lib/format-time";
 import { InlineName } from "@/components/InlineName";
 import { useDetailDocumentTitle } from "@/hooks/use-document-title";
 import { MonitoringHistory } from "./MonitoringHistory";
-import { chooseTab as withTab, takeLive } from "@/domain/monitoring/monitoringView";
+import { chooseTab as withTab } from "@/domain/monitoring/monitoringView";
 import type { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import type { SystemDocument } from "@/types/system";
 import { modelName, serviceName, strategyName, type MonitoringInput } from "@/domain/monitoring/serviceModel";
@@ -25,7 +25,11 @@ import { describeErase } from "@/domain/monitoring/endedMonitor";
 import { ShadowReview } from "./ShadowReview";
 import { LOCALE } from "@/lib/locale";
 
-type Configuration = { monitoring: Record<string, JsonValue>; performance_config: Record<string, JsonValue> };
+type Configuration = {
+  monitoring: Record<string, JsonValue>;
+  performance_config: Record<string, JsonValue>;
+  component_graph?: Record<string, JsonValue>;
+};
 type Props = { service: ActiveService; inputs: MonitoringInput[]; document: SystemDocument; historyCache?: ReadingHistoryCache; canEdit: boolean; favourite: boolean;
   onFavourite: () => void; onRename: (name: string) => Promise<void>; onBack: () => void; onDeleted: () => Promise<void>; onStopped?: () => void | Promise<void> };
 const formatSetting = (value: JsonValue) => typeof value === "number" ? value.toLocaleString(LOCALE) : String(value);
@@ -35,6 +39,7 @@ const endedTabs = allTabs.filter(item => item.id !== "configuration");
 
 export default function MonitoringServiceDetail({ service, inputs, document, historyCache, canEdit, favourite, onFavourite, onRename, onBack, onDeleted, onStopped }: Props) {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const ended = !!service.ended_at;
   const tabs = ended ? endedTabs : allTabs;
   const tab = tabs.some(item => item.id === params.get("tab")) ? params.get("tab")! : "overview";
@@ -92,12 +97,16 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
     try { await navigator.clipboard.writeText(service.id); toast.success("Monitor ID copied"); }
     catch { toast.error("The monitor ID could not be copied."); }
   };
+  const composerHref = `/designs?monitor=${encodeURIComponent(service.id)}`;
+  const takeLiveHref = `${composerHref}&live=1`;
   return <section className="mn-detail" aria-label="Monitor details">
     <Breadcrumb steps={[{ label: "Monitoring", onClick: onBack }]} current={name} />
     <div className="mn-detail-header"><div><h1 aria-label={name}><InlineName value={name} editable={canEdit && !ended} onSave={onRename} ariaLabel="Rename monitor" /></h1>
       <small>{strategyName(service)}{service.model_type ? ` · ${modelName(service.model_type)}` : ""}{service.shadow ? " · Shadow run" : ""}</small></div>
       <div className="mn-detail-actions">{!ended && <button className="mn-favourite ex-icon-button" aria-pressed={favourite} aria-label={favourite ? "Unpin monitor" : "Pin monitor"} onClick={onFavourite}><Pin size={17} /></button>}
         <ActionMenu label="Monitor actions" actions={[{ label: "Copy monitor ID", onSelect: () => void copyId() },
+          ...(canEdit ? [{ label: "Ask in chat", onSelect: () => navigate(`/chat?monitor=${encodeURIComponent(service.id)}&label=${encodeURIComponent(name)}`) }] : []),
+          ...(canEdit && !ended && configuration?.component_graph ? [{ label: "Open in composer", onSelect: () => navigate(composerHref) }] : []),
           ...(canEdit && ended ? [{ label: "Erase its data", destructive: true, separated: true, onSelect: () => void askErase() }] : []),
           ...(canEdit && !ended ? [{ label: removeLabel, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setEraseToo(false); setConfirm(true); } }] : [])]} />
       </div></div>
@@ -122,7 +131,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
       }}>{item.label}</button>)}</div>
     <div className="mn-detail-panel" role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`}>
       {tab === "overview" && <>
-        {service.shadow && !ended && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => setParams(takeLive(params, service.id))} onStopped={onStopped} />}
+        {service.shadow && !ended && <ShadowReview service={service} canEdit={canEdit} onTakeLive={() => navigate(takeLiveHref)} onStopped={onStopped} />}
         {service.operational_status.error && <p className="ex-preview-error" role="alert">{service.operational_status.error}</p>}
         {service.operational_status.detail && <p className="ex-muted">{service.operational_status.detail}</p>}
         {activity && state.category === "attention" && <section className="mn-section"><h3>Monitoring activity</h3>
@@ -162,7 +171,8 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
           {configuration?.monitoring.training_window_size !== undefined && <div><dt>Training samples</dt><dd>{formatSetting(configuration.monitoring.training_window_size)}</dd></div>}
           {configuration?.monitoring.calibration_window_size !== undefined && <div><dt>Calibration samples</dt><dd>{formatSetting(configuration.monitoring.calibration_window_size)}</dd></div>}
         </dl>
-        {configuration && Object.keys(configuration.monitoring).length > 0 && <details className="mn-section"><summary>Detector configuration</summary><pre className="mn-json">{JSON.stringify(configuration, null, 2)}</pre></details>}
+        {configuration?.component_graph && <p className="mn-section"><Link className="ex-link" to={composerHref}>Open component graph in composer</Link></p>}
+        {configuration && (Object.keys(configuration.monitoring).length > 0 || Boolean(configuration.component_graph)) && <details className="mn-section"><summary>Detector configuration</summary><pre className="mn-json">{JSON.stringify(configuration, null, 2)}</pre></details>}
         <section className="mn-section"><h3>Monitor</h3><dl className="mn-configuration"><div><dt>Created</dt><dd>{formatDateTime(service.created_at ?? "") || "Not recorded"}</dd></div>
           <div><dt>Monitor ID</dt><dd>{service.id}</dd></div></dl></section>
       </>}

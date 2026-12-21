@@ -172,3 +172,90 @@ def test_monitor_launch_preserves_catalogue_and_collection_revisions():
     assert isinstance(launch, MonitorLaunch)
     assert launch.catalogue_revision == 7
     assert launch.collection_revision == 12
+
+
+async def test_component_graph_monitor_exposes_strategy_and_configuration():
+    """Component-graph monitors report their strategy and pinned graph in detail."""
+    from unittest.mock import AsyncMock, patch
+
+    from off_key_domain.services.orchestration.radar_queries import RadarServiceQueries
+
+    graph_doc = {
+        "format": "aberration.graph/1",
+        "title": "Oven guard",
+        "inputs": [
+            {"id": "x", "reading": {"source": "s", "entity": "e", "field": "f"}}
+        ],
+        "nodes": [],
+        "wires": [],
+    }
+    cg_config = {
+        "graph": graph_doc,
+        "bindings": [
+            {
+                "slot_id": "x",
+                "reading_id": "oven/temp",
+                "entity_id": "oven",
+                "accepted_topic": "telemetry/b1/oven/temp",
+                "input_key": "x",
+            }
+        ],
+        "input_lanes": {"x": ["x"]},
+        "max_stale_ms": 5000,
+    }
+    svc = SimpleNamespace(
+        id="mon-cg-1",
+        workload_id="wl-cg-1",
+        service_name="cg-mon-1",
+        topics=["telemetry/b1/oven/temp"],
+        active=True,
+        desired_state="running",
+        lifecycle_version=1,
+        stop_requested_at=None,
+        created_at=datetime(2026, 12, 20, 10, 0, 0, tzinfo=UTC),
+        operational_stage="operational",
+        operational_status={},
+        operational_updated_at=None,
+        launch_config={
+            "display_name": "Oven guard",
+            "shadow": True,
+            "component_graph": cg_config,
+        },
+    )
+
+    summary = service_summary(svc, None)
+    assert summary["monitoring_strategy"] == "component_graph"
+    assert summary["model_type"] == "component_graph"
+    assert summary["stream_ids"] == ["oven/temp"]
+
+    workloads = SimpleNamespace(
+        get_status_and_labels=AsyncMock(return_value=("running", {}))
+    )
+    queries = RadarServiceQueries(
+        SimpleNamespace(bind=None),  # type: ignore[arg-type]
+        workloads,  # type: ignore[arg-type]
+    )
+    with (
+        patch(
+            "off_key_domain.services.orchestration.radar_queries.find_service",
+            new=AsyncMock(return_value=svc),
+        ),
+        patch(
+            "off_key_domain.services.orchestration.radar_queries.read_collection_runtime",
+            new=AsyncMock(return_value=SimpleNamespace(catalog=None)),
+        ),
+        patch(
+            "off_key_domain.services.orchestration.radar_queries.alarm_activity",
+            new=AsyncMock(return_value={}),
+        ),
+        patch(
+            "off_key_domain.services.orchestration.radar_queries.origins",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        detail = await queries.get("mon-cg-1")
+
+    assert detail is not None
+    assert detail["monitoring_strategy"] == "component_graph"
+    assert detail["model_type"] == "component_graph"
+    assert detail["configuration"]["component_graph"] == cg_config

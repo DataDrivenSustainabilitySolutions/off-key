@@ -1,3 +1,5 @@
+import type { PromotionView } from "@/types/api.generated";
+
 /**
  * The graph format a pipeline of components is saved in (`aberration.graph/1`), and the rules
  * the composer checks before a wire may be drawn. The host checks the same rules again; the
@@ -37,6 +39,9 @@ type Card = {
 /** Who wrote a component. An agent's components carry a visible mark wherever they are drawn. */
 type Author = { kind: "member" | "agent"; name: string };
 
+export type ComponentStage = "draft" | "tested" | "reviewed" | "live";
+export type PromotionTarget = "shadow" | "live";
+
 /** One version of a component in the library: its card and where it came from. */
 export type LibraryEntry = {
   /** `name@version`, as a graph names it. */
@@ -47,6 +52,11 @@ export type LibraryEntry = {
   author: Author;
   builtIn: boolean;
   source: { path: string; text: string };
+  /** Library record id and review standing, present for server-backed components. */
+  id?: string;
+  stage?: ComponentStage;
+  reviewedFor?: PromotionTarget[];
+  promotions?: PromotionView[];
 };
 
 export type Reading = { source: string; entity: string; field: string };

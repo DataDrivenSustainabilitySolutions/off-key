@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { systemApi } from "@/domain/system/systemApi";
 import { composerApi, mergeLibraryEntries, toLibraryEntry } from "@/features/composer/api";
+import { CardView } from "@/features/composer/CardView";
 import { StartMonitorPanel } from "@/features/composer/StartMonitorPanel";
 import { parseGraph } from "@/features/composer/graph";
 import exampleText from "@/features/composer/fixtures/oven.graph.json?raw";
@@ -82,13 +84,16 @@ describe("composer live API integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("converts built LibraryComponentView into LibraryEntry and merges with built-ins", () => {
+  it("converts built LibraryComponentView into LibraryEntry with curation standing and merges with built-ins", () => {
     const entry = toLibraryEntry(BUILT_COMPONENT);
     expect(entry).not.toBeNull();
     expect(entry?.component).toBe("custom-zscore@0.2.0");
     expect(entry?.digest).toBe(BUILT_COMPONENT.wasm_digest);
     expect(entry?.author).toEqual({ kind: "agent", name: "Monitor agent" });
     expect(entry?.builtIn).toBe(false);
+    expect(entry?.id).toBe("comp-1");
+    expect(entry?.stage).toBe("reviewed");
+    expect(entry?.reviewedFor).toEqual(["shadow", "live"]);
 
     const unbuilt = toLibraryEntry({ ...BUILT_COMPONENT, build_state: "unbuilt" });
     expect(unbuilt).toBeNull();
@@ -96,6 +101,55 @@ describe("composer live API integration", () => {
     const merged = mergeLibraryEntries([], [entry!]);
     expect(merged).toHaveLength(1);
     expect(merged[0]!.component).toBe("custom-zscore@0.2.0");
+  });
+
+  it("lets curators approve waiting reviews, request new reviews, and export Rust source from CardView", async () => {
+    const decideSpy = vi.spyOn(composerApi, "decideReview").mockResolvedValue({
+      id: 9,
+      component_id: "comp-1",
+      from_stage: "tested",
+      to_stage: "reviewed",
+      target: "live",
+      level: "ask",
+      state: "approved",
+      requested_by: "Monitor agent",
+      decided_by: "Dana",
+      replay_id: "r1",
+      note: "Looks clean",
+      created_at: "2026-01-01T00:00:00Z",
+      decided_at: "2026-01-01T01:00:00Z",
+    });
+    const onRefresh = vi.fn();
+    const waitingEntry = toLibraryEntry({
+      ...BUILT_COMPONENT,
+      stage: "tested",
+      reviewed_for: [],
+      promotions: [{
+        id: 9,
+        component_id: "comp-1",
+        from_stage: "tested",
+        to_stage: "reviewed",
+        target: "live",
+        level: "ask",
+        state: "waiting",
+        requested_by: "Monitor agent",
+        decided_by: null,
+        replay_id: "r1",
+        note: "Ready for production",
+        created_at: "2026-01-01T00:00:00Z",
+        decided_at: null,
+      }],
+    })!;
+
+    render(<CardView entry={waitingEntry} canCurate onRefresh={onRefresh} />);
+
+    expect(screen.getByText(/Waiting for live review/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export .rs" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Review note (optional)" }), { target: { value: "Looks clean" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve live" }));
+
+    await waitFor(() => expect(decideSpy).toHaveBeenCalledWith("comp-1", 9, { decision: "approve", note: "Looks clean" }));
+    expect(onRefresh).toHaveBeenCalledWith("comp-1");
   });
 
   it("binds catalogue numeric readings and starts a shadow or live component-graph monitor", async () => {
@@ -108,7 +162,7 @@ describe("composer live API integration", () => {
       stage: "tested",
     });
 
-    render(<StartMonitorPanel graph={EXAMPLE} disabled={false} onClose={() => {}} />);
+    render(<MemoryRouter><StartMonitorPanel graph={EXAMPLE} disabled={false} onClose={() => {}} /></MemoryRouter>);
 
     await waitFor(() => {
       expect(screen.getAllByRole("option", { name: /Zone 1 temp/ }).length).toBeGreaterThan(0);
@@ -143,5 +197,6 @@ describe("composer live API integration", () => {
     });
     const status = await screen.findByRole("status");
     expect(status.textContent).toContain("mon-graph-42");
+    expect(screen.getByRole("link", { name: "Open monitor" }).getAttribute("href")).toBe("/?service=mon-graph-42");
   });
 });

@@ -83,3 +83,43 @@ def test_the_model_reads_which_component_and_replay_were_shown():
     assert said(message) == (
         "[Component shown: sha256:a]\n[Replay shown: r1 of sha256:a]"
     )
+
+
+def test_references_part_round_trips_through_shown_and_said():
+    shown = Shown()
+    err = shown.attach(
+        {
+            "references": [
+                {
+                    "kind": "monitor",
+                    "id": "mon-1",
+                    "label": "Oven guard",
+                    "start": "2026-12-20T00:00:00Z",
+                    "end": "2026-12-21T00:00:00Z",
+                },
+                {"kind": "health", "id": "current"},
+            ]
+        }
+    )
+    assert err is None
+    parts = shown.parts("Checked both.")
+    MessageCreate.model_validate({"parts": parts})
+    assert parts[-1] == {
+        "type": "references",
+        "references": [
+            {
+                "kind": "monitor",
+                "id": "mon-1",
+                "label": "Oven guard",
+                "start": "2026-12-20T00:00:00Z",
+                "end": "2026-12-21T00:00:00Z",
+            },
+            {"kind": "health", "id": "current"},
+        ],
+    }
+    message = DesignMessage(parts=parts)
+    expected = (
+        "[Referenced: monitor:mon-1 "
+        "(Oven guard, 2026-12-20T00:00:00Z..2026-12-21T00:00:00Z), health:current]"
+    )
+    assert expected in said(message)

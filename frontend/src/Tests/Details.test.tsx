@@ -249,7 +249,7 @@ describe("<Details />", () => {
     const evidence = mockApiGet.mock.calls.map(([endpoint]) => String(endpoint)).find(endpoint => endpoint.startsWith("/v1/evidence/chart?"));
     expect(new URL(evidence!, "http://app.test").searchParams.get("device_id")).toBe("station");
     // Monitor setup opens on the device's readings.
-    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/?create=monitoring&target=device%3Astation");
+    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/designs?target=device%3Astation");
   });
 
   it("offers no Dojo copy without the Dojo permission", async () => {
@@ -285,7 +285,7 @@ describe("<Details />", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Building broker" })).toBeTruthy();
     const broker = index.nodes.get(index.objectKeys.get("broker")!.find(key => index.nodes.get(key)?.kind === "connection")!)!;
     expect(screen.getByRole("link", { name: "View in Sources" }).getAttribute("href")).toBe(`/sources?source=${encodeURIComponent(broker.key)}`);
-    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/?create=monitoring&target=broker%3Abroker");
+    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/designs?target=broker%3Abroker");
     expect(mockLoadAllTelemetryTypes).toHaveBeenCalledWith(document.readings.slice(1), expect.any(AbortSignal), undefined);
     expect(mockLoadAnomalies).toHaveBeenCalledWith({ readingIds: ["wind", "rain"] }, expect.any(AbortSignal));
     const evidence = mockApiGet.mock.calls.map(([endpoint]) => String(endpoint)).find(endpoint => endpoint.startsWith("/v1/evidence/chart?"));
@@ -305,7 +305,7 @@ describe("<Details />", () => {
     renderDetails();
     expect(await screen.findByRole("heading", { level: 1, name: "Device 123" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "View in Sources" }).getAttribute("href")).toBe("/sources");
-    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/?create=monitoring&target=device%3A123");
+    expect(screen.getByRole("link", { name: /monitoring/i }).getAttribute("href")).toBe("/designs?target=device%3A123");
   });
 
   it("preserves chart anomaly references across telemetry refreshes", async () => {

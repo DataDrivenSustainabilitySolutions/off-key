@@ -6,10 +6,14 @@ import type {
   ConversationSummary,
   ConversationUpdate,
   ConversationView,
+  LibraryComponentSummary,
   LibraryComponentView,
   MessageCreate,
   MessageView,
+  PromotionView,
   ReplayView,
+  ReviewDecision,
+  ReviewRequest,
 } from "@/types/api.generated";
 
 const base = "/v1/conversations";
@@ -42,7 +46,12 @@ const component = (id: string) => `/v1/components/${encodeURIComponent(id)}`;
 
 /** Components an agent wrote and the replays it ran, as a chat shows them. */
 export const libraryApi = {
+  list: (signal?: AbortSignal) => apiUtils.get<LibraryComponentSummary[]>("/v1/components", { signal }),
   read: (id: string, signal?: AbortSignal) => apiUtils.get<LibraryComponentView>(component(id), { signal }),
   replay: (id: string, replayId: string, signal?: AbortSignal) =>
     apiUtils.get<ReplayView>(`${component(id)}/replays/${encodeURIComponent(replayId)}`, { signal }),
+  requestReview: (id: string, payload: ReviewRequest) =>
+    apiUtils.post<PromotionView>(`${component(id)}/reviews`, payload),
+  decideReview: (id: string, promotionId: number, payload: ReviewDecision) =>
+    apiUtils.post<PromotionView>(`${component(id)}/reviews/${promotionId}`, payload),
 };

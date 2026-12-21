@@ -1,15 +1,18 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import type { LibraryComponentView, ReplayView } from "@/types/api.generated";
 import { envelope, firedLine, fuelLine, readCard } from "@/features/conversations/component-model";
 
-const { library, charts } = vi.hoisted(() => ({
-  library: { read: vi.fn(), replay: vi.fn() },
+const { library, charts, auth } = vi.hoisted(() => ({
+  library: { list: vi.fn(), read: vi.fn(), replay: vi.fn(), requestReview: vi.fn(), decideReview: vi.fn() },
   charts: [] as Array<{ description: string; option: unknown }>,
+  auth: { can: ((permission: string) => permission === "manage_monitors") as (permission: string) => boolean },
 }));
 vi.mock("@/features/conversations/api", () => ({ libraryApi: library }));
+vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
 vi.mock("@/features/charts/EChart", () => ({
   EChart: ({ accessibleDescription, option }: { accessibleDescription: string; option: unknown }) => {
     charts.push({ description: accessibleDescription, option });
@@ -19,7 +22,7 @@ vi.mock("@/features/charts/EChart", () => ({
 
 const { ComponentCard, ReplayCard } = await import("@/features/conversations/ComponentCards");
 
-const show = (card: ReactElement) => render(<ThemeProvider defaultTheme="light">{card}</ThemeProvider>);
+const show = (card: ReactElement) => render(<MemoryRouter><ThemeProvider defaultTheme="light">{card}</ThemeProvider></MemoryRouter>);
 
 const SNEAKY = "<img src=x onerror=alert(1)>";
 
@@ -60,6 +63,7 @@ function replay(changes: Partial<ReplayView> = {}): ReplayView {
 beforeEach(() => {
   vi.clearAllMocks();
   charts.length = 0;
+  auth.can = (permission: string) => permission === "manage_monitors";
   library.read.mockResolvedValue(component());
   library.replay.mockResolvedValue(replay());
 });
@@ -102,7 +106,22 @@ describe("the component card", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(within(card).getByText(/^Fires when the mean creeps\./u).textContent).toBe(`Fires when the mean creeps. ${SNEAKY}`);
     expect(within(card).getByText(/only in the sealed sandbox/u)).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Open in composer" }).getAttribute("href")).toBe("/designs?component=sha256%3Aabc");
+    expect(within(card).getByRole("button", { name: "Export .rs" })).toBeTruthy();
     expect(library.read).toHaveBeenCalledWith("sha256:abc", expect.any(AbortSignal));
+  });
+
+  it("lets a curator request shadow review directly from the chat component card", async () => {
+    library.requestReview.mockResolvedValue({
+      id: 4, component_id: "sha256:abc", from_stage: "tested", to_stage: "reviewed", target: "shadow",
+      level: "ask", state: "waiting", requested_by: "Dana", decided_by: null, replay_id: "r1",
+      note: null, created_at: "2026-12-18T10:02:00Z", decided_at: null,
+    });
+    show(<ComponentCard id="sha256:abc" />);
+    const button = await screen.findByRole("button", { name: "Request shadow review" });
+    fireEvent.click(button);
+    await waitFor(() => expect(library.requestReview).toHaveBeenCalledWith("sha256:abc", { target: "shadow" }));
+    await waitFor(() => expect(library.read).toHaveBeenCalledTimes(2));
   });
 
   it("says when a version did not build", async () => {

@@ -1,6 +1,20 @@
 import { Link } from "react-router-dom";
-import { Activity, CircleCheck, FlaskConical, GitBranch, Rocket } from "lucide-react";
-import type { MessageView } from "@/types/api.generated";
+import {
+  Activity,
+  CircleCheck,
+  Cpu,
+  Database,
+  FlaskConical,
+  GitBranch,
+  HeartPulse,
+  Layers,
+  Puzzle,
+  Radio,
+  Rocket,
+  Server,
+  TriangleAlert,
+} from "lucide-react";
+import type { MessageView, Reference } from "@/types/api.generated";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
 import { ComponentCard, ReplayCard } from "./ComponentCards";
 import { blocks, inlineMarkdown, stepLine, type Part } from "./model";
@@ -27,6 +41,59 @@ export function Readings({ ids }: { ids: string[] }) {
         title={reading ? `Open ${reading.label} in Sources` : `Open ${id} in Sources`}>
         <Activity size={13} aria-hidden="true" /><span>{reading?.label ?? id}</span>
       </Link></li>;
+    })}
+  </ul>;
+}
+
+function referenceHref(ref: Reference): string {
+  switch (ref.kind) {
+    case "monitor": return `/?service=${encodeURIComponent(ref.id)}`;
+    case "dataset": return `/designs?dataset=${encodeURIComponent(ref.id)}`;
+    case "component": return `/designs?component=${encodeURIComponent(ref.id)}`;
+    case "graph": return `/designs?saved=${encodeURIComponent(ref.id)}`;
+    case "device": return `/details/${encodeURIComponent(ref.id)}`;
+    case "broker": return `/details/broker/${encodeURIComponent(ref.id)}`;
+    case "group": return `/sources?source=${encodeURIComponent(`group:${ref.id}`)}`;
+    case "alarm": return "/anomalies";
+    case "health": return "/";
+  }
+}
+
+function ReferenceIcon({ kind }: { kind: Reference["kind"] }) {
+  switch (kind) {
+    case "monitor": return <Radio size={13} aria-hidden="true" />;
+    case "dataset": return <Database size={13} aria-hidden="true" />;
+    case "component": return <Puzzle size={13} aria-hidden="true" />;
+    case "graph": return <GitBranch size={13} aria-hidden="true" />;
+    case "device": return <Cpu size={13} aria-hidden="true" />;
+    case "broker": return <Server size={13} aria-hidden="true" />;
+    case "group": return <Layers size={13} aria-hidden="true" />;
+    case "alarm": return <TriangleAlert size={13} aria-hidden="true" />;
+    case "health": return <HeartPulse size={13} aria-hidden="true" />;
+  }
+}
+
+/** Structured references to monitors, datasets, graphs, components, devices, brokers, or system health. */
+export function References({ items }: { items: Reference[] }) {
+  const doc = useOptionalCatalogue()?.document;
+  const resolveLabel = (ref: Reference) => {
+    if (ref.label) return ref.label;
+    if (ref.kind === "device") return doc?.devices.find(item => item.id === ref.id)?.label ?? ref.id;
+    if (ref.kind === "broker") return doc?.brokers.find(item => item.id === ref.id)?.label ?? ref.id;
+    if (ref.kind === "group") return doc?.groups.find(item => item.id === ref.id)?.label ?? ref.id;
+    if (ref.kind === "health") return "System health";
+    return ref.id;
+  };
+  return <ul className="chat-chips" aria-label="References">
+    {items.map(ref => {
+      const label = resolveLabel(ref);
+      const windowNote = ref.start || ref.end ? ` (${ref.start ?? ""}..${ref.end ?? ""})` : "";
+      return <li key={`${ref.kind}:${ref.id}`}>
+        <Link className="chat-chip" to={referenceHref(ref)} title={`Open ${label}${windowNote}`}>
+          <ReferenceIcon kind={ref.kind} />
+          <span>{label}</span>
+        </Link>
+      </li>;
     })}
   </ul>;
 }
@@ -75,7 +142,7 @@ function Proposal({ id }: { id: string }) {
   </section>;
 }
 
-/** One message's parts beside its text: its steps, readings, the design, a test, a hand-off, a component, a replay and choices. */
+/** One message's parts beside its text: its steps, readings, references, the design, a test, a hand-off, a component, a replay and choices. */
 export function MessageParts({ message, designMessage, canChoose, onShowDesign, onChoose }: {
   message: MessageView;
   /** The message whose design the canvas shows. */
@@ -89,6 +156,7 @@ export function MessageParts({ message, designMessage, canChoose, onShowDesign, 
       case "text": return message.author === "member"
         ? <p key={index} className="chat-member-text">{part.text}</p> : <AgentText key={index} text={part.text} />;
       case "readings": return <Readings key={index} ids={part.reading_ids} />;
+      case "references": return <References key={index} items={part.references} />;
       case "steps": return <Steps key={index} steps={part.steps} />;
       case "design": return <DesignChip key={index} part={part} current={designMessage === message.id}
         onShow={() => onShowDesign(message)} />;

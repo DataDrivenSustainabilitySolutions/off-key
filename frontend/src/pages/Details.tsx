@@ -1,3 +1,4 @@
+import { useAuth } from "@/auth/AuthContext";
 import { epochMilliseconds } from "@/lib/timestamps";
 import AnomalyInvestigation from '@/features/reporting/AnomalyInvestigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -307,6 +308,9 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
   const sourcesHref = selectedSourceHref("/sources", catalogue && sourceNode(catalogue.index, source));
   const monitoringTarget = monitoringTargetId(source);
   const recordedReadings = useMemo(() => sourceReadings(snapshot?.document, source).readings, [snapshot?.document, source]);
+  const { can } = useAuth();
+  const canChat = can("manage_monitors");
+  const chatHref = `/chat?${source.kind === "broker" ? "broker" : "device"}=${encodeURIComponent(source.id)}&label=${encodeURIComponent(label)}`;
   useDocumentTitle(label, "Evidence", "Reporting");
 
   return (
@@ -320,12 +324,17 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
                 <Link to={sourcesHref}>View in Sources</Link>
               </Button>
               <CopyToDojo compact scope={label} readings={recordedReadings} />
+              {canChat && (
+                <Button variant="outline" asChild>
+                  <Link to={chatHref}>Ask in chat</Link>
+                </Button>
+              )}
               <LiveTelemetryIndicator
                 hasRecentTelemetry={hasRecentTelemetry}
                 hasTelemetry={latestTelemetryTimestamp !== undefined}
               />
               <Button asChild>
-                <Link to={`/?create=monitoring&target=${encodeURIComponent(monitoringTarget)}`}>
+                <Link to={`/designs?target=${encodeURIComponent(monitoringTarget)}`}>
                   Set up monitoring
                 </Link>
               </Button>

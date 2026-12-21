@@ -37,6 +37,42 @@ class ReadingsPart(_Part):
     )
 
 
+ReferenceKind = Literal[
+    "monitor",
+    "dataset",
+    "device",
+    "group",
+    "broker",
+    "component",
+    "graph",
+    "alarm",
+    "health",
+]
+
+
+class Reference(_Part):
+    kind: ReferenceKind = Field(description="What kind of item in the app this is.")
+    id: Identifier = Field(description="The item's stable identifier.")
+    label: str | None = Field(
+        default=None, max_length=160, description="Human-readable name."
+    )
+    start: str | None = Field(
+        default=None, max_length=64, description="Optional ISO 8601 window start."
+    )
+    end: str | None = Field(
+        default=None, max_length=64, description="Optional ISO 8601 window end."
+    )
+
+
+class ReferencesPart(_Part):
+    type: Literal["references"] = "references"
+    references: list[Reference] = Field(
+        min_length=1,
+        max_length=32,
+        description="Structured items in the app this message is about.",
+    )
+
+
 class DesignPart(_Part):
     type: Literal["design"] = "design"
     name: str | None = Field(default=None, max_length=120)
@@ -106,6 +142,7 @@ class StepsPart(_Part):
 Part = Annotated[
     TextPart
     | ReadingsPart
+    | ReferencesPart
     | DesignPart
     | TestPart
     | ProposalPart

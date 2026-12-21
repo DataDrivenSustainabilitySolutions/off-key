@@ -2,7 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
@@ -18,7 +18,7 @@ from off_key_core.auth.agents import new_agent_key
 from off_key_core.db.base import get_db_async
 from off_key_core.db.models import Agent
 from off_key_core.models.pipelines import pipeline_catalog
-from off_key_domain.errors import ForbiddenError, InfrastructureError
+from off_key_domain.errors import InfrastructureError
 
 from tests.support.gateway import BY_KEY, BY_MEMBER, Callers, agent, member, returning
 
@@ -31,18 +31,12 @@ WITHOUT_THE_GRANT = [
     "list_devices",
     "list_readings",
     "profile_reading",
-    "test_design",
-    "get_test",
-    "list_my_tests",
+    "replay_graph",
     "delete_mine",
     "get_dataset",
     "get_dataset_values",
     "profile_series",
     "propose_labels",
-    "run_experiment",
-    "get_experiment",
-    "investigate",
-    "get_investigation",
     "list_monitors",
     "get_monitor",
     "get_values",
@@ -78,6 +72,7 @@ class Stores:
         self.conversations = AsyncMock()
         self.alarms = AsyncMock()
         self.system = AsyncMock()
+        self.components = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -95,6 +90,7 @@ class Stores:
             providers.get_conversation_service: returning(self.conversations),
             providers.get_alarm_service: returning(self.alarms),
             providers.get_system_service: returning(self.system),
+            providers.get_component_library: returning(self.components),
         }
 
     def asked(self) -> list:
@@ -218,11 +214,9 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         assert tool.input_schema["additionalProperties"] is False, tool.name
     # A client may ask before it lets a tool change something others see.
     assert {tool.name for tool in granted if not tool.annotations.read_only_hint} == {
-        "test_design",
+        "replay_graph",
         "delete_mine",
         "propose_labels",
-        "run_experiment",
-        "investigate",
         "reply_to_conversation",
         "write_component",
         "replay_component",
@@ -412,268 +406,6 @@ async def test_a_refusal_reaches_the_agent_in_the_words_of_the_api(
     assert stores.asked() == []
 
 
-@pytest.mark.asyncio
-async def test_a_design_is_tested_on_history(gateway, key, stores, no_pause):
-    dataset = {
-        "id": "d1",
-        "name": "Test by an agent · last 3 days",
-        "description": "",
-        "origin": "history",
-        "point_count": 100,
-        "series_count": 1,
-        "start_at": THEN,
-        "end_at": THEN,
-        "created_by": None,
-        "created_at": THEN,
-        "source": {},
-        "series": [
-            {
-                "id": "s1",
-                "position": 0,
-                "name": "Power",
-                "unit": "kW",
-                "reading_id": "r-power",
-                "point_count": 100,
-                "start_at": THEN,
-                "end_at": THEN,
-            }
-        ],
-    }
-    run = {
-        "id": "run-1",
-        "dataset_id": "d1",
-        "name": "Test by an agent",
-        "status": "queued",
-        "strategy": "adaptive_stream",
-        "points_total": 100,
-        "points_read": 0,
-        "result_count": 0,
-        "alarm_count": 0,
-        "error": None,
-        "created_by": None,
-        "created_by_agent": "Claude",
-        "created_at": THEN,
-        "started_at": None,
-        "finished_at": None,
-        "definition": {
-            "compiled": "long",
-            "settings": {"training_window_size": 1200, "calibration_window_size": 360},
-        },
-        "bindings": [{"slot_id": "value", "series_id": "s1", "series_name": "Power"}],
-        "alignment": {},
-        "cancel_requested": False,
-        "stats": {"missing_reading": 2},
-    }
-    metrics = {
-        "run_id": "run-1",
-        "run_name": "Test by an agent",
-        "strategy": "adaptive_stream",
-        "scored_from": THEN,
-        "scored_to": THEN,
-        "labels_total": 0,
-        "labels_scored": 0,
-        "labels_detected": 0,
-        "detection_rate": None,
-        "median_delay_seconds": None,
-        "max_delay_seconds": None,
-        "alarm_count": 7,
-        "false_alarms": 2,
-        "evaluated_seconds": 86400.0,
-        "false_alarms_per_day": 2.0,
-        "labels": [],
-    }
-    states = iter(
-        [run | {"status": "running"}, run | {"status": "succeeded", "alarm_count": 7}]
-    )
-    stores.datasets.import_history.return_value = dataset
-    stores.datasets.get.return_value = dataset
-    stores.runs.create.return_value = run
-    stores.runs.get.side_effect = lambda run_id: next(states)
-    around = [
-        {
-            "sequence": n,
-            "timestamp": f"2026-03-01T00:{n:02}:00Z",
-            "phase": "operational",
-            "score": 0.2,
-            "threshold": 0.5,
-            "alarm": False,
-        }
-        for n in (1, 2)
-    ]
-    stores.reports.run.return_value = {
-        "run_id": "run-1",
-        "labels_hidden": False,
-        "metrics": metrics,
-        "alarms": {
-            "count": 2,
-            "per_day": 2.0,
-            "complete": True,
-            "listed": [
-                {
-                    "start": start,
-                    "end": end,
-                    "results": results,
-                    "first_sequence": first,
-                    "last_sequence": last,
-                    "false_alarm": None,
-                }
-                for start, end, results, first, last in (
-                    ("2026-03-01T00:03:00Z", "2026-03-01T00:05:00Z", 3, 3, 5),
-                    ("2026-03-01T00:08:00Z", "2026-03-01T00:08:00Z", 1, 8, 8),
-                )
-            ],
-            "excerpts": [
-                {"start": start, "results": around}
-                for start in ("2026-03-01T00:03:00Z", "2026-03-01T00:08:00Z")
-            ],
-        },
-    }
-    stores.monitors.list_radar_services.return_value = [
-        {"id": "m1", "display_name": "Pump", "stream_ids": ["r-power"], "status": True}
-    ]
-    test = {"definition": starter()["definition"], "bindings": {"value": "r-power"}}
-    async with connected(gateway) as client:
-        queued = said(await client.call_tool("test_design", test | {"days": 3}))
-        assert queued.keys() == {
-            "run_id",
-            "dataset_id",
-            "status",
-            "points_total",
-            "start_at",
-            "end_at",
-            "notes",
-        }
-        # Said before it runs: the warm-up outlasts the replay, and the reading
-        # is held by a running monitor.
-        warm_up, held = queued["notes"]
-        assert warm_up.startswith("The replay holds about 100 observations, fewer")
-        assert "warm-up of 1560" in warm_up
-        assert held.startswith("A running monitor already holds r-power (monitor m1)")
-        assert (queued["run_id"], queued["dataset_id"]) == ("run-1", "d1")
-        # The values of the readings are copied, and each input takes its own.
-        copied = stores.datasets.import_history.await_args.args[0]
-        assert copied.name == "Test by an agent · last 3 days"
-        assert copied.reading_ids == ["r-power"]
-        assert copied.end - copied.start == timedelta(days=3)
-        # An agent is no member, so neither record names one as its creator;
-        # each names the agent, whose key alone may delete it.
-        assert stores.datasets.import_history.await_args.kwargs == {
-            "created_by": None,
-            "created_by_agent": key,
-        }
-        queue = stores.runs.create.await_args.args[0]
-        assert (queue.dataset_id, queue.bindings) == ("d1", {"value": "s1"})
-        assert stores.runs.create.await_args.kwargs == {
-            "created_by": None,
-            "created_by_agent": key,
-        }
-
-        # A changed design runs on the same copy, so the two results compare.
-        await client.call_tool("test_design", test | {"dataset_id": "d1"})
-        elsewhere = await client.call_tool(
-            "test_design",
-            {**test, "bindings": {"value": "r-flow"}, "dataset_id": "d1"},
-        )
-        assert said(elsewhere) == "The dataset holds no values of r-flow"
-        assert stores.datasets.import_history.await_count == 1
-        assert stores.runs.create.await_count == 2
-
-        # Faults are written into a labelled copy, and the run replays the copy.
-        series = dataset["series"][0] | {"id": "s2"}
-        stores.datasets.inject_faults.return_value = dataset | {
-            "id": "d2",
-            "series": [series],
-        }
-        step = {
-            "kind": "step",
-            "reading": "r-power",
-            "start": "2026-03-01T00:10:00Z",
-            "end": "2026-03-01T00:20:00Z",
-            "size": 5,
-        }
-        faulted = said(
-            await client.call_tool(
-                "test_design", test | {"dataset_id": "d1", "faults": [step]}
-            )
-        )
-        assert faulted["dataset_id"] == "d2"
-        source, written = stores.datasets.inject_faults.await_args.args
-        assert source == "d1"
-        assert written.name == "Test by an agent · 1 injected fault"
-        assert [(item.kind, item.series_id, item.size) for item in written.faults] == [
-            ("step", "s1", 5.0)
-        ]
-        assert stores.runs.create.await_args.args[0].bindings == {"value": "s2"}
-        unbound = await client.call_tool(
-            "test_design",
-            test | {"dataset_id": "d1", "faults": [step | {"reading": "r-flow"}]},
-        )
-        assert said(unbound) == ("Faults name readings the test does not bind: r-flow")
-
-        # It waits for the run to finish, and spares the agent the compiled design.
-        result = said(await client.call_tool("get_test", {"run_id": "run-1"}))
-        assert (result["status"], result["alarming_results"]) == ("succeeded", 7)
-        # One name for the run in both tools.
-        assert result["run_id"] == "run-1" and "id" not in result
-        assert result["created_by"] == "Agent · Claude"
-        assert result["metrics"]["alarming_results"] == 7
-        # What the results are, not the starter the design came from.
-        assert result["results_are"] == "scores against a threshold"
-        assert "strategy" not in result and "strategy" not in result["metrics"]
-        assert result["stats"] == {"missing_reading": 2}
-        assert result["stats_meaning"] == {
-            "missing_reading": "no value of another bound reading had arrived yet"
-        }
-        assert "definition" not in result
-        assert result["metrics"]["false_alarms_per_day"] == 2
-        # Alarmed results in a row are one alarm, listed with when it was.
-        assert result["alarms"] == {
-            "count": 2,
-            "listed": [
-                {
-                    "start": "2026-03-01T00:03:00Z",
-                    "end": "2026-03-01T00:05:00Z",
-                    "results": 3,
-                },
-                {
-                    "start": "2026-03-01T00:08:00Z",
-                    "end": "2026-03-01T00:08:00Z",
-                    "results": 1,
-                },
-            ],
-            "complete": True,
-            # Two alarms in the day that was scored.
-            "per_day": 2.0,
-            # Scores from a few results before to a few after the first alarms.
-            "excerpts": {
-                "columns": ["time", "score", "threshold", "alarm"],
-                "around": [
-                    {
-                        "start": start,
-                        "rows": [
-                            ["2026-03-01T00:01:00Z", 0.2, 0.5, False],
-                            ["2026-03-01T00:02:00Z", 0.2, 0.5, False],
-                        ],
-                    }
-                    for start in ("2026-03-01T00:03:00Z", "2026-03-01T00:08:00Z")
-                ],
-            },
-        }
-        # The tool reads the Dojo's report as the key, and only formats it.
-        assert stores.reports.run.await_args.args == ("run-1", key)
-        # Without labels every alarm is counted false, which the note says.
-        assert result["note"].startswith("The dataset has no labels")
-
-        # A replay shorter than the warm-up scores nothing, and says so.
-        metrics["scored_from"] = None
-        states = iter([run | {"status": "succeeded", "result_count": 300}])
-        result = said(await client.call_tool("get_test", {"run_id": "run-1"}))
-        assert result["note"].startswith("Nothing was scored: the replay gave 300 ")
-        assert "warm-up of 1560 observations" in result["note"]
-        # A test without alarms still answers them as an object.
-        assert result["alarms"] == {"count": 0, "listed": [], "complete": True}
-
-
 def dojo_run(**fields) -> dict:
     return {
         "id": "run-1",
@@ -697,84 +429,6 @@ def dojo_run(**fields) -> dict:
         "cancel_requested": False,
         "stats": {},
     } | fields
-
-
-@pytest.mark.asyncio
-async def test_an_agent_cleans_up_what_it_made(gateway, key, stores, no_pause):
-    stores.datasets.list.return_value = {
-        "items": [
-            {
-                "id": "d1",
-                "name": "Pump · last 3 days",
-                "description": "",
-                "origin": "history",
-                "point_count": 100,
-                "series_count": 1,
-                "start_at": THEN,
-                "end_at": THEN,
-                "created_by": None,
-                "created_by_agent": "Designer",
-                "created_at": THEN,
-            }
-        ],
-        "next_offset": None,
-    }
-    summary = {
-        key: value
-        for key, value in dojo_run().items()
-        if key
-        not in {"definition", "bindings", "alignment", "cancel_requested", "stats"}
-    }
-    stores.runs.list.return_value = {"items": [summary], "next_offset": None}
-    async with connected(gateway) as client:
-        listed = said(await client.call_tool("list_my_tests", {}))
-        assert listed == {
-            "datasets": [
-                {"id": "d1", "name": "Pump · last 3 days", "created_at": SAID}
-            ],
-            "tests": [
-                {
-                    "run_id": "run-1",
-                    "dataset_id": "d1",
-                    "name": "Test by an agent",
-                    "status": "succeeded",
-                    "created_at": SAID,
-                }
-            ],
-            "more": False,
-        }
-        # Each list is the key's own, read as the key.
-        query, caller = stores.datasets.list.await_args.args
-        assert (query.mine, caller) == (True, key)
-        assert stores.runs.list.await_args.args[0].mine
-
-        # A test still running is cancelled, and deleted once it has ended.
-        states = iter([dojo_run(status="running"), dojo_run(status="cancelled")])
-        stores.runs.get.side_effect = lambda run_id: next(states)
-        stores.runs.cancel.return_value = dojo_run(status="running")
-        deleted = said(await client.call_tool("delete_mine", {"run_id": "run-1"}))
-        assert deleted == {"deleted": {"run_id": "run-1"}}
-        assert stores.runs.cancel.await_args.args == ("run-1", key)
-        assert stores.runs.remove.await_args.args == ("run-1", key)
-
-        stores.runs.list.return_value = {"items": [], "next_offset": None}
-        await client.call_tool("delete_mine", {"dataset_id": "d1"})
-        assert stores.datasets.remove.await_args.args == ("d1", key)
-
-        for named in ({}, {"run_id": "run-1", "dataset_id": "d1"}):
-            refused = await client.call_tool("delete_mine", named)
-            assert (
-                said(refused)
-                == "Name one of run_id, dataset_id, experiment_id or investigation_id"
-            )
-        # What the key may not delete is refused in the API's words.
-        stores.runs.get.side_effect = None
-        stores.runs.get.return_value = dojo_run()
-        stores.runs.remove.side_effect = ForbiddenError(
-            "A key cancels and deletes only the runs it queued"
-        )
-        refused = await client.call_tool("delete_mine", {"run_id": "run-2"})
-        assert said(refused) == "A key cancels and deletes only the runs it queued"
 
 
 WHY = {
@@ -1018,33 +672,6 @@ async def test_an_agent_reads_the_installations_alarms(gateway, key, stores):
     assert (query.limit, query.reading_ids) == (50, None)
 
 
-def test_a_design_of_rules_alone_warms_up_only_its_calibration():
-    settings = {"training_window_size": 500, "calibration_window_size": 20}
-    dataset = {
-        "start_at": "2026-11-01T00:00:00+00:00",
-        "end_at": "2026-11-02T00:00:00+00:00",
-    }
-
-    def design(*components, calibration=True):
-        return {
-            "settings": settings,
-            "nodes": [{"kind": "detector", "component": item} for item in components]
-            + (
-                [{"kind": "calibration", "component": "calibrate.split"}]
-                if calibration
-                else []
-            ),
-        }
-
-    rules = mcp_tools._warm_up(design("rule.score"), dataset, 200, 1)
-    assert rules.startswith("Warm-up takes 20 of about 200 observations")
-    learned = mcp_tools._warm_up(design("rule.score", "detector:x"), dataset, 200, 1)
-    assert "warm-up of 520" in learned
-    # A rule on a fixed threshold has no calibration step to fill.
-    fixed = mcp_tools._warm_up(design("rule.score", calibration=False), dataset, 200, 1)
-    assert fixed.startswith("No warm-up: rules on a fixed threshold")
-
-
 async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     gateway, stores, key
 ):
@@ -1179,60 +806,6 @@ async def test_an_agent_reads_a_dataset_and_proposes_labels_for_review(
     )
 
 
-@pytest.mark.asyncio
-async def test_a_design_is_tested_on_an_uploaded_series_by_name(gateway, key, stores):
-    """An uploaded CSV series was copied from no reading, so it binds by name."""
-    stores.datasets.get.return_value = {
-        "id": "d1",
-        "name": "Uploaded CSV",
-        "description": "",
-        "origin": "csv",
-        "point_count": 100,
-        "series_count": 1,
-        "start_at": THEN,
-        "end_at": LATER,
-        "created_by": 1,
-        "created_at": THEN,
-        "source": {},
-        "series": [
-            {
-                "id": "s1",
-                "position": 0,
-                "name": "value",
-                "unit": "",
-                "reading_id": None,
-                "point_count": 100,
-                "start_at": THEN,
-                "end_at": LATER,
-            }
-        ],
-    }
-    stores.runs.create.return_value = dojo_run(status="queued", points_read=0)
-    stores.monitors.get_all_services.return_value = []
-    async with connected(gateway) as client:
-        tested = said(
-            await client.call_tool(
-                "test_design",
-                {
-                    "definition": starter()["definition"],
-                    "bindings": {"value": "value"},
-                    "dataset_id": "d1",
-                },
-            )
-        )
-        unknown = await client.call_tool(
-            "test_design",
-            {
-                "definition": starter()["definition"],
-                "bindings": {"value": "speed"},
-                "dataset_id": "d1",
-            },
-        )
-    assert tested["run_id"] == "run-1"
-    assert stores.runs.create.await_args.args[0].bindings == {"value": "s1"}
-    assert unknown.is_error and "speed" in said(unknown)
-
-
 def experiment_view(**changes) -> dict:
     return {
         "id": "ex1",
@@ -1330,93 +903,6 @@ def experiment_front() -> dict:
     }
 
 
-@pytest.mark.asyncio
-async def test_an_agent_runs_an_experiment_and_reads_its_table(
-    gateway, key, stores, no_pause
-):
-    stores.experiments.create.return_value = experiment_view()
-    stores.experiments.get.return_value = experiment_view()
-    tables = iter([experiment_table(False), experiment_table(True)])
-    stores.experiments.table.side_effect = lambda *args, **kwargs: next(tables)
-    async with connected(gateway) as client:
-        queued = said(
-            await client.call_tool(
-                "run_experiment",
-                {
-                    "name": "Seeds",
-                    "designs": [{"name": "a", "definition": starter()["definition"]}],
-                    "dataset_ids": ["d1"],
-                    "grid": {"settings.x": [1, 2], "settings.seed": [0, 1]},
-                    "repeat_over": ["settings.seed"],
-                },
-            )
-        )
-        read = said(
-            await client.call_tool(
-                "get_experiment",
-                {"experiment_id": "ex1", "metric": "alarm_regions.after"},
-            )
-        )
-        reads = stores.experiments.table.await_count
-        query = stores.experiments.table.await_args.args[1]
-        stores.experiments.table.side_effect = None
-        stores.experiments.table.return_value = experiment_table(True)
-        stores.experiments.front.return_value = experiment_front()
-        traded = said(
-            await client.call_tool(
-                "get_experiment",
-                {
-                    "experiment_id": "ex1",
-                    "objectives": ["scores.vus_pr:max", "false_alarms_per_day:min"],
-                    "constraints": ["false_alarms_per_day<=1"],
-                },
-            )
-        )
-        # Deleting cancels a running experiment, waits for it to end, then removes it.
-        ending = iter(
-            [
-                experiment_view(runs={"running": 1}, complete=False),
-                experiment_view(runs={"cancelled": 1}, complete=True),
-            ]
-        )
-        stores.experiments.get.side_effect = lambda *args, **kwargs: next(ending)
-        stores.experiments.cancel.return_value = experiment_view(
-            runs={"running": 1}, complete=False
-        )
-        deleted = said(await client.call_tool("delete_mine", {"experiment_id": "ex1"}))
-    assert queued == {
-        "experiment_id": "ex1",
-        "arms": ["a · settings.x=1", "a · settings.x=2"],
-        "runs": 2,
-    }
-    request = stores.experiments.create.await_args.args[0]
-    assert request.repeat_over == ["settings.seed"]
-    assert request.designs[0].name == "a"
-    # Read until complete, on the metric the agent named.
-    assert reads == 2
-    assert query.metric == "alarm_regions.after"
-    assert read["complete"] is True
-    assert read["columns"] == ["Pump faults", "overall"]
-    assert read["rows"]["a · settings.x=2"] == [[0.4, 0.1, 2, 0], [0.4, 0.1, 2, 0]]
-    assert read["against_baseline"][0]["p_value"] == 0.03125
-    # Each arm's runs, so a case can cite them directly.
-    assert read["runs"] == {"a · settings.x=1": ["r1"], "a · settings.x=2": []}
-    # Several objectives at once: the front, and what each arm breaks.
-    asked = stores.experiments.front.await_args.args[1]
-    assert asked.objective == ["scores.vus_pr:max", "false_alarms_per_day:min"]
-    assert asked.constraint == ["false_alarms_per_day<=1"]
-    assert traded["front"] == ["a · settings.x=2"]
-    assert traded["trade_offs"][0] == {
-        "arm": "a · settings.x=1",
-        "rank": None,
-        "values": [0.2, 2.0],
-        "breaks": ["false_alarms_per_day<=1"],
-    }
-    assert deleted == {"deleted": {"experiment_id": "ex1"}}
-    assert stores.experiments.cancel.await_args.args == ("ex1", key)
-    assert stores.experiments.remove.await_args.args[0] == "ex1"
-
-
 def investigation_view(record: list[dict] | None = None) -> dict:
     record = record or []
     return {
@@ -1446,82 +932,6 @@ def entry_view(position: int, kind: str, **fields) -> dict:
         "created_at": THEN,
         **fields,
     }
-
-
-async def test_an_agent_records_an_investigation_for_a_member_to_review(
-    gateway, key, stores
-):
-    case = entry_view(
-        1, "case", run_id="r1", start_at=THEN, end_at=LATER, reading="supports"
-    )
-    stores.investigations.create.return_value = investigation_view()
-    stores.investigations.add_entry.return_value = investigation_view([case])
-    stores.investigations.get.return_value = investigation_view([case])
-    summary = investigation_view([case])
-    del summary["context"], summary["record"]
-    stores.investigations.list_investigations.return_value = {
-        "items": [summary],
-        "next_offset": None,
-    }
-    async with connected(gateway) as client:
-        opened = said(
-            await client.call_tool(
-                "investigate",
-                {
-                    "question": "Does a monitor learn a fault as normal?",
-                    "entries": [
-                        {
-                            "kind": "case",
-                            "text": "seen",
-                            "cites": "run:r1",
-                            "window": [THEN, LATER],
-                            "reading": "supports",
-                        }
-                    ],
-                },
-            )
-        )
-        half = await client.call_tool(
-            "investigate",
-            {
-                "investigation_id": "in1",
-                "entries": [{"kind": "case", "text": "x", "window": [THEN]}],
-            },
-        )
-        read = said(
-            await client.call_tool("get_investigation", {"investigation_id": "in1"})
-        )
-        listed = said(await client.call_tool("get_investigation", {"status": "open"}))
-        deleted = said(
-            await client.call_tool("delete_mine", {"investigation_id": "in1"})
-        )
-    assert opened == {
-        "investigation_id": "in1",
-        "status": "open",
-        "entries": {"case": 1},
-    }
-    added = stores.investigations.add_entry.await_args.args[1]
-    assert (added.kind, added.run_id, added.reading) == ("case", "r1", "supports")
-    assert added.end_at > added.start_at
-    assert said(half) == "A window is a start and an end"
-    # The record in order, without what an agent need not read.
-    assert read["record"] == [
-        {
-            "position": 1,
-            "kind": "case",
-            "text": "seen",
-            "run_id": "r1",
-            "start_at": SAID,
-            "end_at": "2026-03-01T01:00:00Z",
-            "reading": "supports",
-            "author": "test-agent",
-            "by_agent": True,
-        }
-    ]
-    assert stores.investigations.list_investigations.await_args.args[0].status == "open"
-    assert listed[0]["id"] == "in1"
-    assert deleted == {"deleted": {"investigation_id": "in1"}}
-    assert stores.investigations.remove.await_args.args[0] == "in1"
 
 
 SPREAD = {
@@ -1603,3 +1013,111 @@ def test_a_reply_shows_a_component_or_its_replay():
     }
     with pytest.raises(ValueError, match="needs the component_id"):
         Reply(**base, replay_id="r1")
+
+
+@pytest.mark.asyncio
+async def test_an_agent_replays_a_component_graph_and_injects_faults(
+    gateway, key, stores
+):
+    dataset = {
+        "id": "d1",
+        "name": "Copy",
+        "description": "",
+        "origin": "history",
+        "source": {},
+        "point_count": 100,
+        "series_count": 1,
+        "start_at": THEN,
+        "end_at": LATER,
+        "created_at": LATER,
+        "created_by": None,
+        "created_by_agent": key.name,
+        "series": [
+            {
+                "id": "s1",
+                "position": 0,
+                "name": "power",
+                "unit": "kW",
+                "reading_id": "r-power",
+                "point_count": 100,
+                "start_at": THEN,
+                "end_at": LATER,
+            }
+        ],
+    }
+    faulty = {**dataset, "id": "d2", "name": "Copy · 1 injected fault"}
+    stores.datasets.import_history.return_value = dataset
+    stores.datasets.inject_faults.return_value = faulty
+    stores.components.replay_graph.return_value = {
+        "ticks": 100,
+        "passed": True,
+        "failure": None,
+        "fired_count": 2,
+        "fired_per_day": 48.0,
+        "fired": [
+            {"time": 1000, "port": "rule.alarm", "reason": "spike", "strength": 4.2}
+        ],
+        "dataset_id": "d2",
+        "start": THEN,
+        "end": LATER,
+        "seconds": 0.12,
+        "label_evaluation": {
+            "total_labels": 1,
+            "caught": 1,
+            "missed": 0,
+            "false_firings": 0,
+            "detection_delays_seconds": [1.0],
+            "precision": 1.0,
+            "recall": 1.0,
+        },
+    }
+    graph = {
+        "format": "aberration.graph/1",
+        "title": "Spike detector",
+        "inputs": [
+            {"id": "x", "reading": {"source": "s", "entity": "e", "field": "f"}}
+        ],
+        "nodes": [
+            {
+                "id": "rule",
+                "component": "zscore-rule@0.1.0",
+                "digest": "sha256:" + "0" * 64,
+                "settings": {},
+            }
+        ],
+        "wires": [{"from": "x", "to": "rule.value"}],
+    }
+    async with connected(gateway) as client:
+        result = said(
+            await client.call_tool(
+                "replay_graph",
+                {
+                    "graph": graph,
+                    "bindings": {"x": ["r-power"]},
+                    "days": 3,
+                    "faults": [
+                        {
+                            "kind": "step",
+                            "reading": "r-power",
+                            "start": THEN,
+                            "end": LATER,
+                            "sigmas": 4.0,
+                        }
+                    ],
+                },
+            )
+        )
+    assert result["passed"] is True
+    assert result["dataset_id"] == "d2"
+    assert result["label_evaluation"]["recall"] == 1.0
+    assert stores.datasets.import_history.await_count == 1
+    assert stores.datasets.inject_faults.await_count == 1
+    assert stores.components.replay_graph.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_an_agent_deletes_its_own_dataset(gateway, key, stores):
+    async with connected(gateway) as client:
+        deleted = said(await client.call_tool("delete_mine", {"dataset_id": "d1"}))
+    assert deleted == {"deleted": {"dataset_id": "d1"}}
+    stores.datasets.remove.assert_awaited_once()

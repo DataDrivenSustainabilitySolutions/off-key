@@ -64,8 +64,7 @@ ATTACH: BetaToolParam = {
     "name": "attach_to_reply",
     "description": (
         "Show the member readings as chips, or ask them to choose, beside your "
-        "next reply. The design you last changed or tested, the test and a "
-        "proposal are attached for you."
+        "next reply. Any component you wrote or replayed is attached for you."
     ),
     "input_schema": {
         "type": "object",
@@ -100,9 +99,9 @@ numbers. Say so when the data does not show something, rather than guess. \
 Readings shown beside the member's message are what they were looking at. \
 Reply in a few short plain sentences, in their words, not tool names. \
 attach_to_reply shows readings beside your reply, or offers choices to tap. \
-When they want something watched, ask before you guess at what, design it, \
-test it on history and propose it: your key may not start monitors, and the \
-member starts it in shadow or live from your reply."""
+When they want something watched, ask before you guess at what, check \
+read_library or write a component, replay it on history with replay_component \
+or replay_graph, and request review when ready."""
 )
 
 
@@ -196,17 +195,7 @@ class Shown:
 
     def saw(self, name: str, arguments: Mapping[str, Any], answer: Any) -> None:
         answered = answer if isinstance(answer, Mapping) else {}
-        if name in {"edit_design", "get_design"} and "definition" in answered:
-            self._design(
-                answered, arguments.get("bindings") or answered.get("bindings")
-            )
-        elif name in {"test_design", "propose_design"}:
-            self._design(arguments, arguments.get("bindings"))
-            if name == "test_design" and answered.get("run_id"):
-                self.run_id = str(answered["run_id"])
-            if name == "propose_design" and answered.get("id"):
-                self.proposal_id = str(answered["id"])
-        elif name == "write_component" and answered.get("id"):
+        if name == "write_component" and answered.get("id"):
             self.wrote = str(answered["id"])
         elif name == "replay_component" and answered.get("id"):
             component = answered.get("component_id") or arguments.get("component_id")
@@ -237,14 +226,6 @@ class Shown:
             self.choices = choices.model_dump(exclude={"type"})
         return None
 
-    def _design(self, source: Mapping[str, Any], bindings: Any) -> None:
-        design: dict[str, Any] = {"type": "design", "definition": source["definition"]}
-        if source.get("layout") is not None:
-            design["layout"] = source["layout"]
-        if isinstance(bindings, Mapping) and bindings:
-            design["bindings"] = dict(bindings)
-        self.design = design
-
     def parts(self, text: str) -> list[dict[str, Any]]:
         parts: list[dict[str, Any]] = []
         if self.steps:
@@ -252,12 +233,6 @@ class Shown:
         parts.append({"type": "text", "text": text[:20_000]})
         if self.readings:
             parts.append({"type": "readings", "reading_ids": self.readings})
-        if self.design is not None:
-            parts.append(self.design)
-        if self.run_id:
-            parts.append({"type": "test", "run_id": self.run_id})
-        if self.proposal_id:
-            parts.append({"type": "proposal", "proposal_id": self.proposal_id})
         parts += component_parts(self.wrote, self.replayed)
         if self.choices:
             parts.append({"type": "choices", **self.choices})
@@ -295,8 +270,7 @@ def _problem(error: Exception) -> str:
 
 Sessions = Callable[[], Any]
 SHARED_KEY_TOOLS = frozenset(
-    {"delete_mine", "withdraw_proposal", "list_my_tests"}
-    | {tool.name for tool in TOOLS.values() if tool.deletes}
+    {"delete_mine"} | {tool.name for tool in TOOLS.values() if tool.deletes}
 )
 
 

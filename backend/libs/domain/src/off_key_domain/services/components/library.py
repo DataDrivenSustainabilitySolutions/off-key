@@ -11,12 +11,15 @@ recorded.
 import difflib
 import json
 import math
+import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from off_key_core.config.components import get_component_settings
+from off_key_core.db.dojo import DojoDataset, DojoLabel, DojoPoint, DojoSeries
 from off_key_core.db.models import (
     Agent,
     ComponentPolicyRule,
@@ -31,6 +34,8 @@ from off_key_core.schemas.components import (
     BuildView,
     ComponentDraft,
     ComponentTemplate,
+    GraphReplayCreate,
+    GraphReplayView,
     LibraryComponentSummary,
     LibraryComponentView,
     PolicyRule,
@@ -49,7 +54,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError, NotFoundError, ValidationError
-from .replays import PORT_NAME, failure, readings_csv, summarize
+from .monitors import _required_graph_nodes, _validate_graph_inputs
+from .replays import PORT_NAME, failure, readings_csv, summarize, summarize_graph
 from .reviewer import ComponentReviewer, ComponentReviewRequest
 from .sandbox import Sandbox, get_sandbox
 from .source_check import problems
@@ -538,6 +544,197 @@ class ComponentLibrary:
         if replay is None or replay.component_id != row.id:
             raise NotFoundError(f"No replay {replay_id} of {component_id}")
         return _replay(replay)
+
+    async def _resolve_graph_artifacts(
+        self, caller: User | Agent, graph: dict[str, Any]
+    ) -> dict[str, bytes]:
+        needed = _required_graph_nodes(graph)
+        fallback_dir = Path(os.environ.get("COMPONENT_LIBRARY_DIR", "components/dist"))
+        artifacts: dict[str, bytes] = {}
+        for name, digest in needed.items():
+            local = fallback_dir / f"{name}.wasm"
+            if local.is_file():
+                raw = local.read_bytes()
+                if f"sha256:{sha256(raw).hexdigest()}" == digest:
+                    artifacts[name] = raw
+                    continue
+            stmt = (
+                select(LibraryComponent)
+                .where(
+                    LibraryComponent.name == name,
+                    LibraryComponent.wasm_digest == digest,
+                    LibraryComponent.build_state == "built",
+                    LibraryComponent.wasm.is_not(None),
+                )
+                .limit(1)
+            )
+            row = (await self.session.execute(stmt)).scalar_one_or_none()
+            if (
+                row is None
+                or row.wasm is None
+                or (
+                    isinstance(caller, Agent)
+                    and row.stage == "draft"
+                    and row.agent_id != caller.id
+                )
+            ):
+                raise ValidationError(
+                    f"Component {name!r} ({digest}) is not built or not visible to you."
+                )
+            artifacts[name] = row.wasm
+        return artifacts
+
+    async def _dataset_series_values(
+        self, series_id: str, limit: int
+    ) -> list[tuple[int, float]]:
+        rows = await self.session.execute(
+            select(DojoPoint.timestamp, DojoPoint.value)
+            .where(DojoPoint.series_id == series_id)
+            .order_by(DojoPoint.timestamp.desc())
+            .limit(limit)
+        )
+        return [
+            (int(timestamp.timestamp() * 1000), float(value))
+            for timestamp, value in reversed(rows.all())
+            if value is not None and math.isfinite(value)
+        ]
+
+    async def _load_dataset_columns(
+        self,
+        caller: User | Agent,
+        dataset_id: str,
+        column_specs: list[tuple[str, str]],
+        each: int,
+    ) -> tuple[dict[str, list[tuple[int, float]]], list[tuple[int, int]] | None]:
+        dataset = await self.session.get(DojoDataset, dataset_id)
+        if dataset is None:
+            raise NotFoundError(f"No Dojo dataset {dataset_id}")
+        series_rows = (
+            (
+                await self.session.execute(
+                    select(DojoSeries).where(DojoSeries.dataset_id == dataset.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_ref: dict[str, DojoSeries] = {}
+        for series in series_rows:
+            by_ref[series.id] = series
+            by_ref[series.name] = series
+            if series.reading_id:
+                by_ref[series.reading_id] = series
+        columns: dict[str, list[tuple[int, float]]] = {}
+        for col_name, ref in column_specs:
+            matched = by_ref.get(ref)
+            if matched is None:
+                raise ValidationError(
+                    f"Dataset {dataset.id} has no series matching {ref!r}."
+                )
+            columns[col_name] = await self._dataset_series_values(matched.id, each)
+            if not columns[col_name]:
+                raise ValidationError(
+                    f"Series {matched.name!r} in dataset {dataset.id} has no values."
+                )
+        source_meta = dataset.source if isinstance(dataset.source, dict) else {}
+        if bool(source_meta.get("labels_hidden")) and isinstance(caller, Agent):
+            return columns, None
+        labels = (
+            (
+                await self.session.execute(
+                    select(DojoLabel)
+                    .where(DojoLabel.dataset_id == dataset.id)
+                    .order_by(DojoLabel.start_at.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        intervals = [
+            (
+                int(label.start_at.timestamp() * 1000),
+                int(label.end_at.timestamp() * 1000),
+            )
+            for label in labels
+        ]
+        return columns, intervals or None
+
+    async def _load_history_columns(
+        self,
+        column_specs: list[tuple[str, str]],
+        start: datetime,
+        end: datetime,
+        days: int,
+        each: int,
+    ) -> dict[str, list[tuple[int, float]]]:
+        columns: dict[str, list[tuple[int, float]]] = {}
+        for col_name, reading_id in column_specs:
+            columns[col_name] = await self._values(reading_id, start, end, each)
+            if not columns[col_name]:
+                raise ValidationError(
+                    f"{reading_id} has no recorded numbers in the last {days} days."
+                )
+        return columns
+
+    async def replay_graph(
+        self, caller: User | Agent, request: GraphReplayCreate
+    ) -> GraphReplayView:
+        """Replay a pinned `aberration.graph/1` on history or a Dojo dataset."""
+        expected_inputs = _validate_graph_inputs(request.graph, request.bindings)
+        artifacts = await self._resolve_graph_artifacts(caller, request.graph)
+
+        column_specs = [
+            (input_id if width == 1 else f"{input_id}[{idx}]", ref)
+            for input_id, width in expected_inputs
+            for idx, ref in enumerate(request.bindings[input_id])
+        ]
+        max_ticks = get_component_settings().COMPONENT_REPLAY_TICKS
+        each = max(max_ticks // max(len(column_specs), 1), 1)
+        end = _now()
+        start = end - timedelta(days=request.days)
+
+        if request.dataset_id is not None:
+            columns, label_intervals = await self._load_dataset_columns(
+                caller, request.dataset_id, column_specs, each
+            )
+        else:
+            columns = await self._load_history_columns(
+                column_specs, start, end, request.days, each
+            )
+            label_intervals = None
+
+        csv, times = readings_csv(
+            [col_name for col_name, _ in column_specs],
+            columns,
+            max_stale_ms=request.max_stale_ms,
+        )
+        await self.session.commit()
+        ran = await self.sandbox.replay_graph(request.graph, artifacts, csv, FUEL)
+        summary = summarize_graph(ran.lines, labels=label_intervals)
+        failed = summary["stopped"] or failure(ran.failure)
+        ticks = summary["ticks"]
+        actual_start = datetime.fromtimestamp(times[0] / 1000, UTC) if times else start
+        actual_end = datetime.fromtimestamp(times[-1] / 1000, UTC) if times else end
+        span_days = max((actual_end - actual_start).total_seconds() / 86400.0, 0.0)
+        return GraphReplayView.model_validate(
+            {
+                "ticks": ticks,
+                "passed": failed is None and ticks == len(times) and bool(times),
+                "failure": failed,
+                "fired_count": summary["fired_count"],
+                "fired_per_day": (
+                    round(summary["fired_count"] / span_days, 3)
+                    if span_days > 0
+                    else None
+                ),
+                "fired": summary["fired"],
+                "dataset_id": request.dataset_id,
+                "start": actual_start,
+                "end": actual_end,
+                "seconds": round(ran.seconds, 3),
+                "label_evaluation": summary["label_evaluation"],
+            }
+        )
 
     # Promoting
 

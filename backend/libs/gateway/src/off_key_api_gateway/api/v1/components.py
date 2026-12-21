@@ -15,6 +15,8 @@ from off_key_core.schemas.components import (
     BuildView,
     ComponentDraft,
     ComponentTemplate,
+    GraphReplayCreate,
+    GraphReplayView,
     LibraryComponentSummary,
     LibraryComponentView,
     PolicyUpdate,
@@ -57,6 +59,21 @@ async def component_template(
 ):
     """A `src/lib.rs` to start a draft from, the WIT contract and how to write one."""
     return library.template()
+
+
+@router.post(
+    "/replay-graph",
+    response_model=GraphReplayView,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def replay_component_graph(
+    request: GraphReplayCreate,
+    caller: User | Agent = Depends(caller_may_design),
+    library: ComponentLibrary = Depends(get_component_library),
+):
+    """Replay a pinned `aberration.graph/1` component graph over recorded
+    telemetry or a Dojo dataset (including fault-injected copies and label scoring)."""
+    return await library.replay_graph(caller, request)
 
 
 @router.post(

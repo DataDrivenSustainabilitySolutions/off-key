@@ -1,8 +1,4 @@
-"""Compare the starter designs on the same recorded week of one reading.
-
-Every starter that takes one reading replays the same copy of the last seven
-days in the Dojo; the script prints how often each would have alarmed, so only
-the summary reaches whoever runs it, not the values.
+"""Compare built components from the library on the same recorded week of one reading.
 
     ABERRATION_URL=https://<dashboard>/api ABERRATION_KEY=offkey_... \\
         python compare_starters.py <reading_id>
@@ -22,46 +18,27 @@ def main(reading: str) -> None:
             f"{(profile.get('coverage') or 0):.0%} covered over 14 days"
         )
 
-        runs = {}
-        dataset_id = None
-        for starter in client.list_pipeline_components()["templates"]:
-            slots = starter["definition"].get("input_slots", [])
-            if len(slots) != 1:
-                continue
-            run = client.test_design(
-                starter["definition"],
-                {slots[0]["id"]: reading},
-                days=7,
-                dataset_id=dataset_id,
-                name=f"Compare · {starter['name']}",
-            )
-            dataset_id = run["dataset_id"]
-            runs[starter["name"]] = run["id"]
-
         rows = []
-        for name, run_id in runs.items():
-            run = client.wait_for_run(run_id)
-            if run["status"] != "succeeded":
-                rows.append((name, run["status"], None, None))
+        seen_names: set[str] = set()
+        for summary in client.list_components():
+            if summary["build_state"] != "built" or summary["name"] in seen_names:
                 continue
-            metrics = client.get_dojo_run_report(run_id)["metrics"]
-            rows.append(
-                (
-                    name,
-                    run["status"],
-                    metrics["false_alarms_per_day"],
-                    metrics.get("alarm_share"),
-                )
+            detail = client.get_component(summary["id"])
+            inputs = (detail.get("card") or {}).get("inputs") or []
+            if len(inputs) != 1 or inputs[0].get("type") != "value":
+                continue
+            seen_names.add(summary["name"])
+            replay = client.replay_component(
+                summary["id"], {"reading_id": reading, "days": 7}
             )
+            fired = replay["summary"]["fired_count"]
+            rows.append((summary["name"], replay["passed"], replay["ticks"], fired))
 
-        print(f"\n{'starter':32} {'status':10} {'alarms/day':>10} {'share':>8}")
-        for name, status, per_day, share in sorted(
-            rows, key=lambda row: (row[2] is None, row[2] or 0)
+        print(f"\n{'component':32} {'passed':8} {'ticks':>8} {'fired':>8}")
+        for name, passed, ticks, fired in sorted(
+            rows, key=lambda row: (not row[1], row[3])
         ):
-            day = "" if per_day is None else f"{per_day:.2f}"
-            part = "" if share is None else f"{share:.2%}"
-            print(f"{name:32} {status:10} {day:>10} {part:>8}")
-        print(f"\nAll ran on dataset {dataset_id}; pass it on to compare more.")
+            print(f"{name:32} {passed!s:8} {ticks:>8} {fired:>8}")
 
 
 if __name__ == "__main__":

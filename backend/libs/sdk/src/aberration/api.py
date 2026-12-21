@@ -994,6 +994,9 @@ class HostModelStatus(TypedDict):
     id: str
     family: str
     label: str
+    task: Literal["forecast", "score_window"]
+    device: Literal["cpu", "cuda"]
+    multivariate: bool
     parameters: NotRequired[int | None]
     download_bytes: int
     status: Literal["not_downloaded", "downloading", "ready", "failed"]
@@ -2627,14 +2630,15 @@ class Operations:
         return self._call("GET", "/v1/components/template")
 
     def list_host_models(self) -> HostModelsView:
-        """Host-backed built-in components (Timestral) and forecast service status.
+        """Host-backed built-ins (Timestral, window-scorer) and inference service
+        status.
 
         `GET /v1/components/host-models` · agent keys: any
         """
         return self._call("GET", "/v1/components/host-models")
 
     def download_host_model(self, body: HostModelDownloadRequest) -> HostModelStatus:
-        """Ask the forecast service to start downloading weights for one checkpoint.
+        """Ask the inference service to start downloading weights for one checkpoint.
 
         `POST /v1/components/host-models/download` · agent keys: any
         """

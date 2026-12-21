@@ -236,21 +236,25 @@ payload-size settings.
 
 ## Forecast service
 
-Pretrained forecaster steps (Timestral) ask the forecast service for forecasts;
+Host-backed model steps (`timestral-forecaster@0.1.0` and `window-scorer@0.1.0`)
+ask the model inference service for forecasts and multivariate window scores;
 see [Forecast service](../operations/forecast-service.md). Workers read the first
-three variables; the service reads the rest. TACTIC reads the token as well, to
-ask the service which models it holds for the composer.
+five variables; the service reads the rest. Core reads the URLs and tokens as
+well, to list models, download weights, and run server replays.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
-| `FORECAST_API_URL` | empty (`http://forecast:8020` in production) | Where RADAR workers, preflight jobs and Dojo workers reach the service. Empty: the composer does not offer a pretrained forecaster step, and a design that holds one fails preflight with the issue `forecast_service`. Compose and Ansible set it on the RADAR pool, whose monitors and preflight jobs inherit it, and on the Dojo workers; TACTIC gets the same address as `TACTIC_FORECAST_API_URL` to offer the step. |
+| `FORECAST_API_URL` | empty (`http://forecast:8020` in production) | Where RADAR workers, preflight jobs, and core reach the CPU model inference service. Compose and Ansible set it on the RADAR pool, whose monitors and preflight jobs inherit it; core also falls back to `TACTIC_FORECAST_API_URL`. |
 | `FORECAST_API_TOKEN` | unset; a Swarm secret in production | Bearer token shared by the service and its callers. Unset on both sides only on a development machine. |
 | `FORECAST_API_TIMEOUT` | `10` | Seconds a worker waits for one answer, above 0 and at most 120. |
+| `GPU_INFERENCE_API_URL` | empty | Optional second model inference worker (for example a CUDA node serving GPU models). When set, `InferenceRouter` merges `/v1/models` from both endpoints and routes each `model` ID to the worker that offers it. |
+| `GPU_INFERENCE_API_TOKEN` | unset (falls back to `FORECAST_API_TOKEN`) | Optional bearer token for `GPU_INFERENCE_API_URL`; falls back to `FORECAST_API_TOKEN` when unset. |
 | `FORECAST_API_HOST`, `FORECAST_API_PORT` | `0.0.0.0`, `8020` | Bind address and port of the service. |
 | `FORECAST_CACHE_DIR` | `/models` | Where downloaded weights are kept; a volume in every deployment. |
 | `FORECAST_TIMESTRAL_MODELS` | The four Timestral checkpoints | Comma-separated checkpoints the service offers. `repo@revision` pins one to a Hugging Face Hub commit, as production does. A step that names a checkpoint the service does not offer ends its run. |
 | `FORECAST_TIMESTRAL_REVISION` | `main` | Hub branch, tag or commit for checkpoints named without their own revision. |
 | `FORECAST_TORCH_THREADS` | `2` | CPU threads one forecast uses, 1–64. |
+| `FORECAST_MAX_CONCURRENT_INFERENCES` | `2` | Maximum concurrent `/v1/forecast` and `/v1/infer` calls executed at once inside the worker (1–32), preventing CPU/GPU oversubscription under concurrent replays and monitors. |
 | `FORECAST_NAIVE_SEASON_LENGTHS` | `1,24,96,144,168,288` | Season lengths of the built-in seasonal-naive baseline models. |
 | `HF_TOKEN` | unset | Hugging Face token; only needed for checkpoints that are not public. |
 

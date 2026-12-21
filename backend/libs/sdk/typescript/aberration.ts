@@ -654,6 +654,9 @@ export type HostModelStatus = {
   id: string;
   family: string;
   label: string;
+  task: "forecast" | "score_window";
+  device: "cpu" | "cuda";
+  multivariate: boolean;
   parameters?: number | null;
   download_bytes: number;
   status: "not_downloaded" | "downloading" | "ready" | "failed";
@@ -2027,7 +2030,7 @@ export class Client {
   }
 
   /**
-   * Host-backed built-in components (Timestral) and forecast service status.
+   * Host-backed built-ins (Timestral, window-scorer) and inference service status.
    *
    * `GET /v1/components/host-models` · agent keys: any
    */
@@ -2036,7 +2039,7 @@ export class Client {
   }
 
   /**
-   * Ask the forecast service to start downloading weights for one checkpoint.
+   * Ask the inference service to start downloading weights for one checkpoint.
    *
    * `POST /v1/components/host-models/download` · agent keys: any
    */

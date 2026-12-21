@@ -17,7 +17,12 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..config.validation import SECRETS_DIR
-from ..schemas.forecast import ForecastModelInfo, ForecastModelList, ForecastResponse
+from ..schemas.forecast import (
+    ForecastModelInfo,
+    ForecastModelList,
+    ForecastResponse,
+    WindowScoreResponse,
+)
 
 # (method, url, body, headers) -> (status, body)
 Transport = Callable[[str, str, bytes | None, dict[str, str]], tuple[int, bytes]]
@@ -50,7 +55,7 @@ def _urllib_transport(timeout: float) -> Transport:
 
 
 class ForecastClient:
-    """A small synchronous client of the forecast service's HTTP API."""
+    """A small synchronous client of the model inference service HTTP API."""
 
     def __init__(
         self,
@@ -108,13 +113,96 @@ class ForecastClient:
             )
         )
 
+    def score_window(
+        self,
+        model_id: str,
+        windows: Sequence[Sequence[Sequence[float | None]]],
+    ) -> WindowScoreResponse:
+        return WindowScoreResponse.model_validate(
+            self._call(
+                "POST",
+                "/v1/infer",
+                {
+                    "task": "score_window",
+                    "model": model_id,
+                    "windows": [[list(row) for row in window] for window in windows],
+                },
+            )
+        )
+
+
+class InferenceRouter:
+    """Routes model discovery and inference across CPU and optional GPU workers."""
+
+    def __init__(
+        self,
+        primary: ForecastClient | None,
+        *,
+        gpu: ForecastClient | None = None,
+    ):
+        if primary is None and gpu is None:
+            raise ValueError("No model inference service URL is configured")
+        self._clients: list[ForecastClient] = [
+            client for client in (primary, gpu) if client is not None
+        ]
+        self._route_by_model: dict[str, ForecastClient] = {}
+
+    def models(self) -> list[ForecastModelInfo]:
+        merged: list[ForecastModelInfo] = []
+        seen: set[str] = set()
+        last_error: ForecastServiceError | None = None
+        for client in self._clients:
+            try:
+                items = client.models()
+            except ForecastServiceError as exc:
+                last_error = exc
+                continue
+            for item in items:
+                if item.id in seen:
+                    continue
+                seen.add(item.id)
+                self._route_by_model[item.id] = client
+                merged.append(item)
+        if not merged and last_error is not None:
+            raise last_error
+        return merged
+
+    def model(self, model_id: str) -> ForecastModelInfo | None:
+        return next((item for item in self.models() if item.id == model_id), None)
+
+    def _client_for(self, model_id: str) -> ForecastClient:
+        if len(self._clients) == 1:
+            return self._clients[0]
+        cached = self._route_by_model.get(model_id)
+        if cached is not None:
+            return cached
+        self.models()
+        return self._route_by_model.get(model_id, self._clients[0])
+
+    def request_download(self, model_id: str) -> ForecastModelInfo:
+        return self._client_for(model_id).request_download(model_id)
+
+    def forecast(
+        self, model_id: str, series: Sequence[Sequence[float | None]], horizon: int
+    ) -> ForecastResponse:
+        return self._client_for(model_id).forecast(model_id, series, horizon)
+
+    def score_window(
+        self,
+        model_id: str,
+        windows: Sequence[Sequence[Sequence[float | None]]],
+    ) -> WindowScoreResponse:
+        return self._client_for(model_id).score_window(model_id, windows)
+
 
 class ForecastClientSettings(BaseSettings):
-    """Where a process reaches the forecast service, from its environment."""
+    """Where a process reaches the model inference service(s), from its environment."""
 
     FORECAST_API_URL: str = ""
     FORECAST_API_TOKEN: SecretStr | None = None
     FORECAST_API_TIMEOUT: float = Field(default=10.0, gt=0, le=120)
+    GPU_INFERENCE_API_URL: str = ""
+    GPU_INFERENCE_API_TOKEN: SecretStr | None = None
 
     model_config = SettingsConfigDict(
         case_sensitive=True, extra="ignore", secrets_dir=SECRETS_DIR
@@ -136,6 +224,42 @@ def service_client(
         token=token.get_secret_value() if token else None,
         timeout=settings.FORECAST_API_TIMEOUT if timeout is None else timeout,
     )
+
+
+def inference_router(
+    url: str | None = None,
+    *,
+    gpu_url: str | None = None,
+    timeout: float | None = None,
+) -> InferenceRouter:
+    """Build a router across the primary CPU worker and optional GPU worker."""
+    settings = ForecastClientSettings()
+    resolved_timeout = settings.FORECAST_API_TIMEOUT if timeout is None else timeout
+    primary_url = (settings.FORECAST_API_URL if url is None else url).strip()
+    secondary_url = (
+        settings.GPU_INFERENCE_API_URL if gpu_url is None else gpu_url
+    ).strip()
+    primary_token = (
+        settings.FORECAST_API_TOKEN.get_secret_value()
+        if settings.FORECAST_API_TOKEN
+        else None
+    )
+    gpu_token = (
+        settings.GPU_INFERENCE_API_TOKEN.get_secret_value()
+        if settings.GPU_INFERENCE_API_TOKEN
+        else primary_token
+    )
+    primary = (
+        ForecastClient(primary_url, token=primary_token, timeout=resolved_timeout)
+        if primary_url
+        else None
+    )
+    gpu = (
+        ForecastClient(secondary_url, token=gpu_token, timeout=resolved_timeout)
+        if secondary_url and secondary_url.rstrip("/") != primary_url.rstrip("/")
+        else None
+    )
+    return InferenceRouter(primary, gpu=gpu)
 
 
 def _reason(status: int, data: Any) -> str:

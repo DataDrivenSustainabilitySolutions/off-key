@@ -306,7 +306,7 @@ export function GraphComposer() {
     }
     return `${rows.join("\n")}\n`;
   };
-  const hasRemoteStep = graph.nodes.some(node => library.get(node.component)?.runtime === "remote-forecast");
+  const hasRemoteStep = graph.nodes.some(node => Boolean(library.get(node.component)?.runtime?.startsWith("remote-")));
   /** Runs this graph on the readings of the open recording, or of the example, in a browser worker or on the server for remote models. */
   const replayHere = async () => {
     stopReplay();

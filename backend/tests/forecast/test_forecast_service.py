@@ -268,3 +268,68 @@ def test_the_service_does_not_start_where_weights_cannot_be_kept(tmp_path):
     blocked.write_text("")
     with pytest.raises(SystemExit, match=r"FORECAST_CACHE_DIR .* is not writable"):
         require_writable_cache(blocked / "models")
+
+
+def test_infer_endpoint_scores_multivariate_correlation_breaks_and_enforces_task(
+    tmp_path,
+):
+    from off_key_forecast.providers import window_scorer_providers
+
+    registry = ModelRegistry(
+        [*naive_providers([1]), *window_scorer_providers()], tmp_path
+    )
+    client = _client(registry)
+
+    listed = {item["id"]: item for item in client.get("/v1/models").json()["models"]}
+    assert listed["naive/season-1"]["task"] == "forecast"
+    assert listed["naive/season-1"]["multivariate"] is False
+    assert listed["multivariate/pca-reconstruction"]["task"] == "score_window"
+    assert listed["multivariate/pca-reconstruction"]["device"] == "cpu"
+    assert listed["multivariate/pca-reconstruction"]["multivariate"] is True
+    assert listed["multivariate/mahalanobis-distance"]["task"] == "score_window"
+
+    t = np.linspace(0.0, 4.0 * np.pi, 40)
+    base = [[float(np.sin(v)), float(np.sin(v) + 0.01 * np.cos(v))] for v in t]
+    normal_window = [*base, [0.5, 0.5]]
+    broken_window = [*base, [0.5, -0.5]]
+
+    for model_id in (
+        "multivariate/pca-reconstruction",
+        "multivariate/mahalanobis-distance",
+    ):
+        resp = client.post(
+            "/v1/infer",
+            json={
+                "task": "score_window",
+                "model": model_id,
+                "windows": [normal_window, broken_window],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["model"] == model_id
+        assert len(body["scores"]) == 2
+        assert body["scores"][1] > body["scores"][0] * 4.0
+        assert body["feature_scores"] is not None
+        assert len(body["feature_scores"]) == 2
+        assert len(body["feature_scores"][0]) == 2
+
+    wrong_infer = client.post(
+        "/v1/infer",
+        json={
+            "task": "score_window",
+            "model": "naive/season-1",
+            "windows": [normal_window],
+        },
+    )
+    assert wrong_infer.status_code == 422
+
+    wrong_forecast = client.post(
+        "/v1/forecast",
+        json={
+            "model": "multivariate/pca-reconstruction",
+            "series": [[1.0, 2.0, 3.0]],
+            "horizon": 1,
+        },
+    )
+    assert wrong_forecast.status_code == 422

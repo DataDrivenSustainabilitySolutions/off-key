@@ -76,7 +76,7 @@ function hostBuiltinToLibraryEntry(view: HostBuiltinComponentView): LibraryEntry
     runtime: view.runtime,
     source: {
       path: "components/host/src/builtin_remote.rs",
-      text: "// Host-backed component executed through the forecast model service.",
+      text: "// Host-backed component executed through the model inference service.",
     },
   };
 }
@@ -165,5 +165,5 @@ export const composerApi = {
     apiUtils.delete<void>(`${GRAPHS_ENDPOINT}/${encodeURIComponent(id)}`, options),
 
   replayGraph: (payload: GraphReplayCreate, options?: ApiRequestOptions) =>
-    apiUtils.post<GraphReplayView>(`${GRAPHS_ENDPOINT}/replay`, payload, options),
+    apiUtils.post<GraphReplayView>(`${COMPONENTS_ENDPOINT}/replay-graph`, payload, options),
 };

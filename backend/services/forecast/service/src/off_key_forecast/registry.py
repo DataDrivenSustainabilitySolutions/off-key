@@ -16,7 +16,7 @@ from pathlib import Path
 from off_key_core.config.logs import logger
 from off_key_core.schemas.forecast import ForecastModelInfo, ModelStatus
 
-from .providers.base import LoadedModel, Provider
+from .providers.base import LoadedModel, LoadedWindowScorer, Provider
 
 
 class UnknownModel(LookupError):
@@ -44,7 +44,7 @@ class ModelRegistry:
         self._cache_dir = cache_dir
         self._lock = threading.Lock()
         self._load_lock = threading.Lock()
-        self._loaded: dict[str, LoadedModel] = {}
+        self._loaded: dict[str, LoadedModel | LoadedWindowScorer] = {}
         self._downloads = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="forecast-download"
         )
@@ -68,6 +68,10 @@ class ModelRegistry:
                 id=spec.id,
                 family=spec.family,
                 label=spec.label,
+                task=spec.task,
+                device=spec.device,
+                multivariate=spec.multivariate,
+                max_batch=spec.max_batch,
                 parameters=spec.parameters,
                 download_bytes=spec.download_bytes,
                 licence=spec.licence,
@@ -95,7 +99,7 @@ class ModelRegistry:
                 state.download = self._downloads.submit(self._download, provider)
         return self.info(model_id)
 
-    def get(self, model_id: str) -> LoadedModel:
+    def get(self, model_id: str) -> LoadedModel | LoadedWindowScorer:
         """The loaded model; a model not downloaded yet starts downloading."""
         provider = self._provider(model_id)
         with self._lock:

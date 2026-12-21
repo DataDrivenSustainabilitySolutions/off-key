@@ -497,6 +497,9 @@ export type HostModelStatus = {
   id: string;
   family: string;
   label: string;
+  task: "forecast" | "score_window";
+  device: "cpu" | "cuda";
+  multivariate: boolean;
   parameters?: number | null;
   download_bytes: number;
   status: "not_downloaded" | "downloading" | "ready" | "failed";

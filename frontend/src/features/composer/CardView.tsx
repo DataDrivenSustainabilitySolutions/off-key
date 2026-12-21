@@ -26,10 +26,17 @@ function PortList({ label, ports }: { label: string; ports: Port[] }) {
   </div>;
 }
 
-function RemoteModelStatus({ canDownload }: { canDownload: boolean }) {
+function RemoteModelStatus({
+  canDownload,
+  runtime,
+}: {
+  canDownload: boolean;
+  runtime?: string;
+}) {
   const [info, setInfo] = useState<HostModelsView | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const expectedTask = runtime === "remote-inference" ? "score_window" : "forecast";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -55,22 +62,31 @@ function RemoteModelStatus({ canDownload }: { canDownload: boolean }) {
     }
   };
 
+  const visibleModels = info
+    ? info.models.filter(model => (model.task ?? "forecast") === expectedTask)
+    : [];
+
   return <section className="cp-curation" aria-label="Model service status">
     <div className="cp-curation-heading">
       <Cpu size={14} aria-hidden="true" />
-      <span>Forecast model service</span>
+      <span>{runtime === "remote-inference" ? "Model inference service" : "Forecast model service"}</span>
     </div>
     {error && <p className="cp-error" role="status">{error}</p>}
     {!info && !error && <p className="cp-curation-note">Checking model service…</p>}
     {info && !info.configured && <p className="cp-curation-note">
-      Not configured on this server. Set <code>FORECAST_API_URL</code> to run Timestral in monitors and server replays.
+      Not configured on this server. Set <code>FORECAST_API_URL</code> (or <code>GPU_INFERENCE_API_URL</code>) to run host-backed models in monitors and server replays.
     </p>}
     {info && info.configured && !info.available && <p className="cp-error" role="status">
-      {info.error || "Forecast service is unreachable."}
+      {info.error || "Model inference service is unreachable."}
     </p>}
     {info && info.available && <ul className="cp-inspect-list">
-      {info.models.map(model => <li key={model.id} className="cp-setting-row">
-        <span><code>{model.id}</code></span>
+      {visibleModels.map(model => <li key={model.id} className="cp-setting-row">
+        <span>
+          <code>{model.id}</code>
+          {" "}
+          <span className="cp-stage-mark">{model.device === "cuda" ? "GPU" : "CPU"}</span>
+          {model.multivariate && <>{" "}<span className="cp-stage-mark">Multivariate</span></>}
+        </span>
         <span>
           {model.status === "ready" ? "Ready"
             : model.status === "downloading" ? `Downloading${model.progress != null ? ` (${Math.round(model.progress * 100)}%)` : "…"}`
@@ -100,7 +116,7 @@ export function CardView({
 }) {
   const { card, author } = entry;
   const agent = author.kind === "agent";
-  const isRemote = entry.runtime === "remote-forecast";
+  const isRemote = Boolean(entry.runtime?.startsWith("remote-"));
   const exportName = entry.component.split("@")[0] || card.title;
   return <article className="cp-card" aria-label={`${card.title} card`}>
     <header>
@@ -117,12 +133,12 @@ export function CardView({
       <dt>Method</dt><dd>{card.category}</dd>
       <dt>Version</dt><dd>{card.version}</dd>
       <dt>Author</dt><dd>{agent ? `Agent: ${author.name}` : author.name}{entry.builtIn ? ", built in" : ""}</dd>
-      {isRemote && <><dt>Runtime</dt><dd>Forecast sidecar (server-side)</dd></>}
+      {isRemote && <><dt>Runtime</dt><dd>{entry.runtime === "remote-inference" ? "Model inference sidecar (server-side)" : "Forecast sidecar (server-side)"}</dd></>}
       {entry.stage && <><dt>Standing</dt><dd>{stageLabel(entry.stage, entry.reviewedFor, entry.promotions)}</dd></>}
       <dt>Learns</dt><dd>{card.learns ? "Yes, from what a member says about a tick" : "No"}</dd>
       <dt>Build</dt><dd><code title={entry.digest}>{entry.digest.slice(0, 19)}…</code></dd>
     </dl>
-    {isRemote && <RemoteModelStatus canDownload={canCurate} />}
+    {isRemote && <RemoteModelStatus canDownload={canCurate} runtime={entry.runtime} />}
     {!entry.builtIn && entry.id && entry.stage && <ComponentCuration
       componentId={entry.id}
       stage={entry.stage}

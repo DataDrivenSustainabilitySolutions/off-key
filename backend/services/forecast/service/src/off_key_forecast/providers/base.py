@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 import numpy as np
+from off_key_core.schemas.forecast import MAX_BATCH_SIZE, ModelDevice, ModelTask
 
 # Called with the fraction downloaded, in [0, 1].
 Progress = Callable[[float], None]
@@ -24,6 +25,10 @@ class ModelSpec:
     levels: tuple[float, ...]
     max_context: int
     max_horizon: int
+    task: ModelTask = "forecast"
+    device: ModelDevice = "cpu"
+    multivariate: bool = False
+    max_batch: int = MAX_BATCH_SIZE
     parameters: int | None = None
     download_bytes: int = 0
     source: str | None = None
@@ -40,6 +45,19 @@ class LoadedModel(Protocol):
         ...
 
 
+class LoadedWindowScorer(Protocol):
+    def score_windows(
+        self, windows: Sequence[np.ndarray]
+    ) -> tuple[np.ndarray, list[list[float]] | None]:
+        """Score multivariate ``(context, features)`` float64 windows (NaN allowed).
+
+        Returns ``(scores, feature_scores)`` where ``scores`` has shape
+        ``(len(windows),)`` with finite non-negative anomaly scores, and optional
+        ``feature_scores`` gives one per-feature score list per window.
+        """
+        ...
+
+
 class Provider(Protocol):
     spec: ModelSpec
 
@@ -51,7 +69,7 @@ class Provider(Protocol):
         """Fetch the weights into the cache; a no-op for models without weights."""
         ...
 
-    def load(self, cache_dir: Path) -> LoadedModel:
+    def load(self, cache_dir: Path) -> LoadedModel | LoadedWindowScorer:
         """Load downloaded weights for inference."""
         ...
 

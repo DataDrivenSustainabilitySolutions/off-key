@@ -14,9 +14,12 @@ from pathlib import Path
 from statistics import median
 from typing import Any, TypeVar
 
-from off_key_core.components import graph_uses_remote_forecast, handle_host_call
+from off_key_core.components import graph_uses_remote_models, handle_host_call
 from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
-from off_key_core.utils.forecast_client import ForecastClientSettings, service_client
+from off_key_core.utils.forecast_client import (
+    ForecastClientSettings,
+    inference_router,
+)
 
 from .component_runner import ComponentGraphRunner, ComponentStepError
 from .config.config import AnomalyDetectionConfig
@@ -276,10 +279,13 @@ def _resolve_library_dir(cfg: ComponentGraphExecutionConfig) -> Path:
 def _default_host_call_handler(
     graph: dict[str, Any],
 ) -> Callable[[Mapping[str, Any]], dict[str, Any]] | None:
-    if not graph_uses_remote_forecast(graph):
+    if not graph_uses_remote_models(graph):
         return None
     settings = ForecastClientSettings()
-    client = service_client() if settings.FORECAST_API_URL.strip() else None
+    has_endpoint = bool(
+        settings.FORECAST_API_URL.strip() or settings.GPU_INFERENCE_API_URL.strip()
+    )
+    client = inference_router() if has_endpoint else None
     return lambda msg: handle_host_call(msg, client, retryable_unavailable=True)
 
 

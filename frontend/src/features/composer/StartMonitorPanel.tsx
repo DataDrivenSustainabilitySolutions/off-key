@@ -8,18 +8,35 @@ import type { SystemSnapshot } from "@/types/system";
 import { composerApi } from "./api";
 import { inputReadings, type Graph, type Library } from "./graph";
 
-const DEFAULT_FORECAST_MODEL = "mistralai/Timestral-5M";
+const DEFAULT_MODELS_BY_PREFIX: Record<string, string> = {
+  "timestral-forecaster@": "mistralai/Timestral-5M",
+  "window-scorer@": "multivariate/pca-reconstruction",
+};
 
-function remoteForecastModels(graph: Graph, library?: Library): string[] {
+function defaultModelFor(component: string, library?: Library): string {
+  const entry = library?.get(component);
+  const setting = entry?.card.settings.find(item => item.name === "model");
+  if (setting && "choice" in setting.kind) {
+    return setting.kind.choice.default;
+  }
+  for (const [prefix, fallback] of Object.entries(DEFAULT_MODELS_BY_PREFIX)) {
+    if (component.startsWith(prefix)) return fallback;
+  }
+  return "mistralai/Timestral-5M";
+}
+
+function remoteModels(graph: Graph, library?: Library): string[] {
   const models: string[] = [];
   const seen = new Set<string>();
   for (const node of graph.nodes) {
     const isRemote = library
-      ? library.get(node.component)?.runtime === "remote-forecast"
-      : node.component.startsWith("timestral-forecaster@");
+      ? Boolean(library.get(node.component)?.runtime?.startsWith("remote-"))
+      : Object.keys(DEFAULT_MODELS_BY_PREFIX).some(prefix => node.component.startsWith(prefix));
     if (!isRemote) continue;
     const raw = node.settings.model;
-    const model = typeof raw === "string" && raw.trim() ? raw.trim() : DEFAULT_FORECAST_MODEL;
+    const model = typeof raw === "string" && raw.trim()
+      ? raw.trim()
+      : defaultModelFor(node.component, library);
     if (!seen.has(model)) {
       seen.add(model);
       models.push(model);
@@ -78,7 +95,7 @@ export function StartMonitorPanel({
   const [started, setStarted] = useState<ComponentGraphMonitorStarted | null>(null);
 
   const bindings = useMemo(() => normalizeBindings(graph, rawBindings), [graph, rawBindings]);
-  const neededModels = useMemo(() => remoteForecastModels(graph, library), [graph, library]);
+  const neededModels = useMemo(() => remoteModels(graph, library), [graph, library]);
 
   useEffect(() => {
     const controller = new AbortController();

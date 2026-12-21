@@ -107,6 +107,9 @@ describe("Host-backed model components in Composer", () => {
           id: "seasonal-naive",
           family: "baseline",
           label: "Seasonal naive",
+          task: "forecast",
+          device: "cpu",
+          multivariate: false,
           parameters: null,
           download_bytes: 0,
           status: "ready",
@@ -117,6 +120,9 @@ describe("Host-backed model components in Composer", () => {
           id: "mistralai/Timestral-5M",
           family: "timestral",
           label: "Timestral 5M",
+          task: "forecast",
+          device: "cpu",
+          multivariate: false,
           parameters: 5_000_000,
           download_bytes: 21_000_000,
           status: "not_downloaded",
@@ -129,6 +135,9 @@ describe("Host-backed model components in Composer", () => {
       id: "mistralai/Timestral-5M",
       family: "timestral",
       label: "Timestral 5M",
+      task: "forecast",
+      device: "cpu",
+      multivariate: false,
       parameters: 5_000_000,
       download_bytes: 21_000_000,
       status: "downloading",
@@ -182,6 +191,9 @@ describe("Host-backed model components in Composer", () => {
         id: "mistralai/Timestral-5M",
         family: "timestral",
         label: "Timestral 5M",
+        task: "forecast",
+        device: "cpu",
+        multivariate: false,
         parameters: 5_000_000,
         download_bytes: 21_000_000,
         status: "not_downloaded",
@@ -193,6 +205,9 @@ describe("Host-backed model components in Composer", () => {
       id: "mistralai/Timestral-5M",
       family: "timestral",
       label: "Timestral 5M",
+      task: "forecast",
+      device: "cpu",
+      multivariate: false,
       parameters: 5_000_000,
       download_bytes: 21_000_000,
       status: "downloading",
@@ -234,5 +249,131 @@ describe("Host-backed model components in Composer", () => {
       expect(startMonitor).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/Downloading weights for mistralai\/Timestral-5M/)).toBeTruthy();
     });
+  });
+
+  it("filters window-scorer CardView to score_window models and shows device + multivariate badges", async () => {
+    const windowScorerEntry: LibraryEntry = {
+      component: "window-scorer@0.1.0",
+      digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      builtIn: true,
+      runtime: "remote-inference",
+      author: { kind: "member", name: "Aberration model service" },
+      source: {
+        path: "components/host/src/builtin_remote.rs",
+        text: "// Host-backed component executed through the model inference service.",
+      },
+      card: {
+        title: "Multivariate window scorer",
+        description: "Host-backed multivariate anomaly scorer.",
+        role: "model",
+        category: "window-scorer",
+        version: "0.1.0",
+        learns: false,
+        inputs: [{ name: "x", type: "features", shape: "joint", description: "Multivariate window." }],
+        outputs: [{ name: "score", type: "score", shape: "joint", description: "Anomaly score." }],
+        settings: [{
+          name: "model",
+          description: "Model ID",
+          kind: {
+            choice: {
+              options: ["multivariate/pca-reconstruction", "multivariate/mahalanobis-distance"],
+              default: "multivariate/pca-reconstruction",
+            },
+          },
+        }],
+      },
+    };
+    listHostModels.mockResolvedValue({
+      configured: true,
+      available: true,
+      error: null,
+      components: [],
+      models: [
+        {
+          id: "mistralai/Timestral-5M",
+          family: "timestral",
+          label: "Timestral 5M",
+          task: "forecast",
+          device: "cpu",
+          multivariate: false,
+          parameters: 5_000_000,
+          download_bytes: 21_000_000,
+          status: "ready",
+          progress: null,
+          error: null,
+        },
+        {
+          id: "multivariate/pca-reconstruction",
+          family: "multivariate",
+          label: "PCA Reconstruction",
+          task: "score_window",
+          device: "cpu",
+          multivariate: true,
+          parameters: null,
+          download_bytes: 0,
+          status: "ready",
+          progress: null,
+          error: null,
+        },
+        {
+          id: "gpu/outformer-base",
+          family: "outformer",
+          label: "Outformer",
+          task: "score_window",
+          device: "cuda",
+          multivariate: true,
+          parameters: 12_000_000,
+          download_bytes: 48_000_000,
+          status: "ready",
+          progress: null,
+          error: null,
+        },
+      ],
+    });
+
+    render(<CardView entry={windowScorerEntry} canCurate />);
+
+    expect(screen.getByText("Model inference sidecar (server-side)")).toBeTruthy();
+    const status = await screen.findByRole("region", { name: "Model service status" });
+    await waitFor(() => {
+      expect(within(status).getByText("multivariate/pca-reconstruction")).toBeTruthy();
+      expect(within(status).getByText("gpu/outformer-base")).toBeTruthy();
+    });
+    expect(within(status).queryByText("mistralai/Timestral-5M")).toBeNull();
+    expect(within(status).getByText("CPU")).toBeTruthy();
+    expect(within(status).getByText("GPU")).toBeTruthy();
+    expect(within(status).getAllByText("Multivariate")).toHaveLength(2);
+  });
+
+  it("posts composerApi.replayGraph to /v1/components/replay-graph", async () => {
+    const apiClient = await import("@/lib/api-client");
+    const postSpy = vi.spyOn(apiClient.apiUtils, "post").mockResolvedValue({
+      ticks: 10,
+      passed: true,
+      failure: null,
+      fired_count: 0,
+      fired_per_day: 0,
+      fired: [],
+      dataset_id: null,
+      start: "2026-01-01T00:00:00Z",
+      end: "2026-01-01T00:00:10Z",
+      seconds: 0.05,
+      label_evaluation: null,
+      recording: null,
+    });
+    const { composerApi } = await import("../features/composer/api");
+
+    await composerApi.replayGraph({
+      graph: TIMESTRAL_GRAPH as unknown as Record<string, unknown>,
+      readings_csv: "time,temp\n1000,20.0\n",
+      include_recording: true,
+    });
+
+    expect(postSpy).toHaveBeenCalledWith(
+      "/v1/components/replay-graph",
+      expect.objectContaining({ include_recording: true }),
+      undefined,
+    );
+    postSpy.mockRestore();
   });
 });

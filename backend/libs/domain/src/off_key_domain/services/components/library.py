@@ -19,7 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 from off_key_core.components import (
-    graph_uses_remote_forecast,
+    graph_uses_remote_models,
     handle_host_call,
     is_host_builtin,
     lookup_host_builtin,
@@ -55,7 +55,7 @@ from off_key_core.schemas.components import (
     ReviewRequest,
     VersionRef,
 )
-from off_key_core.utils.forecast_client import ForecastClientSettings, service_client
+from off_key_core.utils.forecast_client import inference_router
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,7 +65,8 @@ from .monitors import (
     _graph_inputs,
     _required_graph_nodes,
     _validate_graph_inputs,
-    ensure_remote_forecast_models,
+    ensure_remote_models,
+    resolve_inference_urls,
 )
 from .replays import PORT_NAME, failure, readings_csv, summarize, summarize_graph
 from .reviewer import ComponentReviewer, ComponentReviewRequest
@@ -785,20 +786,17 @@ class ComponentLibrary:
             )
 
         host_call_handler = None
-        if graph_uses_remote_forecast(request.graph):
-            forecast_url = (
-                ForecastClientSettings().FORECAST_API_URL
-                or os.environ.get("TACTIC_FORECAST_API_URL", "")
-            ).strip()
-            if not forecast_url:
+        if graph_uses_remote_models(request.graph):
+            primary_url, gpu_url = resolve_inference_urls()
+            if not primary_url and not gpu_url:
                 raise ValidationError(
-                    "This graph uses a pretrained forecaster, but FORECAST_API_URL "
-                    "is not configured."
+                    "This graph uses a host-backed model, but FORECAST_API_URL "
+                    "(or GPU_INFERENCE_API_URL) is not configured."
                 )
-            await ensure_remote_forecast_models(
-                request.graph, forecast_url, fail_if_pending=True
+            await ensure_remote_models(
+                request.graph, primary_url, gpu_url=gpu_url, fail_if_pending=True
             )
-            client = service_client(url=forecast_url)
+            client = inference_router(url=primary_url, gpu_url=gpu_url)
             host_call_handler = lambda msg: handle_host_call(  # noqa: E731
                 msg, client, retryable_unavailable=False
             )

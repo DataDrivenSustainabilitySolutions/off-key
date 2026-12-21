@@ -664,6 +664,8 @@ and answers 503 without them.
 | --- | --- | --- | --- |
 | `GET` | `/components` | Library components, newest first | Optional query: `name`, `stage` |
 | `GET` | `/components/template` | A `src/lib.rs` to start from, the WIT contract and how to write one | — |
+| `GET` | `/components/host-models` | Host-backed built-in components (such as Timestral) with pinned digests and live forecast service status | — |
+| `POST` | `/components/host-models/download` | Start downloading weights for a model checkpoint on the forecast service (`202 Accepted`) | Body: `model` |
 | `POST` | `/components/replay-graph` | Replay a pinned `aberration.graph/1` component graph over recorded telemetry or a Dojo dataset (including fault-injected copies and label scoring) | Body: `graph`, `bindings`, optional `dataset_id`, `days` (1 to 14), `max_stale_ms` |
 | `GET` | `/components/graphs` | Saved component graphs in the workspace, newest updated first | — |
 | `POST` | `/components/graphs` | Save a component graph (`aberration.graph/1`) and optional canvas layout | Body: `name`, optional `description`, `graph`, optional `layout` |

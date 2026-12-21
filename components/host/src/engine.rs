@@ -12,8 +12,11 @@ wasmtime::component::bindgen!({
 });
 
 pub use aberration::component::types::{
-    Card, Failure, Port, PortType, PortValue, Role, Setting, SettingKind, SettingValue, Shape, Tick,
+    Card, Choices, Failure, IntegerRange, Port, PortType, PortValue, Role, Setting, SettingKind,
+    SettingSpec, SettingValue, Shape, Tick,
 };
+
+use crate::builtin_remote::{RemoteHost, RemoteInstance};
 
 /// The most memory one component instance may grow to.
 const MEMORY_LIMIT: usize = 16 << 20;
@@ -23,11 +26,14 @@ const TABLE_LIMIT: usize = 10_000;
 /// snapshot.
 const SETUP_FUEL: u64 = 100_000_000;
 
-pub struct Host {
-    engine: Engine,
-    wasm: Wasm,
-    linker: Linker<Limits>,
-    card: Card,
+pub enum Host {
+    Wasm {
+        engine: Engine,
+        wasm: Wasm,
+        linker: Linker<Limits>,
+        card: Card,
+    },
+    Remote(RemoteHost),
 }
 
 /// Memory and table caps for one instance, over all its memories and
@@ -76,14 +82,17 @@ impl ResourceLimiter for Limits {
     }
 }
 
-pub struct Running {
-    store: Store<Limits>,
-    bindings: Component,
-    instance: ResourceAny,
-    fuel: u64,
-    /// The fuel the last call started with.
-    budget: u64,
-    outputs: usize,
+pub enum Running {
+    Wasm {
+        store: Store<Limits>,
+        bindings: Component,
+        instance: ResourceAny,
+        fuel: u64,
+        /// The fuel the last call started with.
+        budget: u64,
+        outputs: usize,
+    },
+    Remote(RemoteInstance),
 }
 
 /// The Wasmtime engine every component of a run shares: fuel on, NaN bits
@@ -119,7 +128,7 @@ impl Host {
             .aberration_component_runtime()
             .call_describe(&mut store)
             .map_err(|error| stopped(error, &store, fuel))?;
-        Ok(Host {
+        Ok(Host::Wasm {
             engine,
             wasm,
             linker,
@@ -127,18 +136,35 @@ impl Host {
         })
     }
 
+    pub fn remote(remote: RemoteHost) -> Host {
+        Host::Remote(remote)
+    }
+
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Host::Remote(_))
+    }
+
     pub fn card(&self) -> &Card {
-        &self.card
+        match self {
+            Host::Wasm { card, .. } => card,
+            Host::Remote(remote) => remote.card(),
+        }
     }
 
     pub fn init(&self, settings: &[Setting], fuel: u64) -> Result<Running> {
-        self.start(fuel, |runtime, store| runtime.call_init(store, settings))
+        match self {
+            Host::Wasm { .. } => self.start(fuel, |runtime, store| runtime.call_init(store, settings)),
+            Host::Remote(remote) => Ok(Running::Remote(remote.init(settings)?)),
+        }
     }
 
     pub fn restore(&self, settings: &[Setting], snapshot: &[u8], fuel: u64) -> Result<Running> {
-        self.start(fuel, |runtime, store| {
-            runtime.call_restore(store, settings, snapshot)
-        })
+        match self {
+            Host::Wasm { .. } => self.start(fuel, |runtime, store| {
+                runtime.call_restore(store, settings, snapshot)
+            }),
+            Host::Remote(remote) => Ok(Running::Remote(remote.restore(settings, snapshot)?)),
+        }
     }
 
     fn start(
@@ -149,18 +175,27 @@ impl Host {
             &mut Store<Limits>,
         ) -> Result<Result<ResourceAny, Failure>>,
     ) -> Result<Running> {
-        let mut store = store(&self.engine, SETUP_FUEL)?;
-        let bindings = instantiate(&mut store, &self.wasm, &self.linker)?;
+        let Host::Wasm {
+            engine,
+            wasm,
+            linker,
+            card,
+        } = self
+        else {
+            unreachable!("start is only called on Wasm hosts");
+        };
+        let mut store = store(engine, SETUP_FUEL)?;
+        let bindings = instantiate(&mut store, wasm, linker)?;
         let instance = call(bindings.aberration_component_runtime(), &mut store)
             .map_err(|error| stopped(error, &store, SETUP_FUEL))?
             .map_err(refused)?;
-        Ok(Running {
+        Ok(Running::Wasm {
             store,
             bindings,
             instance,
             fuel,
             budget: SETUP_FUEL,
-            outputs: self.card.outputs.len(),
+            outputs: card.outputs.len(),
         })
     }
 }
@@ -169,41 +204,74 @@ impl Running {
     /// One observation, within the fuel budget for one tick.
     /// Gives one value or none per output port of the card.
     pub fn step(&mut self, tick: &Tick) -> Result<Vec<Option<PortValue>>> {
-        self.begin(self.fuel)?;
-        let runtime = self.bindings.aberration_component_runtime().instance();
-        let outputs = runtime
-            .call_step(&mut self.store, self.instance, tick)
-            .map_err(|error| stopped(error, &self.store, self.fuel))?
-            .map_err(refused)?;
-        if outputs.len() != self.outputs {
-            bail!(
-                "the component gave {} outputs; its card has {} output ports",
-                outputs.len(),
-                self.outputs
-            );
+        match self {
+            Running::Wasm {
+                store,
+                bindings,
+                instance,
+                fuel,
+                budget,
+                outputs: expected_outputs,
+            } => {
+                *budget = *fuel;
+                store.data_mut().hit = None;
+                store.set_fuel(*fuel)?;
+                let runtime = bindings.aberration_component_runtime().instance();
+                let outputs = runtime
+                    .call_step(&mut *store, *instance, tick)
+                    .map_err(|error| stopped(error, store, *fuel))?
+                    .map_err(refused)?;
+                if outputs.len() != *expected_outputs {
+                    bail!(
+                        "the component gave {} outputs; its card has {} output ports",
+                        outputs.len(),
+                        *expected_outputs
+                    );
+                }
+                Ok(outputs)
+            }
+            Running::Remote(_) => {
+                bail!("remote model nodes must be stepped through the graph runner host caller")
+            }
         }
-        Ok(outputs)
+    }
+
+    pub fn as_remote_mut(&mut self) -> Option<&mut RemoteInstance> {
+        match self {
+            Running::Remote(instance) => Some(instance),
+            Running::Wasm { .. } => None,
+        }
     }
 
     pub fn snapshot(&mut self) -> Result<Vec<u8>> {
-        self.begin(SETUP_FUEL)?;
-        let runtime = self.bindings.aberration_component_runtime().instance();
-        runtime
-            .call_snapshot(&mut self.store, self.instance)
-            .map_err(|error| stopped(error, &self.store, SETUP_FUEL))
+        match self {
+            Running::Wasm {
+                store,
+                bindings,
+                instance,
+                budget,
+                ..
+            } => {
+                *budget = SETUP_FUEL;
+                store.data_mut().hit = None;
+                store.set_fuel(SETUP_FUEL)?;
+                let runtime = bindings.aberration_component_runtime().instance();
+                runtime
+                    .call_snapshot(&mut *store, *instance)
+                    .map_err(|error| stopped(error, store, SETUP_FUEL))
+            }
+            Running::Remote(instance) => instance.snapshot(),
+        }
     }
 
     /// Fuel the last call used.
     pub fn used(&self) -> u64 {
-        self.budget
-            .saturating_sub(self.store.get_fuel().unwrap_or(0))
-    }
-
-    /// Set up a call: its fuel, and no limit hit yet.
-    fn begin(&mut self, fuel: u64) -> Result<()> {
-        self.budget = fuel;
-        self.store.data_mut().hit = None;
-        self.store.set_fuel(fuel)
+        match self {
+            Running::Wasm { store, budget, .. } => {
+                budget.saturating_sub(store.get_fuel().unwrap_or(0))
+            }
+            Running::Remote(_) => 0,
+        }
     }
 }
 

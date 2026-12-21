@@ -1292,3 +1292,15 @@ async def test_reply_to_conversation_attaches_graph_part(gateway, key, stores):
     assert graph_parts[0].saved_graph_id == "g-pump"
     assert graph_parts[0].bindings == {"flow": ["pump/flow"]}
     assert graph_parts[0].replay == {"ticks": 600, "passed": True, "fired_count": 2}
+
+
+@pytest.mark.asyncio
+async def test_read_library_host_models_returns_timestral(gateway, key):
+    async with connected(gateway) as client:
+        out = said(await client.call_tool("read_library", {"host_models": True}))
+    assert out["configured"] is False
+    assert any(
+        item["component"] == "timestral-forecaster@0.1.0"
+        and item["digest"].startswith("sha256:")
+        for item in out["components"]
+    )

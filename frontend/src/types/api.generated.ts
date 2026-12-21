@@ -480,6 +480,38 @@ export type Health = {
   service: string;
 };
 
+export type HostBuiltinComponentView = {
+  component: string;
+  name: string;
+  version: string;
+  digest: string;
+  runtime: string;
+  card: Record<string, unknown>;
+};
+
+export type HostModelDownloadRequest = {
+  model: string;
+};
+
+export type HostModelStatus = {
+  id: string;
+  family: string;
+  label: string;
+  parameters?: number | null;
+  download_bytes: number;
+  status: "not_downloaded" | "downloading" | "ready" | "failed";
+  progress?: number | null;
+  error?: string | null;
+};
+
+export type HostModelsView = {
+  configured: boolean;
+  available: boolean;
+  error?: string | null;
+  components: Array<HostBuiltinComponentView>;
+  models: Array<HostModelStatus>;
+};
+
 export type IngestTokenCreate = {
   name: string;
   expires_at?: string | null;

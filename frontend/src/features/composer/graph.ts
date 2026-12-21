@@ -52,6 +52,8 @@ export type LibraryEntry = {
   author: Author;
   builtIn: boolean;
   source: { path: string; text: string };
+  /** Execution runtime (`"wasm"` by default, or `"remote-forecast"` for host-backed models). */
+  runtime?: string;
   /** Library record id and review standing, present for server-backed components. */
   id?: string;
   stage?: ComponentStage;

@@ -18,6 +18,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from off_key_core.components import (
+    graph_uses_remote_forecast,
+    handle_host_call,
+    is_host_builtin,
+    lookup_host_builtin,
+)
 from off_key_core.config.components import get_component_settings
 from off_key_core.db.dojo import DojoDataset, DojoLabel, DojoPoint, DojoSeries
 from off_key_core.db.models import (
@@ -49,6 +55,7 @@ from off_key_core.schemas.components import (
     ReviewRequest,
     VersionRef,
 )
+from off_key_core.utils.forecast_client import ForecastClientSettings, service_client
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -552,6 +559,12 @@ class ComponentLibrary:
         fallback_dir = Path(os.environ.get("COMPONENT_LIBRARY_DIR", "components/dist"))
         artifacts: dict[str, bytes] = {}
         for name, digest in needed.items():
+            if lookup_host_builtin(name) is not None:
+                if is_host_builtin(name, digest):
+                    continue
+                raise ValidationError(
+                    f"Host built-in component {name!r} digest mismatch: {digest}"
+                )
             local = fallback_dir / f"{name}.wasm"
             if local.is_file():
                 raw = local.read_bytes()
@@ -708,8 +721,29 @@ class ComponentLibrary:
             columns,
             max_stale_ms=request.max_stale_ms,
         )
+        host_call_handler = None
+        if graph_uses_remote_forecast(request.graph):
+            forecast_url = (
+                ForecastClientSettings().FORECAST_API_URL
+                or os.environ.get("TACTIC_FORECAST_API_URL", "")
+            ).strip()
+            if not forecast_url:
+                raise ValidationError(
+                    "This graph uses a pretrained forecaster, but FORECAST_API_URL "
+                    "is not configured."
+                )
+            client = service_client(url=forecast_url)
+            host_call_handler = lambda msg: handle_host_call(  # noqa: E731
+                msg, client, retryable_unavailable=False
+            )
         await self.session.commit()
-        ran = await self.sandbox.replay_graph(request.graph, artifacts, csv, FUEL)
+        ran = await self.sandbox.replay_graph(
+            request.graph,
+            artifacts,
+            csv,
+            FUEL,
+            host_call_handler=host_call_handler,
+        )
         summary = summarize_graph(ran.lines, labels=label_intervals)
         failed = summary["stopped"] or failure(ran.failure)
         ticks = summary["ticks"]

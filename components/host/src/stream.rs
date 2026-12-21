@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use wasmtime::error::{Context, Result, bail};
 
+use crate::builtin_remote::StdioHostCaller;
 use crate::engine::PortValue;
 use crate::record::{HOST_VERSION, KEYFRAMES_FORMAT, Keyframe, Loaded, Readings, Run};
 
@@ -47,7 +48,7 @@ pub fn stream(loaded: &Loaded, options: &Options) -> Result<()> {
 pub fn stream_io<R: BufRead, W: Write>(
     loaded: &Loaded,
     options: &Options,
-    reader: R,
+    mut reader: R,
     mut out: W,
 ) -> Result<()> {
     let (mut run, mut tick_count, mut last_time) = match &options.restore {
@@ -61,8 +62,13 @@ pub fn stream_io<R: BufRead, W: Write>(
         None => (Run::start(loaded, options.fuel)?, 0usize, 0i64),
     };
 
-    for raw in reader.lines() {
-        let line = raw.context("failed to read stdin")?;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let bytes = reader.read_line(&mut line).context("failed to read stdin")?;
+        if bytes == 0 {
+            break;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -99,15 +105,17 @@ pub fn stream_io<R: BufRead, W: Write>(
             times: vec![time],
             inputs,
         };
-        let line = run
-            .step(&readings, 0, options.bits)
-            .map_err(|mut stopped| {
-                stopped.tick = tick_count;
-                let _ = writeln!(out, "{}", stopped.json());
-                let _ = out.flush();
-                wasmtime::Error::msg(stopped.reason)
-            })?;
-        writeln!(out, "{line}")?;
+        let step_result = {
+            let mut caller = StdioHostCaller::new(&mut reader, &mut out);
+            run.step_with_caller(&readings, 0, options.bits, &mut caller)
+        };
+        let output_line = step_result.map_err(|mut stopped| {
+            stopped.tick = tick_count;
+            let _ = writeln!(out, "{}", stopped.json());
+            let _ = out.flush();
+            wasmtime::Error::msg(stopped.reason)
+        })?;
+        writeln!(out, "{output_line}")?;
         out.flush()?;
         tick_count += 1;
         last_time = time;

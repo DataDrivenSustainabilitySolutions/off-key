@@ -651,7 +651,8 @@ impl<'a> Run<'a> {
                                     let remote = self.instances[position][lane]
                                         .as_remote_mut()
                                         .expect("remote instance");
-                                    if let Err(error) = remote.apply_forecast(&reply.levels, step_qs)
+                                    if let Err(error) =
+                                        remote.apply_forecast(&reply.levels, step_qs)
                                     {
                                         return Err(Stopped {
                                             node: node.id.clone(),
@@ -765,9 +766,12 @@ impl<'a> Run<'a> {
                 let mut observed_all: Vec<Vec<Option<f64>>> = vec![vec![None; valid_len]; n_lanes];
                 for offset in 0..valid_len {
                     for (instance, lane_obs) in observed_all.iter_mut().enumerate() {
-                        lane_obs[offset] =
-                            feed(&card.inputs[0], &slot_flows[node.inputs[0]][offset], instance)
-                                .and_then(number_of);
+                        lane_obs[offset] = feed(
+                            &card.inputs[0],
+                            &slot_flows[node.inputs[0]][offset],
+                            instance,
+                        )
+                        .and_then(number_of);
                     }
                 }
                 // Pass 1: dry-schedule every trigger window across all lanes in this segment.
@@ -789,8 +793,8 @@ impl<'a> Run<'a> {
                 triggers.sort_by_key(|&(offset, instance, _)| (offset, instance));
 
                 // Pass 2: fetch forecasts in batches of MAX_FORECAST_BATCH.
-                let mut fetched: HashMap<(usize, usize), (Vec<f64>, Vec<Vec<f64>>)> =
-                    HashMap::new();
+                type ForecastWindow = (Vec<f64>, Vec<Vec<f64>>);
+                let mut fetched: HashMap<(usize, usize), ForecastWindow> = HashMap::new();
                 if let Some((model, horizon)) = model_horizon {
                     for chunk in triggers.chunks(MAX_FORECAST_BATCH) {
                         let batch: Vec<Vec<Option<f64>>> =
@@ -813,10 +817,10 @@ impl<'a> Run<'a> {
                                     });
                                     break;
                                 }
-                                for ((offset, instance, _), qs) in
-                                    chunk.iter().zip(reply.quantiles.into_iter())
+                                for ((offset, instance, _), qs) in chunk.iter().zip(reply.quantiles)
                                 {
-                                    fetched.insert((*instance, *offset), (reply.levels.clone(), qs));
+                                    fetched
+                                        .insert((*instance, *offset), (reply.levels.clone(), qs));
                                 }
                             }
                             CallOutcome::Retryable => {}
@@ -837,7 +841,8 @@ impl<'a> Run<'a> {
                 }
 
                 // Pass 3: advance real instances causally with fetched forecasts.
-                'remote_ticks: for offset in 0..valid_len {
+                let remote_limit = valid_len;
+                'remote_ticks: for offset in 0..remote_limit {
                     let index = start + offset;
                     let time = readings.times[index];
                     for (instance, running) in self.instances[position].iter_mut().enumerate() {
@@ -889,7 +894,8 @@ impl<'a> Run<'a> {
                 continue;
             }
 
-            'wasm_ticks: for offset in 0..valid_len {
+            let wasm_limit = valid_len;
+            'wasm_ticks: for offset in 0..wasm_limit {
                 let index = start + offset;
                 let time = readings.times[index];
                 for (instance, running) in self.instances[position].iter_mut().enumerate() {
@@ -950,7 +956,9 @@ impl<'a> Run<'a> {
             if tick_forecasts[offset].is_empty() {
                 lines.push(json!({"time": time, "ports": ports}));
             } else {
-                lines.push(json!({"time": time, "ports": ports, "forecasts": tick_forecasts[offset]}));
+                lines.push(
+                    json!({"time": time, "ports": ports, "forecasts": tick_forecasts[offset]}),
+                );
             }
         }
         (lines, earliest_stop)
@@ -1806,7 +1814,9 @@ mod tests {
                     .iter()
                     .map(|win| {
                         let base = win.iter().rev().flatten().copied().next().unwrap_or(0.0);
-                        (0..horizon).map(|_| vec![base - 2.0, base, base + 2.0]).collect()
+                        (0..horizon)
+                            .map(|_| vec![base - 2.0, base, base + 2.0])
+                            .collect()
                     })
                     .collect();
                 CallOutcome::Ok(ForecastReply {
@@ -1835,7 +1845,8 @@ mod tests {
             }],
             "wires": [{"from": "zones", "to": "fc.x"}]
         });
-        let dir = std::env::temp_dir().join(format!("aberration-remote-parity-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("aberration-remote-parity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let graph_path = dir.join("graph.json");
         std::fs::write(&graph_path, graph_json.to_string()).unwrap();
@@ -1858,14 +1869,25 @@ mod tests {
         };
 
         let mut tick_run = Run::start(&loaded, 10_000_000).unwrap();
-        let mut tick_caller = CountingCaller { calls: 0, total_series: 0 };
+        let mut tick_caller = CountingCaller {
+            calls: 0,
+            total_series: 0,
+        };
         let tick_lines: Vec<Value> = (0..32)
-            .map(|i| tick_run.step_with_caller(&readings, i, false, &mut tick_caller).unwrap())
+            .map(|i| {
+                tick_run
+                    .step_with_caller(&readings, i, false, &mut tick_caller)
+                    .unwrap()
+            })
             .collect();
 
         let mut batch_run = Run::start(&loaded, 10_000_000).unwrap();
-        let mut batch_caller = CountingCaller { calls: 0, total_series: 0 };
-        let (batch_lines, stop) = batch_run.step_segment(&readings, 0, 31, false, &mut batch_caller);
+        let mut batch_caller = CountingCaller {
+            calls: 0,
+            total_series: 0,
+        };
+        let (batch_lines, stop) =
+            batch_run.step_segment(&readings, 0, 31, false, &mut batch_caller);
 
         let _ = std::fs::remove_dir_all(&dir);
 

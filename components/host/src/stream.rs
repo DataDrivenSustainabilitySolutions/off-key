@@ -65,7 +65,9 @@ pub fn stream_io<R: BufRead, W: Write>(
     let mut line = String::new();
     loop {
         line.clear();
-        let bytes = reader.read_line(&mut line).context("failed to read stdin")?;
+        let bytes = reader
+            .read_line(&mut line)
+            .context("failed to read stdin")?;
         if bytes == 0 {
             break;
         }

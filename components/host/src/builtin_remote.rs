@@ -485,7 +485,10 @@ impl RemoteInstance {
     }
 
     /// Score the current observation against the cached causal forecast, then append it to history.
-    pub fn advance(&mut self, observed: Option<f64>) -> (Vec<Option<PortValue>>, Option<ForecastStep>) {
+    pub fn advance(
+        &mut self,
+        observed: Option<f64>,
+    ) -> (Vec<Option<PortValue>>, Option<ForecastStep>) {
         let observed = observed.filter(|x| x.is_finite());
         let step = self.pending.pop_front();
         let (score, evidence) = match (observed, step) {

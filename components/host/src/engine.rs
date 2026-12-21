@@ -30,7 +30,7 @@ pub enum Host {
     Wasm {
         engine: Engine,
         wasm: Wasm,
-        linker: Linker<Limits>,
+        linker: Box<Linker<Limits>>,
         card: Card,
     },
     Remote(RemoteHost),
@@ -131,7 +131,7 @@ impl Host {
         Ok(Host::Wasm {
             engine,
             wasm,
-            linker,
+            linker: Box::new(linker),
             card,
         })
     }
@@ -153,7 +153,9 @@ impl Host {
 
     pub fn init(&self, settings: &[Setting], fuel: u64) -> Result<Running> {
         match self {
-            Host::Wasm { .. } => self.start(fuel, |runtime, store| runtime.call_init(store, settings)),
+            Host::Wasm { .. } => {
+                self.start(fuel, |runtime, store| runtime.call_init(store, settings))
+            }
             Host::Remote(remote) => Ok(Running::Remote(remote.init(settings)?)),
         }
     }

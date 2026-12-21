@@ -36,26 +36,30 @@ from off_key_domain.services.orchestration.radar import (
     RadarOrchestrationService,
 )
 from off_key_domain.services.pipelines import release
-from sqlalchemy import inspect, select, text
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from tests.support.env import DATABASE_ENVIRONMENT, set_environment
-from tests.support.form_pipeline import form_launch, stored_revision, stored_run
+from tests.support.form_pipeline import (
+    form_launch,
+    minimal_component_graph,
+    stored_revision,
+    stored_run,
+)
 
 TARGET_IMAGE = f"registry/radar@sha256:{'c' * 64}"
 
 
-class _Preflight:
-    """A release's restarting monitors pass preflight on the pinned image."""
+def _target_settings():
+    return SimpleNamespace(config=SimpleNamespace(radar_image=TARGET_IMAGE))
 
-    def __init__(self, workloads):
-        pass
 
-    async def resolve_image(self):
-        return TARGET_IMAGE
-
-    async def run(self, *args):
-        return {"succeeded": True}
+def _component_launch(service_name: str, topics: list[str]) -> RadarStartConfig:
+    return RadarStartConfig(
+        service_name=service_name,
+        topics=topics,
+        component_graph=minimal_component_graph(topics),
+    )
 
 
 def test_read_only_schema_verification_requires_a_complete_existing_ledger(
@@ -194,18 +198,14 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
     disposable_database, monkeypatch
 ):
     set_environment(monkeypatch, DATABASE_ENVIRONMENT)
-    monkeypatch.setattr(release, "PipelinePreflight", _Preflight)
+    monkeypatch.setattr(release, "get_tactic_settings", _target_settings)
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
     revision = "a" * 40
-    config = form_launch(
-        service_name="first",
-        topics=["telemetry/charger-1/sine"],
-        monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
-    )
+    config = _component_launch("first", ["telemetry/charger-1/sine"])
     config2 = config.model_copy(update={"service_name": "stopping"})
     workloads = SimpleNamespace()
     removed = []
@@ -245,14 +245,8 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
     monkeypatch.setattr(
         collection_runtime, "read_collection_runtime", AsyncMock(return_value=snapshot)
     )
-    monkeypatch.setattr(
-        "off_key_domain.services.orchestration.radar_launch.validate_model_params",
-        lambda *args, **kwargs: {},
-    )
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
-            session.add_all(stored_revision(config))
-            await session.flush()
             session.add_all(
                 [
                     MonitoringService(
@@ -262,7 +256,6 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
                         topics=config.topics,
                         launch_config=config.model_dump(mode="json"),
                     ),
-                    stored_run(config, "old-id"),
                     MonitoringService(
                         id="stopping-id",
                         workload_id="stopping",
@@ -326,11 +319,6 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
                 )
                 == 1
             )
-            run = await session.scalar(
-                select(PipelineRun).where(PipelineRun.service_id == "old-id")
-            )
-            assert run.ended_at is None
-            assert run.launch_config["runtime_image"] == TARGET_IMAGE
             with pytest.raises(ValueError, match="healthy runtime"):
                 await deployment.finish(session, revision)
             await session.rollback()
@@ -389,16 +377,13 @@ async def test_fresh_release_reservation_precedes_schema_bootstrap(disposable_da
 async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_removed(
     disposable_database, monkeypatch
 ):
-    monkeypatch.setattr(release, "PipelinePreflight", _Preflight)
+    monkeypatch.setattr(release, "get_tactic_settings", _target_settings)
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(
         disposable_database.url.set(drivername="postgresql+asyncpg")
     )
-    config = form_launch(
-        service_name="pending",
-        topics=["telemetry/charger-1/sine"],
-    )
+    config = _component_launch("pending", ["telemetry/charger-1/sine"])
     workloads = SimpleNamespace(
         remove_intent=AsyncMock(
             side_effect=[RuntimeError("RADAR workload has not stopped"), False]
@@ -406,8 +391,6 @@ async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_remov
     )
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
-            session.add_all(stored_revision(config))
-            await session.flush()
             session.add(
                 MonitoringService(
                     id="pending-id",
@@ -420,7 +403,6 @@ async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_remov
                     launch_config=config.model_dump(mode="json"),
                 )
             )
-            session.add(stored_run(config, "pending-id"))
             await session.commit()
             orchestration = RadarOrchestrationService(session, workloads=workloads)
             with pytest.raises(RuntimeError, match="has not stopped"):

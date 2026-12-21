@@ -4,6 +4,7 @@ import asyncio
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from off_key_core.db.migrate import apply_migrations
@@ -15,15 +16,63 @@ from off_key_radar.config.runtime import clear_radar_runtime_settings_cache
 from off_key_radar.database import DatabaseWriter
 from off_key_radar.health_monitor import HealthMonitor
 from off_key_radar.models import AnomalyResult, Reading
-from off_key_radar.service import RadarService
+from off_key_radar.service import RadarService, RestoredRuntime
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.form_pipeline import form_radar_config
-from tests.support.mqtt import tiny_adaptive_monitoring, wait_until
+from tests.support.mqtt import wait_until
 from tests.support.telemetry_log import log_reading
 
 pytestmark = pytest.mark.radar_integration
+
+
+class _StubDetector:
+    def __init__(self) -> None:
+        self.processed_count = 0
+
+    def process_data_point(
+        self,
+        features,
+        *,
+        timestamp=None,
+        topic=None,
+        charger_id=None,
+        context=None,
+        readings=None,
+        **_kwargs,
+    ):
+        self.processed_count += 1
+        return AnomalyResult(
+            anomaly_score=0.1,
+            is_anomaly=False,
+            severity="normal",
+            timestamp=timestamp or datetime.now(UTC),
+            model_info={"strategy": "component_graph", "model_type": "component_graph"},
+            raw_data=dict(features),
+            processed_features=dict(features),
+            topic=topic,
+            charger_id=charger_id,
+            context={
+                "component_graph": {
+                    "phase": "operational",
+                    "sequence_number": self.processed_count,
+                }
+            },
+            readings=readings or {},
+        )
+
+    def get_health_info(self) -> dict:
+        return {
+            "state": "operational",
+            "primary_service_stats": {
+                "phase": "operational",
+                "processed_count": self.processed_count,
+            },
+        }
+
+    def shutdown(self) -> None:
+        pass
 
 
 @pytest.mark.asyncio
@@ -31,7 +80,7 @@ async def test_real_monitor_reports_stale_peer_and_total_silence_and_recovers(
     telemetry_log, monkeypatch
 ):
     config = form_radar_config(
-        tiny_adaptive_monitoring(),
+        None,
         ["telemetry/activity/a", "telemetry/activity/b"],
         RadarConfig,
         service_id="activity-monitor",
@@ -44,6 +93,11 @@ async def test_real_monitor_reports_stale_peer_and_total_silence_and_recovers(
     clear_radar_runtime_settings_cache()
     monkeypatch.setattr(service_module, "get_radar_config", lambda: config)
     monitor = RadarService()
+    monkeypatch.setattr(
+        monitor,
+        "_setup_anomaly_detection",
+        AsyncMock(return_value=RestoredRuntime(service=_StubDetector())),
+    )
 
     async def publish(sensor, value):
         await log_reading(

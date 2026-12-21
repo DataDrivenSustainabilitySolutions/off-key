@@ -36,6 +36,7 @@ from off_key_domain.services.collection.push_ingest import (
     PushIngestGate,
     PushIngestService,
 )
+from off_key_domain.services.components.graphs import SavedGraphLibrary
 from off_key_domain.services.components.library import ComponentLibrary
 from off_key_domain.services.components.monitors import (
     start_component_graph_monitor,
@@ -235,3 +236,9 @@ def get_component_library(
     from .api.component_reviewer import get_component_reviewer
 
     return ComponentLibrary(session, reviewer=get_component_reviewer())
+
+
+def get_saved_graph_library(
+    session: AsyncSession = RequestSession,
+) -> SavedGraphLibrary:
+    return SavedGraphLibrary(session)

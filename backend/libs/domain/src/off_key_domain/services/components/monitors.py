@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from off_key_core.components import (
-    graph_remote_forecast_models,
+    graph_remote_models,
     is_host_builtin,
     lookup_host_builtin,
 )
@@ -26,7 +26,7 @@ from off_key_core.schemas.radar import RadarStartConfig, validate_service_name
 from off_key_core.utils.forecast_client import (
     ForecastClientSettings,
     ForecastServiceError,
-    service_client,
+    inference_router,
 )
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 from sqlalchemy import exists, or_, select
@@ -126,17 +126,27 @@ def _has_local_artifact(fallback_dir: Path | None, name: str, digest: str) -> bo
     return actual == digest
 
 
-async def ensure_remote_forecast_models(
+def resolve_inference_urls() -> tuple[str, str]:
+    settings = ForecastClientSettings()
+    primary = (
+        settings.FORECAST_API_URL or os.environ.get("TACTIC_FORECAST_API_URL", "")
+    ).strip()
+    gpu = settings.GPU_INFERENCE_API_URL.strip()
+    return primary, gpu
+
+
+async def ensure_remote_models(
     graph: dict[str, Any],
-    forecast_url: str,
+    primary_url: str,
     *,
+    gpu_url: str = "",
     fail_if_pending: bool = False,
 ) -> list[str]:
-    """Ensure remote forecast checkpoints are offered and start downloads if missing."""
-    requested = graph_remote_forecast_models(graph)
+    """Ensure remote checkpoints are offered and start downloads if missing."""
+    requested = graph_remote_models(graph)
     if not requested:
         return []
-    client = service_client(url=forecast_url, timeout=3.0)
+    client = inference_router(url=primary_url, gpu_url=gpu_url, timeout=3.0)
     try:
         available = await asyncio.to_thread(client.models)
     except ForecastServiceError:
@@ -147,7 +157,7 @@ async def ensure_remote_forecast_models(
         info = by_id.get(model_id)
         if info is None:
             raise ValidationError(
-                f"Forecast service does not offer model {model_id!r}."
+                f"Inference service does not offer model {model_id!r}."
             )
         if info.status in {"not_downloaded", "failed"}:
             with contextlib.suppress(ForecastServiceError):
@@ -158,7 +168,7 @@ async def ensure_remote_forecast_models(
     if fail_if_pending and pending:
         names = ", ".join(pending)
         raise ValidationError(
-            f"Downloading weights for {names} on the forecast service. "
+            f"Downloading weights for {names} on the model inference service. "
             "Retry replay once the download finishes."
         )
     return pending
@@ -173,18 +183,15 @@ async def _verify_graph_components(
 ) -> list[str]:
     needed = _required_graph_nodes(graph)
     pending_models: list[str] = []
-    if graph_remote_forecast_models(graph):
-        forecast_url = (
-            ForecastClientSettings().FORECAST_API_URL
-            or os.environ.get("TACTIC_FORECAST_API_URL", "")
-        ).strip()
-        if not forecast_url:
+    if graph_remote_models(graph):
+        primary_url, gpu_url = resolve_inference_urls()
+        if not primary_url and not gpu_url:
             raise ValidationError(
-                "This graph uses a pretrained forecaster, but FORECAST_API_URL "
-                "is not configured."
+                "This graph uses a host-backed model, but FORECAST_API_URL "
+                "(or GPU_INFERENCE_API_URL) is not configured."
             )
-        pending_models = await ensure_remote_forecast_models(
-            graph, forecast_url, fail_if_pending=False
+        pending_models = await ensure_remote_models(
+            graph, primary_url, gpu_url=gpu_url, fail_if_pending=False
         )
     live_approved = exists(
         select(ComponentPromotion.id).where(

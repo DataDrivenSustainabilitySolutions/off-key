@@ -18,6 +18,7 @@ class ForecastConfig(BaseModel):
     timestral_revision: str
     hub_token: SecretStr | None
     torch_threads: int = Field(ge=1, le=64)
+    max_concurrent_inferences: int = Field(default=2, ge=1, le=32)
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -47,6 +48,7 @@ class ForecastSettings(BaseSettings):
     FORECAST_TIMESTRAL_REVISION: str = "main"
     HF_TOKEN: SecretStr | None = None
     FORECAST_TORCH_THREADS: int = Field(default=2, ge=1, le=64)
+    FORECAST_MAX_CONCURRENT_INFERENCES: int = Field(default=2, ge=1, le=32)
 
     @field_validator("FORECAST_API_TOKEN")
     @classmethod
@@ -78,6 +80,7 @@ class ForecastSettings(BaseSettings):
             timestral_revision=self.FORECAST_TIMESTRAL_REVISION,
             hub_token=hub_token if hub_token and hub_token.get_secret_value() else None,
             torch_threads=self.FORECAST_TORCH_THREADS,
+            max_concurrent_inferences=self.FORECAST_MAX_CONCURRENT_INFERENCES,
         )
 
 

@@ -11,13 +11,15 @@ import pytest
 from off_key_core.components import (
     HOST_BUILTINS,
     TIMESTRAL_NAME,
+    WINDOW_SCORER_NAME,
     graph_uses_remote_forecast,
+    graph_uses_remote_models,
     handle_host_call,
     is_host_builtin,
 )
 from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
-from off_key_core.utils.forecast_client import ForecastClient
+from off_key_core.utils.forecast_client import ForecastClient, InferenceRouter
 from off_key_radar.component_artifacts import required_components
 from off_key_radar.component_detector import ComponentGraphDetectionService
 from off_key_radar.config.config import AnomalyDetectionConfig
@@ -59,6 +61,41 @@ def _timestral_graph(*, context: int = 16, horizon: int = 4, stride: int = 4) ->
     }
 
 
+def _window_scorer_graph(
+    *,
+    model: str = "multivariate/pca-reconstruction",
+    context: int = 16,
+    stride: int = 1,
+) -> dict:
+    spec = HOST_BUILTINS[WINDOW_SCORER_NAME]
+    return {
+        "format": "aberration.graph/1",
+        "title": "Multivariate sensor correlation watch",
+        "inputs": [
+            {
+                "id": "pair",
+                "readings": [
+                    {"source": "plant-1", "entity": "a", "field": "v"},
+                    {"source": "plant-1", "entity": "b", "field": "v"},
+                ],
+            }
+        ],
+        "nodes": [
+            {
+                "id": "ws",
+                "component": spec.component,
+                "digest": spec.digest,
+                "settings": {
+                    "model": model,
+                    "context": context,
+                    "stride": stride,
+                },
+            }
+        ],
+        "wires": [{"from": "pair", "to": "ws.x"}],
+    }
+
+
 def _fake_forecast_transport(calls: list[dict], *, status: int = 200):
     def transport(method: str, url: str, body: bytes | None, headers: dict[str, str]):
         payload = json.loads(body.decode("utf-8")) if body else {}
@@ -66,6 +103,22 @@ def _fake_forecast_transport(calls: list[dict], *, status: int = 200):
         if status != 200:
             return status, json.dumps(
                 {"model": payload.get("model"), "status": "downloading"}
+            ).encode("utf-8")
+        if url.endswith("/v1/infer"):
+            windows = payload["windows"]
+            scores = []
+            for win in windows:
+                last = win[-1]
+                a = last[0] if last and last[0] is not None else 0.0
+                b = last[1] if len(last) > 1 and last[1] is not None else 0.0
+                scores.append(abs(a - b))
+            return 200, json.dumps(
+                {
+                    "model": payload["model"],
+                    "revision": "built-in",
+                    "scores": scores,
+                    "elapsed_ms": 0.4,
+                }
             ).encode("utf-8")
         series = payload["series"]
         horizon = payload["horizon"]
@@ -98,19 +151,27 @@ def test_host_builtin_digest_matches_aberration_host_binary():
     )
     entries = json.loads(proc.stdout)
     by_name = {entry["name"]: entry for entry in entries}
-    assert TIMESTRAL_NAME in by_name
-    rust_entry = by_name[TIMESTRAL_NAME]
-    py_spec = HOST_BUILTINS[TIMESTRAL_NAME]
-    assert rust_entry["digest"] == py_spec.digest
-    assert rust_entry["card"] == py_spec.card
-    assert is_host_builtin(TIMESTRAL_NAME, rust_entry["digest"])
-    assert not is_host_builtin(TIMESTRAL_NAME, "sha256:" + "0" * 64)
+    for name in (TIMESTRAL_NAME, WINDOW_SCORER_NAME):
+        assert name in by_name
+        rust_entry = by_name[name]
+        py_spec = HOST_BUILTINS[name]
+        assert rust_entry["digest"] == py_spec.digest
+        assert rust_entry["card"] == py_spec.card
+        assert rust_entry["runtime"] == py_spec.runtime
+        assert is_host_builtin(name, rust_entry["digest"])
+        assert not is_host_builtin(name, "sha256:" + "0" * 64)
 
 
 def test_required_components_validates_and_skips_host_builtins():
     graph = _timestral_graph()
     assert graph_uses_remote_forecast(graph)
+    assert graph_uses_remote_models(graph)
     assert required_components(graph) == {}
+
+    ws_graph = _window_scorer_graph()
+    assert not graph_uses_remote_forecast(ws_graph)
+    assert graph_uses_remote_models(ws_graph)
+    assert required_components(ws_graph) == {}
 
     tampered = _timestral_graph()
     tampered["nodes"][0]["digest"] = "sha256:" + "0" * 64
@@ -311,11 +372,9 @@ def test_radar_detector_tracks_waiting_for_model_on_retryable_503(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_ensure_remote_forecast_models_auto_triggers_download(monkeypatch):
+async def test_ensure_remote_models_auto_triggers_download(monkeypatch):
     from off_key_domain.errors import ValidationError
-    from off_key_domain.services.components.monitors import (
-        ensure_remote_forecast_models,
-    )
+    from off_key_domain.services.components.monitors import ensure_remote_models
 
     downloads: list[str] = []
 
@@ -362,22 +421,20 @@ async def test_ensure_remote_forecast_models_auto_triggers_download(monkeypatch)
         raise AssertionError(f"Unexpected call: {method} {url}")
 
     monkeypatch.setattr(
-        "off_key_domain.services.components.monitors.service_client",
-        lambda url=None, timeout=None: ForecastClient(
-            url or "http://forecast.test", transport=transport
+        "off_key_domain.services.components.monitors.inference_router",
+        lambda url=None, gpu_url=None, timeout=None: InferenceRouter(
+            ForecastClient(url or "http://forecast.test", transport=transport)
         ),
     )
     graph = _timestral_graph()
-    pending = await ensure_remote_forecast_models(
+    pending = await ensure_remote_models(
         graph, "http://forecast.test", fail_if_pending=False
     )
     assert pending == ["mistralai/Timestral-5M"]
     assert downloads == ["mistralai/Timestral-5M"]
 
     with pytest.raises(ValidationError, match="Downloading weights"):
-        await ensure_remote_forecast_models(
-            graph, "http://forecast.test", fail_if_pending=True
-        )
+        await ensure_remote_models(graph, "http://forecast.test", fail_if_pending=True)
 
 
 def test_parse_inline_readings_csv_validates_columns_and_ticks():
@@ -457,3 +514,238 @@ async def test_record_host_calls_batches_multiple_stride_windows(tmp_path):
     assert tick_lines[16]["ports"]["fc.expected"][0] == pytest.approx(20.0)
     assert len(tick_lines[16]["forecasts"]) == 2
     assert len(tick_lines[16]["forecasts"][0]["future"]) == 3
+
+
+def test_radar_detector_streams_window_scorer_and_restores_checkpoint(tmp_path):
+    if not HOST_BIN.is_file():
+        pytest.skip("requires built components/target/release/aberration-host")
+    calls: list[dict] = []
+    client = ForecastClient(
+        "http://forecast.test",
+        transport=_fake_forecast_transport(calls, status=200),
+    )
+    graph = _window_scorer_graph(context=16, stride=2)
+    cfg = AnomalyDetectionConfig(
+        shadow=False,
+        component_graph=ComponentGraphExecutionConfig(
+            graph=graph,
+            bindings=[
+                BoundInput(
+                    slot_id="pair",
+                    reading_id="plant/a",
+                    entity_id="plant-1",
+                    accepted_topic="telemetry/plant-1/a",
+                    input_key="plant/a",
+                ),
+                BoundInput(
+                    slot_id="pair",
+                    reading_id="plant/b",
+                    entity_id="plant-1",
+                    accepted_topic="telemetry/plant-1/b",
+                    input_key="plant/b",
+                ),
+            ],
+            input_lanes={"pair": ["plant/a", "plant/b"]},
+            host_command=[str(HOST_BIN)],
+            library_dir=str(tmp_path),
+        ),
+    )
+    detector = ComponentGraphDetectionService(
+        cfg,
+        host_call_handler=lambda msg: handle_host_call(
+            msg, client, retryable_unavailable=True
+        ),
+    )
+    try:
+        # Warm up 15 ticks (0..14): below min_context=16, no /v1/infer calls yet.
+        for i in range(15):
+            res = detector.process_data_point(
+                {"plant/a": 10.0 + i, "plant/b": 10.0 + i},
+                timestamp=1_700_000_000 + i,
+            )
+            assert res.anomaly_score == 0.0
+        assert len(calls) == 0
+
+        # Tick 15 reaches context=16 and scores |a - b| == 0.0.
+        res15 = detector.process_data_point(
+            {"plant/a": 25.0, "plant/b": 25.0}, timestamp=1_700_000_015
+        )
+        assert len(calls) == 1
+        assert calls[0]["url"].endswith("/v1/infer")
+        assert calls[0]["payload"]["task"] == "score_window"
+        assert res15.anomaly_score == pytest.approx(0.0)
+
+        # Checkpoint and restore; tick 16 holds score (stride=2), tick 17 scores break.
+        checkpoint = detector.export_checkpoint()
+        assert checkpoint["keyframe"]["nodes"]["ws"]
+    finally:
+        detector.shutdown()
+
+    restored = ComponentGraphDetectionService(
+        cfg,
+        restore_keyframe=checkpoint["keyframe"],
+        host_call_handler=lambda msg: handle_host_call(
+            msg, client, retryable_unavailable=True
+        ),
+    )
+    try:
+        res16 = restored.process_data_point(
+            {"plant/a": 26.0, "plant/b": 26.0}, timestamp=1_700_000_016
+        )
+        assert len(calls) == 1
+        assert res16.anomaly_score == pytest.approx(0.0)
+
+        res17 = restored.process_data_point(
+            {"plant/a": 27.0, "plant/b": 39.0}, timestamp=1_700_000_017
+        )
+        assert len(calls) == 2
+        assert res17.anomaly_score == pytest.approx(12.0)
+        assert res17.processed_features["ws.score"] == pytest.approx(12.0)
+    finally:
+        restored.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_record_host_calls_batches_window_scorer_windows(tmp_path):
+    if not HOST_BIN.is_file():
+        pytest.skip("requires built components/target/release/aberration-host")
+    calls: list[dict] = []
+    client = ForecastClient(
+        "http://forecast.test",
+        transport=_fake_forecast_transport(calls, status=200),
+    )
+    graph = _window_scorer_graph(context=16, stride=2)
+    graph_path = tmp_path / "graph.json"
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+    csv_lines = ["time,pair[0],pair[1]"]
+    for i in range(26):
+        x = 10.0 + i * 0.5
+        y = x + 9.0 if i == 21 else x
+        csv_lines.append(f"{1_700_000_000_000 + i * 1000},{x},{y}")
+    csv_path = tmp_path / "readings.csv"
+    csv_path.write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
+
+    proc = await asyncio.create_subprocess_exec(
+        str(HOST_BIN),
+        "record",
+        str(graph_path),
+        str(csv_path),
+        "--library",
+        str(tmp_path),
+        "--host-calls",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    assert proc.stdin and proc.stdout and proc.stderr
+    recorded: list[dict] = []
+    while raw := await proc.stdout.readline():
+        msg = json.loads(raw)
+        if "call" in msg:
+            reply = handle_host_call(msg, client, retryable_unavailable=False)
+            proc.stdin.write((json.dumps(reply) + "\n").encode("utf-8"))
+            await proc.stdin.drain()
+        else:
+            recorded.append(msg)
+    proc.stdin.close()
+    await proc.wait()
+    assert proc.returncode == 0
+    assert len(calls) == 1
+    assert calls[0]["url"].endswith("/v1/infer")
+    assert len(calls[0]["payload"]["windows"]) == 6
+    tick_lines = [line for line in recorded if "ports" in line]
+    assert len(tick_lines) == 26
+    assert tick_lines[21]["ports"]["ws.score"] == pytest.approx(9.0)
+
+
+def test_inference_router_splits_cpu_and_gpu_models():
+    cpu_hits: list[str] = []
+    gpu_hits: list[str] = []
+
+    def cpu_transport(
+        method: str, url: str, body: bytes | None, headers: dict[str, str]
+    ):
+        cpu_hits.append(f"{method} {url}")
+        if url.endswith("/v1/models"):
+            return 200, json.dumps(
+                {
+                    "models": [
+                        {
+                            "id": "mistralai/Timestral-5M",
+                            "family": "timestral",
+                            "label": "Timestral 5M",
+                            "task": "forecast",
+                            "device": "cpu",
+                            "multivariate": False,
+                            "download_bytes": 21_000_000,
+                            "licence": "Modified MIT",
+                            "levels": [0.05, 0.5, 0.95],
+                            "max_context": 2048,
+                            "max_horizon": 128,
+                            "status": "ready",
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+        return 200, json.dumps(
+            {
+                "model": "mistralai/Timestral-5M",
+                "revision": "main",
+                "levels": [0.05, 0.5, 0.95],
+                "quantiles": [[[1.0, 2.0, 3.0]]],
+                "elapsed_ms": 1.0,
+            }
+        ).encode("utf-8")
+
+    def gpu_transport(
+        method: str, url: str, body: bytes | None, headers: dict[str, str]
+    ):
+        gpu_hits.append(f"{method} {url}")
+        if url.endswith("/v1/models"):
+            return 200, json.dumps(
+                {
+                    "models": [
+                        {
+                            "id": "gpu/outformer-base",
+                            "family": "outformer",
+                            "label": "Outformer Base",
+                            "task": "score_window",
+                            "device": "cuda",
+                            "multivariate": True,
+                            "download_bytes": 48_000_000,
+                            "licence": "Apache-2.0",
+                            "levels": [],
+                            "max_context": 512,
+                            "max_horizon": 1,
+                            "status": "ready",
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+        return 200, json.dumps(
+            {
+                "model": "gpu/outformer-base",
+                "revision": "v1",
+                "scores": [4.25],
+                "elapsed_ms": 2.0,
+            }
+        ).encode("utf-8")
+
+    router = InferenceRouter(
+        ForecastClient("http://cpu-worker:8020", transport=cpu_transport),
+        gpu=ForecastClient("http://gpu-worker:8021", transport=gpu_transport),
+    )
+    models = {m.id: m for m in router.models()}
+    assert set(models) == {"mistralai/Timestral-5M", "gpu/outformer-base"}
+    assert models["gpu/outformer-base"].device == "cuda"
+    assert models["gpu/outformer-base"].multivariate is True
+
+    fc = router.forecast("mistralai/Timestral-5M", [[1.0, 2.0]], 1)
+    assert fc.model == "mistralai/Timestral-5M"
+    assert any(hit.endswith("/v1/forecast") for hit in cpu_hits)
+    assert not any(hit.endswith("/v1/forecast") for hit in gpu_hits)
+
+    ws = router.score_window("gpu/outformer-base", [[[1.0, 2.0], [1.0, 5.0]]])
+    assert ws.scores == [4.25]
+    assert any(hit.endswith("/v1/infer") for hit in gpu_hits)
+    assert not any(hit.endswith("/v1/infer") for hit in cpu_hits)

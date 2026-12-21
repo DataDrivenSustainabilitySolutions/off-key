@@ -3,7 +3,7 @@
 
 use crate::builtin_remote::{
     self, CallOutcome, DisabledHostCaller, ForecastRecord, HostCaller, MAX_FORECAST_BATCH,
-    StdioHostCaller,
+    RemoteInstance, StdioHostCaller,
 };
 use crate::engine::{self, Card, Host, Port, PortType, PortValue, Running, Setting, Shape, Tick};
 use crate::graph::{self, Graph, Kind, Layout, Width};
@@ -610,13 +610,77 @@ impl<'a> Run<'a> {
             let host = &self.loaded.hosts[self.loaded.uses[node.index]];
             let card = host.card();
             if host.is_remote() {
+                let is_window_scorer = matches!(
+                    self.instances[position]
+                        .first_mut()
+                        .and_then(Running::as_remote_mut),
+                    Some(RemoteInstance::WindowScore(_))
+                );
+                if is_window_scorer {
+                    let row = vector_of(&self.values[node.inputs[0]]);
+                    let scorer = self.instances[position][0]
+                        .as_remote_mut()
+                        .and_then(RemoteInstance::as_window_scorer_mut)
+                        .expect("window scorer instance");
+                    if scorer.push_observation(row) {
+                        let model = scorer.config().model.clone();
+                        let window = scorer.window();
+                        match caller.score_window(&model, &[window]) {
+                            CallOutcome::Ok(reply) => {
+                                if reply.scores.len() != 1 {
+                                    return Err(Stopped {
+                                        node: node.id.clone(),
+                                        instance: 0,
+                                        tick: index,
+                                        time,
+                                        reason: format!(
+                                            "inference host returned {} scores for 1 requested",
+                                            reply.scores.len(),
+                                        ),
+                                    });
+                                }
+                                if let Err(error) = scorer.apply_score(reply.scores[0]) {
+                                    return Err(Stopped {
+                                        node: node.id.clone(),
+                                        instance: 0,
+                                        tick: index,
+                                        time,
+                                        reason: format!("{error:#}"),
+                                    });
+                                }
+                            }
+                            CallOutcome::Retryable => {}
+                            CallOutcome::Fatal(reason) => {
+                                return Err(Stopped {
+                                    node: node.id.clone(),
+                                    instance: 0,
+                                    tick: index,
+                                    time,
+                                    reason,
+                                });
+                            }
+                        }
+                    }
+                    let outputs = scorer.current_outputs();
+                    store_outputs(card, &mut self.values, node.outputs, 0, outputs).map_err(
+                        |reason| Stopped {
+                            node: node.id.clone(),
+                            instance: 0,
+                            tick: index,
+                            time,
+                            reason,
+                        },
+                    )?;
+                    continue;
+                }
                 let mut need_lanes: Vec<usize> = Vec::new();
                 let mut windows: Vec<Vec<Option<f64>>> = Vec::new();
                 let mut model_horizon: Option<(String, usize)> = None;
                 for (instance, running) in self.instances[position].iter_mut().enumerate() {
                     let remote = running
                         .as_remote_mut()
-                        .expect("remote host always creates remote instances");
+                        .and_then(RemoteInstance::as_forecast_mut)
+                        .expect("remote forecast host always creates forecast instances");
                     if remote.needs_forecast() {
                         need_lanes.push(instance);
                         windows.push(remote.window());
@@ -650,7 +714,8 @@ impl<'a> Run<'a> {
                                 {
                                     let remote = self.instances[position][lane]
                                         .as_remote_mut()
-                                        .expect("remote instance");
+                                        .and_then(RemoteInstance::as_forecast_mut)
+                                        .expect("remote forecast instance");
                                     if let Err(error) =
                                         remote.apply_forecast(&reply.levels, step_qs)
                                     {
@@ -687,7 +752,10 @@ impl<'a> Run<'a> {
                     };
                     let observed = feed(&card.inputs[0], &self.values[node.inputs[0]], instance)
                         .and_then(number_of);
-                    let remote = running.as_remote_mut().expect("remote instance");
+                    let remote = running
+                        .as_remote_mut()
+                        .and_then(RemoteInstance::as_forecast_mut)
+                        .expect("remote forecast instance");
                     let (outputs, evidence) = remote.advance(observed);
                     if let Some(fc) = evidence {
                         forecasts.push(ForecastRecord {
@@ -763,6 +831,111 @@ impl<'a> Run<'a> {
             let host = &self.loaded.hosts[self.loaded.uses[node.index]];
             let card = host.card();
             if host.is_remote() {
+                let is_window_scorer = matches!(
+                    self.instances[position]
+                        .first_mut()
+                        .and_then(Running::as_remote_mut),
+                    Some(RemoteInstance::WindowScore(_))
+                );
+                if is_window_scorer {
+                    let rows: Vec<Option<Vec<Option<f64>>>> = (0..valid_len)
+                        .map(|offset| vector_of(&slot_flows[node.inputs[0]][offset]))
+                        .collect();
+                    let scorer = self.instances[position][0]
+                        .as_remote_mut()
+                        .and_then(RemoteInstance::as_window_scorer_mut)
+                        .expect("window scorer instance");
+                    let model = scorer.config().model.clone();
+                    // Pass 1: dry-schedule every trigger window in this segment.
+                    let mut planner = scorer.clone();
+                    let mut triggers: Vec<(usize, Vec<Vec<Option<f64>>>)> = Vec::new();
+                    for (offset, row) in rows.iter().enumerate() {
+                        if let Some(window) = planner.plan_tick(row.clone()) {
+                            triggers.push((offset, window));
+                        }
+                    }
+                    // Pass 2: score windows in batches of MAX_FORECAST_BATCH.
+                    let mut fetched: HashMap<usize, f64> = HashMap::new();
+                    for chunk in triggers.chunks(MAX_FORECAST_BATCH) {
+                        let batch: Vec<Vec<Vec<Option<f64>>>> =
+                            chunk.iter().map(|(_, w)| w.clone()).collect();
+                        match caller.score_window(&model, &batch) {
+                            CallOutcome::Ok(reply) => {
+                                if reply.scores.len() != chunk.len() {
+                                    let (offset, _) = chunk[0];
+                                    valid_len = valid_len.min(offset);
+                                    earliest_stop = Some(Stopped {
+                                        node: node.id.clone(),
+                                        instance: 0,
+                                        tick: start + offset,
+                                        time: readings.times[start + offset],
+                                        reason: format!(
+                                            "inference host returned {} scores for {} requested",
+                                            reply.scores.len(),
+                                            chunk.len()
+                                        ),
+                                    });
+                                    break;
+                                }
+                                for ((offset, _), score) in chunk.iter().zip(reply.scores) {
+                                    fetched.insert(*offset, score);
+                                }
+                            }
+                            CallOutcome::Retryable => {}
+                            CallOutcome::Fatal(reason) => {
+                                let (offset, _) = chunk[0];
+                                valid_len = valid_len.min(offset);
+                                earliest_stop = Some(Stopped {
+                                    node: node.id.clone(),
+                                    instance: 0,
+                                    tick: start + offset,
+                                    time: readings.times[start + offset],
+                                    reason,
+                                });
+                                break;
+                            }
+                        }
+                    }
+                    // Pass 3: advance real instance causally with fetched scores.
+                    let remote_limit = valid_len;
+                    for (offset, row) in rows.into_iter().enumerate().take(remote_limit) {
+                        let index = start + offset;
+                        let time = readings.times[index];
+                        let _ = scorer.push_observation(row);
+                        if let Some(score) = fetched.remove(&offset)
+                            && let Err(error) = scorer.apply_score(score)
+                        {
+                            valid_len = offset;
+                            earliest_stop = Some(Stopped {
+                                node: node.id.clone(),
+                                instance: 0,
+                                tick: index,
+                                time,
+                                reason: format!("{error:#}"),
+                            });
+                            break;
+                        }
+                        if let Err(reason) = store_outputs_at(
+                            card,
+                            &mut slot_flows,
+                            node.outputs,
+                            offset,
+                            0,
+                            scorer.current_outputs(),
+                        ) {
+                            valid_len = offset;
+                            earliest_stop = Some(Stopped {
+                                node: node.id.clone(),
+                                instance: 0,
+                                tick: index,
+                                time,
+                                reason,
+                            });
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 let n_lanes = self.instances[position].len();
                 let mut observed_all: Vec<Vec<Option<f64>>> = vec![vec![None; valid_len]; n_lanes];
                 for offset in 0..valid_len {
@@ -779,7 +952,10 @@ impl<'a> Run<'a> {
                 let mut triggers: Vec<(usize, usize, Vec<Option<f64>>)> = Vec::new();
                 let mut model_horizon: Option<(String, usize)> = None;
                 for (instance, running) in self.instances[position].iter_mut().enumerate() {
-                    let remote = running.as_remote_mut().expect("remote instance");
+                    let remote = running
+                        .as_remote_mut()
+                        .and_then(RemoteInstance::as_forecast_mut)
+                        .expect("remote forecast instance");
                     model_horizon.get_or_insert_with(|| {
                         (remote.config().model.clone(), remote.config().horizon)
                     });
@@ -847,7 +1023,10 @@ impl<'a> Run<'a> {
                     let index = start + offset;
                     let time = readings.times[index];
                     for (instance, running) in self.instances[position].iter_mut().enumerate() {
-                        let remote = running.as_remote_mut().expect("remote instance");
+                        let remote = running
+                            .as_remote_mut()
+                            .and_then(RemoteInstance::as_forecast_mut)
+                            .expect("remote forecast instance");
                         if let Some((levels, qs)) = fetched.remove(&(instance, offset))
                             && let Err(error) = remote.apply_forecast(&levels, &qs)
                         {
@@ -971,6 +1150,20 @@ fn number_of(value: PortValue) -> Option<f64> {
     match value {
         PortValue::Number(x) if x.is_finite() => Some(x),
         _ => None,
+    }
+}
+
+fn vector_of(flow: &Flow) -> Option<Vec<Option<f64>>> {
+    match flow {
+        Flow::Lanes(lanes) => Some(
+            lanes
+                .iter()
+                .map(|v| v.clone().and_then(number_of))
+                .collect(),
+        ),
+        Flow::Vector(vector) => vector
+            .as_ref()
+            .map(|xs| xs.iter().map(|&x| x.is_finite().then_some(x)).collect()),
     }
 }
 
@@ -1797,7 +1990,7 @@ mod tests {
 
     #[test]
     fn remote_forecast_batched_segment_matches_tick_by_tick_stream() {
-        use crate::builtin_remote::{ForecastReply, HostCaller, timestral_host};
+        use crate::builtin_remote::{ForecastReply, HostCaller, WindowScoreReply, timestral_host};
 
         struct CountingCaller {
             calls: usize,
@@ -1825,6 +2018,25 @@ mod tests {
                     levels: vec![0.05, 0.50, 0.95],
                     quantiles,
                 })
+            }
+
+            fn score_window(
+                &mut self,
+                _model: &str,
+                windows: &[Vec<Vec<Option<f64>>>],
+            ) -> CallOutcome<WindowScoreReply> {
+                self.calls += 1;
+                self.total_series += windows.len();
+                let scores = windows
+                    .iter()
+                    .map(|win| {
+                        let last = win.last().cloned().unwrap_or_default();
+                        let a = last.first().copied().flatten().unwrap_or(0.0);
+                        let b = last.get(1).copied().flatten().unwrap_or(0.0);
+                        (a - b).abs()
+                    })
+                    .collect();
+                CallOutcome::Ok(WindowScoreReply { scores })
             }
         }
 
@@ -1899,5 +2111,120 @@ mod tests {
         assert_eq!(tick_caller.total_series, 8);
         assert_eq!(batch_caller.total_series, 8);
         assert_eq!(tick_lines, batch_lines);
+    }
+
+    #[test]
+    fn remote_window_scorer_batched_segment_matches_tick_by_tick_stream() {
+        use crate::builtin_remote::{
+            ForecastReply, HostCaller, WindowScoreReply, window_scorer_host,
+        };
+
+        struct ScoringCaller {
+            calls: usize,
+            total_windows: usize,
+        }
+        impl HostCaller for ScoringCaller {
+            fn forecast(
+                &mut self,
+                _model: &str,
+                _horizon: usize,
+                _series: &[Vec<Option<f64>>],
+            ) -> CallOutcome<ForecastReply> {
+                CallOutcome::Fatal("unexpected forecast call".into())
+            }
+
+            fn score_window(
+                &mut self,
+                _model: &str,
+                windows: &[Vec<Vec<Option<f64>>>],
+            ) -> CallOutcome<WindowScoreReply> {
+                self.calls += 1;
+                self.total_windows += windows.len();
+                let scores = windows
+                    .iter()
+                    .map(|win| {
+                        let last = win.last().cloned().unwrap_or_default();
+                        let a = last.first().copied().flatten().unwrap_or(0.0);
+                        let b = last.get(1).copied().flatten().unwrap_or(0.0);
+                        (a - b).abs()
+                    })
+                    .collect();
+                CallOutcome::Ok(WindowScoreReply { scores })
+            }
+        }
+
+        let host = window_scorer_host();
+        let graph_json = json!({
+            "format": "aberration.graph/1",
+            "title": "Window scorer parity",
+            "inputs": [{
+                "id": "pair",
+                "readings": [
+                    {"source": "s", "entity": "a", "field": "v"},
+                    {"source": "s", "entity": "b", "field": "v"}
+                ]
+            }],
+            "nodes": [{
+                "id": "ws",
+                "component": format!("{}@{}", host.name, host.card.version),
+                "digest": host.digest,
+                "settings": {"context": 16, "stride": 2}
+            }],
+            "wires": [{"from": "pair", "to": "ws.x"}]
+        });
+        let dir = std::env::temp_dir().join(format!(
+            "aberration-window-scorer-parity-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let graph_path = dir.join("graph.json");
+        std::fs::write(&graph_path, graph_json.to_string()).unwrap();
+
+        let loaded = load(&graph_path, &dir).unwrap();
+        assert!(loaded.has_remote());
+
+        let times: Vec<i64> = (0..26).map(|i| 1_700_000_000_000 + i * 1000).collect();
+        let lane_data: Vec<Vec<Option<PortValue>>> = (0..26)
+            .map(|i| {
+                let x = 10.0 + (i as f64) * 0.5;
+                let y = if i == 21 { x + 8.0 } else { x };
+                vec![Some(PortValue::Number(x)), Some(PortValue::Number(y))]
+            })
+            .collect();
+        let readings = Readings {
+            times,
+            inputs: vec![lane_data],
+        };
+
+        let mut tick_run = Run::start(&loaded, 10_000_000).unwrap();
+        let mut tick_caller = ScoringCaller {
+            calls: 0,
+            total_windows: 0,
+        };
+        let tick_lines: Vec<Value> = (0..26)
+            .map(|i| {
+                tick_run
+                    .step_with_caller(&readings, i, false, &mut tick_caller)
+                    .unwrap()
+            })
+            .collect();
+
+        let mut batch_run = Run::start(&loaded, 10_000_000).unwrap();
+        let mut batch_caller = ScoringCaller {
+            calls: 0,
+            total_windows: 0,
+        };
+        let (batch_lines, stop) =
+            batch_run.step_segment(&readings, 0, 25, false, &mut batch_caller);
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(stop.is_none());
+        assert_eq!(tick_caller.calls, 6);
+        assert_eq!(batch_caller.calls, 1);
+        assert_eq!(tick_caller.total_windows, 6);
+        assert_eq!(batch_caller.total_windows, 6);
+        assert_eq!(tick_lines, batch_lines);
+        assert_eq!(batch_lines[21]["ports"]["ws.score"], json!(8.0));
     }
 }

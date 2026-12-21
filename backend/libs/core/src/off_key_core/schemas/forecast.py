@@ -25,6 +25,8 @@ QUANTILE_LEVELS: tuple[float, ...] = (
 )
 
 ModelStatus = Literal["not_downloaded", "downloading", "ready", "failed"]
+ModelTask = Literal["forecast", "score_window"]
+ModelDevice = Literal["cpu", "cuda"]
 
 
 class ForecastModel(BaseModel):
@@ -37,6 +39,10 @@ class ForecastModelInfo(ForecastModel):
     id: str
     family: str
     label: str
+    task: ModelTask = "forecast"
+    device: ModelDevice = "cpu"
+    multivariate: bool = False
+    max_batch: int = Field(default=MAX_BATCH_SIZE, ge=1)
     parameters: int | None = Field(
         default=None, description="Parameter count, if the model has weights."
     )
@@ -97,6 +103,57 @@ class ForecastResponse(ForecastModel):
     revision: str | None
     levels: tuple[float, ...]
     quantiles: list[list[list[float]]]
+    elapsed_ms: float = Field(ge=0)
+
+
+class WindowScoreRequest(ForecastModel):
+    """Score a batch of multivariate ``[context, features]`` sliding windows.
+
+    Missing channels are ``null``; each window ends at the latest tick.
+    """
+
+    task: Literal["score_window"] = "score_window"
+    model: str = Field(min_length=1, max_length=200)
+    windows: list[list[list[float | None]]] = Field(
+        min_length=1, max_length=MAX_BATCH_SIZE
+    )
+
+    @model_validator(mode="after")
+    def bounded(self) -> "WindowScoreRequest":
+        total = 0
+        for window in self.windows:
+            if not window:
+                raise ValueError("Every window needs at least one tick")
+            if len(window) > MAX_CONTEXT_LENGTH:
+                raise ValueError(
+                    f"A window may hold at most {MAX_CONTEXT_LENGTH} ticks"
+                )
+            width = len(window[0])
+            if width < 1:
+                raise ValueError("Every window row needs at least one feature")
+            has_value = False
+            for row in window:
+                if len(row) != width:
+                    raise ValueError("Every row in a window must have the same width")
+                if any(value is not None for value in row):
+                    has_value = True
+                total += len(row)
+            if not has_value:
+                raise ValueError("Every window needs at least one reading")
+        if total > MAX_REQUEST_VALUES:
+            raise ValueError(
+                f"A request may hold at most {MAX_REQUEST_VALUES} readings"
+            )
+        return self
+
+
+class WindowScoreResponse(ForecastModel):
+    """One non-negative score per window with optional per-feature attributions."""
+
+    model: str
+    revision: str | None
+    scores: list[float]
+    feature_scores: list[list[float]] | None = None
     elapsed_ms: float = Field(ge=0)
 
 

@@ -41,7 +41,7 @@ from off_key_core.schemas.components import (
 from off_key_core.utils.forecast_client import (
     ForecastClientSettings,
     ForecastServiceError,
-    service_client,
+    inference_router,
 )
 from off_key_domain.services.components.graphs import SavedGraphLibrary
 from off_key_domain.services.components.library import ComponentLibrary
@@ -57,11 +57,13 @@ router = APIRouter(
 policy_router = APIRouter(route_class=DomainErrorRoute)
 
 
-def _forecast_url() -> str:
-    return (
-        ForecastClientSettings().FORECAST_API_URL
-        or os.environ.get("TACTIC_FORECAST_API_URL", "")
+def _inference_urls() -> tuple[str, str]:
+    settings = ForecastClientSettings()
+    primary = (
+        settings.FORECAST_API_URL or os.environ.get("TACTIC_FORECAST_API_URL", "")
     ).strip()
+    gpu = settings.GPU_INFERENCE_API_URL.strip()
+    return primary, gpu
 
 
 def _to_host_model_status(info) -> HostModelStatus:
@@ -69,6 +71,9 @@ def _to_host_model_status(info) -> HostModelStatus:
         id=info.id,
         family=info.family,
         label=info.label,
+        task=info.task,
+        device=info.device,
+        multivariate=info.multivariate,
         parameters=info.parameters,
         download_bytes=info.download_bytes,
         status=info.status,
@@ -104,7 +109,7 @@ async def component_template(
     openapi_extra=OPEN_TO_AGENTS,
 )
 async def list_host_models():
-    """Host-backed built-in components (Timestral) and forecast service status."""
+    """Host-backed built-ins (Timestral, window-scorer) and inference service status."""
     components = [
         HostBuiltinComponentView(
             component=spec.component,
@@ -116,8 +121,8 @@ async def list_host_models():
         )
         for spec in HOST_BUILTINS.values()
     ]
-    url = _forecast_url()
-    if not url:
+    primary_url, gpu_url = _inference_urls()
+    if not primary_url and not gpu_url:
         return HostModelsView(
             configured=False,
             available=False,
@@ -126,7 +131,7 @@ async def list_host_models():
             models=[],
         )
     try:
-        client = service_client(url=url)
+        client = inference_router(url=primary_url, gpu_url=gpu_url)
         infos = await asyncio.to_thread(client.models)
     except ForecastServiceError as exc:
         return HostModelsView(
@@ -151,12 +156,12 @@ async def list_host_models():
     openapi_extra=OPEN_TO_AGENTS,
 )
 async def download_host_model(body: HostModelDownloadRequest):
-    """Ask the forecast service to start downloading weights for one checkpoint."""
-    url = _forecast_url()
-    if not url:
+    """Ask the inference service to start downloading weights for one checkpoint."""
+    primary_url, gpu_url = _inference_urls()
+    if not primary_url and not gpu_url:
         raise HTTPException(503, "FORECAST_API_URL is not configured on this server.")
     try:
-        client = service_client(url=url)
+        client = inference_router(url=primary_url, gpu_url=gpu_url)
         info = await asyncio.to_thread(client.request_download, body.model)
     except ForecastServiceError as exc:
         raise HTTPException(exc.status or 503, str(exc)) from None

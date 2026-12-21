@@ -1,14 +1,23 @@
-# Forecast service
+# Forecast and model inference service
 
-Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker.
+Serves pretrained forecasting and multivariate scoring models to host-backed pipeline steps, so model weights stay out of every worker.
 
-The forecast service (`off-key-forecast`) holds pretrained forecasting models for
-host-backed `timestral-forecaster@0.1.0` nodes in `aberration.graph/1` pipelines:
-Mistral's Timestral checkpoints, and a `seasonal-naive` baseline that needs no
-weights. RADAR workers and server-side graph replays send recent values over the
-parent process's host-call bridge and get quantile forecasts back, so WebAssembly
-sandboxes remain network-isolated (`unshare --net`) and no model weights live in
-any worker image.
+The model inference service (`off-key-forecast`) serves two host-backed node types
+in `aberration.graph/1` pipelines:
+
+- **`timestral-forecaster@0.1.0`** (`POST /v1/forecast`): univariate per-feature
+  quantile forecasting via Mistral's Timestral checkpoints and a zero-weight
+  `seasonal-naive` baseline.
+- **`window-scorer@0.1.0`** (`POST /v1/infer`, `task: "score_window"`): joint
+  multivariate sliding-window `[context, features]` anomaly scoring. Ships with
+  two zero-weight pure-NumPy CPU baselines (`multivariate/pca-reconstruction` and
+  `multivariate/mahalanobis-distance`) and uses the same capability-advertised
+  (`task`, `device: "cpu" | "cuda"`, `multivariate`, `max_batch`) contract for
+  future GPU transformer scorers.
+
+RADAR workers and server-side graph replays send windows over the parent
+process's stdio host-call bridge, so WebAssembly sandboxes remain
+network-isolated (`unshare --net`) and no model weights live in any worker image.
 
 ## How it is deployed
 
@@ -25,11 +34,18 @@ installed or cannot compute. No other image carries them.
   children of the RADAR pool and read the pool's secret.
 - The browser never reaches the service. The composer calls
   `GET /v1/components/host-models`, `POST /v1/components/host-models/download`,
-  and `POST /v1/components/graphs/replay` on the API, which proxies model status,
-  weight downloads, and batched server replays to the forecast service.
+  and `POST /v1/components/replay-graph` on the API, which proxies model status,
+  weight downloads, and batched server replays to the model inference service.
 - The RADAR pool is deployed with the address as `FORECAST_API_URL`; monitors
   inherit it from the pool. Core also reads `FORECAST_API_URL` (with fallback to
   `TACTIC_FORECAST_API_URL`) to expose host-backed models and run server replays.
+- Optional GPU split: set `GPU_INFERENCE_API_URL` (and optionally
+  `GPU_INFERENCE_API_TOKEN`) alongside `FORECAST_API_URL` to attach a second
+  CUDA-backed inference worker. `InferenceRouter` merges `/v1/models` from both
+  workers and routes each request by `model` ID to the worker that serves it.
+- Concurrency inside each worker is bounded by `FORECAST_MAX_CONCURRENT_INFERENCES`
+  (default `2`) so concurrent replays and live monitors cannot oversubscribe CPU
+  or GPU memory.
 - A release waits for the task's health check and then asks `/health/live` from
   the app network (the readiness check `forecast endpoint`). It never waits for
   weights.

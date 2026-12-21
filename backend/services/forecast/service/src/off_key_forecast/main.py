@@ -46,7 +46,11 @@ def main() -> None:
     registry = ModelRegistry(default_providers(config), config.cache_dir)
     if any(model.download_bytes for model in registry.models()):
         require_writable_cache(config.cache_dir)
-    app = create_app(registry, config.api_token)
+    app = create_app(
+        registry,
+        config.api_token,
+        max_concurrent_inferences=config.max_concurrent_inferences,
+    )
     logger.info(
         "event=forecast.start host=%s port=%s models=%s",
         config.api_host,

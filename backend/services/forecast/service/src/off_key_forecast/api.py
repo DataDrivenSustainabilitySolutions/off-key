@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hmac
 import math
+import threading
 import time
-from typing import Annotated
+from typing import Annotated, cast
 
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -16,9 +17,12 @@ from off_key_core.schemas.forecast import (
     ForecastRequest,
     ForecastResponse,
     ForecastUnavailable,
+    WindowScoreRequest,
+    WindowScoreResponse,
 )
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from .providers.base import LoadedModel, LoadedWindowScorer
 from .registry import ModelNotReady, ModelRegistry, UnknownModel
 
 # A caller asks again after this long while weights download.
@@ -31,14 +35,23 @@ class DownloadRequest(BaseModel):
     model: str = Field(min_length=1, max_length=200)
 
 
-def create_app(registry: ModelRegistry, api_token: SecretStr | None) -> FastAPI:
+def create_app(
+    registry: ModelRegistry,
+    api_token: SecretStr | None,
+    *,
+    max_concurrent_inferences: int = 2,
+) -> FastAPI:
     app = FastAPI(
-        title="aberration Forecast Service",
-        description="Pretrained forecasting models for anomaly detection",
+        title="aberration Model Inference Service",
+        description=(
+            "Pretrained forecasting and multivariate scoring models "
+            "for anomaly detection"
+        ),
         docs_url=None,
         redoc_url=None,
     )
     guarded = [Depends(_token_guard(api_token))]
+    semaphore = threading.Semaphore(max(1, max_concurrent_inferences))
 
     @app.get("/health/live")
     def live() -> dict[str, str]:
@@ -66,7 +79,16 @@ def create_app(registry: ModelRegistry, api_token: SecretStr | None) -> FastAPI:
         responses={503: {"model": ForecastUnavailable}},
     )
     def forecast(request: ForecastRequest) -> ForecastResponse | JSONResponse:
-        return _forecast(registry, request)
+        return _forecast(registry, request, semaphore)
+
+    @app.post(
+        "/v1/infer",
+        dependencies=guarded,
+        response_model=WindowScoreResponse,
+        responses={503: {"model": ForecastUnavailable}},
+    )
+    def infer(request: WindowScoreRequest) -> WindowScoreResponse | JSONResponse:
+        return _infer(registry, request, semaphore)
 
     return app
 
@@ -85,16 +107,23 @@ def _token_guard(api_token: SecretStr | None):
 
 
 def _forecast(
-    registry: ModelRegistry, request: ForecastRequest
+    registry: ModelRegistry,
+    request: ForecastRequest,
+    semaphore: threading.Semaphore,
 ) -> ForecastResponse | JSONResponse:
     try:
         info = registry.info(request.model)
+        if info.task != "forecast":
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{info.id} serves task {info.task!r}, not 'forecast'",
+            )
         if request.horizon > info.max_horizon:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"{info.id} forecasts at most {info.max_horizon} steps",
             )
-        model = registry.get(request.model)
+        model = cast(LoadedModel, registry.get(request.model))
     except UnknownModel:
         raise _unknown(request.model) from None
     except ModelNotReady as exc:
@@ -111,7 +140,8 @@ def _forecast(
         for values in request.series
     ]
     started = time.perf_counter()
-    quantiles = model.forecast(series, request.horizon)
+    with semaphore:
+        quantiles = model.forecast(series, request.horizon)
     elapsed_ms = (time.perf_counter() - started) * 1000
     expected = (len(series), request.horizon, len(info.levels))
     if quantiles.shape != expected or not np.isfinite(quantiles).all():
@@ -124,6 +154,52 @@ def _forecast(
         revision=info.revision,
         levels=info.levels,
         quantiles=quantiles.tolist(),
+        elapsed_ms=elapsed_ms,
+    )
+
+
+def _infer(
+    registry: ModelRegistry,
+    request: WindowScoreRequest,
+    semaphore: threading.Semaphore,
+) -> WindowScoreResponse | JSONResponse:
+    try:
+        info = registry.info(request.model)
+        if info.task != "score_window":
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{info.id} serves task {info.task!r}, not 'score_window'",
+            )
+        scorer = cast(LoadedWindowScorer, registry.get(request.model))
+    except UnknownModel:
+        raise _unknown(request.model) from None
+    except ModelNotReady as exc:
+        return _unavailable(exc.info)
+
+    windows = [
+        np.array(
+            [
+                [math.nan if value is None else value for value in row]
+                for row in window[-info.max_context :]
+            ],
+            dtype=np.float64,
+        )
+        for window in request.windows
+    ]
+    started = time.perf_counter()
+    with semaphore:
+        scores, feature_scores = scorer.score_windows(windows)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    if scores.shape != (len(windows),) or not np.isfinite(scores).all():
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            f"{info.id} returned invalid scores",
+        )
+    return WindowScoreResponse(
+        model=info.id,
+        revision=info.revision,
+        scores=scores.tolist(),
+        feature_scores=feature_scores,
         elapsed_ms=elapsed_ms,
     )
 

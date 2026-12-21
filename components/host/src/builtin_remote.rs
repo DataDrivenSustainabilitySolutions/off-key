@@ -1,8 +1,8 @@
-//! Host-backed remote model components (such as Timestral pretrained forecasters).
+//! Host-backed remote model components (Timestral forecasters and multivariate window scorers).
 //!
 //! Unlike WebAssembly components, remote model nodes hold only a small sliding
-//! context buffer and forecast cache inside `aberration-host` and ask the parent
-//! process (RADAR or the replay sandbox) to run inference over stdio JSON-RPC.
+//! context buffer and cache inside `aberration-host` and ask the parent process
+//! (RADAR or the replay sandbox) to run inference over stdio JSON-RPC.
 //! This keeps `aberration-host` network-isolated (`unshare --net`) and free of
 //! HTTP/ML crate dependencies while allowing mixed `Wasm -> Remote -> Wasm` DAGs
 //! with exact snapshotting and batched offline replay.
@@ -23,7 +23,9 @@ use crate::replay::card_json;
 
 pub const TIMESTRAL_NAME: &str = "timestral-forecaster";
 pub const TIMESTRAL_VERSION: &str = "0.1.0";
-/// Maximum windows sent in one batched `/v1/forecast` host call.
+pub const WINDOW_SCORER_NAME: &str = "window-scorer";
+pub const WINDOW_SCORER_VERSION: &str = "0.1.0";
+/// Maximum windows sent in one batched host inference call.
 pub const MAX_FORECAST_BATCH: usize = 64;
 
 pub const TIMESTRAL_MODELS: &[&str] = &[
@@ -32,6 +34,11 @@ pub const TIMESTRAL_MODELS: &[&str] = &[
     "mistralai/Timestral-123M",
     "mistralai/Timestral-209M",
     "seasonal-naive",
+];
+
+pub const WINDOW_SCORER_MODELS: &[&str] = &[
+    "multivariate/pca-reconstruction",
+    "multivariate/mahalanobis-distance",
 ];
 
 const INTERVAL_OPTIONS: &[&str] = &["80%", "90%", "98%"];
@@ -68,6 +75,12 @@ pub struct ForecastReply {
     pub quantiles: Vec<Vec<Vec<f64>>>,
 }
 
+/// Successful batched multivariate window-score reply from the parent process.
+#[derive(Clone, Debug)]
+pub struct WindowScoreReply {
+    pub scores: Vec<f64>,
+}
+
 /// Outcome of a host inference call.
 #[derive(Clone, Debug)]
 pub enum CallOutcome<T> {
@@ -86,6 +99,12 @@ pub trait HostCaller {
         horizon: usize,
         series: &[Vec<Option<f64>>],
     ) -> CallOutcome<ForecastReply>;
+
+    fn score_window(
+        &mut self,
+        model: &str,
+        windows: &[Vec<Vec<Option<f64>>>],
+    ) -> CallOutcome<WindowScoreReply>;
 }
 
 /// Default caller used when no host-call channel is enabled.
@@ -102,6 +121,16 @@ impl HostCaller for DisabledHostCaller {
             "remote model {model:?} requires a host-call channel (--host-calls or stream mode)"
         ))
     }
+
+    fn score_window(
+        &mut self,
+        model: &str,
+        _windows: &[Vec<Vec<Option<f64>>>],
+    ) -> CallOutcome<WindowScoreReply> {
+        CallOutcome::Fatal(format!(
+            "remote model {model:?} requires a host-call channel (--host-calls or stream mode)"
+        ))
+    }
 }
 
 /// Newline-delimited JSON-RPC caller over stdin/stdout pipes.
@@ -114,6 +143,28 @@ impl<'a, R: BufRead, W: Write> StdioHostCaller<'a, R, W> {
     pub fn new(reader: &'a mut R, writer: &'a mut W) -> Self {
         Self { reader, writer }
     }
+
+    fn exchange(&mut self, request: &Value, kind: &str) -> Result<String, String> {
+        if let Err(error) = writeln!(self.writer, "{request}").and_then(|()| self.writer.flush()) {
+            return Err(format!("failed to send {kind} host call: {error}"));
+        }
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match self.reader.read_line(&mut line) {
+                Ok(0) => {
+                    return Err(format!(
+                        "parent closed stdin while waiting for {kind} host reply"
+                    ));
+                }
+                Ok(_) if line.trim().is_empty() => continue,
+                Ok(_) => return Ok(line),
+                Err(error) => {
+                    return Err(format!("failed reading {kind} host reply: {error}"));
+                }
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -123,6 +174,17 @@ struct ForecastRpcResponse {
     levels: Vec<f64>,
     #[serde(default)]
     quantiles: Vec<Vec<Vec<f64>>>,
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    retryable: bool,
+}
+
+#[derive(Deserialize)]
+struct WindowScoreRpcResponse {
+    ok: bool,
+    #[serde(default)]
+    scores: Vec<f64>,
     #[serde(default)]
     error: Option<String>,
     #[serde(default)]
@@ -142,27 +204,10 @@ impl<R: BufRead, W: Write> HostCaller for StdioHostCaller<'_, R, W> {
             "horizon": horizon,
             "series": series,
         });
-        if let Err(error) = writeln!(self.writer, "{request}").and_then(|()| self.writer.flush()) {
-            return CallOutcome::Fatal(format!("failed to send forecast host call: {error}"));
-        }
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match self.reader.read_line(&mut line) {
-                Ok(0) => {
-                    return CallOutcome::Fatal(
-                        "parent closed stdin while waiting for forecast host reply".into(),
-                    );
-                }
-                Ok(_) if line.trim().is_empty() => continue,
-                Ok(_) => break,
-                Err(error) => {
-                    return CallOutcome::Fatal(format!(
-                        "failed reading forecast host reply: {error}"
-                    ));
-                }
-            }
-        }
+        let line = match self.exchange(&request, "forecast") {
+            Ok(text) => text,
+            Err(reason) => return CallOutcome::Fatal(reason),
+        };
         let reply: ForecastRpcResponse = match serde_json::from_str(&line) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -183,11 +228,57 @@ impl<R: BufRead, W: Write> HostCaller for StdioHostCaller<'_, R, W> {
             quantiles: reply.quantiles,
         })
     }
+
+    fn score_window(
+        &mut self,
+        model: &str,
+        windows: &[Vec<Vec<Option<f64>>>],
+    ) -> CallOutcome<WindowScoreReply> {
+        let request = json!({
+            "call": "infer",
+            "task": "score_window",
+            "model": model,
+            "windows": windows,
+        });
+        let line = match self.exchange(&request, "score_window") {
+            Ok(text) => text,
+            Err(reason) => return CallOutcome::Fatal(reason),
+        };
+        let reply: WindowScoreRpcResponse = match serde_json::from_str(&line) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                return CallOutcome::Fatal(format!(
+                    "invalid score_window host reply JSON: {error}"
+                ));
+            }
+        };
+        if !reply.ok {
+            if reply.retryable {
+                return CallOutcome::Retryable;
+            }
+            let reason = reply
+                .error
+                .unwrap_or_else(|| "score_window host call failed".to_string());
+            return CallOutcome::Fatal(reason);
+        }
+        CallOutcome::Ok(WindowScoreReply {
+            scores: reply.scores,
+        })
+    }
+}
+
+/// Execution kind of one host-backed remote model component.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteKind {
+    Forecast,
+    WindowScore,
 }
 
 /// Static specification of one host-backed remote model component.
 #[derive(Clone)]
 pub struct RemoteHost {
+    pub kind: RemoteKind,
+    pub runtime: &'static str,
     pub name: &'static str,
     pub card: Card,
     pub digest: String,
@@ -203,13 +294,35 @@ impl RemoteHost {
     }
 
     pub fn init(&self, settings: &[Setting]) -> Result<RemoteInstance> {
-        let config = ForecastConfig::from_settings(settings)?;
-        Ok(RemoteInstance::new(config))
+        match self.kind {
+            RemoteKind::Forecast => {
+                let config = ForecastConfig::from_settings(settings)?;
+                Ok(RemoteInstance::Forecast(ForecastInstance::new(config)))
+            }
+            RemoteKind::WindowScore => {
+                let config = WindowScoreConfig::from_settings(settings)?;
+                Ok(RemoteInstance::WindowScore(WindowScoreInstance::new(
+                    config,
+                )))
+            }
+        }
     }
 
     pub fn restore(&self, settings: &[Setting], snapshot: &[u8]) -> Result<RemoteInstance> {
-        let config = ForecastConfig::from_settings(settings)?;
-        RemoteInstance::restore(config, snapshot)
+        match self.kind {
+            RemoteKind::Forecast => {
+                let config = ForecastConfig::from_settings(settings)?;
+                Ok(RemoteInstance::Forecast(ForecastInstance::restore(
+                    config, snapshot,
+                )?))
+            }
+            RemoteKind::WindowScore => {
+                let config = WindowScoreConfig::from_settings(settings)?;
+                Ok(RemoteInstance::WindowScore(WindowScoreInstance::restore(
+                    config, snapshot,
+                )?))
+            }
+        }
     }
 }
 
@@ -217,21 +330,26 @@ impl RemoteHost {
 pub fn lookup(name: &str) -> Option<RemoteHost> {
     match name {
         TIMESTRAL_NAME => Some(timestral_host()),
+        WINDOW_SCORER_NAME => Some(window_scorer_host()),
         _ => None,
     }
 }
 
 /// Describe every built-in host-backed component as canonical JSON.
 pub fn builtins_json() -> Vec<Value> {
-    let host = timestral_host();
-    vec![json!({
-        "component": format!("{}@{}", host.name, host.card.version),
-        "name": host.name,
-        "version": host.card.version,
-        "digest": host.digest,
-        "runtime": "remote-forecast",
-        "card": card_json(&host.card),
-    })]
+    [timestral_host(), window_scorer_host()]
+        .into_iter()
+        .map(|host| {
+            json!({
+                "component": format!("{}@{}", host.name, host.card.version),
+                "name": host.name,
+                "version": host.card.version,
+                "digest": host.digest,
+                "runtime": host.runtime,
+                "card": card_json(&host.card),
+            })
+        })
+        .collect()
 }
 
 pub fn timestral_host() -> RemoteHost {
@@ -317,9 +435,101 @@ pub fn timestral_host() -> RemoteHost {
     let canonical_card = graph::canonical(&card_json(&card));
     let digest = graph::sha256(canonical_card.as_bytes());
     RemoteHost {
+        kind: RemoteKind::Forecast,
+        runtime: "remote-forecast",
         name: TIMESTRAL_NAME,
         card,
         digest,
+    }
+}
+
+pub fn window_scorer_host() -> RemoteHost {
+    let card = Card {
+        title: "Multivariate window scorer".into(),
+        description: "Host-backed multivariate anomaly scorer operating on sliding [context, features] windows via the model inference service. Captures cross-sensor correlation breaks on CPU today and GPU transformer models as providers are added.".into(),
+        role: Role::Model,
+        category: "window-scorer".into(),
+        version: WINDOW_SCORER_VERSION.into(),
+        inputs: vec![Port {
+            name: "x".into(),
+            description: "Multivariate reading or feature vector scored as a sliding window.".into(),
+            port_type: PortType::Features,
+            shape: Shape::Joint,
+        }],
+        outputs: vec![Port {
+            name: "score".into(),
+            description: "Multivariate anomaly score for the latest tick in the sliding window.".into(),
+            port_type: PortType::Score,
+            shape: Shape::Joint,
+        }],
+        settings: vec![
+            SettingSpec {
+                name: "model".into(),
+                description: "Multivariate window scoring model served by the inference service.".into(),
+                kind: SettingKind::Choice(Choices {
+                    options: WINDOW_SCORER_MODELS.iter().map(|s| (*s).to_string()).collect(),
+                    default: WINDOW_SCORER_MODELS[0].to_string(),
+                }),
+            },
+            SettingSpec {
+                name: "context".into(),
+                description: "Number of recent multivariate ticks kept in each scoring window.".into(),
+                kind: SettingKind::Integer(IntegerRange {
+                    min: 16,
+                    max: 2048,
+                    default: 64,
+                }),
+            },
+            SettingSpec {
+                name: "stride".into(),
+                description: "Ticks between remote scoring calls (holds latest score in between).".into(),
+                kind: SettingKind::Integer(IntegerRange {
+                    min: 1,
+                    max: 64,
+                    default: 1,
+                }),
+            },
+        ],
+        learns: false,
+    };
+    let canonical_card = graph::canonical(&card_json(&card));
+    let digest = graph::sha256(canonical_card.as_bytes());
+    RemoteHost {
+        kind: RemoteKind::WindowScore,
+        runtime: "remote-inference",
+        name: WINDOW_SCORER_NAME,
+        card,
+        digest,
+    }
+}
+
+/// Live state for one host-backed remote model instance.
+#[derive(Clone, Debug)]
+pub enum RemoteInstance {
+    Forecast(ForecastInstance),
+    WindowScore(WindowScoreInstance),
+}
+
+impl RemoteInstance {
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
+        match self {
+            RemoteInstance::Forecast(inst) => inst.snapshot(),
+            RemoteInstance::WindowScore(inst) => inst.snapshot(),
+        }
+    }
+
+    pub fn as_forecast_mut(&mut self) -> Option<&mut ForecastInstance> {
+        match self {
+            RemoteInstance::Forecast(inst) => Some(inst),
+            RemoteInstance::WindowScore(_) => None,
+        }
+    }
+
+    pub fn as_window_scorer_mut(&mut self) -> Option<&mut WindowScoreInstance> {
+        match self {
+            RemoteInstance::WindowScore(inst) => Some(inst),
+            RemoteInstance::Forecast(_) => None,
+        }
     }
 }
 
@@ -395,14 +605,14 @@ struct RemoteSnapshot {
 
 /// Live state for one lane of a remote forecaster node.
 #[derive(Clone, Debug)]
-pub struct RemoteInstance {
+pub struct ForecastInstance {
     config: ForecastConfig,
     history: VecDeque<Option<f64>>,
     pending: VecDeque<ForecastStep>,
     ticks_since_forecast: usize,
 }
 
-impl RemoteInstance {
+impl ForecastInstance {
     pub fn new(config: ForecastConfig) -> Self {
         let cap = config.context;
         Self {
@@ -572,7 +782,6 @@ impl RemoteInstance {
     pub fn plan_tick(&mut self, observed: Option<f64>) -> Option<Vec<Option<f64>>> {
         let trigger = if self.needs_forecast() {
             let win = self.window();
-            // Pretend a full horizon forecast was installed so cadence matches exact runtime.
             self.pending.clear();
             for lead in 1..=self.config.horizon {
                 self.pending.push_back(ForecastStep {
@@ -589,6 +798,186 @@ impl RemoteInstance {
         };
         let _ = self.advance(observed);
         trigger
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct WindowScoreConfig {
+    pub model: String,
+    pub context: usize,
+    pub stride: usize,
+    pub min_context: usize,
+}
+
+impl WindowScoreConfig {
+    fn from_settings(settings: &[Setting]) -> Result<Self> {
+        let mut model = WINDOW_SCORER_MODELS[0].to_string();
+        let mut context: i64 = 64;
+        let mut stride: i64 = 1;
+
+        for setting in settings {
+            match (setting.name.as_str(), &setting.value) {
+                ("model", SettingValue::Choice(v)) => model = v.clone(),
+                ("context", SettingValue::Integer(v)) => context = *v,
+                ("stride", SettingValue::Integer(v)) => stride = *v,
+                (other, _) => {
+                    bail!("unknown or invalid setting {other:?} for {WINDOW_SCORER_NAME}")
+                }
+            }
+        }
+        if !WINDOW_SCORER_MODELS.contains(&model.as_str()) {
+            bail!("unsupported window scorer model {model:?}");
+        }
+        if !(16..=2048).contains(&context) {
+            bail!("context must be between 16 and 2048, got {context}");
+        }
+        if !(1..=64).contains(&stride) {
+            bail!("stride must be between 1 and 64, got {stride}");
+        }
+        let context = context as usize;
+        let stride = stride as usize;
+        Ok(Self {
+            model,
+            context,
+            stride,
+            min_context: context.min(16),
+        })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WindowScoreSnapshot {
+    format: u32,
+    history: Vec<Vec<Option<f64>>>,
+    last_score: Option<f64>,
+    ticks_since_infer: usize,
+}
+
+/// Live state for a multivariate sliding-window anomaly scorer (`[T, D]`).
+#[derive(Clone, Debug)]
+pub struct WindowScoreInstance {
+    config: WindowScoreConfig,
+    history: VecDeque<Vec<Option<f64>>>,
+    last_score: Option<f64>,
+    ticks_since_infer: usize,
+}
+
+impl WindowScoreInstance {
+    pub fn new(config: WindowScoreConfig) -> Self {
+        let cap = config.context;
+        Self {
+            config,
+            history: VecDeque::with_capacity(cap),
+            last_score: None,
+            ticks_since_infer: 0,
+        }
+    }
+
+    pub fn config(&self) -> &WindowScoreConfig {
+        &self.config
+    }
+
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
+        let state = WindowScoreSnapshot {
+            format: 1,
+            history: self.history.iter().cloned().collect(),
+            last_score: self.last_score,
+            ticks_since_infer: self.ticks_since_infer,
+        };
+        serde_json::to_vec(&state).context("failed to serialize window scorer snapshot")
+    }
+
+    pub fn restore(config: WindowScoreConfig, bytes: &[u8]) -> Result<Self> {
+        let state: WindowScoreSnapshot =
+            serde_json::from_slice(bytes).context("cannot decode window scorer snapshot")?;
+        if state.format != 1 {
+            bail!("unsupported window scorer snapshot format {}", state.format);
+        }
+        let mut history = VecDeque::with_capacity(config.context);
+        let skip = state.history.len().saturating_sub(config.context);
+        for row in state.history.into_iter().skip(skip) {
+            let cleaned: Vec<Option<f64>> = row
+                .into_iter()
+                .map(|v| v.filter(|x| x.is_finite()))
+                .collect();
+            if !cleaned.is_empty() {
+                history.push_back(cleaned);
+            }
+        }
+        Ok(Self {
+            config,
+            history,
+            last_score: state.last_score.filter(|x| x.is_finite()),
+            ticks_since_infer: state.ticks_since_infer,
+        })
+    }
+
+    /// Append the current multivariate tick and return whether a remote scoring call is due.
+    pub fn push_observation(&mut self, row: Option<Vec<Option<f64>>>) -> bool {
+        let cleaned = row.and_then(|vals| {
+            if vals.is_empty() {
+                return None;
+            }
+            let out: Vec<Option<f64>> = vals
+                .into_iter()
+                .map(|v| v.filter(|x| x.is_finite()))
+                .collect();
+            if out.iter().any(Option::is_some) {
+                Some(out)
+            } else {
+                None
+            }
+        });
+        let Some(vec_row) = cleaned else {
+            return false;
+        };
+        if let Some(prev) = self.history.back()
+            && prev.len() != vec_row.len()
+        {
+            self.history.clear();
+            self.last_score = None;
+        }
+        if self.history.len() >= self.config.context {
+            self.history.pop_front();
+        }
+        self.history.push_back(vec_row);
+        self.ticks_since_infer += 1;
+        if self.history.len() < self.config.min_context {
+            return false;
+        }
+        self.last_score.is_none() || self.ticks_since_infer >= self.config.stride
+    }
+
+    /// Current `[T, D]` sliding window ending at the latest observation.
+    pub fn window(&self) -> Vec<Vec<Option<f64>>> {
+        self.history.iter().cloned().collect()
+    }
+
+    /// Record the score returned by the remote inference service.
+    pub fn apply_score(&mut self, score: f64) -> Result<()> {
+        if !score.is_finite() {
+            bail!("window scorer returned non-finite score");
+        }
+        self.last_score = Some(score);
+        self.ticks_since_infer = 0;
+        Ok(())
+    }
+
+    /// Output port values for the current tick.
+    pub fn current_outputs(&self) -> Vec<Option<PortValue>> {
+        vec![self.last_score.map(PortValue::Number)]
+    }
+
+    /// Dry-schedule one tick during segment-batched offline replay.
+    pub fn plan_tick(&mut self, row: Option<Vec<Option<f64>>>) -> Option<Vec<Vec<Option<f64>>>> {
+        if self.push_observation(row) {
+            let win = self.window();
+            self.last_score = Some(0.0);
+            self.ticks_since_infer = 0;
+            Some(win)
+        } else {
+            None
+        }
     }
 }
 
@@ -626,12 +1015,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn timestral_digest_is_deterministic_sha256() {
-        let a = timestral_host();
-        let b = timestral_host();
-        assert_eq!(a.digest, b.digest);
-        assert!(a.digest.starts_with("sha256:"));
-        assert_eq!(a.digest.len(), 7 + 64);
+    fn timestral_and_window_scorer_digests_are_deterministic_sha256() {
+        for host in [timestral_host(), window_scorer_host()] {
+            assert!(host.digest.starts_with("sha256:"));
+            assert_eq!(host.digest.len(), 7 + 64);
+        }
+        assert_eq!(timestral_host().digest, timestral_host().digest);
+        assert_eq!(window_scorer_host().digest, window_scorer_host().digest);
+        assert_ne!(timestral_host().digest, window_scorer_host().digest);
     }
 
     #[test]
@@ -651,7 +1042,8 @@ mod tests {
                 value: SettingValue::Integer(4),
             },
         ];
-        let mut inst = host.init(&settings).unwrap();
+        let mut raw = host.init(&settings).unwrap();
+        let inst = raw.as_forecast_mut().unwrap();
         for i in 0..16 {
             assert!(!inst.needs_forecast());
             let (out, fc) = inst.advance(Some(10.0 + i as f64));
@@ -662,7 +1054,6 @@ mod tests {
         assert!(inst.needs_forecast());
         assert_eq!(inst.window().len(), 16);
 
-        // Apply a 4-step forecast: median=26, band=[24, 28] (half-width=2).
         let levels = vec![0.05, 0.50, 0.95];
         let quantiles = vec![
             vec![24.0, 26.0, 28.0],
@@ -672,11 +1063,10 @@ mod tests {
         ];
         inst.apply_forecast(&levels, &quantiles).unwrap();
 
-        // Snapshot and restore mid-horizon; next tick must match identically.
         let snap = inst.snapshot().unwrap();
-        let mut restored = host.restore(&settings, &snap).unwrap();
+        let mut restored_raw = host.restore(&settings, &snap).unwrap();
+        let restored = restored_raw.as_forecast_mut().unwrap();
 
-        // Observed 30.0 vs expected 26.0 with half-width 2.0 => score 2.0, residual 4.0, expected 26.0.
         let (out1, fc1) = inst.advance(Some(30.0));
         let (out2, fc2) = restored.advance(Some(30.0));
         assert_eq!(fc1, fc2);
@@ -703,7 +1093,6 @@ mod tests {
         }
         assert_eq!(fc1.unwrap().lead, 1);
 
-        // Remaining 3 steps are projected ahead as leads 1..=3 relative to this tick.
         let future = inst.future_steps();
         assert_eq!(future.len(), 3);
         assert_eq!(future[0].lead, 1);
@@ -711,5 +1100,49 @@ mod tests {
         assert_eq!(future[2].lead, 3);
         assert_eq!(future[2].expected, 29.0);
         assert_eq!(future, restored.future_steps());
+    }
+
+    #[test]
+    fn window_scorer_buffers_multivariate_windows_and_roundtrips_snapshot() {
+        let host = window_scorer_host();
+        let settings = vec![
+            Setting {
+                name: "context".into(),
+                value: SettingValue::Integer(16),
+            },
+            Setting {
+                name: "stride".into(),
+                value: SettingValue::Integer(2),
+            },
+        ];
+        let mut raw = host.init(&settings).unwrap();
+        let inst = raw.as_window_scorer_mut().unwrap();
+        for i in 0..15 {
+            assert!(!inst.push_observation(Some(vec![Some(i as f64), Some(100.0 - i as f64)])));
+            assert!(inst.current_outputs()[0].is_none());
+        }
+        // 16th tick completes min_context and triggers first score_window call.
+        assert!(inst.push_observation(Some(vec![Some(15.0), Some(85.0)])));
+        assert_eq!(inst.window().len(), 16);
+        assert_eq!(inst.window()[0].len(), 2);
+        inst.apply_score(4.25).unwrap();
+
+        let snap = inst.snapshot().unwrap();
+        let mut restored_raw = host.restore(&settings, &snap).unwrap();
+        let restored = restored_raw.as_window_scorer_mut().unwrap();
+
+        // Next tick (stride=2) holds 4.25 without firing an RPC; tick after triggers.
+        assert!(!inst.push_observation(Some(vec![Some(16.0), Some(84.0)])));
+        assert!(!restored.push_observation(Some(vec![Some(16.0), Some(84.0)])));
+        match (&inst.current_outputs()[0], &restored.current_outputs()[0]) {
+            (Some(PortValue::Number(a)), Some(PortValue::Number(b))) => {
+                assert_eq!(a.to_bits(), 4.25f64.to_bits());
+                assert_eq!(a.to_bits(), b.to_bits());
+            }
+            other => panic!("expected held score 4.25, got {other:?}"),
+        }
+        assert!(inst.push_observation(Some(vec![Some(17.0), Some(17.0)])));
+        assert!(restored.push_observation(Some(vec![Some(17.0), Some(17.0)])));
+        assert_eq!(inst.window(), restored.window());
     }
 }

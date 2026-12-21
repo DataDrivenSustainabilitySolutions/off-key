@@ -265,7 +265,7 @@ class ComponentGraphRunner:
                     elif reply.get("retryable"):
                         model = message.get("model")
                         self.waiting_for_model = (
-                            model if isinstance(model, str) and model else "forecast"
+                            model if isinstance(model, str) and model else "model"
                         )
                 await self._write_line(reply)
                 continue

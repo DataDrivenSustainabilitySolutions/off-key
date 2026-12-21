@@ -378,6 +378,9 @@ class HostModelStatus(BaseModel):
     id: str
     family: str
     label: str
+    task: Literal["forecast", "score_window"] = "forecast"
+    device: Literal["cpu", "cuda"] = "cpu"
+    multivariate: bool = False
     parameters: int | None = None
     download_bytes: int = 0
     status: Literal["not_downloaded", "downloading", "ready", "failed"]

@@ -54,6 +54,7 @@ PREFLIGHT_INHERITED = frozenset(
         "VIRTUAL_ENV",
         "ENVIRONMENT",
         "FORECAST_API_URL",
+        "GPU_INFERENCE_API_URL",
     }
 )
 

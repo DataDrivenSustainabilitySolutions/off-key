@@ -1,14 +1,11 @@
 import { apiClient, apiUtils } from "@/lib/api-client";
 import type {
-  Comparison, CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, EntryCreate, ExperimentFront, ExperimentListPage, ExperimentListQuery, ExperimentTable, ExperimentTableQuery, ExperimentView, InvestigationCreate, InvestigationListPage, InvestigationListQuery, InvestigationView, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, MethodComparison, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade, RunCreate, RunListPage, RunListQuery, RunMetrics, RunOutline, RunOutlineQuery, RunPromote, RunPromotion, RunResultsPage, RunResultsQuery, RunSteps, RunView,
+  CsvImportQuery, DatasetChange, DatasetFromHistory, DatasetListPage, DatasetListQuery, DatasetPointsPage, DatasetPointsQuery, DatasetView, DojoDeletion, DojoDeletionResult, LabelBatch, LabelChange, LabelCreate, LabelList, LabelRule, LabelSuggestionList, LabelSuggestionQuery, LabelView, PendingLabelAccept, PendingLabelDismiss, PendingLabelList, PendingLabelsMade,
 } from "@/types/dojo.generated";
 
 const base = "/v1/dojo";
 const segment = encodeURIComponent;
 const dataset = (id: string) => `${base}/datasets/${segment(id)}`;
-const run = (id: string) => `${base}/runs/${segment(id)}`;
-const experiment = (id: string) => `${base}/experiments/${segment(id)}`;
-const investigation = (id: string) => `${base}/investigations/${segment(id)}`;
 // An upload may be 100 MB; the server copies it in one transaction.
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -34,6 +31,7 @@ export const dojoApi = {
     apiUtils.post<DatasetView>(`${base}/datasets/history`, request, { timeout: UPLOAD_TIMEOUT_MS }),
   changeDataset: (id: string, change: DatasetChange) => apiUtils.patch<DatasetView>(dataset(id), change),
   deleteDataset: (id: string) => apiUtils.delete<void>(dataset(id)),
+  deleteItems: (request: DojoDeletion) => apiUtils.post<DojoDeletionResult>(`${base}/deletions`, request),
   points: (datasetId: string, seriesId: string, query: DatasetPointsQuery, signal?: AbortSignal) =>
     apiUtils.get<DatasetPointsPage>(`${dataset(datasetId)}/series/${segment(seriesId)}/points`,
       { signal, params: query }),
@@ -44,14 +42,12 @@ export const dojoApi = {
     apiUtils.get<LabelSuggestionList>(`${dataset(datasetId)}/label-suggestions`, { signal, params: query }),
   createLabel: (datasetId: string, label: LabelCreate) =>
     apiUtils.post<LabelView>(`${dataset(datasetId)}/labels`, label),
-  // One write for many labels, so adding every suggestion stays within the write rate limit.
   createLabels: (datasetId: string, batch: LabelBatch) =>
     apiUtils.post<LabelList>(`${dataset(datasetId)}/labels/batch`, batch),
   changeLabel: (datasetId: string, labelId: string, change: LabelChange) =>
     apiUtils.patch<LabelView>(`${dataset(datasetId)}/labels/${segment(labelId)}`, change),
   deleteLabel: (datasetId: string, labelId: string) =>
     apiUtils.delete<void>(`${dataset(datasetId)}/labels/${segment(labelId)}`),
-  // Proposed labels wait for a member to add or dismiss them; they score no run until then.
   pendingLabels: (datasetId: string, signal?: AbortSignal) =>
     apiUtils.get<PendingLabelList>(`${dataset(datasetId)}/pending-labels`, { signal }),
   proposeLabelsByRule: (datasetId: string, rule: LabelRule) =>
@@ -60,53 +56,4 @@ export const dojoApi = {
     apiUtils.post<LabelList>(`${dataset(datasetId)}/pending-labels/accept`, choice),
   dismissPendingLabels: (datasetId: string, dismissal: PendingLabelDismiss) =>
     apiUtils.post<void>(`${dataset(datasetId)}/pending-labels/dismiss`, dismissal),
-
-  runs: (query: RunListQuery = {}, signal?: AbortSignal) =>
-    apiUtils.get<RunListPage>(`${base}/runs`, { signal, params: query }),
-  run: (id: string, signal?: AbortSignal) => apiUtils.get<RunView>(run(id), { signal }),
-  createRun: (request: RunCreate) => apiUtils.post<RunView>(`${base}/runs`, request),
-  cancelRun: (id: string) => apiUtils.post<RunView>(`${run(id)}/cancel`),
-  deleteRun: (id: string) => apiUtils.delete<void>(run(id)),
-  promoteRun: (id: string, request: RunPromote) => apiUtils.post<RunPromotion>(`${run(id)}/promote`, request),
-  results: (id: string, query: RunResultsQuery, signal?: AbortSignal) =>
-    apiUtils.get<RunResultsPage>(`${run(id)}/results`, { signal, params: query }),
-  // Scores, boundary and alarms per stretch of time: enough to draw a run without reading every result.
-  outline: (id: string, query: RunOutlineQuery = {}, signal?: AbortSignal) =>
-    apiUtils.get<RunOutline>(`${run(id)}/outline`, { signal, params: query }),
-  // What a few observations of an ended run looked like at every step of its design.
-  steps: (id: string) => apiUtils.get<RunSteps>(`${run(id)}/steps`),
-  metrics: (id: string, signal?: AbortSignal) => apiUtils.get<RunMetrics>(`${run(id)}/metrics`, { signal }),
-  calibration: (id: string, signal?: AbortSignal) =>
-    apiUtils.get<MethodComparison>(`${run(id)}/calibration`, { signal }),
-  // The server reads `run_ids` once per run, which axios would write as run_ids[].
-  compare: (datasetId: string, runIds: string[], signal?: AbortSignal) =>
-    apiUtils.get<Comparison>(`${dataset(datasetId)}/comparison?${
-      new URLSearchParams(runIds.map(id => ["run_ids", id])).toString()}`, { signal }),
-
-  /** Several experiments and datasets in one write: experiments first, then datasets. */
-  deleteItems: (request: DojoDeletion) => apiUtils.post<DojoDeletionResult>(`${base}/deletions`, request),
-  // An experiment runs designs × settings × datasets as runs; agents and the API start them.
-  experiments: (query: ExperimentListQuery = {}, signal?: AbortSignal) =>
-    apiUtils.get<ExperimentListPage>(`${base}/experiments`, { signal, params: query }),
-  experiment: (id: string, signal?: AbortSignal) => apiUtils.get<ExperimentView>(experiment(id), { signal }),
-  // Reading the table calculates the metrics its finished runs still lack, for a few seconds.
-  experimentTable: (id: string, query: ExperimentTableQuery, signal?: AbortSignal) =>
-    apiUtils.get<ExperimentTable>(`${experiment(id)}/table`, { signal, params: query }),
-  // The server reads `objective` and `constraint` once each, which axios would write as objective[].
-  experimentFront: (id: string, objectives: string[], constraints: string[], signal?: AbortSignal) =>
-    apiUtils.get<ExperimentFront>(`${experiment(id)}/front?${new URLSearchParams([
-      ...objectives.map(item => ["objective", item]), ...constraints.map(item => ["constraint", item])]).toString()}`, { signal }),
-  experimentCsv: async (id: string) => {
-    const response = await apiClient.get<Blob>(`${experiment(id)}/export`, { params: { format: "csv" }, responseType: "blob" });
-    return response.data;
-  },
-  cancelExperiment: (id: string) => apiUtils.post<ExperimentView>(`${experiment(id)}/cancel`),
-  deleteExperiment: (id: string) => apiUtils.delete<void>(experiment(id)),
-  // An investigation's record is only ever added to; agents write most of it and members review it.
-  investigations: (query: InvestigationListQuery = {}, signal?: AbortSignal) =>
-    apiUtils.get<InvestigationListPage>(`${base}/investigations`, { signal, params: query }),
-  investigation: (id: string, signal?: AbortSignal) => apiUtils.get<InvestigationView>(investigation(id), { signal }),
-  createInvestigation: (request: InvestigationCreate) => apiUtils.post<InvestigationView>(`${base}/investigations`, request),
-  addEntry: (id: string, entry: EntryCreate) => apiUtils.post<InvestigationView>(`${investigation(id)}/entries`, entry),
-  deleteInvestigation: (id: string) => apiUtils.delete<void>(investigation(id)),
 };

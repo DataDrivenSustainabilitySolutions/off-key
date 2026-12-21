@@ -42,7 +42,6 @@ class Services:
                 providers.get_alarm_service,
                 providers.get_dojo_datasets,
                 providers.get_dojo_labels,
-                providers.get_dojo_runs,
             )
         }
 
@@ -99,7 +98,6 @@ async def test_a_key_is_refused_wherever_a_route_is_not_open_to_it(
         ("DELETE", "/alarms/example"),
         ("PATCH", "/dojo/datasets/example"),
         ("POST", "/dojo/datasets/example/labels"),
-        ("POST", "/dojo/runs/example/promote"),
         ("GET", "/members"),
         ("POST", "/invitations"),
         ("PATCH", "/members/19"),

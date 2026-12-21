@@ -604,11 +604,7 @@ async def test_the_assistant_leaves_other_members_labels_and_conclusions(
             "/v1/dojo/datasets/any/pending-labels/by-rule",
             json={"condition": "x > 1", "replace": True},
         )
-        concluded = await client.post(
-            "/v1/dojo/investigations/any/entries",
-            json={"kind": "conclusion", "text": "Done."},
-        )
-    for response in (replaced, by_rule, concluded):
+    for response in (replaced, by_rule):
         assert response.status_code == 403
         assert "assistant may not" in response.json()["detail"]
 

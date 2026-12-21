@@ -98,11 +98,6 @@ export type AlarmDetail = {
   evidence?: ChartEvidence | null;
 };
 
-export type AlarmExcerpt = {
-  start: string;
-  results: Array<RunResult>;
-};
-
 export type AlarmPage = {
   items: Array<Alarm>;
   next: AlarmCursor | null;
@@ -130,13 +125,6 @@ export type AlarmReadingCount = {
   count: number;
 };
 
-export type AlarmRegions = {
-  clean: number | null;
-  before: number | null;
-  inside: number | null;
-  after: number | null;
-};
-
 export type AlarmSelection = {
   alarm_ids?: Array<string> | null;
   query?: AlarmQuery | null;
@@ -147,16 +135,6 @@ export type AlarmSummary = {
   count: number;
   devices: number;
   latest: string | null;
-};
-
-export type ArmComparison = {
-  arm: string;
-  compared: number;
-  higher: number;
-  lower: number;
-  ties: number;
-  mean_delta: number | null;
-  p_value: number | null;
 };
 
 export type AssistantStatus = {
@@ -285,12 +263,6 @@ export type CollectionRuleScope = {
   reading_id?: string | null;
 };
 
-export type Comparison = {
-  dataset_id: string;
-  labels: Array<LabelView>;
-  runs: Array<RunMetrics>;
-};
-
 export type ComponentDraft = {
   name: string;
   source: string;
@@ -324,12 +296,6 @@ export type ComponentTemplate = {
   source: string;
   wit: string;
   guide: string;
-};
-
-export type Constraint = {
-  metric: string;
-  bound: "<=" | ">=";
-  value: number;
 };
 
 export type ConversationAgent = {
@@ -416,11 +382,6 @@ export type DatasetProfile = {
   pairs: Array<SeriesPair>;
   labels?: LabelCoverage | null;
   notes: Array<string>;
-};
-
-export type DatasetRef = {
-  id: string;
-  name: string;
 };
 
 export type DatasetSeriesView = {
@@ -562,20 +523,6 @@ export type EndedMonitorData = {
   runs: number;
 };
 
-export type EntryCreate = {
-  kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
-  text: string;
-  experiment_id?: string | null;
-  run_id?: string | null;
-  objectives?: Array<string>;
-  metric?: string | null;
-  start_at?: string | null;
-  end_at?: string | null;
-  reading?: "supports" | "contradicts" | "unclear" | null;
-  proposal_id?: string | null;
-  verdict?: "accept" | "question" | "reject" | null;
-};
-
 export type Evidence = {
   monitor_id: string;
   timestamp: string;
@@ -600,118 +547,6 @@ export type Evidence = {
   threshold: number;
   alarm: boolean;
   muted: boolean;
-};
-
-export type ExperimentArm = {
-  name: string;
-  design: string;
-  settings: Record<string, unknown>;
-};
-
-export type ExperimentCell = {
-  arm: string;
-  dataset_id: string;
-  repeat: Record<string, unknown>;
-  run_id: string | null;
-};
-
-export type ExperimentCreate = {
-  name: string;
-  description?: string;
-  designs: Array<ExperimentDesign>;
-  dataset_ids: Array<string>;
-  grid?: Record<string, Array<unknown>>;
-  repeat_over?: Array<string>;
-  alignment?: RunAlignment;
-};
-
-export type ExperimentDesign = {
-  name: string;
-  definition: PipelineDefinition;
-  bindings?: Record<string, string>;
-};
-
-export type ExperimentExport = {
-  experiment_id: string;
-  name: string;
-  exported_at: string;
-  grid: Record<string, Array<unknown>>;
-  repeat_over: Array<string>;
-  runs: Array<ExportedRun>;
-};
-
-export type ExperimentFront = {
-  experiment_id: string;
-  objectives: Array<Objective>;
-  constraints: Array<Constraint>;
-  points: Array<FrontPoint>;
-  front: Array<string>;
-  complete: boolean;
-  metrics: Array<string>;
-};
-
-export type ExperimentListPage = {
-  items: Array<ExperimentSummary>;
-  next_offset: number | null;
-};
-
-export type ExperimentSummary = {
-  id: string;
-  name: string;
-  description: string;
-  arms: number;
-  datasets: number;
-  runs: Record<string, number>;
-  complete: boolean;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-};
-
-export type ExperimentTable = {
-  experiment_id: string;
-  metric: string;
-  baseline: string;
-  arms: Array<string>;
-  datasets: Array<DatasetRef>;
-  cells: Array<TableCell>;
-  overall: Array<TableCell>;
-  comparisons: Array<ArmComparison>;
-  complete: boolean;
-  metrics: Array<string>;
-};
-
-export type ExperimentView = {
-  id: string;
-  name: string;
-  description: string;
-  arms: number;
-  datasets: number;
-  runs: Record<string, number>;
-  complete: boolean;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  arm_list: Array<ExperimentArm>;
-  dataset_ids: Array<string>;
-  grid: Record<string, Array<unknown>>;
-  repeat_over: Array<string>;
-  cells: Array<ExperimentCell>;
-};
-
-export type ExportedRun = {
-  arm: string;
-  design: string;
-  settings: Record<string, unknown>;
-  repeat: Record<string, unknown>;
-  run_id: string;
-  dataset_id: string;
-  dataset_name: string;
-  dataset_points: number;
-  design_fingerprint: string;
-  engine: Record<string, string>;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  metrics: Record<string, number | null>;
 };
 
 export type Fault = {
@@ -762,16 +597,6 @@ export type ForecastEvidence = {
 
 export type ForgotPasswordRequest = {
   email: string;
-};
-
-export type FrontPoint = {
-  arm: string;
-  values: Array<Spread>;
-  constraint_values: Array<Spread>;
-  feasible: boolean;
-  violations: Array<string>;
-  rank: number | null;
-  dominated_by: Array<string>;
 };
 
 export type Fuel = {
@@ -849,68 +674,6 @@ export type IngestTokenSummary = {
   expires_at?: string | null;
 };
 
-export type InputSlot = {
-  id: string;
-  label: string;
-  unit?: string | null;
-  value_type?: "number" | "boolean" | "text" | "identifier";
-};
-
-export type InvestigationCreate = {
-  question: string;
-  context?: string;
-};
-
-export type InvestigationEntry = {
-  id: string;
-  position: number;
-  kind: "protocol" | "note" | "evidence" | "case" | "conclusion" | "review";
-  text: string;
-  experiment_id?: string | null;
-  run_id?: string | null;
-  objectives: Array<string>;
-  metric?: string | null;
-  start_at?: string | null;
-  end_at?: string | null;
-  reading?: "supports" | "contradicts" | "unclear" | null;
-  proposal_id?: string | null;
-  verdict?: "accept" | "question" | "reject" | null;
-  dataset_id?: string | null;
-  missing: boolean;
-  author: string;
-  by_agent: boolean;
-  created_at: string;
-};
-
-export type InvestigationListPage = {
-  items: Array<InvestigationSummary>;
-  next_offset: number | null;
-};
-
-export type InvestigationSummary = {
-  id: string;
-  question: string;
-  status: "open" | "concluded" | "accepted" | "questioned" | "rejected";
-  entries: Record<string, number>;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type InvestigationView = {
-  id: string;
-  question: string;
-  status: "open" | "concluded" | "accepted" | "questioned" | "rejected";
-  entries: Record<string, number>;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  updated_at: string;
-  context: string;
-  record: Array<InvestigationEntry>;
-};
-
 export type IssuedForecast = {
   issued_at: string;
   origin_step: number;
@@ -961,20 +724,6 @@ export type LabelList = {
   items: Array<LabelView>;
 };
 
-export type LabelOutcome = {
-  label_id: string;
-  start_at: string;
-  end_at: string;
-  outcome: "detected" | "missed" | "unscored";
-  first_alarm_at: string | null;
-  delay_seconds: number | null;
-  results: number;
-  chance?: number | null;
-  alarm_share_before?: number | null;
-  alarm_share_inside?: number | null;
-  alarm_share_after?: number | null;
-};
-
 export type LabelRule = {
   condition: string;
   min_duration_seconds?: number;
@@ -1006,23 +755,6 @@ export type LabelView = {
   suggested_by_agent?: string | null;
   created_by: number | null;
   created_at: string;
-};
-
-export type LearnEverything = {
-  kind?: "everything";
-};
-
-export type LearnSkippingAlarms = {
-  kind: "skip_alarms";
-  accept_after?: number;
-};
-
-export type LearningMetrics = {
-  withheld: number;
-  withheld_share: number | null;
-  episodes: number;
-  median_episode_results: number | null;
-  longest_episode_results: number | null;
 };
 
 export type LibraryComponentSummary = {
@@ -1164,35 +896,6 @@ export type MessageView = {
   created_at: string;
 };
 
-export type MethodComparison = {
-  run_id: string;
-  run_name: string;
-  alpha: number;
-  consecutive: number;
-  results: number;
-  scored_from: string | null;
-  scored_to: string | null;
-  labels_total: number;
-  evaluated_seconds: number;
-  methods: Array<MethodMetrics>;
-};
-
-export type MethodMetrics = {
-  method: string;
-  name: string;
-  family: "fixed" | "conformal" | "bayesian" | "extreme_value";
-  own: boolean;
-  failed: string | null;
-  alarm_count: number;
-  alarm_share: number | null;
-  labels_scored: number;
-  labels_detected: number;
-  detection_rate: number | null;
-  median_delay_seconds: number | null;
-  false_alarms: number;
-  false_alarms_per_day: number | null;
-};
-
 export type MonitorDetail = {
   id: string;
   display_name?: string | null;
@@ -1269,25 +972,10 @@ export type Notice = {
   message: string;
 };
 
-export type Objective = {
-  metric: string;
-  direction: "max" | "min";
-};
-
 export type ObservedDetector = {
   detector_id: string;
   score: number | null;
   surprise: number | null;
-};
-
-export type OutlineBucket = {
-  start_at: string;
-  results: number;
-  score_min: number | null;
-  score_max: number | null;
-  threshold_min: number | null;
-  threshold_max: number | null;
-  alarms: number;
 };
 
 export type PasswordReset = {
@@ -1346,29 +1034,6 @@ export type PermissionInfo = {
   description: string;
 };
 
-export type PipelineDefinition = {
-  schema_version?: 2;
-  input_slots?: Array<InputSlot>;
-  nodes?: Array<PipelineNode>;
-  edges?: Array<PipelineEdge>;
-  settings?: PipelineSettings;
-};
-
-export type PipelineEdge = {
-  source: string;
-  target: string;
-  order?: number;
-};
-
-export type PipelineNode = {
-  id: string;
-  kind: "source" | "transform" | "merge" | "detector" | "calibration" | "policy" | "output";
-  component: string;
-  contract_version?: number;
-  params?: Record<string, unknown>;
-  label?: string | null;
-};
-
 export type PipelineNodePreview = {
   input: Record<string, number> | null;
   output: Record<string, number> | number | null;
@@ -1422,15 +1087,6 @@ export type PipelineRuntimeState = {
   preparation?: PreparationState | null;
 };
 
-export type PipelineSettings = {
-  training_window_size?: number;
-  calibration_window_size?: number;
-  calibration_window_automatic?: boolean;
-  seed?: number | null;
-  conformal_strategy?: "split";
-  learning?: LearnEverything | LearnSkippingAlarms;
-};
-
 export type PipelineWorkspace = {
   monitors: Array<MonitorSummary>;
   authoring_enabled: boolean;
@@ -1465,13 +1121,6 @@ export type PreparationState = {
   rejected: number;
   held_back: number;
   muted: number;
-};
-
-export type PromotedBinding = {
-  slot_id: string;
-  slot_label: string;
-  series_name: string;
-  reading_id: string | null;
 };
 
 export type PromotionView = {
@@ -1625,23 +1274,6 @@ export type ReplayView = {
   created_at: string;
 };
 
-export type ReportAlarm = {
-  start: string;
-  end: string;
-  results: number;
-  first_sequence: number;
-  last_sequence: number;
-  false_alarm: boolean | null;
-};
-
-export type ReportAlarms = {
-  count: number;
-  per_day: number | null;
-  complete: boolean;
-  listed: Array<ReportAlarm>;
-  excerpts: Array<AlarmExcerpt>;
-};
-
 export type RetentionPolicyStatus = {
   table: "telemetry" | "monitoring_evidence" | "anomalies";
   retention_days?: number | null;
@@ -1675,189 +1307,6 @@ export type RoleProfile = {
 export type RoleUpdate = {
   name?: string | null;
   permissions?: Array<Permission> | null;
-};
-
-export type RunAlignment = {
-  hold_intervals?: number;
-  minimum_hold_seconds?: number;
-  replay_order?: "event_time" | "delivery";
-};
-
-export type RunBinding = {
-  slot_id: string;
-  series_id: string;
-  series_name: string;
-};
-
-export type RunCost = {
-  replay_seconds: number;
-  values_per_second: number | null;
-};
-
-export type RunCreate = {
-  dataset_id: string;
-  name?: string;
-  definition: PipelineDefinition;
-  bindings: Record<string, string>;
-  alignment?: RunAlignment;
-  compare_calibration?: boolean;
-};
-
-export type RunDiagnostics = {
-  results: number;
-  scored_share: number | null;
-  warm_up_seconds: number | null;
-  alarm_share: number | null;
-  alarm_episodes: number;
-  episodes_per_day?: number | null;
-  longest_episode_seconds?: number | null;
-  episodes_after_gaps: number;
-  after_gap_share: number | null;
-  score_trend?: number | null;
-  follows: Array<ScoreFollows>;
-  commonest_score_share?: number | null;
-  quick_returns?: number | null;
-  alarms_alone?: number | null;
-  findings: Array<string>;
-};
-
-export type RunListPage = {
-  items: Array<RunSummary>;
-  next_offset?: number | null;
-};
-
-export type RunMetrics = {
-  run_id: string;
-  run_name: string;
-  strategy: string;
-  scored_from: string | null;
-  scored_to: string | null;
-  labels_total: number;
-  labels_scored: number;
-  labels_detected: number;
-  detection_rate: number | null;
-  median_delay_seconds: number | null;
-  max_delay_seconds: number | null;
-  alarm_count: number;
-  false_alarms: number;
-  evaluated_seconds: number;
-  false_alarms_per_day: number | null;
-  alarm_share?: number | null;
-  chance_detections?: number | null;
-  adjusted_detection_rate?: number | null;
-  scores?: ScoreMetrics | null;
-  learning?: LearningMetrics | null;
-  alarm_regions?: AlarmRegions | null;
-  diagnostics?: RunDiagnostics | null;
-  cost?: RunCost | null;
-  labels: Array<LabelOutcome>;
-};
-
-export type RunOutline = {
-  run_id: string;
-  strategy: string;
-  start_at: string | null;
-  end_at: string | null;
-  bucket_seconds: number;
-  buckets: Array<OutlineBucket>;
-};
-
-export type RunPromote = {
-  name: string;
-  description?: string;
-};
-
-export type RunPromotion = {
-  pipeline_id: string;
-  pipeline_name: string;
-  bindings: Array<PromotedBinding>;
-};
-
-export type RunReport = {
-  run_id: string;
-  labels_hidden: boolean;
-  metrics: RunMetrics;
-  alarms: ReportAlarms;
-};
-
-export type RunResult = {
-  sequence: number;
-  timestamp: string;
-  phase: string;
-  score: number | null;
-  threshold: number | null;
-  alarm: boolean;
-};
-
-export type RunResultsPage = {
-  items: Array<RunResult>;
-  next_after?: number | null;
-};
-
-export type RunSteps = {
-  run_id: string;
-  samples: Array<StepSample>;
-};
-
-export type RunSummary = {
-  id: string;
-  dataset_id: string;
-  name: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  strategy: string;
-  points_total: number;
-  points_read: number;
-  result_count: number;
-  alarm_count: number;
-  error: string | null;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  started_at: string | null;
-  finished_at: string | null;
-  compares_calibration: boolean;
-  experiment_id?: string | null;
-};
-
-export type RunView = {
-  id: string;
-  dataset_id: string;
-  name: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  strategy: string;
-  points_total: number;
-  points_read: number;
-  result_count: number;
-  alarm_count: number;
-  error: string | null;
-  created_by: number | null;
-  created_by_agent?: string | null;
-  created_at: string;
-  started_at: string | null;
-  finished_at: string | null;
-  compares_calibration: boolean;
-  experiment_id?: string | null;
-  definition: Record<string, unknown>;
-  bindings: Array<RunBinding>;
-  alignment: RunAlignment;
-  cancel_requested: boolean;
-  stats: Record<string, number>;
-};
-
-export type ScoreFollows = {
-  series: string;
-  correlation: number;
-};
-
-export type ScoreMetrics = {
-  scored_results: number;
-  labelled_results: number;
-  pr_auc: number | null;
-  auroc: number | null;
-  vus_pr: number | null;
-  top_score_at: string | null;
-  top1_hit: boolean | null;
-  score_autocorrelation?: number | null;
 };
 
 export type Season = {
@@ -1963,12 +1412,6 @@ export type SourceDiscoveryResult = {
   duration_ms: number;
 };
 
-export type Spread = {
-  mean: number | null;
-  sd: number | null;
-  repeats: number;
-};
-
 export type StatisticEvidence = {
   value: number | null;
   is_infinite: boolean;
@@ -1979,13 +1422,6 @@ export type Step = {
   tool: string;
   reading_id?: string | null;
   failed?: boolean;
-};
-
-export type StepSample = {
-  sequence: number;
-  timestamp: string;
-  phase: string;
-  steps: Record<string, PipelineNodePreview>;
 };
 
 export type StepsPart = {
@@ -2104,13 +1540,6 @@ export type SystemStream = {
   category?: string;
   policy?: CollectionPolicy | null;
   max_silence_seconds?: number | null;
-};
-
-export type TableCell = {
-  arm: string;
-  dataset_id: string;
-  value: Spread;
-  pending: number;
 };
 
 export type TestPart = {
@@ -3502,340 +2931,5 @@ export class Client {
    */
   delete_dojo_label(dataset_id: string, label_id: string): Promise<void> {
     return this.call("DELETE", `/v1/dojo/datasets/${segment(dataset_id)}/labels/${segment(label_id)}`);
-  }
-
-  /**
-   * Up to six finished runs of the dataset, scored against its labels.
-   *
-   * Repeat `run_ids` for each run, for example
-   * `?run_ids=a&run_ids=b`. Each run carries the metrics of
-   * `GET /v1/dojo/runs/{run_id}/metrics`, and `labels` lists the intervals
-   * they were scored against.
-   *
-   * `GET /v1/dojo/datasets/{dataset_id}/comparison` · agent keys: any
-   */
-  compare_dojo_runs(dataset_id: string, query: { run_ids: Array<string> }): Promise<Comparison> {
-    return this.call("GET", `/v1/dojo/datasets/${segment(dataset_id)}/comparison`, { query });
-  }
-
-  /**
-   * Runs, newest first, optionally of one dataset or in one status.
-   *
-   * `mine=true` keeps the runs the caller queued: a key's own, or the
-   * member's own.
-   *
-   * `GET /v1/dojo/runs` · agent keys: any
-   */
-  list_dojo_runs(query: { dataset_id?: string | null; status?: "queued" | "running" | "succeeded" | "failed" | "cancelled" | null; limit?: number; offset?: number; mine?: boolean } = {}): Promise<RunListPage> {
-    return this.call("GET", `/v1/dojo/runs`, { query });
-  }
-
-  /**
-   * Queue a replay of one design over one dataset.
-   *
-   * `definition` is a design as the pipeline library stores it; `bindings`
-   * maps each of its input slot ids to a series id of the dataset. The design
-   * is compiled and bound now, so errors in it are refused here. The run then
-   * waits for a Dojo worker; poll `GET /v1/dojo/runs/{run_id}` for `status`
-   * and `points_read` of `points_total`. Points are replayed in time order
-   * through the same alignment and detector code as a live monitor, with the
-   * data's own timestamps as the clock. At most 20 runs wait or run at once.
-   *
-   * With `compare_calibration` the replay also gives the run's detector scores
-   * to every other calibration method, which takes longer; read the result
-   * with `GET /v1/dojo/runs/{run_id}/calibration`.
-   *
-   * `POST /v1/dojo/runs` · agent keys: any
-   */
-  create_dojo_run(body: RunCreate): Promise<RunView> {
-    return this.call("POST", `/v1/dojo/runs`, { body });
-  }
-
-  /**
-   * One run with its design, bindings, progress and result counts.
-   *
-   * `stats` counts observations that produced no result, by reason, so a run
-   * with few results says whether alignment or rejection held them back.
-   *
-   * `GET /v1/dojo/runs/{run_id}` · agent keys: any
-   */
-  get_dojo_run(run_id: string): Promise<RunView> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}`);
-  }
-
-  /**
-   * Delete a finished run and its results. This cannot be undone.
-   *
-   * A key deletes only a run it queued that no proposal that waits or was
-   * accepted and no monitor names as its test; others answer 403 or 409.
-   *
-   * `DELETE /v1/dojo/runs/{run_id}` · agent keys: any
-   */
-  delete_dojo_run(run_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/dojo/runs/${segment(run_id)}`);
-  }
-
-  /**
-   * Cancel a run. A waiting run ends at once; a running one within seconds,
-   * keeping the results it stored so far. A key cancels only a run it queued.
-   *
-   * `POST /v1/dojo/runs/{run_id}/cancel` · agent keys: any
-   */
-  cancel_dojo_run(run_id: string): Promise<RunView> {
-    return this.call("POST", `/v1/dojo/runs/${segment(run_id)}/cancel`);
-  }
-
-  /**
-   * Save the run's design as a new template in the pipeline library.
-   *
-   * Needs `manage_monitors` as well as `use_dojo`. `bindings` lists each
-   * input slot with the series it was bound to and, for a series copied from
-   * recorded history, its catalogue `reading_id`: the live input to suggest
-   * when the template starts a monitor. Uploaded series have none.
-   *
-   * `POST /v1/dojo/runs/{run_id}/promote` · members only, not agent keys
-   */
-  promote_dojo_run(run_id: string, body: RunPromote): Promise<RunPromotion> {
-    return this.call("POST", `/v1/dojo/runs/${segment(run_id)}/promote`, { body });
-  }
-
-  /**
-   * Event metrics of a finished run against its dataset's current labels.
-   *
-   * Each label is one event: `detected` if the run alarmed inside it, with
-   * the delay from its start to the first alarm; `missed` if the run scored
-   * it without alarming; `unscored` if the run had no scores then, for
-   * example while the detector was still learning. `detection_rate` covers
-   * scored labels only. Alarm onsets outside every label are `false_alarms`,
-   * and `false_alarms_per_day` divides them by the scored time outside the
-   * labels. Only a run with status `succeeded` has metrics.
-   *
-   * `GET /v1/dojo/runs/{run_id}/metrics` · agent keys: any
-   */
-  get_dojo_run_metrics(run_id: string): Promise<RunMetrics> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/metrics`);
-  }
-
-  /**
-   * What a finished run found: its metrics, its separate alarms (several
-   * alarmed results in a row make one) with how many per day, and the
-   * results around the first few.
-   *
-   * With labels, each alarm says whether it was false, and false alarms are
-   * listed first. A dataset with hidden labels keeps them from keys: their
-   * report leaves the labels out. Only a run with status `succeeded` has a
-   * report.
-   *
-   * `GET /v1/dojo/runs/{run_id}/report` · agent keys: any
-   */
-  get_dojo_run_report(run_id: string): Promise<RunReport> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/report`);
-  }
-
-  /**
-   * Calibration methods side by side on the scores of one finished run.
-   *
-   * A run started with `compare_calibration` gave its detector scores to every
-   * other calibration method as well: the calibration window first, then each
-   * scored observation, as its own calibration step saw them. All methods aim
-   * at the alarm rate `alpha` and alarm after `consecutive` scores in a row
-   * above their boundary; the others run with their default settings.
-   * `methods` lists the run's own step first, then the fixed split and the
-   * methods that adapt. Each has the numbers of
-   * `GET /v1/dojo/runs/{run_id}/metrics` against the dataset's current labels,
-   * counted from the first result the methods judged, and `alarm_share`, the
-   * share of judged results it alarmed on. A method that stopped on these
-   * scores says why in `failed`. A run started without the comparison answers
-   * 409.
-   *
-   * `GET /v1/dojo/runs/{run_id}/calibration` · agent keys: any
-   */
-  compare_dojo_run_calibration(run_id: string): Promise<MethodComparison> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/calibration`);
-  }
-
-  /**
-   * One row per detector result, in order, a page at a time.
-   *
-   * Pass the returned `next_after` as `after` to continue; it is null on the
-   * last page. `score` is null while the detector is still learning.
-   * Pass `alarm=true` to read only the results that alarmed.
-   *
-   * `GET /v1/dojo/runs/{run_id}/results` · agent keys: any
-   */
-  list_dojo_run_results(run_id: string, query: { after?: number | null; alarm?: boolean | null; limit?: number } = {}): Promise<RunResultsPage> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/results`, { query });
-  }
-
-  /**
-   * A run's results summed up over equal stretches of time, for a chart.
-   *
-   * The time from the first to the last result is cut into `buckets` equal
-   * stretches. Each stretch that holds results says how many, how many of
-   * them alarmed, and the lowest and highest `score` and `threshold` among
-   * them, so a peak between two drawn points is not lost. Read `score` as
-   * in `GET /v1/dojo/runs/{run_id}/results`: `strategy` says whether it is
-   * a p-value or an anomaly score. A run still under way answers with the
-   * results it has stored so far.
-   *
-   * `GET /v1/dojo/runs/{run_id}/outline` · agent keys: any
-   */
-  outline_dojo_run_results(run_id: string, query: { buckets?: number } = {}): Promise<RunOutline> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/outline`, { query });
-  }
-
-  /**
-   * What a few observations of a run looked like at every step.
-   *
-   * A run keeps 12 to 23 of its observations, spread from its first result
-   * to its last. Each says, by step of the design, which values went in and
-   * which came out (at most the first eight features of each), or why the
-   * step gave none: `state` is `ready`, `initializing`,
-   * `waiting_for_dependency`, `held_back`, `rejected` or `not_executed`,
-   * and `reason` says more. A detector's `output` is its score. The list
-   * is empty until the run has ended.
-   *
-   * `GET /v1/dojo/runs/{run_id}/steps` · agent keys: any
-   */
-  sample_dojo_run_steps(run_id: string): Promise<RunSteps> {
-    return this.call("GET", `/v1/dojo/runs/${segment(run_id)}/steps`);
-  }
-
-  /**
-   * Experiments, newest first.
-   *
-   * `GET /v1/dojo/experiments` · agent keys: any
-   */
-  list_dojo_experiments(query: { limit?: number; offset?: number; mine?: boolean } = {}): Promise<ExperimentListPage> {
-    return this.call("GET", `/v1/dojo/experiments`, { query });
-  }
-
-  /**
-   * Queue designs over datasets with settings varied, one run per cell.
-   *
-   * `grid` maps a setting's path (`settings.<name>` or
-   * `nodes.<step id>.params.<name>`) to the values to try. Keys named in
-   * `repeat_over` are repeats, such as a seed, and fold into a mean and
-   * spread; the other keys make arms beside the designs. Every run is
-   * queued, or none is, and the whole experiment takes one place among the
-   * 20 that may wait or run at once.
-   *
-   * `POST /v1/dojo/experiments` · agent keys: any
-   */
-  create_dojo_experiment(body: ExperimentCreate): Promise<ExperimentView> {
-    return this.call("POST", `/v1/dojo/experiments`, { body });
-  }
-
-  /**
-   * An experiment's arms, datasets, grid and the run of every cell.
-   *
-   * `GET /v1/dojo/experiments/{experiment_id}` · agent keys: any
-   */
-  get_dojo_experiment(experiment_id: string): Promise<ExperimentView> {
-    return this.call("GET", `/v1/dojo/experiments/${segment(experiment_id)}`);
-  }
-
-  /**
-   * Delete an experiment with its runs. A key deletes only an experiment
-   * it made.
-   *
-   * `DELETE /v1/dojo/experiments/{experiment_id}` · agent keys: any
-   */
-  delete_dojo_experiment(experiment_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/dojo/experiments/${segment(experiment_id)}`);
-  }
-
-  /**
-   * One metric, named by its path in a run's metrics, for every arm on
-   * every dataset: the mean and spread over repeats, and each arm against the
-   * baseline dataset by dataset under a Wilcoxon signed-rank test.
-   *
-   * `metrics` lists every path that can be read. Reading the table calculates
-   * missing metrics for a few seconds; `pending` counts those still to come.
-   *
-   * `GET /v1/dojo/experiments/{experiment_id}/table` · agent keys: any
-   */
-  get_dojo_experiment_table(experiment_id: string, query: { metric?: string; baseline?: string | null } = {}): Promise<ExperimentTable> {
-    return this.call("GET", `/v1/dojo/experiments/${segment(experiment_id)}/table`, { query });
-  }
-
-  /**
-   * The arms over several metrics at once, each over every dataset and
-   * repeat. An arm that breaks a constraint stays off the front; the others
-   * are ranked by non-dominated sorting, rank 1 being the Pareto front, and
-   * each names the arms that beat it on every objective.
-   *
-   * `GET /v1/dojo/experiments/{experiment_id}/front` · agent keys: any
-   */
-  get_dojo_experiment_front(experiment_id: string, query: { objective: Array<string>; constraint?: Array<string> }): Promise<ExperimentFront> {
-    return this.call("GET", `/v1/dojo/experiments/${segment(experiment_id)}/front`, { query });
-  }
-
-  /**
-   * Every run with every metric, the dataset and its size, the design's
-   * fingerprint and the code that replayed it, as JSON or as CSV.
-   *
-   * `GET /v1/dojo/experiments/{experiment_id}/export` · agent keys: any
-   */
-  export_dojo_experiment(experiment_id: string, query: { format?: "json" | "csv" } = {}): Promise<ExperimentExport | string> {
-    return this.call("GET", `/v1/dojo/experiments/${segment(experiment_id)}/export`, { query });
-  }
-
-  /**
-   * Cancel every waiting and running run of the experiment.
-   *
-   * `POST /v1/dojo/experiments/{experiment_id}/cancel` · agent keys: any
-   */
-  cancel_dojo_experiment(experiment_id: string): Promise<ExperimentView> {
-    return this.call("POST", `/v1/dojo/experiments/${segment(experiment_id)}/cancel`);
-  }
-
-  /**
-   * Investigations, newest first; `status=concluded` lists those waiting for
-   * a review.
-   *
-   * `GET /v1/dojo/investigations` · agent keys: any
-   */
-  list_dojo_investigations(query: { limit?: number; offset?: number; mine?: boolean; status?: "open" | "concluded" | "accepted" | "questioned" | "rejected" | null } = {}): Promise<InvestigationListPage> {
-    return this.call("GET", `/v1/dojo/investigations`, { query });
-  }
-
-  /**
-   * Open an investigation: a question to answer with evidence, for review.
-   *
-   * `POST /v1/dojo/investigations` · agent keys: any
-   */
-  create_dojo_investigation(body: InvestigationCreate): Promise<InvestigationView> {
-    return this.call("POST", `/v1/dojo/investigations`, { body });
-  }
-
-  /**
-   * An investigation with its whole record, in the order it was written.
-   *
-   * `GET /v1/dojo/investigations/{investigation_id}` · agent keys: any
-   */
-  get_dojo_investigation(investigation_id: string): Promise<InvestigationView> {
-    return this.call("GET", `/v1/dojo/investigations/${segment(investigation_id)}`);
-  }
-
-  /**
-   * Delete an investigation with its record. A key deletes only its own,
-   * and none a member has reviewed.
-   *
-   * `DELETE /v1/dojo/investigations/{investigation_id}` · agent keys: any
-   */
-  delete_dojo_investigation(investigation_id: string): Promise<void> {
-    return this.call("DELETE", `/v1/dojo/investigations/${segment(investigation_id)}`);
-  }
-
-  /**
-   * Add a protocol, note, evidence, case, conclusion or review. Entries are
-   * never edited or removed. Only who opened the investigation concludes it,
-   * and only a member reviews it.
-   *
-   * `POST /v1/dojo/investigations/{investigation_id}/entries` · agent keys: any
-   */
-  add_dojo_investigation_entry(investigation_id: string, body: EntryCreate): Promise<InvestigationView> {
-    return this.call("POST", `/v1/dojo/investigations/${segment(investigation_id)}/entries`, { body });
   }
 }

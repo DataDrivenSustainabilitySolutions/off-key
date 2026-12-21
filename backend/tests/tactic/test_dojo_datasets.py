@@ -52,7 +52,6 @@ from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app
 from tests.support.http import asgi_client
 from tests.support.membership import PASSWORD, bootstrap
-from tests.support.pipelines import chained
 from tests.support.system_document import document
 from tests.support.tokens import access_token
 
@@ -856,9 +855,6 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
             f"{30.0 + (i % 4) + spike / 5},{int(45 <= i <= 49)}"
         )
     body = ("\n".join(csv_lines) + "\n").encode()
-    design = chained(slots=("voltage", "current", "temperature")).model_dump(
-        mode="json"
-    )
 
     async with asgi_client(dojo_app(sessions)) as client:
         created = await client.post(
@@ -908,84 +904,7 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         )
         assert pending.status_code == 201, pending.text
 
-        # Queue a direct run with calibration comparison and an experiment.
-        run_resp = await client.post(
-            "/v1/dojo/runs",
-            json={
-                "dataset_id": dataset_id,
-                "name": "Direct run",
-                "definition": design,
-                "bindings": series_by_name,
-                "compare_calibration": True,
-            },
-            headers=member_headers,
-        )
-        assert run_resp.status_code == 201, run_resp.text
-        run_id = run_resp.json()["id"]
-
-        exp_resp = await client.post(
-            "/v1/dojo/experiments",
-            json={
-                "name": "Holdout exp",
-                "dataset_ids": [dataset_id],
-                "designs": [
-                    {
-                        "name": "Quick",
-                        "definition": design,
-                        "bindings": {name: name for name in series_by_name},
-                    }
-                ],
-                "grid": {},
-            },
-            headers=member_headers,
-        )
-        assert exp_resp.status_code == 201, exp_resp.text
-        exp_id = exp_resp.json()["id"]
-
-        # Seed synthetic run results directly (legacy Python DojoWorker removed).
-        from off_key_core.db.models import DojoPoint, DojoRun, DojoRunResult
-
-        async with sessions() as session:
-            timestamps = list(
-                (
-                    await session.scalars(
-                        select(DojoPoint.timestamp)
-                        .where(DojoPoint.series_id.in_(series_by_name.values()))
-                        .distinct()
-                        .order_by(DojoPoint.timestamp)
-                    )
-                ).all()
-            )
-            queued_runs = list(
-                (
-                    await session.scalars(
-                        select(DojoRun).where(DojoRun.status == "queued")
-                    )
-                ).all()
-            )
-            for run_row in queued_runs:
-                for seq, ts in enumerate(timestamps, start=1):
-                    alarm = seq == len(timestamps)
-                    session.add(
-                        DojoRunResult(
-                            run_id=run_row.id,
-                            sequence=seq,
-                            timestamp=ts,
-                            phase="operational",
-                            score=10.0 if alarm else 0.1,
-                            threshold=3.0,
-                            alarm=alarm,
-                            method_alarms=1 if alarm else 0,
-                            withheld=False,
-                        )
-                    )
-                run_row.status = "succeeded"
-                run_row.points_read = len(timestamps)
-                run_row.result_count = len(timestamps)
-                run_row.alarm_count = 1
-            await session.commit()
-
-        # --- Member sees full ground-truth labels and scored metrics ---
+        # --- Member sees full ground-truth labels ---
         assert (
             len(
                 (
@@ -1022,32 +941,6 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         assert "1" in [
             row[-1] for row in list(csv.reader(io.StringIO(member_csv.text)))[1:]
         ]
-        member_metrics = (
-            await client.get(f"/v1/dojo/runs/{run_id}/metrics", headers=member_headers)
-        ).json()
-        assert member_metrics["labels_total"] == 1
-        assert member_metrics["labels_scored"] == 1
-        assert len(member_metrics["labels"]) == 1
-        assert member_metrics["scores"] is not None
-        member_report = (
-            await client.get(f"/v1/dojo/runs/{run_id}/report", headers=member_headers)
-        ).json()
-        assert member_report["labels_hidden"] is False
-        assert member_report["metrics"]["labels_scored"] == 1
-        member_cal = (
-            await client.get(
-                f"/v1/dojo/runs/{run_id}/calibration", headers=member_headers
-            )
-        ).json()
-        assert member_cal["labels_total"] == 1
-        member_table = (
-            await client.get(
-                f"/v1/dojo/experiments/{exp_id}/table",
-                params={"metric": "detection_rate"},
-                headers=member_headers,
-            )
-        ).json()
-        assert member_table["cells"][0]["value"]["mean"] is not None
 
         # --- Agent cannot read labels, pending labels, metrics, or oracles ---
         agent_ds = (
@@ -1137,76 +1030,3 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
                 headers=agent_headers,
             )
         ).status_code == 403
-
-        # Label-derived metrics are hidden across runs, reports, calibration,
-        # comparison, and experiments.
-        agent_metrics = (
-            await client.get(f"/v1/dojo/runs/{run_id}/metrics", headers=agent_headers)
-        ).json()
-        assert agent_metrics["labels_total"] == 0
-        assert agent_metrics["labels_scored"] == 0
-        assert agent_metrics["labels"] == []
-        assert agent_metrics["scores"]["labelled_results"] == 0
-        assert agent_metrics["scores"]["pr_auc"] is None
-        assert agent_metrics["scores"]["auroc"] is None
-        assert agent_metrics["scores"]["vus_pr"] is None
-        assert agent_metrics["scores"]["top1_hit"] is None
-        assert agent_metrics["diagnostics"] is not None
-
-        agent_report = (
-            await client.get(f"/v1/dojo/runs/{run_id}/report", headers=agent_headers)
-        ).json()
-        assert agent_report["labels_hidden"] is True
-        assert agent_report["metrics"]["labels_scored"] == 0
-        assert agent_report["metrics"]["labels"] == []
-        assert all(
-            item["false_alarm"] is None for item in agent_report["alarms"]["listed"]
-        )
-
-        agent_cal = (
-            await client.get(
-                f"/v1/dojo/runs/{run_id}/calibration", headers=agent_headers
-            )
-        ).json()
-        assert agent_cal["labels_total"] == 0
-        assert all(method["labels_scored"] == 0 for method in agent_cal["methods"])
-
-        agent_cmp = (
-            await client.get(
-                f"/v1/dojo/datasets/{dataset_id}/comparison",
-                params={"run_ids": run_id},
-                headers=agent_headers,
-            )
-        ).json()
-        assert agent_cmp["labels"] == []
-        assert agent_cmp["runs"][0]["labels_scored"] == 0
-
-        agent_table = (
-            await client.get(
-                f"/v1/dojo/experiments/{exp_id}/table",
-                params={"metric": "detection_rate"},
-                headers=agent_headers,
-            )
-        ).json()
-        assert agent_table["cells"][0]["value"]["mean"] is None
-
-        agent_front_resp = await client.get(
-            f"/v1/dojo/experiments/{exp_id}/front",
-            params=[
-                ("objective", "scores.vus_pr:max"),
-                ("objective", "false_alarms_per_day:min"),
-            ],
-            headers=agent_headers,
-        )
-        assert agent_front_resp.status_code == 200, agent_front_resp.text
-        agent_front = agent_front_resp.json()
-        assert agent_front["points"][0]["values"][0]["mean"] is None
-
-        agent_export = (
-            await client.get(
-                f"/v1/dojo/experiments/{exp_id}/export",
-                headers=agent_headers,
-            )
-        ).json()
-        assert agent_export["runs"][0]["metrics"]["detection_rate"] is None
-        assert agent_export["runs"][0]["metrics"]["scores.vus_pr"] is None

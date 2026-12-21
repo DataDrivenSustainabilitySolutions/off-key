@@ -62,13 +62,8 @@ class Stores:
         self.data.device_readings = MagicMock()
         self.monitors = AsyncMock()
         self.datasets = AsyncMock()
-        self.runs = AsyncMock()
-        self.metrics = AsyncMock()
-        self.reports = AsyncMock()
         self.labels = AsyncMock()
         self.pending = AsyncMock()
-        self.experiments = AsyncMock()
-        self.investigations = AsyncMock()
         self.conversations = AsyncMock()
         self.alarms = AsyncMock()
         self.system = AsyncMock()
@@ -80,13 +75,8 @@ class Stores:
             providers.get_catalogue_data_service: returning(self.data),
             providers.get_radar_orchestration_service: returning(self.monitors),
             providers.get_dojo_datasets: returning(self.datasets),
-            providers.get_dojo_runs: returning(self.runs),
-            providers.get_dojo_metrics: returning(self.metrics),
-            providers.get_dojo_reports: returning(self.reports),
             providers.get_dojo_labels: returning(self.labels),
             providers.get_dojo_pending_labels: returning(self.pending),
-            providers.get_dojo_experiments: returning(self.experiments),
-            providers.get_dojo_investigations: returning(self.investigations),
             providers.get_conversation_service: returning(self.conversations),
             providers.get_alarm_service: returning(self.alarms),
             providers.get_system_service: returning(self.system),

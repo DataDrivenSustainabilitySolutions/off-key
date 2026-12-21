@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ApiError, Client, type PipelineDefinition } from "./aberration.ts";
+import { ApiError, Client, type GraphReplayCreate } from "./aberration.ts";
 
 interface RecordedRequest {
   url: string;
@@ -31,8 +31,8 @@ function makeClient(responses: Response[]) {
 
 test("sends bearer auth, encodes path segments, serializes queries and JSON bodies", async () => {
   const { client, sent } = makeClient([
-    new Response(JSON.stringify({ id: "run-1", status: "queued" }), {
-      status: 201,
+    new Response(JSON.stringify({ ticks: 50, passed: true, fired_count: 1 }), {
+      status: 200,
       headers: { "content-type": "application/json" },
     }),
     new Response("a,b\n1,2\n", {
@@ -43,31 +43,25 @@ test("sends bearer auth, encodes path segments, serializes queries and JSON bodi
   ]);
 
   // Shared request/response models must keep defaulted fields optional so callers
-  // can construct minimal designs without filling in every server default.
-  const definition: PipelineDefinition = {
-    input_slots: [{ id: "value", label: "Power" }],
-    nodes: [{ id: "src", kind: "source", component: "source.stream" }],
-    edges: [{ source: "src", target: "out" }],
+  // can construct minimal payloads without filling in every server default.
+  const request: GraphReplayCreate = {
+    graph: { format: "aberration.graph/1", title: "Smoke", inputs: [], nodes: [] },
+    bindings: { value: ["s1"] },
   };
 
-  const run = await client.create_dojo_run({
-    dataset_id: "d1",
-    name: "Smoke",
-    definition,
-    bindings: { value: "s1" },
-  });
-  assert.equal(run.id, "run-1");
+  const replayed = await client.replay_component_graph(request);
+  assert.equal(replayed.passed, true);
 
-  const exported = await client.export_dojo_experiment("exp/1", { format: "csv" });
+  const exported = await client.export_dojo_dataset_csv("ds/1", { include_labels: true });
   assert.equal(exported, "a,b\n1,2\n");
 
   const deleted = await client.delete_dojo_dataset("ds 1");
   assert.equal(deleted, undefined);
 
-  assert.equal(sent[0]?.url, "https://example.test/api/v1/dojo/runs");
+  assert.equal(sent[0]?.url, "https://example.test/api/v1/components/replay-graph");
   assert.equal(sent[0]?.headers.Authorization, "Bearer offkey_test");
   assert.equal(sent[0]?.headers["Content-Type"], "application/json");
-  assert.equal(sent[1]?.url, "https://example.test/api/v1/dojo/experiments/exp%2F1/export?format=csv");
+  assert.equal(sent[1]?.url, "https://example.test/api/v1/dojo/datasets/ds%2F1/csv?include_labels=true");
   assert.equal(sent[2]?.url, "https://example.test/api/v1/dojo/datasets/ds%201");
 });
 

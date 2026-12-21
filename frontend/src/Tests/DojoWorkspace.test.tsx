@@ -3,8 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DojoWorkspace } from "@/features/dojo/DojoWorkspace";
 import { dojoApi } from "@/features/dojo/api";
-import type { Comparison, DatasetView, LabelView, MethodMetrics, RunMetrics, RunSummary } from "@/types/dojo.generated";
-import { DOJO_LIMITS } from "@/types/dojo.generated";
+import type { DatasetView, LabelView } from "@/types/dojo.generated";
 import { fromLocalInput, toLocalInput } from "@/features/dojo/model";
 
 const access = vi.hoisted(() => ({ allowed: true, monitors: false, guest: false }));
@@ -39,10 +38,8 @@ vi.mock("@/features/workspace/catalogue-context", () => ({
 }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   datasets: vi.fn(), dataset: vi.fn(), exportDatasetCsv: vi.fn(), importCsv: vi.fn(), importHistory: vi.fn(), changeDataset: vi.fn(), deleteDataset: vi.fn(),
-  points: vi.fn(), labels: vi.fn(), labelSuggestions: vi.fn(), createLabel: vi.fn(), createLabels: vi.fn(), changeLabel: vi.fn(), deleteLabel: vi.fn(), runs: vi.fn(), run: vi.fn(),
+  deleteItems: vi.fn(), points: vi.fn(), labels: vi.fn(), labelSuggestions: vi.fn(), createLabel: vi.fn(), createLabels: vi.fn(), changeLabel: vi.fn(), deleteLabel: vi.fn(),
   pendingLabels: vi.fn(), proposeLabelsByRule: vi.fn(), acceptPendingLabels: vi.fn(), dismissPendingLabels: vi.fn(),
-  createRun: vi.fn(), cancelRun: vi.fn(), deleteRun: vi.fn(), promoteRun: vi.fn(), results: vi.fn(), metrics: vi.fn(), compare: vi.fn(),
-  calibration: vi.fn(), experiments: vi.fn(), investigations: vi.fn(),
 } }));
 
 const T0 = "2024-01-01T00:00:00Z";
@@ -56,25 +53,6 @@ const dataset: DatasetView = {
 };
 const label: LabelView = { id: "l1", dataset_id: "d1", start_at: "2024-01-01T00:30:00Z", end_at: "2024-01-01T00:40:00Z",
   note: "Bearing", created_by: 1, created_at: T0 };
-const run = (id: string, name: string, status: RunSummary["status"] = "succeeded"): RunSummary => ({
-  id, dataset_id: "d1", name, status, strategy: "adaptive_stream", points_total: 240, points_read: 240, result_count: 120,
-  alarm_count: 3, error: null, created_by: 1, created_at: T0, started_at: T0, finished_at: T0 });
-const metrics = (runId: string, name: string, detected: number, falseAlarms: number): RunMetrics => ({
-  run_id: runId, run_name: name, strategy: "adaptive_stream", scored_from: T0, scored_to: "2024-01-01T02:00:00Z",
-  labels_total: 1, labels_scored: 1, labels_detected: detected, detection_rate: detected, median_delay_seconds: detected ? 120 : null,
-  max_delay_seconds: detected ? 120 : null, alarm_count: 3, false_alarms: falseAlarms, evaluated_seconds: 6600,
-  false_alarms_per_day: falseAlarms * 86400 / 6600,
-  scores: { scored_results: 110, labelled_results: 10, pr_auc: detected ? 0.42 : 0.091, auroc: detected ? 0.88 : 0.5,
-    vus_pr: detected ? 0.5 : 0.1, top_score_at: T0, top1_hit: detected > 0,
-    score_autocorrelation: detected ? 0.1 : 0.93 },
-  diagnostics: { results: 120, scored_share: 0.92, warm_up_seconds: 600, alarm_share: 0.03, alarm_episodes: 3,
-    episodes_per_day: 36, longest_episode_seconds: 120, episodes_after_gaps: 0, after_gap_share: 0,
-    score_trend: detected ? 0.05 : 0.81, commonest_score_share: 0.01,
-    quick_returns: detected ? 0 : 1, alarms_alone: detected ? 0 : 2,
-    follows: detected ? [] : [{ series: "Speed", correlation: 0.9 }],
-    findings: detected ? [] : ["The scores rank with the value of Speed (0.90)."] },
-  labels: [{ label_id: "l1", start_at: label.start_at, end_at: label.end_at, outcome: detected ? "detected" : "missed",
-    first_alarm_at: detected ? "2024-01-01T00:32:00Z" : null, delay_seconds: detected ? 120 : null }] });
 
 function mount(path: string) {
   const router = createMemoryRouter([{ path: "/designs", element: <DojoWorkspace /> }, { path: "/", element: <p>Monitoring</p> }],
@@ -89,17 +67,11 @@ beforeEach(() => {
   access.monitors = false;
   access.guest = false;
   vi.mocked(dojoApi.datasets).mockResolvedValue({ items: [dataset], next_offset: null });
-  vi.mocked(dojoApi.experiments).mockResolvedValue({ items: [], next_offset: null });
-  vi.mocked(dojoApi.investigations).mockResolvedValue({ items: [], next_offset: null });
   vi.mocked(dojoApi.dataset).mockResolvedValue(dataset);
   vi.mocked(dojoApi.labels).mockResolvedValue({ items: [label] });
   vi.mocked(dojoApi.labelSuggestions).mockResolvedValue({ items: [], truncated: false });
   vi.mocked(dojoApi.pendingLabels).mockResolvedValue({ items: [] });
   vi.mocked(dojoApi.points).mockResolvedValue({ items: [{ timestamp: T0, value: 1 }], next_after: null });
-  vi.mocked(dojoApi.runs).mockResolvedValue({ items: [run("r1", "Forest"), run("r2", "Baseline")], next_offset: null });
-  vi.mocked(dojoApi.results).mockResolvedValue({ items: [], next_after: null });
-  vi.mocked(dojoApi.compare).mockImplementation(async (_, ids) => ({ dataset_id: "d1", labels: [label],
-    runs: ids.map(id => metrics(id, id, 0, 0)) }));
 });
 
 describe("Designs workspace", () => {
@@ -113,36 +85,11 @@ describe("Designs workspace", () => {
     expect(screen.queryByRole("button", { name: "Delete label" })).toBeNull();
     expect(screen.getByText("Bearing")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete dataset" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /^Runs/ }));
-    expect(screen.queryByRole("button", { name: "New run" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-  });
-  it("opens a run linked on its own, such as a proposal's test, among its dataset's runs", async () => {
-    vi.mocked(dojoApi.run).mockResolvedValue({ ...run("r2", "Baseline"), definition: {} } as never);
-    const router = mount("/designs?run=r2");
-    const table = await screen.findByRole("table", { name: "Runs" });
-    const row = (await within(table).findByText("Baseline")).closest("tr")!;
-    expect(row.getAttribute("aria-current")).toBe("true");
-    expect(within(table).getByText("Forest").closest("tr")!.getAttribute("aria-current")).toBeNull();
-    expect(dojoApi.run).toHaveBeenCalledWith("r2", expect.anything());
-    expect(router.state.location.search).toBe("?dataset=d1&tab=runs&run=r2");
   });
 
-  it("says when a linked run cannot be opened", async () => {
-    vi.mocked(dojoApi.run).mockRejectedValue(new Error("Run not found"));
-    mount("/designs?run=gone");
-    expect(await screen.findByRole("heading", { name: "The run could not be opened" })).toBeTruthy();
-    expect(screen.getByText("Run not found")).toBeTruthy();
-  });
-
-  it("names a directly opened dataset, its sections, and the list on return", async () => {
-    vi.mocked(dojoApi.compare).mockResolvedValue({ dataset_id: "d1", labels: [label],
-      runs: [metrics("r1", "Forest", 1, 0), metrics("r2", "Baseline", 0, 0)] });
-    mount("/designs?dataset=d1&tab=runs");
+  it("names a directly opened dataset and the list on return", async () => {
+    mount("/designs?dataset=d1");
     await screen.findByRole("heading", { name: "Pump trips", level: 1 });
-    expect(document.title).toBe("Pump trips – Runs – Designs – Aberration");
-    fireEvent.click(screen.getByRole("tab", { name: /^Labels/ }));
     expect(document.title).toBe("Pump trips – Designs – Aberration");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("button", { name: "Datasets" }));
     await screen.findByRole("link", { name: "Pump trips" });
@@ -154,19 +101,6 @@ describe("Designs workspace", () => {
     mount("/designs?dataset=d1");
     expect(document.title).toBe("Access denied – Designs – Aberration");
     expect(dojoApi.dataset).not.toHaveBeenCalled();
-  });
-
-  it("loads older runs without dropping the runs already shown", async () => {
-    vi.mocked(dojoApi.runs).mockImplementation(async query => query?.offset === 100
-      ? { items: [run("older", "Older run")], next_offset: null }
-      : { items: [run("newer", "Newer run")], next_offset: 100 });
-    mount("/designs?dataset=d1&tab=runs");
-    const table = await screen.findByRole("table", { name: "Runs" });
-    await within(table).findByText("Newer run");
-    fireEvent.click(await screen.findByRole("button", { name: "Load more runs" }));
-    await within(table).findByText("Older run");
-    expect(within(table).getByText("Newer run")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Load more runs" })).toBeNull();
   });
 
   it("lets members pick a source directly inside Copy recorded readings without a sidebar selection bar", async () => {
@@ -330,125 +264,6 @@ describe("Designs workspace", () => {
     await screen.findByRole("button", { name: "Mark in the chart" });
     expect(screen.queryByRole("region", { name: "Recorded alarms" })).toBeNull();
     expect(dojoApi.labelSuggestions).not.toHaveBeenCalled();
-  });
-
-  it("ranks the calibration methods a run also tried", async () => {
-    vi.mocked(dojoApi.runs).mockResolvedValue({ items: [{ ...run("r1", "Forest"), compares_calibration: true },
-      run("r2", "Baseline")], next_offset: null });
-    vi.mocked(dojoApi.compare).mockResolvedValue({ dataset_id: "d1", labels: [label],
-      runs: [metrics("r1", "Forest", 1, 2), metrics("r2", "Baseline", 0, 0)] });
-    const method = (id: string, name: string, family: MethodMetrics["family"], detected: number, perDay: number,
-      extra: Partial<MethodMetrics> = {}): MethodMetrics => ({ method: id, name, family, own: false, failed: null,
-      alarm_count: 4, alarm_share: 0.0125, labels_scored: 2, labels_detected: detected, detection_rate: detected / 2,
-      median_delay_seconds: 120, false_alarms: perDay, false_alarms_per_day: perDay, ...extra });
-    vi.mocked(dojoApi.calibration).mockResolvedValue({ run_id: "r1", run_name: "Forest", alpha: 0.01, consecutive: 2,
-      results: 320, scored_from: T0, scored_to: "2024-01-01T02:00:00Z", labels_total: 2, evaluated_seconds: 6000,
-      methods: [method("fixed_split", "Fixed split", "fixed", 1, 3, { own: true }), method("aci", "ACI", "conformal", 2, 5),
-        method("pid", "Conformal PID", "conformal", 2, 1), method("nig", "Discounted Bayes", "bayesian", 2, 0,
-          { failed: "ArithmeticError: no boundary", alarm_share: null, detection_rate: null,
-            false_alarms_per_day: null })] });
-    mount("/designs?dataset=d1&tab=runs");
-    const table = await screen.findByRole("table", { name: "Calibration methods" });
-    expect(dojoApi.calibration).toHaveBeenCalledWith("r1", expect.any(AbortSignal));
-    // Most labels detected first, then fewest false alarms per day; a method that stopped goes last.
-    expect(within(table).getAllByRole("row").slice(1).map(row => within(row).getAllByRole("cell")[0]!.textContent)).toEqual([
-      "Conformal PIDConformal", "ACIConformal", "Fixed splitThis runFixed",
-      "Discounted BayesBayesian · stopped early: ArithmeticError: no boundary"]);
-    // It shows what it found before it stopped, without a rate over results it never judged.
-    const stopped = within(table).getByRole("row", { name: /Discounted Bayes/ });
-    expect(within(stopped).getAllByRole("cell").slice(1, 3).map(cell => cell.textContent)).toEqual(["2", "–"]);
-    const best = within(table).getByRole("row", { name: /Conformal PID/ });
-    expect(within(best).getAllByRole("cell")[5]!.className).toBe("dj-metric-best");
-    within(best).getByText("1.3 %");
-    screen.getByText(/every method judged the same 320 results/);
-    screen.getByText(/alarm rate of 1 % and alarming after 2 scores in a row/);
-  });
-
-  it("says how to get a comparison of calibration methods when no run has one", async () => {
-    vi.mocked(dojoApi.compare).mockResolvedValue({ dataset_id: "d1", labels: [label],
-      runs: [metrics("r1", "Forest", 1, 2), metrics("r2", "Baseline", 0, 0)] });
-    mount("/designs?dataset=d1&tab=runs");
-    await screen.findByText(/No finished run has compared calibration methods yet/);
-    expect(dojoApi.calibration).not.toHaveBeenCalled();
-  });
-
-  it("compares finished runs and marks the better one", async () => {
-    vi.mocked(dojoApi.runs).mockResolvedValue({ items: [run("r1", "Forest"), run("r2", "Baseline"), run("r3", "Waiting", "queued")],
-      next_offset: null });
-    const comparison: Comparison = { dataset_id: "d1", labels: [label],
-      runs: [metrics("r1", "Forest", 1, 2), metrics("r2", "Baseline", 0, 0)] };
-    vi.mocked(dojoApi.compare).mockResolvedValue(comparison);
-    mount("/designs?dataset=d1&tab=runs");
-    const table = await screen.findByRole("table", { name: "Run metrics" });
-    expect(dojoApi.compare).toHaveBeenCalledWith("d1", ["r1", "r2"], expect.any(AbortSignal));
-    expect(screen.queryByRole("checkbox", { name: "Compare Waiting" })).toBeNull();
-    // Five key metrics first, every metric on request.
-    expect(within(table).getAllByRole("row")).toHaveLength(6);
-    fireEvent.click(screen.getByRole("button", { name: /^All metrics/ }));
-    const detected = within(table).getByRole("row", { name: /Labels detected/ });
-    expect(within(detected).getByText("1 of 1").classList).toContain("dj-metric-best");
-    const falseAlarms = within(table).getByRole("row", { name: /^False alarms 2 0$/ });
-    expect(within(falseAlarms).getByText("0").classList).toContain("dj-metric-best");
-    const outcomes = screen.getByRole("table", { name: "Label outcomes" });
-    within(outcomes).getByText("Detected");
-    within(outcomes).getByText("after 2 min");
-    within(outcomes).getByText("Missed");
-    expect(dojoApi.results).toHaveBeenCalledWith("r1", expect.objectContaining({ alarm: true }), expect.any(AbortSignal));
-    // The scores are judged before any threshold too.
-    const prAuc = within(table).getByRole("row", { name: /^PR-AUC/ });
-    expect(within(prAuc).getByText("0.420").classList).toContain("dj-metric-best");
-    within(table).getByRole("row", { name: /^Top score at the label Yes No$/ });
-    within(table).getByRole("row", { name: /^Score persistence \(20 back\) 0.10 0.93 · follows the level$/ });
-    // And without labels.
-    within(table).getByRole("row", { name: /^Score trend over the run 0.05 0.81$/ });
-    within(table).getByRole("row", { name: /^Scores follow an input – Speed 0.90$/ });
-    within(table).getByRole("row", { name: /^Alarms back within 10 values 0 % 100 % · flaps$/ });
-    within(table).getByRole("row", { name: /^Alarms no other run raised 0 2$/ });
-    const found = screen.getByRole("list", { name: "Findings for Baseline" });
-    within(found).getByText("The scores rank with the value of Speed (0.90).");
-    expect(screen.queryByRole("list", { name: "Findings for Forest" })).toBeNull();
-  });
-
-  it("starts with three runs and lets more join up to the limit", async () => {
-    const finished = Array.from({ length: DOJO_LIMITS.comparedRuns + 1 }, (_, index) => run(`r${index}`, `Run ${index}`));
-    vi.mocked(dojoApi.runs).mockResolvedValue({ items: finished, next_offset: null });
-    vi.mocked(dojoApi.compare).mockImplementation(async (_, ids) => ({ dataset_id: "d1", labels: [label],
-      runs: ids.map(id => metrics(id, id, 1, 0)) }));
-    mount("/designs?dataset=d1&tab=runs");
-    await screen.findByRole("table", { name: "Run metrics" });
-    expect(dojoApi.compare).toHaveBeenLastCalledWith("d1", ["r0", "r1", "r2"], expect.any(AbortSignal));
-    for (let index = 3; index < DOJO_LIMITS.comparedRuns; index++) {
-      fireEvent.click(screen.getByRole("checkbox", { name: `Compare Run ${index}` }));
-    }
-    const all = finished.slice(0, DOJO_LIMITS.comparedRuns).map(item => item.id);
-    await waitFor(() => expect(dojoApi.compare).toHaveBeenLastCalledWith("d1", all, expect.any(AbortSignal)));
-    expect(DOJO_LIMITS.comparedRuns).toBeGreaterThan(3);
-    expect((screen.getByRole("checkbox", { name: `Compare Run ${DOJO_LIMITS.comparedRuns}` }) as HTMLInputElement).disabled).toBe(true);
-    screen.getByText(`${DOJO_LIMITS.comparedRuns} of at most ${DOJO_LIMITS.comparedRuns} runs`);
-  });
-
-  it("saves a finished run as a template and opens Monitoring with its recorded readings", async () => {
-    vi.mocked(dojoApi.promoteRun).mockResolvedValue({ pipeline_id: "p9", pipeline_name: "Pump forest", bindings: [
-      { slot_id: "voltage", slot_label: "Voltage", series_name: "Voltage", reading_id: "r1" },
-      { slot_id: "load", slot_label: "Load", series_name: "Load", reading_id: null },
-    ] });
-    const router = mount("/designs?dataset=d1&tab=runs");
-    await screen.findByRole("table", { name: "Runs" });
-    expect(screen.queryByRole("button", { name: "Use as template" })).toBeNull();
-    cleanup(); router.dispose();
-    access.monitors = true;
-    const next = mount("/designs?dataset=d1&tab=runs");
-    const row = (await screen.findByText("Forest")).closest("tr")!;
-    fireEvent.click(within(row).getByRole("button", { name: "Use as template" }));
-    const name = await screen.findByRole("textbox", { name: "Template name" }) as HTMLInputElement;
-    expect(name.value).toBe("Forest");
-    fireEvent.change(name, { target: { value: "Pump forest" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
-    expect(await screen.findByText(/choose a live reading in Monitoring/)).toBeTruthy();
-    expect(dojoApi.promoteRun).toHaveBeenCalledWith("r1", { name: "Pump forest", description: "" });
-    fireEvent.click(screen.getByRole("button", { name: "Start a monitor" }));
-    await waitFor(() => expect(next.state.location.pathname).toBe("/"));
-    expect(next.state.location.search).toBe("?pipeline=p9&bind=voltage%3Ar1");
   });
 
   it("exports dataset CSV and toggles hidden labels for agents", async () => {

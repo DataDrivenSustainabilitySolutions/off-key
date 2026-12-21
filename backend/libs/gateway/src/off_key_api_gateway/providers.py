@@ -48,15 +48,8 @@ from off_key_domain.services.data import (
 from off_key_domain.services.data.alarm_actions import AlarmActions
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.deletions import DojoDeletions
-from off_key_domain.services.dojo.experiments import DojoExperiments
-from off_key_domain.services.dojo.investigations import (
-    DojoInvestigations,
-)
 from off_key_domain.services.dojo.labels import DojoLabels
-from off_key_domain.services.dojo.metrics import DojoMetrics
 from off_key_domain.services.dojo.pending_labels import DojoPendingLabels
-from off_key_domain.services.dojo.report import DojoReports
-from off_key_domain.services.dojo.runs import DojoRuns
 from off_key_domain.services.orchestration.ended_monitors import (
     EndedMonitors,
 )
@@ -195,20 +188,6 @@ def get_dojo_datasets_streaming(
     return DojoDatasets(session)
 
 
-def get_dojo_runs(session: AsyncSession = RequestSession) -> DojoRuns:
-    return DojoRuns(session)
-
-
-def get_dojo_experiments(session: AsyncSession = RequestSession) -> DojoExperiments:
-    return DojoExperiments(session)
-
-
-def get_dojo_investigations(
-    session: AsyncSession = RequestSession,
-) -> DojoInvestigations:
-    return DojoInvestigations(session)
-
-
 def get_dojo_deletions(session: AsyncSession = RequestSession) -> DojoDeletions:
     return DojoDeletions(session)
 
@@ -221,14 +200,6 @@ def get_dojo_pending_labels(
     session: AsyncSession = RequestSession,
 ) -> DojoPendingLabels:
     return DojoPendingLabels(session)
-
-
-def get_dojo_metrics(session: AsyncSession = RequestSession) -> DojoMetrics:
-    return DojoMetrics(session)
-
-
-def get_dojo_reports(session: AsyncSession = RequestSession) -> DojoReports:
-    return DojoReports(session)
 
 
 def get_component_graph_monitor_starter(session: AsyncSession = RequestSession):

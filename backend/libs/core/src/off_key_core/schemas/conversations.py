@@ -116,6 +116,31 @@ class ReplayPart(_Part):
     )
 
 
+class GraphPart(_Part):
+    type: Literal["graph"] = "graph"
+    saved_graph_id: Identifier | None = Field(
+        default=None,
+        description="Saved graph id when persisted in /v1/components/graphs.",
+    )
+    name: str | None = Field(default=None, max_length=120)
+    graph: dict[str, Any] = Field(
+        description="An aberration.graph/1 component graph document."
+    )
+    layout: dict[str, Any] | None = Field(
+        default=None, description="Optional composer node positions."
+    )
+    bindings: dict[str, list[Identifier]] | None = Field(
+        default=None, description="Optional reading IDs bound per graph input."
+    )
+    replay: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Optional compact graph replay summary (ticks, passed, fired_count, "
+            "label_evaluation)."
+        ),
+    )
+
+
 class ChoicesPart(_Part):
     type: Literal["choices"] = "choices"
     question: str = Field(min_length=1, max_length=500)
@@ -148,6 +173,7 @@ Part = Annotated[
     | ProposalPart
     | ComponentPart
     | ReplayPart
+    | GraphPart
     | ChoicesPart
     | StepsPart,
     Field(discriminator="type"),

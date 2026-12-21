@@ -259,3 +259,106 @@
 .chat-mention-sub { color: var(--ex-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
 .chat-error-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 24px; }
 .chat-error-row .chat-error { padding: 0; }
+
+.chat-component-action.is-primary {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.chat-component-action.is-primary:hover {
+  filter: brightness(1.06);
+  background: hsl(var(--primary));
+}
+
+.chat-graph-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--ex-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+}
+.chat-graph-preview:hover {
+  border-color: hsl(var(--primary));
+}
+.chat-graph-preview:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.chat-graph-preview-hint {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, hsl(var(--card)) 90%, transparent);
+  color: var(--ex-ink);
+  font-size: var(--text-caption);
+  pointer-events: none;
+}
+
+.chat-graph-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chat-graph-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: var(--radius-round);
+  background: hsl(var(--card));
+  font-size: var(--text-caption);
+}
+.chat-graph-stage {
+  color: var(--ex-muted);
+  font-size: var(--text-caption);
+}
+.chat-graph-stage.is-waiting {
+  color: hsl(var(--primary));
+  font-weight: 500;
+}
+
+.chat-graph-replay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, hsl(var(--muted)) 45%, hsl(var(--card)));
+}
+.chat-graph-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+}
+.chat-graph-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.chat-graph-metrics dt {
+  color: var(--ex-muted);
+  font-size: var(--text-caption);
+}
+.chat-graph-metrics dd {
+  margin: 0;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

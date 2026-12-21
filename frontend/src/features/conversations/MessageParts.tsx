@@ -17,6 +17,7 @@ import {
 import type { MessageView, Reference } from "@/types/api.generated";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
 import { ComponentCard, ReplayCard } from "./ComponentCards";
+import { GraphCard } from "./GraphCard";
 import { blocks, inlineMarkdown, stepLine, type Part } from "./model";
 
 function Inline({ text }: { text: string }) {
@@ -164,6 +165,7 @@ export function MessageParts({ message, designMessage, canChoose, onShowDesign, 
       case "proposal": return <Proposal key={index} id={part.proposal_id} />;
       case "component": return <ComponentCard key={index} id={part.component_id} />;
       case "replay": return <ReplayCard key={index} componentId={part.component_id} replayId={part.replay_id} />;
+      case "graph": return <GraphCard key={index} part={part} />;
       case "choices": return <div key={index} className="chat-choices" role="group" aria-label={part.question}>
         <p>{part.question}</p>
         <div>{part.options.map(option => <button key={option} type="button" className="chat-choice"

@@ -926,6 +926,22 @@ class Fuel(TypedDict):
     series: list[tuple[int, int]]
 
 
+class GraphPart(TypedDict):
+    type: NotRequired[Literal["graph"]]
+    # Saved graph id when persisted in /v1/components/graphs.
+    saved_graph_id: NotRequired[str | None]
+    name: NotRequired[str | None]
+    # An aberration.graph/1 component graph document.
+    graph: dict[str, Any]
+    # Optional composer node positions.
+    layout: NotRequired[dict[str, Any] | None]
+    # Optional reading IDs bound per graph input.
+    bindings: NotRequired[dict[str, list[str]] | None]
+    # Optional compact graph replay summary (ticks, passed, fired_count,
+    # label_evaluation).
+    replay: NotRequired[dict[str, Any] | None]
+
+
 class GraphReplayCreate(TypedDict):
     # Pinned aberration.graph/1 component graph definition.
     graph: dict[str, Any]
@@ -1289,6 +1305,7 @@ class MessageCreate(TypedDict):
         | ProposalPart
         | ComponentPart
         | ReplayPart
+        | GraphPart
         | ChoicesPart
         | StepsPart
     ]
@@ -1307,6 +1324,7 @@ class MessageView(TypedDict):
         | ProposalPart
         | ComponentPart
         | ReplayPart
+        | GraphPart
         | ChoicesPart
         | StepsPart
     ]

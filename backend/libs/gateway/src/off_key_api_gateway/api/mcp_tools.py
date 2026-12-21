@@ -1064,6 +1064,27 @@ class Reply(Args):
         description="A replay of that component to show, as replay_component "
         "answered: where it fired and fuel per tick.",
     )
+    graph: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "An aberration.graph/1 component graph to render as an interactive "
+            "DAG card inline in the conversation."
+        ),
+    )
+    saved_graph_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="Saved graph id for `graph`, if persisted with save_graph.",
+    )
+    graph_bindings: dict[str, list[str]] | None = Field(
+        default=None,
+        description="Reading IDs bound per input of `graph`.",
+    )
+    graph_replay: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional replay_graph summary to show on the graph card.",
+    )
     choices: Choices | None = Field(
         default=None, description="A question for the member, with answers to tap."
     )
@@ -1103,6 +1124,18 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
                     item.model_dump(exclude_none=True) for item in args.references
                 ],
             }
+        )
+    if args.graph is not None:
+        graph_extras = {
+            "saved_graph_id": args.saved_graph_id,
+            "name": args.design_name,
+            "layout": args.layout,
+            "bindings": args.graph_bindings,
+            "replay": args.graph_replay,
+        }
+        parts.append(
+            {"type": "graph", "graph": args.graph}
+            | {key: value for key, value in graph_extras.items() if value is not None}
         )
     if args.definition is not None:
         extras = {

@@ -1237,3 +1237,58 @@ async def test_saved_graph_tools_and_system_health(gateway, key, stores):
     assert health["recent_alarms"]["count"] == 2
     assert health["components_tested_not_reviewed"][0]["name"] == "slow-drift"
     assert health["saved_graphs"] == 1
+
+
+@pytest.mark.asyncio
+async def test_reply_to_conversation_attaches_graph_part(gateway, key, stores):
+    graph_doc = {
+        "format": "aberration.graph/1",
+        "title": "Pump guard",
+        "inputs": [
+            {"id": "flow", "reading": {"source": "s", "entity": "p", "field": "f"}}
+        ],
+        "nodes": [{"id": "check", "component": "above-limit@1", "settings": {}}],
+        "wires": [{"from": "flow", "to": "check.value"}],
+    }
+    stores.conversations.post.return_value = (
+        {
+            "id": 2,
+            "author": "agent",
+            "author_name": "Claude",
+            "parts": [
+                {"type": "text", "text": "Here is the pump guard."},
+                {
+                    "type": "graph",
+                    "saved_graph_id": "g-pump",
+                    "name": "Pump guard",
+                    "graph": graph_doc,
+                    "bindings": {"flow": ["pump/flow"]},
+                    "replay": {"ticks": 600, "passed": True, "fired_count": 2},
+                },
+            ],
+            "created_at": THEN,
+        },
+        False,
+    )
+    async with connected(gateway) as client:
+        out = said(
+            await client.call_tool(
+                "reply_to_conversation",
+                {
+                    "conversation_id": "c1",
+                    "text": "Here is the pump guard.",
+                    "saved_graph_id": "g-pump",
+                    "design_name": "Pump guard",
+                    "graph": graph_doc,
+                    "graph_bindings": {"flow": ["pump/flow"]},
+                    "graph_replay": {"ticks": 600, "passed": True, "fired_count": 2},
+                },
+            )
+        )
+    assert out["id"] == 2
+    sent_parts = stores.conversations.post.call_args.args[2].parts
+    graph_parts = [p for p in sent_parts if p.type == "graph"]
+    assert len(graph_parts) == 1
+    assert graph_parts[0].saved_graph_id == "g-pump"
+    assert graph_parts[0].bindings == {"flow": ["pump/flow"]}
+    assert graph_parts[0].replay == {"ticks": 600, "passed": True, "fired_count": 2}

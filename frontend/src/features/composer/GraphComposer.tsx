@@ -15,11 +15,10 @@ import type { ReplayReply, ReplayRequest } from "./replayWorker";
 import { anyFirings, parseRecording, type Recording } from "./recording";
 import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
-import libraryText from "./fixtures/library.json?raw";
+import { BUILT_IN_ENTRIES, downloadGraphJson } from "./graphMeta";
 import exampleText from "./fixtures/oven.graph.json?raw";
 import "./composer.css";
 
-const ENTRIES = JSON.parse(libraryText) as LibraryEntry[];
 /** A replay in the browser has no fuel budget, so one that runs longer than this is stopped. */
 const BROWSER_LIMIT_MS = 30_000;
 const READING_NAME_ISSUE = "Name the source, entity and field of every reading.";
@@ -68,15 +67,6 @@ const emptyGraph = (): Graph => ({
   inputs: [{ id: "reading", reading: { source: "", entity: "", field: "" } }], nodes: [], wires: [],
 });
 
-function download(graph: Graph) {
-  const url = URL.createObjectURL(new Blob([`${JSON.stringify(graph, null, 2)}\n`], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${graph.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "graph"}.graph.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 /**
  * The graph composer: any component from the library, wired wherever the ports' types fit.
  * It edits a graph in the `aberration.graph/1` format, replays it in the browser, and starts live or shadow monitors.
@@ -92,7 +82,7 @@ export function GraphComposer() {
   const liveParam = searchParams.get("live") === "1";
   const readingParam = searchParams.get("reading") ?? undefined;
   const [liveEntries, setLiveEntries] = useState<LibraryEntry[]>([]);
-  const entries = useMemo(() => mergeLibraryEntries(ENTRIES, liveEntries), [liveEntries]);
+  const entries = useMemo(() => mergeLibraryEntries(BUILT_IN_ENTRIES, liveEntries), [liveEntries]);
   const library = useMemo(() => libraryOf(entries), [entries]);
   const [graph, setGraph] = useState<Graph>(EXAMPLE);
   const [positions, setPositions] = useState<Positions>(() => placeAll(EXAMPLE));
@@ -371,7 +361,7 @@ export function GraphComposer() {
         <button type="button" onClick={() => open(emptyGraph())}>New graph</button>
         <button type="button" onClick={() => open(EXAMPLE)}>Open example</button>
         <button type="button" onClick={() => file.current?.click()}>Open file</button>
-        <button type="button" onClick={() => download(graph)}>Save file</button>
+        <button type="button" onClick={() => downloadGraphJson(graph)}>Save file</button>
         <button type="button" onClick={addInput}>Add reading</button>
         <button type="button" onClick={() => {
           open(EXAMPLE);

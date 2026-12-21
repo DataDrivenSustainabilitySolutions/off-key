@@ -10,7 +10,7 @@ const { api, auth, library, composer } = vi.hoisted(() => ({
     post: vi.fn(), update: vi.fn(), remove: vi.fn(),
   },
   library: { list: vi.fn() },
-  composer: { listSavedGraphs: vi.fn() },
+  composer: { listSavedGraphs: vi.fn(), loadLiveLibraryEntries: vi.fn(async () => []) },
   auth: { can: ((permission: string) => permission === "manage_monitors") as (permission: string) => boolean },
 }));
 vi.mock("@/features/conversations/api", () => ({
@@ -19,7 +19,10 @@ vi.mock("@/features/conversations/api", () => ({
   conversationsChanged: vi.fn(),
   onConversationsChanged: () => () => undefined,
 }));
-vi.mock("@/features/composer/api", () => ({ composerApi: composer }));
+vi.mock("@/features/composer/api", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/features/composer/api")>();
+  return { ...actual, composerApi: { ...actual.composerApi, ...composer } };
+});
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
 vi.mock("@/features/dojo/api", () => ({
   dojoApi: {
@@ -266,6 +269,35 @@ describe("Chat", () => {
     expect(await screen.findByText("Assistant is working on it…")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByRole("button", { name: "Supply" }).every(button => (button as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it("renders an inline graph card without opening the legacy side canvas", async () => {
+    api.read.mockResolvedValue(conversation({
+      messages: [
+        message(1, "member", [{ type: "text", text: "Build an oven monitor" }]),
+        message(2, "agent", [
+          { type: "text", text: "Here is the multi-step oven monitor." },
+          {
+            type: "graph",
+            saved_graph_id: "g-oven",
+            name: "Oven watch",
+            graph: {
+              format: "aberration.graph/1",
+              title: "Oven watch",
+              inputs: [{ id: "temp", reading: { source: "s", entity: "oven", field: "temp" } }],
+              nodes: [{ id: "high", component: "zscore-rule@0.1.0", settings: { size: 30, threshold: 4, direction: "both" } }],
+              wires: [{ from: "temp", to: "high.x" }],
+            },
+            replay: { ticks: 500, passed: true, fired_count: 1 },
+          },
+        ]),
+      ],
+    }));
+    visit("/chat/c1");
+    expect(await screen.findByRole("heading", { name: "Oven watch" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Inspect Oven watch interactively" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Edit in Designs/ }).getAttribute("href")).toBe("/designs?saved=g-oven");
+    expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();
   });
 
   it("asks for the permission to design monitors", async () => {

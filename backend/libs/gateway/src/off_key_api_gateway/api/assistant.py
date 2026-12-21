@@ -177,11 +177,27 @@ def _references_said(part: Mapping[str, Any]) -> str:
     return f"[Referenced: {', '.join(formatted)}]"
 
 
+def _graph_said(part: Mapping[str, Any]) -> str:
+    raw_graph = part.get("graph")
+    graph: Mapping[str, Any] = raw_graph if isinstance(raw_graph, Mapping) else {}
+    name = part.get("name") or graph.get("title") or "Graph"
+    nodes = graph.get("nodes")
+    count = len(nodes) if isinstance(nodes, list) else 0
+    extras: list[str] = [f"{count} {'step' if count == 1 else 'steps'}"]
+    if part.get("saved_graph_id"):
+        extras.append(f"saved_graph_id {part['saved_graph_id']}")
+    replay = part.get("replay")
+    if isinstance(replay, Mapping) and "fired_count" in replay:
+        extras.append(f"fired {replay['fired_count']} times")
+    return f"[Graph shown: {name} ({', '.join(extras)})]"
+
+
 SAID: dict[str, Callable[[Mapping[str, Any]], str]] = {
     "text": lambda part: part["text"],
     "readings": lambda part: f"[Readings shown: {', '.join(part['reading_ids'])}]",
     "references": _references_said,
     "design": _design_said,
+    "graph": _graph_said,
     "test": lambda part: f"[Test shown: run_id {part['run_id']}]",
     "proposal": lambda part: f"[Proposal handed over: {part['proposal_id']}]",
     "component": lambda part: f"[Component shown: {part['component_id']}]",
@@ -228,6 +244,7 @@ class Shown:
         self.references: list[dict[str, Any]] = []
         self.choices: dict[str, Any] | None = None
         self.design: dict[str, Any] | None = None
+        self.graph_part: dict[str, Any] | None = None
         self.run_id: str | None = None
         self.proposal_id: str | None = None
         self.wrote: str | None = None
@@ -246,6 +263,54 @@ class Shown:
             step["failed"] = True
         self.steps.append(step)
 
+    def _saw_saved_graph(self, answered: Mapping[str, Any]) -> None:
+        graph_doc = answered.get("graph")
+        if not isinstance(graph_doc, Mapping):
+            return
+        next_part: dict[str, Any] = {
+            **(self.graph_part or {}),
+            "graph": dict(graph_doc),
+        }
+        if answered.get("id"):
+            next_part["saved_graph_id"] = str(answered["id"])
+        if answered.get("name"):
+            next_part["name"] = str(answered["name"])[:120]
+        if isinstance(answered.get("layout"), Mapping) and answered["layout"]:
+            next_part["layout"] = dict(answered["layout"])
+        self.graph_part = next_part
+
+    def _saw_replayed_graph(
+        self, arguments: Mapping[str, Any], answered: Mapping[str, Any]
+    ) -> None:
+        raw_graph = arguments.get("graph")
+        if not isinstance(raw_graph, Mapping):
+            return
+        graph_doc = dict(raw_graph)
+        next_part: dict[str, Any] = {**(self.graph_part or {}), "graph": graph_doc}
+        if not next_part.get("name") and graph_doc.get("title"):
+            next_part["name"] = str(graph_doc["title"])[:120]
+        if isinstance(arguments.get("bindings"), Mapping):
+            next_part["bindings"] = {
+                str(k): [str(v) for v in vals]
+                for k, vals in arguments["bindings"].items()
+                if isinstance(vals, list)
+            }
+        replay_keys = (
+            "ticks",
+            "passed",
+            "failure",
+            "fired_count",
+            "fired_per_day",
+            "dataset_id",
+            "start",
+            "end",
+            "label_evaluation",
+        )
+        replay_summary = {key: answered[key] for key in replay_keys if key in answered}
+        if replay_summary:
+            next_part["replay"] = replay_summary
+        self.graph_part = next_part
+
     def saw(self, name: str, arguments: Mapping[str, Any], answer: Any) -> None:
         answered = answer if isinstance(answer, Mapping) else {}
         if name == "write_component" and answered.get("id"):
@@ -254,6 +319,10 @@ class Shown:
             component = answered.get("component_id") or arguments.get("component_id")
             if component:
                 self.replayed = (str(component), str(answered["id"]))
+        elif name == "save_graph":
+            self._saw_saved_graph(answered)
+        elif name == "replay_graph":
+            self._saw_replayed_graph(arguments, answered)
 
     def attach(self, arguments: Mapping[str, Any]) -> str | None:
         """Keep what the reply shows beside its text; the problem, if it is wrong.
@@ -298,6 +367,8 @@ class Shown:
             parts.append({"type": "readings", "reading_ids": self.readings})
         if self.references:
             parts.append({"type": "references", "references": self.references})
+        if self.graph_part:
+            parts.append({"type": "graph", **self.graph_part})
         parts += component_parts(self.wrote, self.replayed)
         if self.choices:
             parts.append({"type": "choices", **self.choices})

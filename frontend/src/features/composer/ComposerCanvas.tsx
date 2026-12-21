@@ -36,12 +36,25 @@ type Props = {
   selected?: string;
   /** Every port's value at the replay's current tick, keyed as the recording keys them. */
   values?: Record<string, PortValue>;
-  onChange: (graph: Graph) => void;
-  onMove: (positions: Positions) => void;
+  /** When true, the graph can be panned, zoomed, and clicked to inspect, but not edited. */
+  readOnly?: boolean;
+  onChange?: (graph: Graph) => void;
+  onMove?: (positions: Positions) => void;
   onSelect: (id?: string) => void;
 };
 
-export function ComposerCanvas({ graph, library, issues, positions, selected, values, onChange, onMove, onSelect }: Props) {
+export function ComposerCanvas({
+  graph,
+  library,
+  issues,
+  positions,
+  selected,
+  values,
+  readOnly = false,
+  onChange,
+  onMove,
+  onSelect,
+}: Props) {
   const { resolvedTheme } = useTheme();
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [start, setStart] = useState<OnConnectStartParams>();
@@ -106,7 +119,7 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
   }, [graph, library]);
 
   const connecting = useMemo<Connecting | undefined>(() => {
-    if (!start?.nodeId || !start.handleId) return undefined;
+    if (readOnly || !start?.nodeId || !start.handleId) return undefined;
     const { nodeId, handleId, handleType } = start;
     return {
       handle: (node, handle) => {
@@ -117,17 +130,17 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
           : issueFor({ source: node, sourceHandle: handle, target: nodeId, targetHandle: handleId });
       },
     };
-  }, [start, issueFor]);
+  }, [readOnly, start, issueFor]);
 
   const onNodesChange: OnNodesChange<ComposerFlowNode> = changes => {
     const moved: Positions = {};
     const measured: typeof sizes = {};
     for (const change of changes) {
       if (change.type === "select" && change.selected) { setChosenWire(undefined); onSelect(change.id); }
-      if (change.type === "position" && change.position) moved[change.id] = change.position;
+      if (!readOnly && change.type === "position" && change.position) moved[change.id] = change.position;
       if (change.type === "dimensions" && change.dimensions) measured[change.id] = change.dimensions;
     }
-    if (Object.keys(moved).length) onMove({ ...positions, ...moved });
+    if (!readOnly && Object.keys(moved).length) onMove?.({ ...positions, ...moved });
     if (Object.keys(measured).length) setSizes(previous => ({ ...previous, ...measured }));
   };
 
@@ -136,6 +149,8 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
       <ReactFlow<ComposerFlowNode, ComposerFlowEdge>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         forceColorMode={resolvedTheme} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.2} maxZoom={2}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
         onNodesChange={onNodesChange}
         onNodeClick={(_event, node) => { setChosenWire(undefined); onSelect(node.id); }}
         onPaneClick={() => { setChosenWire(undefined); onSelect(undefined); }}
@@ -143,20 +158,20 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
         onEdgesChange={changes => {
           for (const change of changes) if (change.type === "select") setChosenWire(change.selected ? change.id : undefined);
         }}
-        isValidConnection={connection => issueFor(connection) === null}
-        onConnectStart={(_event, params) => setStart(params)}
-        onConnectEnd={() => setStart(undefined)}
-        onConnect={connection => {
+        isValidConnection={connection => !readOnly && issueFor(connection) === null}
+        onConnectStart={readOnly ? undefined : (_event, params) => setStart(params)}
+        onConnectEnd={readOnly ? undefined : () => setStart(undefined)}
+        onConnect={readOnly ? undefined : connection => {
           if (!connection.sourceHandle || !connection.targetHandle || issueFor(connection) !== null) return;
-          onChange(connect(graph, handleRef(graph, connection.source, connection.sourceHandle),
+          onChange?.(connect(graph, handleRef(graph, connection.source, connection.sourceHandle),
             handleRef(graph, connection.target, connection.targetHandle)));
         }}
-        onNodesDelete={deleted => onChange(deleted.reduce((next, node) => removeItem(next, node.id), graph))}
-        onEdgesDelete={deleted => {
+        onNodesDelete={readOnly ? undefined : deleted => onChange?.(deleted.reduce((next, node) => removeItem(next, node.id), graph))}
+        onEdgesDelete={readOnly ? undefined : deleted => {
           setChosenWire(undefined);
-          onChange(deleted.reduce((next, edge) => edge.data ? disconnect(next, edge.data.wire) : next, graph));
+          onChange?.(deleted.reduce((next, edge) => edge.data ? disconnect(next, edge.data.wire) : next, graph));
         }}
-        deleteKeyCode={["Backspace", "Delete"]}
+        deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
       >
         <Controls showInteractive={false} />
       </ReactFlow>

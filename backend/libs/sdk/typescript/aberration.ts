@@ -607,6 +607,16 @@ export type Fuel = {
   series: Array<[number, number]>;
 };
 
+export type GraphPart = {
+  type?: "graph";
+  saved_graph_id?: string | null;
+  name?: string | null;
+  graph: Record<string, unknown>;
+  layout?: Record<string, unknown> | null;
+  bindings?: Record<string, Array<string>> | null;
+  replay?: Record<string, unknown> | null;
+};
+
 export type GraphReplayCreate = {
   graph: Record<string, unknown>;
   bindings: Record<string, Array<string>>;
@@ -885,14 +895,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 

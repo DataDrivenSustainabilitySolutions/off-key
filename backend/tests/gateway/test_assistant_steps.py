@@ -123,3 +123,67 @@ def test_references_part_round_trips_through_shown_and_said():
         "(Oven guard, 2026-12-20T00:00:00Z..2026-12-21T00:00:00Z), health:current]"
     )
     assert expected in said(message)
+
+
+def test_graph_part_merges_save_graph_and_replay_graph_and_formats_in_said():
+    graph_doc = {
+        "format": "aberration.graph/1",
+        "title": "Oven guard",
+        "inputs": [
+            {"id": "zones", "readings": [{"source": "s", "entity": "e", "field": "f"}]}
+        ],
+        "nodes": [{"id": "spread", "component": "spread@1", "settings": {}}],
+        "wires": [{"from": "zones", "to": "spread.values"}],
+    }
+    shown = Shown()
+    shown.saw(
+        "save_graph",
+        {"name": "Oven guard", "graph": graph_doc},
+        {
+            "id": "g-oven",
+            "name": "Oven guard",
+            "graph": graph_doc,
+            "layout": {"zones": {"x": 40, "y": 80}},
+        },
+    )
+    shown.saw(
+        "replay_graph",
+        {
+            "graph": graph_doc,
+            "bindings": {"zones": ["oven/z1", "oven/z2"]},
+            "dataset_id": "ds-1",
+        },
+        {
+            "ticks": 1440,
+            "passed": True,
+            "start": "2026-12-19T00:00:00Z",
+            "end": "2026-12-20T00:00:00Z",
+            "fired_count": 3,
+            "fired_per_day": 3.0,
+            "label_evaluation": {
+                "total_labels": 4,
+                "caught": 3,
+                "missed": 1,
+                "false_firings": 0,
+                "precision": 1.0,
+                "recall": 0.75,
+                "detection_delays_seconds": [12.0, 18.0, 24.0],
+            },
+        },
+    )
+    parts = shown.parts("Saved and replayed the oven guard.")
+    MessageCreate.model_validate({"parts": parts})
+    graph_part = next(part for part in parts if part["type"] == "graph")
+    assert graph_part["saved_graph_id"] == "g-oven"
+    assert graph_part["name"] == "Oven guard"
+    assert graph_part["bindings"] == {"zones": ["oven/z1", "oven/z2"]}
+    assert graph_part["layout"] == {"zones": {"x": 40, "y": 80}}
+    assert graph_part["replay"]["ticks"] == 1440
+    assert graph_part["replay"]["fired_count"] == 3
+    assert graph_part["replay"]["label_evaluation"]["recall"] == 0.75
+
+    message = DesignMessage(parts=parts)
+    assert (
+        "[Graph shown: Oven guard (1 step, saved_graph_id g-oven, fired 3 times)]"
+        in said(message)
+    )

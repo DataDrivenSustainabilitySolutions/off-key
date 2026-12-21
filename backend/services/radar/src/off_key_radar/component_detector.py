@@ -7,9 +7,11 @@ import os
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Coroutine, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from statistics import median
 from typing import Any, TypeVar
 
 from off_key_core.components import graph_uses_remote_forecast, handle_host_call
@@ -89,9 +91,66 @@ def _node_input_sources(
     return resolved
 
 
+def _build_issued_forecast(
+    future: Any,
+    *,
+    event_time: datetime | None,
+    origin_step: int,
+    step_seconds: float | None,
+) -> dict[str, Any] | None:
+    if not isinstance(future, list) or not future or event_time is None:
+        return None
+    points: list[dict[str, Any]] = []
+    for item in future[:64]:
+        if not isinstance(item, dict):
+            continue
+        lead = item.get("lead")
+        expected = item.get("expected")
+        if (
+            isinstance(lead, bool)
+            or not isinstance(lead, int)
+            or lead < 1
+            or isinstance(expected, bool)
+            or not isinstance(expected, int | float)
+            or not math.isfinite(float(expected))
+        ):
+            continue
+        target_time = (
+            (event_time + timedelta(seconds=step_seconds * lead)).isoformat()
+            if step_seconds is not None
+            else None
+        )
+        points.append(
+            {
+                "lead": lead,
+                "target_step": origin_step + lead,
+                "target_time": target_time,
+                "expected": float(expected),
+                "lower": item.get("lower"),
+                "upper": item.get("upper"),
+            }
+        )
+    if not points:
+        return None
+    return {
+        "issued_at": event_time.isoformat(),
+        "origin_step": origin_step,
+        "origin_time": event_time.isoformat(),
+        "time_basis": "estimated_cadence"
+        if step_seconds is not None
+        else "unavailable",
+        "step_seconds": step_seconds,
+        "points": points,
+    }
+
+
 def _extract_forecasts(
     raw: Any,
     node_inputs: Mapping[str, tuple[str | None, list[str]]],
+    *,
+    event_time: datetime | None = None,
+    origin_step: int = 0,
+    step_seconds: float | None = None,
 ) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
@@ -108,17 +167,24 @@ def _extract_forecasts(
             continue
         slot, keys = node_inputs.get(node, (None, []))
         target = keys[lane] if 0 <= lane < len(keys) else f"{node}[{lane}]"
-        out.append(
-            {
-                "detector_id": node,
-                "target": target,
-                "slot": slot,
-                "lead": item.get("lead"),
-                "expected": float(expected),
-                "lower": item.get("lower"),
-                "upper": item.get("upper"),
-            }
+        entry: dict[str, Any] = {
+            "detector_id": node,
+            "target": target,
+            "slot": slot,
+            "lead": item.get("lead"),
+            "expected": float(expected),
+            "lower": item.get("lower"),
+            "upper": item.get("upper"),
+        }
+        issued = _build_issued_forecast(
+            item.get("future"),
+            event_time=event_time,
+            origin_step=origin_step,
+            step_seconds=step_seconds,
         )
+        if issued is not None:
+            entry["issued"] = issued
+        out.append(entry)
     return out
 
 
@@ -177,19 +243,22 @@ def _extract_score(
         ]
         if strengths:
             return max(strengths)
+    scores: list[float] = []
     numeric: list[float] = []
     for port, value in ports.items():
         if "." not in port or value is None or port in wired_sources:
             continue
         items = value if isinstance(value, list) else [value]
-        numeric.extend(
+        target = scores if port.rsplit(".", 1)[-1] == "score" else numeric
+        target.extend(
             float(item)
             for item in items
             if isinstance(item, int | float)
             and not isinstance(item, bool)
             and math.isfinite(float(item))
         )
-    return max(numeric) if numeric else 0.0
+    chosen = scores or numeric
+    return max(chosen) if chosen else 0.0
 
 
 def _resolve_host_command(cfg: ComponentGraphExecutionConfig) -> list[str]:
@@ -241,6 +310,7 @@ class ComponentGraphDetectionService:
         self._last_fired: list[dict[str, Any]] = []
         self._last_observation_at: datetime | None = None
         self._last_input_timestamps: dict[str, Any] = {}
+        self._recent_timestamps: deque[float] = deque(maxlen=32)
 
         self._tmpdir = tempfile.TemporaryDirectory(prefix="radar-component-graph-")
         tmp_path = Path(self._tmpdir.name)
@@ -276,6 +346,23 @@ class ComponentGraphDetectionService:
         except Exception:
             self.shutdown()
             raise
+
+    def _estimate_step_seconds(self) -> float | None:
+        if len(self._recent_timestamps) < 2:
+            return None
+        deltas = [
+            b - a
+            for a, b in zip(
+                self._recent_timestamps,
+                list(self._recent_timestamps)[1:],
+                strict=False,
+            )
+            if b > a
+        ]
+        if not deltas:
+            return None
+        step = float(median(deltas))
+        return step if math.isfinite(step) and step > 0 else None
 
     @classmethod
     def from_checkpoint_data(
@@ -321,37 +408,46 @@ class ComponentGraphDetectionService:
         except ComponentStepError as error:
             raise FatalExecutionError(str(error)) from error
 
+        self._recent_timestamps.append(now_seconds)
+        event_time = datetime.fromtimestamp(now_seconds, tz=UTC)
+        self.processed_count += 1
+
         ports = response.get("ports")
         if not isinstance(ports, dict):
             ports = {}
         events = _extract_events(ports, wired_sources=self._wired_sources)
-        forecasts = _extract_forecasts(response.get("forecasts"), self._node_inputs)
+        forecasts = _extract_forecasts(
+            response.get("forecasts"),
+            self._node_inputs,
+            event_time=event_time,
+            origin_step=self.processed_count,
+            step_seconds=self._estimate_step_seconds(),
+        )
         score = _extract_score(ports, events, wired_sources=self._wired_sources)
         is_anomaly = bool(events) and not self.config.shadow
         severity = (
             "normal" if not is_anomaly else ("high" if abs(score) >= 10.0 else "medium")
         )
 
-        self.processed_count += 1
         if is_anomaly:
             self.anomaly_count += 1
         self._last_ports = ports
         self._last_fired = events
 
-        event_time = datetime.fromtimestamp(now_seconds, tz=UTC)
-        context: dict[str, Any] = {
-            "component_graph": {
-                "phase": "operational",
-                "sequence_number": self.processed_count,
-                "tested_count": self.processed_count,
-                "anomaly_score": score,
-                "threshold": 1.0,
-                "alarm_fired": is_anomaly,
-                "alarm_muted": bool(events) and self.config.shadow,
-                "fired": events,
-                "ports": ports,
-            }
+        component_context: dict[str, Any] = {
+            "phase": "operational",
+            "sequence_number": self.processed_count,
+            "tested_count": self.processed_count,
+            "anomaly_score": score,
+            "threshold": 1.0,
+            "alarm_fired": is_anomaly,
+            "alarm_muted": bool(events) and self.config.shadow,
+            "fired": events,
+            "ports": ports,
         }
+        if self._runner.waiting_for_model:
+            component_context["waiting_for_model"] = self._runner.waiting_for_model
+        context: dict[str, Any] = {"component_graph": component_context}
         if forecasts:
             context["forecasts"] = forecasts
         return AnomalyResult(
@@ -365,6 +461,11 @@ class ComponentGraphDetectionService:
                 "graph_title": self._graph_config.graph.get("title"),
                 "fired": events,
                 "shadow": self.config.shadow,
+                **(
+                    {"waiting_for_model": self._runner.waiting_for_model}
+                    if self._runner.waiting_for_model
+                    else {}
+                ),
             },
             raw_data=dict(data),
             processed_features=ports,
@@ -375,7 +476,7 @@ class ComponentGraphDetectionService:
 
     def get_model_info(self) -> dict[str, Any]:
         phase = self.checkpoint_phase()
-        return {
+        info: dict[str, Any] = {
             "model_type": "component_graph",
             "strategy": "component_graph",
             "processed_count": self.processed_count,
@@ -384,6 +485,9 @@ class ComponentGraphDetectionService:
             "phase": phase,
             "graph_title": self._graph_config.graph.get("title"),
         }
+        if self._runner.waiting_for_model:
+            info["waiting_for_model"] = self._runner.waiting_for_model
+        return info
 
     def checkpoint_phase(self) -> str:
         return "operational"

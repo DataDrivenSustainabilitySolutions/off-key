@@ -1,5 +1,7 @@
 """Start live or shadow monitors running pinned `aberration.graph/1` graphs."""
 
+import asyncio
+import contextlib
 import hashlib
 import os
 import re
@@ -7,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from off_key_core.components import (
-    graph_uses_remote_forecast,
+    graph_remote_forecast_models,
     is_host_builtin,
     lookup_host_builtin,
 )
@@ -21,7 +23,11 @@ from off_key_core.schemas.components import (
 )
 from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import RadarStartConfig, validate_service_name
-from off_key_core.utils.forecast_client import ForecastClientSettings
+from off_key_core.utils.forecast_client import (
+    ForecastClientSettings,
+    ForecastServiceError,
+    service_client,
+)
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,15 +59,19 @@ def _graph_input_width(entry: Any) -> tuple[str, int]:
     return input_id, width
 
 
-def _validate_graph_inputs(
-    graph: dict[str, Any], bindings: dict[str, list[str]]
-) -> list[tuple[str, int]]:
+def _graph_inputs(graph: dict[str, Any]) -> list[tuple[str, int]]:
     if graph.get("format") != "aberration.graph/1":
         raise ValidationError("Component graph format must be 'aberration.graph/1'")
     inputs = graph.get("inputs")
     if not isinstance(inputs, list) or not inputs:
         raise ValidationError("Component graph must declare at least one input")
-    expected = [_graph_input_width(entry) for entry in inputs]
+    return [_graph_input_width(entry) for entry in inputs]
+
+
+def _validate_graph_inputs(
+    graph: dict[str, Any], bindings: dict[str, list[str]]
+) -> list[tuple[str, int]]:
+    expected = _graph_inputs(graph)
     expected_ids = {input_id for input_id, _ in expected}
     provided_ids = set(bindings)
     if expected_ids != provided_ids:
@@ -116,15 +126,54 @@ def _has_local_artifact(fallback_dir: Path | None, name: str, digest: str) -> bo
     return actual == digest
 
 
+async def ensure_remote_forecast_models(
+    graph: dict[str, Any],
+    forecast_url: str,
+    *,
+    fail_if_pending: bool = False,
+) -> list[str]:
+    """Ensure remote forecast checkpoints are offered and start downloads if missing."""
+    requested = graph_remote_forecast_models(graph)
+    if not requested:
+        return []
+    client = service_client(url=forecast_url, timeout=3.0)
+    try:
+        available = await asyncio.to_thread(client.models)
+    except ForecastServiceError:
+        return []
+    by_id = {item.id: item for item in available}
+    pending: list[str] = []
+    for model_id in requested:
+        info = by_id.get(model_id)
+        if info is None:
+            raise ValidationError(
+                f"Forecast service does not offer model {model_id!r}."
+            )
+        if info.status in {"not_downloaded", "failed"}:
+            with contextlib.suppress(ForecastServiceError):
+                await asyncio.to_thread(client.request_download, model_id)
+            pending.append(model_id)
+        elif info.status == "downloading":
+            pending.append(model_id)
+    if fail_if_pending and pending:
+        names = ", ".join(pending)
+        raise ValidationError(
+            f"Downloading weights for {names} on the forecast service. "
+            "Retry replay once the download finishes."
+        )
+    return pending
+
+
 async def _verify_graph_components(
     session: AsyncSession,
     graph: dict[str, Any],
     *,
     shadow: bool,
     fallback_dir: Path | None = None,
-) -> None:
+) -> list[str]:
     needed = _required_graph_nodes(graph)
-    if graph_uses_remote_forecast(graph):
+    pending_models: list[str] = []
+    if graph_remote_forecast_models(graph):
         forecast_url = (
             ForecastClientSettings().FORECAST_API_URL
             or os.environ.get("TACTIC_FORECAST_API_URL", "")
@@ -134,6 +183,9 @@ async def _verify_graph_components(
                 "This graph uses a pretrained forecaster, but FORECAST_API_URL "
                 "is not configured."
             )
+        pending_models = await ensure_remote_forecast_models(
+            graph, forecast_url, fail_if_pending=False
+        )
     live_approved = exists(
         select(ComponentPromotion.id).where(
             ComponentPromotion.component_id == LibraryComponent.id,
@@ -181,6 +233,7 @@ async def _verify_graph_components(
                 f"Component {name!r} ({digest}) must be built and promoted to "
                 "reviewed for live before starting a live monitor"
             )
+    return pending_models
 
 
 async def start_component_graph_monitor(
@@ -203,7 +256,7 @@ async def start_component_graph_monitor(
         if fallback_dir is not None
         else Path(os.environ.get("COMPONENT_LIBRARY_DIR", "components/dist"))
     )
-    await _verify_graph_components(
+    pending_models = await _verify_graph_components(
         session,
         request.graph,
         shadow=request.shadow,
@@ -288,4 +341,5 @@ async def start_component_graph_monitor(
         reading_ids=ordered_reading_ids,
         shadow=request.shadow,
         stage=service.operational_stage or "starting",
+        pending_models=pending_models,
     )

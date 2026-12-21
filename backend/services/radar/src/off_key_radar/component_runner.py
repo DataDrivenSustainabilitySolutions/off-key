@@ -75,6 +75,7 @@ class ComponentGraphRunner:
         self._stderr_buffer = bytearray()
         self._stderr_task: asyncio.Task[None] | None = None
         self._latest: dict[str, list[tuple[int, float] | None]] = {}
+        self.waiting_for_model: str | None = None
 
     async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
         try:
@@ -259,6 +260,13 @@ class ComponentGraphRunner:
                     }
                 else:
                     reply = await asyncio.to_thread(self._host_call_handler, message)
+                    if reply.get("ok"):
+                        self.waiting_for_model = None
+                    elif reply.get("retryable"):
+                        model = message.get("model")
+                        self.waiting_for_model = (
+                            model if isinstance(model, str) and model else "forecast"
+                        )
                 await self._write_line(reply)
                 continue
             if isinstance(failure := message.get("failure"), dict):

@@ -2,6 +2,8 @@ import { apiUtils, type ApiRequestOptions } from "@/lib/api-client";
 import type {
   ComponentGraphMonitorCreate,
   ComponentGraphMonitorStarted,
+  GraphReplayCreate,
+  GraphReplayView,
   HostBuiltinComponentView,
   HostModelStatus,
   HostModelsView,
@@ -161,4 +163,7 @@ export const composerApi = {
 
   deleteSavedGraph: (id: string, options?: ApiRequestOptions) =>
     apiUtils.delete<void>(`${GRAPHS_ENDPOINT}/${encodeURIComponent(id)}`, options),
+
+  replayGraph: (payload: GraphReplayCreate, options?: ApiRequestOptions) =>
+    apiUtils.post<GraphReplayView>(`${GRAPHS_ENDPOINT}/replay`, payload, options),
 };

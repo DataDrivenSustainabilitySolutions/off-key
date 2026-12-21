@@ -3,11 +3,12 @@
 Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker.
 
 The forecast service (`off-key-forecast`) holds pretrained forecasting models for
-forecaster steps: Mistral's Timestral checkpoints, and a seasonal-naive baseline
-that needs no weights. A RADAR worker or a Dojo worker sends the recent values of
-one reading and gets quantile forecasts back, so no model and no weights live in a
-worker. [Monitoring pipelines](../development/monitoring-pipelines.md) describes
-the step itself.
+host-backed `timestral-forecaster@0.1.0` nodes in `aberration.graph/1` pipelines:
+Mistral's Timestral checkpoints, and a `seasonal-naive` baseline that needs no
+weights. RADAR workers and server-side graph replays send recent values over the
+parent process's host-call bridge and get quantile forecasts back, so WebAssembly
+sandboxes remain network-isolated (`unshare --net`) and no model weights live in
+any worker image.
 
 ## How it is deployed
 
@@ -18,17 +19,17 @@ installed or cannot compute. No other image carries them.
 
 - The service has no published port and no route. It joins the app network only,
   where workers reach it as `http://forecast:8020`.
-- Every call but `/health/live` needs a bearer token. The service, TACTIC, the
-  Dojo workers and every RADAR worker read it from the Swarm secret
+- Every call but `/health/live` needs a bearer token. The service, core (`api` /
+  `control`), and every RADAR worker read it from the Swarm secret
   `FORECAST_API_TOKEN`; it is never in a container's environment. Monitors are
   children of the RADAR pool and read the pool's secret.
-- The browser never reaches the service. The composer asks the API, and the
-  API asks the service which checkpoints it holds and starts their downloads.
-- The RADAR pool and the Dojo workers are deployed with the address as
-  `FORECAST_API_URL`; monitors and preflight jobs inherit it from the pool.
-  TACTIC gets it as `TACTIC_FORECAST_API_URL`, to offer the step in the
-  composer. A preflight job only checks that a service is named; it has no
-  database login and no token. The address is not part of a monitor's launch.
+- The browser never reaches the service. The composer calls
+  `GET /v1/components/host-models`, `POST /v1/components/host-models/download`,
+  and `POST /v1/components/graphs/replay` on the API, which proxies model status,
+  weight downloads, and batched server replays to the forecast service.
+- The RADAR pool is deployed with the address as `FORECAST_API_URL`; monitors
+  inherit it from the pool. Core also reads `FORECAST_API_URL` (with fallback to
+  `TACTIC_FORECAST_API_URL`) to expose host-backed models and run server replays.
 - A release waits for the task's health check and then asks `/health/live` from
   the app network (the readiness check `forecast endpoint`). It never waits for
   weights.
@@ -41,13 +42,13 @@ so a worker that holds the token learns nothing about the internal credential.
 
 Weights are not in the image. The service downloads a checkpoint from the Hugging
 Face Hub into the `forecast_models` volume (`/models`) when it is asked for it:
-by **Download** in the settings of a Timestral step, which lists every checkpoint
-with its size and state, or by the first monitor or Dojo run that uses it. The
+by **Download** in the `timestral-forecaster@0.1.0` card or Start monitor panel,
+or automatically when starting a monitor or replaying a graph that uses it. The
 backend node therefore needs outbound HTTPS to `huggingface.co` and the hosts it
-redirects downloads to. Values that arrive before the checkpoint is ready are
-counted as lost coverage, not scored; the smallest checkpoint is ready within
-seconds. **Download** needs the `manage_monitors` permission. The service
-downloads one checkpoint at a time; the others wait their turn.
+redirects downloads to. While weights download, a live monitor stays running and
+reports `waiting_for_model` until scoring resumes; the smallest checkpoint is
+ready within seconds. **Download** needs the `manage_monitors` permission. The
+service downloads one checkpoint at a time; the others wait their turn.
 
 The volume is node-local and outlives redeployments, so a checkpoint downloads
 once. A task rescheduled to another backend node downloads what it is asked for
@@ -61,13 +62,14 @@ newer commit, change its pin and release; the new weights download on first use
 and the old ones stay in the volume until it is cleaned.
 
 The service offers all four checkpoints, because the composer offers them and a
-step that names a checkpoint the service does not have ends its run. A checkpoint
-that nobody uses is never downloaded or loaded.
+graph that names a checkpoint the service does not offer is rejected before
+starting. A checkpoint that nobody uses is never downloaded or loaded.
 
 ## Sizing
 
 Measured on a 4-core x86-64 machine with `FORECAST_TORCH_THREADS=2`, one series,
-512 values of context, one step ahead (what a monitor asks with every value):
+512 values of context, one step ahead (what a monitor asks with every value; a
+`stride > 1` amortizes calls across `stride` ticks):
 
 | Checkpoint | Download on a fast link | On disk | Forecast, median / 95th percentile |
 | --- | --- | --- | --- |
@@ -88,13 +90,14 @@ The defaults follow from this: a 4 GB memory limit and 2 CPUs
 reserved (`forecast_memory_reservation`, `forecast_cpu_reservation`). All
 forecasts share those CPUs: a monitor that gets one value per second and uses the
 largest checkpoint keeps the service busy about a fifth of the time, so many
-monitors on the larger checkpoints need more CPUs or the smaller checkpoints.
+monitors on the larger checkpoints need more CPUs, a larger `stride`, or the
+smaller checkpoints.
 
 ## Settings
 
 | Ansible variable | Default | Becomes |
 | --- | --- | --- |
-| `forecast_api_url` | `http://forecast:8020` | `TACTIC_FORECAST_API_URL` for TACTIC, `FORECAST_API_URL` for the RADAR pool and the Dojo workers |
+| `forecast_api_url` | `http://forecast:8020` | `TACTIC_FORECAST_API_URL` for core, `FORECAST_API_URL` for the RADAR pool |
 | `forecast_api_token` (vault, optional) | derived from `jwt_secret` | Swarm secret `FORECAST_API_TOKEN` |
 | `forecast_timestral_checkpoints` | the four checkpoints, each with its commit | `FORECAST_TIMESTRAL_MODELS` |
 | `forecast_torch_threads` | `2` | `FORECAST_TORCH_THREADS` |
@@ -108,21 +111,19 @@ lists what the service and the workers read.
 
 | What you see | What it means |
 | --- | --- |
-| Preflight rejects a Timestral step with `forecast_service` | The RADAR pool's environment names no service: its `FORECAST_API_URL` is empty. |
-| A monitor's coverage drops while it keeps running | The service did not answer, or the checkpoint is still downloading. Scores resume by themselves; the model's series has no gap. |
-| A run ends right after it starts | The step names a checkpoint that `FORECAST_TIMESTRAL_MODELS` does not offer. |
-| The composer shows the Timestral step greyed out, with "This deployment has no forecast service" | TACTIC is told no service: `TACTIC_FORECAST_API_URL` is empty. |
-| A Timestral step's settings say the forecast service does not answer | TACTIC could not reach the service within 3 seconds, or the service refused its token. Read the `forecast` task's state and TACTIC's log line `tactic.forecast_models_unreachable`. |
-| A checkpoint is listed as **Download failed**, or `/v1/models` shows it as `failed` | Its download failed; the reason is listed with it (usually no route to the Hub). **Try again**, or the next use, asks again. |
+| Monitor start or replay rejects a Timestral graph with `FORECAST_API_URL is not configured` | Core has no `FORECAST_API_URL` / `TACTIC_FORECAST_API_URL` configured. |
+| A live monitor skips scoring while reporting `waiting_for_model` | The service did not answer, or the checkpoint is still downloading. Scores resume automatically once ready. |
+| Start monitor refuses a checkpoint as not offered | The graph names a checkpoint that `FORECAST_TIMESTRAL_MODELS` does not offer. |
+| The card or Start monitor panel says the forecast service does not answer | Core could not reach the service within 3 seconds, or the service refused its token. Check the `forecast` task's state and logs. |
+| A checkpoint is listed as **Download failed**, or `/v1/models` shows it as `failed` | Its download failed; the reason is listed with it (usually no route to the Hub). **Retry download**, or the next start/replay, asks again. |
 | The release fails on `forecast endpoint` | The task is not running or not reachable on the app network; read its task errors and logs. |
 
-The settings of a Timestral step show what the service holds. To ask the service
-itself, do it from a Dojo worker, which holds the token. On the node that runs
-one:
+The `timestral-forecaster@0.1.0` card and Start monitor panel show what the
+service holds. To query the service directly from the `core` container:
 
 ```bash
-docker exec "$(docker ps -q -f name=off-key_dojo-worker | head -1)" /app/bin/python -c \
-  "from off_key_radar.forecasting import service_client; [print(m.id, m.status, m.revision) for m in service_client().models()]"
+docker exec "$(docker ps -q -f name=off-key_core | head -1)" /app/bin/python -c \
+  "from off_key_core.utils.forecast_client import service_client; [print(m.id, m.status, m.revision) for m in service_client().models()]"
 ```
 
 ## Local development

@@ -61,7 +61,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ConflictError, NotFoundError, ValidationError
-from .monitors import _required_graph_nodes, _validate_graph_inputs
+from .monitors import (
+    _graph_inputs,
+    _required_graph_nodes,
+    _validate_graph_inputs,
+    ensure_remote_forecast_models,
+)
 from .replays import PORT_NAME, failure, readings_csv, summarize, summarize_graph
 from .reviewer import ComponentReviewer, ComponentReviewRequest
 from .sandbox import Sandbox, get_sandbox
@@ -689,38 +694,96 @@ class ComponentLibrary:
                 )
         return columns
 
+    @staticmethod
+    def _parse_inline_readings_csv(
+        raw_csv: str,
+        expected_inputs: list[tuple[str, int]],
+        max_ticks: int,
+    ) -> tuple[str, list[int]]:
+        expected_cols = [
+            input_id if width == 1 else f"{input_id}[{idx}]"
+            for input_id, width in expected_inputs
+            for idx in range(width)
+        ]
+        lines = [line.strip() for line in raw_csv.splitlines() if line.strip()]
+        if len(lines) < 2:
+            raise ValidationError(
+                "readings_csv must include a header row and at least one data row."
+            )
+        header = [cell.strip() for cell in lines[0].split(",")]
+        expected_header = ["time", *expected_cols]
+        if header != expected_header:
+            raise ValidationError(
+                "readings_csv header must match graph inputs exactly: expected "
+                f"{','.join(expected_header)}"
+            )
+        data_rows = lines[1:]
+        if len(data_rows) > max_ticks:
+            raise ValidationError(
+                f"readings_csv has {len(data_rows)} ticks; maximum is {max_ticks}."
+            )
+        times: list[int] = []
+        for idx, row in enumerate(data_rows, start=2):
+            parts = row.split(",")
+            if len(parts) != len(expected_header):
+                raise ValidationError(
+                    f"readings_csv row {idx} has {len(parts)} columns, "
+                    f"expected {len(expected_header)}."
+                )
+            try:
+                times.append(int(parts[0]))
+            except ValueError as exc:
+                raise ValidationError(
+                    f"readings_csv row {idx} has invalid integer millisecond time."
+                ) from exc
+        return "\n".join([",".join(expected_header), *data_rows]) + "\n", times
+
     async def replay_graph(
         self, caller: User | Agent, request: GraphReplayCreate
     ) -> GraphReplayView:
-        """Replay a pinned `aberration.graph/1` on history or a Dojo dataset."""
-        expected_inputs = _validate_graph_inputs(request.graph, request.bindings)
-        artifacts = await self._resolve_graph_artifacts(caller, request.graph)
-
-        column_specs = [
-            (input_id if width == 1 else f"{input_id}[{idx}]", ref)
-            for input_id, width in expected_inputs
-            for idx, ref in enumerate(request.bindings[input_id])
-        ]
+        """Replay a pinned `aberration.graph/1` on history, a dataset, or inline CSV."""
         max_ticks = get_component_settings().COMPONENT_REPLAY_TICKS
-        each = max(max_ticks // max(len(column_specs), 1), 1)
         end = _now()
         start = end - timedelta(days=request.days)
+        label_intervals: list[tuple[int, int]] | None = None
 
-        if request.dataset_id is not None:
-            columns, label_intervals = await self._load_dataset_columns(
-                caller, request.dataset_id, column_specs, each
+        if request.readings_csv is not None:
+            if request.dataset_id is not None:
+                raise ValidationError(
+                    "Pass either readings_csv or dataset_id, not both."
+                )
+            expected_inputs = _graph_inputs(request.graph)
+            artifacts = await self._resolve_graph_artifacts(caller, request.graph)
+            csv, times = self._parse_inline_readings_csv(
+                request.readings_csv, expected_inputs, max_ticks
             )
         else:
-            columns = await self._load_history_columns(
-                column_specs, start, end, request.days, each
+            if not request.bindings:
+                raise ValidationError(
+                    "Provide reading bindings or inline readings_csv to replay."
+                )
+            expected_inputs = _validate_graph_inputs(request.graph, request.bindings)
+            artifacts = await self._resolve_graph_artifacts(caller, request.graph)
+            column_specs = [
+                (input_id if width == 1 else f"{input_id}[{idx}]", ref)
+                for input_id, width in expected_inputs
+                for idx, ref in enumerate(request.bindings[input_id])
+            ]
+            each = max(max_ticks // max(len(column_specs), 1), 1)
+            if request.dataset_id is not None:
+                columns, label_intervals = await self._load_dataset_columns(
+                    caller, request.dataset_id, column_specs, each
+                )
+            else:
+                columns = await self._load_history_columns(
+                    column_specs, start, end, request.days, each
+                )
+            csv, times = readings_csv(
+                [col_name for col_name, _ in column_specs],
+                columns,
+                max_stale_ms=request.max_stale_ms,
             )
-            label_intervals = None
 
-        csv, times = readings_csv(
-            [col_name for col_name, _ in column_specs],
-            columns,
-            max_stale_ms=request.max_stale_ms,
-        )
         host_call_handler = None
         if graph_uses_remote_forecast(request.graph):
             forecast_url = (
@@ -732,6 +795,9 @@ class ComponentLibrary:
                     "This graph uses a pretrained forecaster, but FORECAST_API_URL "
                     "is not configured."
                 )
+            await ensure_remote_forecast_models(
+                request.graph, forecast_url, fail_if_pending=True
+            )
             client = service_client(url=forecast_url)
             host_call_handler = lambda msg: handle_host_call(  # noqa: E731
                 msg, client, retryable_unavailable=False
@@ -750,6 +816,11 @@ class ComponentLibrary:
         actual_start = datetime.fromtimestamp(times[0] / 1000, UTC) if times else start
         actual_end = datetime.fromtimestamp(times[-1] / 1000, UTC) if times else end
         span_days = max((actual_end - actual_start).total_seconds() / 86400.0, 0.0)
+        recording_ndjson = (
+            "\n".join(json.dumps(line, separators=(",", ":")) for line in ran.lines)
+            if request.include_recording and ran.lines
+            else None
+        )
         return GraphReplayView.model_validate(
             {
                 "ticks": ticks,
@@ -767,6 +838,7 @@ class ComponentLibrary:
                 "end": actual_end,
                 "seconds": round(ran.seconds, 3),
                 "label_evaluation": summary["label_evaluation"],
+                "recording": recording_ndjson,
             }
         )
 

@@ -3,10 +3,30 @@ import { Link } from "react-router-dom";
 import { systemApi } from "@/domain/system/systemApi";
 import { getErrorMessage } from "@/lib/errors";
 import { LOCALE } from "@/lib/locale";
-import type { ComponentGraphMonitorStarted, SystemStream } from "@/types/api.generated";
+import type { ComponentGraphMonitorStarted, HostModelsView, SystemStream } from "@/types/api.generated";
 import type { SystemSnapshot } from "@/types/system";
 import { composerApi } from "./api";
-import { inputReadings, type Graph } from "./graph";
+import { inputReadings, type Graph, type Library } from "./graph";
+
+const DEFAULT_FORECAST_MODEL = "mistralai/Timestral-5M";
+
+function remoteForecastModels(graph: Graph, library?: Library): string[] {
+  const models: string[] = [];
+  const seen = new Set<string>();
+  for (const node of graph.nodes) {
+    const isRemote = library
+      ? library.get(node.component)?.runtime === "remote-forecast"
+      : node.component.startsWith("timestral-forecaster@");
+    if (!isRemote) continue;
+    const raw = node.settings.model;
+    const model = typeof raw === "string" && raw.trim() ? raw.trim() : DEFAULT_FORECAST_MODEL;
+    if (!seen.has(model)) {
+      seen.add(model);
+      models.push(model);
+    }
+  }
+  return models;
+}
 
 function readingOptionLabel(reading: SystemStream, recorded: boolean): string {
   const suffix = recorded ? "" : " (not recorded)";
@@ -26,6 +46,7 @@ function normalizeBindings(graph: Graph, raw: Record<string, string[]>): Record<
 /** Side panel to bind graph inputs to catalogue readings and start a shadow or live monitor. */
 export function StartMonitorPanel({
   graph,
+  library,
   disabled,
   onClose,
   initialDisplayName,
@@ -34,6 +55,7 @@ export function StartMonitorPanel({
   initialBindings,
 }: {
   graph: Graph;
+  library?: Library;
   disabled: boolean;
   onClose: () => void;
   initialDisplayName?: string;
@@ -48,11 +70,15 @@ export function StartMonitorPanel({
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [loadingCatalogue, setLoadingCatalogue] = useState(true);
   const [catalogueError, setCatalogueError] = useState("");
+  const [hostModels, setHostModels] = useState<HostModelsView | null>(null);
+  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [started, setStarted] = useState<ComponentGraphMonitorStarted | null>(null);
 
   const bindings = useMemo(() => normalizeBindings(graph, rawBindings), [graph, rawBindings]);
+  const neededModels = useMemo(() => remoteForecastModels(graph, library), [graph, library]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,6 +94,45 @@ export function StartMonitorPanel({
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (neededModels.length === 0) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const result = await composerApi.listHostModels({ signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setHostModels(result);
+        const stillDownloading = neededModels.some(id => result.models.find(m => m.id === id)?.status === "downloading");
+        if (stillDownloading) {
+          timer = window.setTimeout(() => void poll(), 3000);
+        }
+      } catch {
+        // Non-blocking: backend start validation will still report any configuration issue.
+      }
+    };
+    void poll();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [neededModels]);
+
+  const handleDownloadModel = async (modelId: string) => {
+    setDownloadingModel(modelId);
+    setDownloadError("");
+    try {
+      const updated = await composerApi.downloadHostModel(modelId);
+      setHostModels(previous => previous
+        ? { ...previous, models: previous.models.map(item => (item.id === updated.id ? updated : item)) }
+        : previous);
+    } catch (reason) {
+      setDownloadError(getErrorMessage(reason));
+    } finally {
+      setDownloadingModel(null);
+    }
+  };
 
   const numericReadings = useMemo(() => {
     if (!snapshot) return [];
@@ -204,10 +269,67 @@ export function StartMonitorPanel({
           );
         })}
 
+        {neededModels.length > 0 && hostModels && (
+          <section className="cp-host-models" aria-label="Model weights">
+            <h4>Model weights</h4>
+            {!hostModels.configured ? (
+              <p className="cp-error" role="alert">
+                Forecast model service is not configured on this server (<code>FORECAST_API_URL</code> is empty).
+              </p>
+            ) : !hostModels.available ? (
+              <p className="cp-error" role="alert">
+                {hostModels.error || "Forecast model service is unreachable right now."}
+              </p>
+            ) : (
+              <ul className="cp-host-model-list">
+                {neededModels.map(modelId => {
+                  const info = hostModels.models.find(item => item.id === modelId);
+                  if (!info) {
+                    return (
+                      <li key={modelId} className="cp-host-model-item">
+                        <span className="cp-error">Model <code>{modelId}</code> is not offered by this forecast service.</span>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={modelId} className="cp-host-model-item">
+                      <span className="cp-host-model-meta">
+                        <strong>{info.label}</strong>
+                        <span className="cp-muted">
+                          {info.status === "ready"
+                            ? "Ready"
+                            : info.status === "downloading"
+                              ? `Downloading${info.progress != null ? ` (${Math.round(info.progress * 100)}%)` : "…"} — scoring starts once ready`
+                              : info.status === "failed"
+                                ? `Download failed${info.error ? `: ${info.error}` : ""}`
+                                : "Not downloaded yet — starting the monitor downloads it automatically"}
+                        </span>
+                      </span>
+                      {(info.status === "not_downloaded" || info.status === "failed") && (
+                        <button
+                          type="button"
+                          disabled={downloadingModel === info.id}
+                          onClick={() => void handleDownloadModel(info.id)}
+                        >
+                          {downloadingModel === info.id ? "Starting…" : info.status === "failed" ? "Retry download" : "Download now"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {downloadError && <p className="cp-error" role="alert">{downloadError}</p>}
+          </section>
+        )}
+
         {submitError && <p className="cp-error" role="alert">{submitError}</p>}
         {started && (
           <div className="cp-success" role="status">
             <strong>{started.shadow ? "Shadow" : "Live"} monitor started:</strong> {started.display_name} (<code>{started.monitor_id}</code>).{" "}
+            {started.pending_models && started.pending_models.length > 0 && (
+              <>Downloading weights for {started.pending_models.join(", ")} — scoring will begin automatically once ready.{" "}</>
+            )}
             <Link to={`/?service=${encodeURIComponent(started.monitor_id)}`}>Open monitor</Link>
           </div>
         )}

@@ -45,6 +45,9 @@ pub struct ForecastStep {
     pub upper: f64,
 }
 
+/// Maximum future forecast steps emitted in sideband evidence per tick.
+pub const MAX_ISSUED_FUTURE_POINTS: usize = 64;
+
 /// Sideband forecast evidence emitted alongside a tick's port values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ForecastRecord {
@@ -54,6 +57,8 @@ pub struct ForecastRecord {
     pub expected: f64,
     pub lower: f64,
     pub upper: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub future: Vec<ForecastStep>,
 }
 
 /// Successful batched forecast reply from the parent process.
@@ -242,12 +247,26 @@ pub fn timestral_host() -> RemoteHost {
             port_type: PortType::Features,
             shape: Shape::PerFeature,
         }],
-        outputs: vec![Port {
-            name: "score".into(),
-            description: "Distance from the forecast median in half-band widths (0 at median, 1 at interval edge, >1 outside).".into(),
-            port_type: PortType::Score,
-            shape: Shape::PerFeature,
-        }],
+        outputs: vec![
+            Port {
+                name: "score".into(),
+                description: "Distance from the forecast median in half-band widths (0 at median, 1 at interval edge, >1 outside).".into(),
+                port_type: PortType::Score,
+                shape: Shape::PerFeature,
+            },
+            Port {
+                name: "residual".into(),
+                description: "Signed forecast error (observed minus forecast median) for downstream calibration, smoothing, or rules.".into(),
+                port_type: PortType::Features,
+                shape: Shape::PerFeature,
+            },
+            Port {
+                name: "expected".into(),
+                description: "Forecast median value for each input feature.".into(),
+                port_type: PortType::Features,
+                shape: Shape::PerFeature,
+            },
+        ],
         settings: vec![
             SettingSpec {
                 name: "model".into(),
@@ -484,6 +503,21 @@ impl RemoteInstance {
         Ok(())
     }
 
+    /// Remaining cached look-ahead steps relative to the tick that just finished.
+    pub fn future_steps(&self) -> Vec<ForecastStep> {
+        self.pending
+            .iter()
+            .take(MAX_ISSUED_FUTURE_POINTS)
+            .enumerate()
+            .map(|(idx, step)| ForecastStep {
+                lead: idx + 1,
+                expected: step.expected,
+                lower: step.lower,
+                upper: step.upper,
+            })
+            .collect()
+    }
+
     /// Score the current observation against the cached causal forecast, then append it to history.
     pub fn advance(
         &mut self,
@@ -491,27 +525,46 @@ impl RemoteInstance {
     ) -> (Vec<Option<PortValue>>, Option<ForecastStep>) {
         let observed = observed.filter(|x| x.is_finite());
         let step = self.pending.pop_front();
-        let (score, evidence) = match (observed, step) {
+        let (score, residual, expected_out, evidence) = match (observed, step) {
             (Some(y), Some(fc)) => {
                 let scale = ((fc.upper - fc.lower) * 0.5)
                     .max(1e-6 * fc.expected.abs().max(1.0))
                     .max(1e-9);
                 let score = (y - fc.expected).abs() / scale;
-                let value = if score.is_finite() {
+                let residual = y - fc.expected;
+                let score_val = if score.is_finite() {
                     Some(PortValue::Number(score))
                 } else {
                     None
                 };
-                (value, Some(fc))
+                let residual_val = if residual.is_finite() {
+                    Some(PortValue::Number(residual))
+                } else {
+                    None
+                };
+                let expected_val = if fc.expected.is_finite() {
+                    Some(PortValue::Number(fc.expected))
+                } else {
+                    None
+                };
+                (score_val, residual_val, expected_val, Some(fc))
             }
-            _ => (None, None),
+            (None, Some(fc)) => {
+                let expected_val = if fc.expected.is_finite() {
+                    Some(PortValue::Number(fc.expected))
+                } else {
+                    None
+                };
+                (None, None, expected_val, None)
+            }
+            _ => (None, None, None, None),
         };
         if self.history.len() >= self.config.context {
             self.history.pop_front();
         }
         self.history.push_back(observed);
         self.ticks_since_forecast += 1;
-        (vec![score], evidence)
+        (vec![score, residual, expected_out], evidence)
     }
 
     /// Simulate one tick during dry-schedule planning (batch replay): returns the context
@@ -602,7 +655,8 @@ mod tests {
         for i in 0..16 {
             assert!(!inst.needs_forecast());
             let (out, fc) = inst.advance(Some(10.0 + i as f64));
-            assert!(out.len() == 1 && out[0].is_none());
+            assert_eq!(out.len(), 3);
+            assert!(out.iter().all(Option::is_none));
             assert!(fc.is_none());
         }
         assert!(inst.needs_forecast());
@@ -622,7 +676,7 @@ mod tests {
         let snap = inst.snapshot().unwrap();
         let mut restored = host.restore(&settings, &snap).unwrap();
 
-        // Observed 30.0 vs expected 26.0 with half-width 2.0 => score 2.0!
+        // Observed 30.0 vs expected 26.0 with half-width 2.0 => score 2.0, residual 4.0, expected 26.0.
         let (out1, fc1) = inst.advance(Some(30.0));
         let (out2, fc2) = restored.advance(Some(30.0));
         assert_eq!(fc1, fc2);
@@ -633,6 +687,29 @@ mod tests {
             }
             other => panic!("expected identical scores of 2.0, got {other:?}"),
         }
+        match (&out1[1], &out2[1], &out1[2], &out2[2]) {
+            (
+                Some(PortValue::Number(r1)),
+                Some(PortValue::Number(r2)),
+                Some(PortValue::Number(e1)),
+                Some(PortValue::Number(e2)),
+            ) => {
+                assert!((r1 - 4.0).abs() < 1e-9);
+                assert_eq!(r1.to_bits(), r2.to_bits());
+                assert!((e1 - 26.0).abs() < 1e-9);
+                assert_eq!(e1.to_bits(), e2.to_bits());
+            }
+            other => panic!("expected residual 4.0 and expected 26.0, got {other:?}"),
+        }
         assert_eq!(fc1.unwrap().lead, 1);
+
+        // Remaining 3 steps are projected ahead as leads 1..=3 relative to this tick.
+        let future = inst.future_steps();
+        assert_eq!(future.len(), 3);
+        assert_eq!(future[0].lead, 1);
+        assert_eq!(future[0].expected, 27.0);
+        assert_eq!(future[2].lead, 3);
+        assert_eq!(future[2].expected, 29.0);
+        assert_eq!(future, restored.future_steps());
     }
 }

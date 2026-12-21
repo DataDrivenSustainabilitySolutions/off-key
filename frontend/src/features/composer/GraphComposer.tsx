@@ -13,7 +13,7 @@ import { composerApi, mergeLibraryEntries, toLibraryEntry } from "./api";
 import { readingsOf, type ReadingTicks } from "./browserReplay";
 import type { ReplayReply, ReplayRequest } from "./replayWorker";
 import { anyFirings, parseRecording, type Recording } from "./recording";
-import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
+import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, inputReadings, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
 import { BUILT_IN_ENTRIES, downloadGraphJson } from "./graphMeta";
 import exampleText from "./fixtures/oven.graph.json?raw";
@@ -286,22 +286,67 @@ export function GraphComposer() {
       setError(getErrorMessage(reason));
     }
   };
-  /** Runs this graph on the readings of the open recording, or of the example, in a worker in this browser. */
+  /** Serialize loaded recording/example ticks into CSV for server-side replay. */
+  const ticksToReadingsCsv = (target: Graph, sourceTicks: ReadingTicks): string => {
+    const columns: Array<{ inputId: string; width: number; lane: number; header: string }> = [];
+    for (const input of target.inputs) {
+      const width = inputReadings(input).length;
+      for (let lane = 0; lane < width; lane += 1) {
+        columns.push({ inputId: input.id, width, lane, header: width === 1 ? input.id : `${input.id}[${lane}]` });
+      }
+    }
+    const rows = [`time,${columns.map(col => col.header).join(",")}`];
+    for (const item of sourceTicks) {
+      const cells = columns.map(({ inputId, width, lane }) => {
+        const raw = item.ports[inputId];
+        const value = width === 1 ? (Array.isArray(raw) ? raw[0] : raw) : (Array.isArray(raw) ? raw[lane] : undefined);
+        return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+      });
+      rows.push(`${Math.round(item.time)},${cells.join(",")}`);
+    }
+    return `${rows.join("\n")}\n`;
+  };
+  const hasRemoteStep = graph.nodes.some(node => library.get(node.component)?.runtime === "remote-forecast");
+  /** Runs this graph on the readings of the open recording, or of the example, in a browser worker or on the server for remote models. */
   const replayHere = async () => {
     stopReplay();
     const request = opened.current;
     setRunning(true);
     setError("");
     try {
-      const remoteStep = graph.nodes.find(node => library.get(node.component)?.runtime === "remote-forecast");
-      if (remoteStep) {
-        throw new Error(
-          `Step "${remoteStep.id}" runs on the forecast model service and cannot replay in the browser. `
-          + "Start a shadow monitor here or ask the assistant in Chat to replay this graph on live history or a Dojo dataset.",
-        );
-      }
       const kept = readings.current && sameInputs(readings.current.inputs, graph.inputs) ? readings.current.ticks : undefined;
       const ticks = kept ?? (sameInputs(EXAMPLE.inputs, graph.inputs) ? readingsOf(await loadExample(), EXAMPLE) : undefined);
+      if (hasRemoteStep) {
+        const boundAll = Boolean(
+          effectiveStartBindings &&
+          graph.inputs.length > 0 &&
+          graph.inputs.every(input => {
+            const slots = effectiveStartBindings[input.id];
+            return Array.isArray(slots) && slots.length === inputReadings(input).length && slots.every(Boolean);
+          }),
+        );
+        const payload = ticks
+          ? { graph: graph as unknown as Record<string, unknown>, readings_csv: ticksToReadingsCsv(graph, ticks), include_recording: true }
+          : boundAll
+            ? { graph: graph as unknown as Record<string, unknown>, bindings: effectiveStartBindings, days: 7, include_recording: true }
+            : null;
+        if (!payload) {
+          throw new Error(
+            "Open a recording (or open this graph from a reading or chat with bindings) before replaying a server-hosted model.",
+          );
+        }
+        const replayed = await composerApi.replayGraph(payload);
+        if (opened.current !== request) return;
+        if (!replayed.recording) {
+          throw new Error(replayed.failure?.reason || "The server replay returned no recording.");
+        }
+        const parsed = parseRecording(replayed.recording);
+        showRecording(
+          parsed,
+          `Replayed on the server in ${Math.round(replayed.seconds * 1000)} ms (${replayed.ticks} ticks).`,
+        );
+        return;
+      }
       if (!ticks) {
         throw new Error(`There are no recorded readings for this graph's inputs. Open a recording of them first, or use the example's inputs: ${EXAMPLE_INPUTS}.`);
       }
@@ -379,7 +424,7 @@ export function GraphComposer() {
         }}>Replay example</button>
         <button type="button" disabled={running || issues.length > 0}
           title={issues.length ? "Fix what keeps this graph from running first." : undefined} onClick={() => void replayHere()}>
-          {running ? "Replaying…" : "Replay in the browser"}</button>
+          {running ? "Replaying…" : hasRemoteStep ? "Replay on server" : "Replay in the browser"}</button>
         <button type="button" onClick={() => recordingFile.current?.click()}>Open recording</button>
         {recording && <button type="button" onClick={() => { stopReplay(); setRecording(undefined); }}>Close replay</button>}
         {canManageMonitors && <button type="button" className="is-primary" disabled={startIssues.length > 0}
@@ -422,6 +467,7 @@ export function GraphComposer() {
         {startingMonitor ? <StartMonitorPanel
           key={`${canvasKey}:${startPrefill?.shadow ?? "default"}:${readingParam ?? ""}`}
           graph={graph}
+          library={library}
           disabled={startIssues.length > 0}
           initialDisplayName={startPrefill?.displayName}
           initialShadow={startPrefill?.shadow}

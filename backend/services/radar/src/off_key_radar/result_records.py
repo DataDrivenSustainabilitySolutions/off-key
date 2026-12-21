@@ -87,6 +87,62 @@ def _normalize_detector_inputs(value: Any) -> list[dict[str, Any]]:
     return [{"detector_id": None, "inputs": _input_values(value)}]
 
 
+def _normalize_issued(value: Any) -> dict[str, Any] | None:
+    """Validate and bound a forward forecast trajectory issued after an observation."""
+    if not isinstance(value, dict):
+        return None
+    issued_at = value.get("issued_at")
+    origin_step = _optional_nonnegative_int(value.get("origin_step"))
+    time_basis = value.get("time_basis")
+    raw_points = value.get("points")
+    if (
+        not isinstance(issued_at, str)
+        or origin_step is None
+        or time_basis not in {"estimated_cadence", "unavailable"}
+        or not isinstance(raw_points, list)
+    ):
+        return None
+    origin_time = value.get("origin_time")
+    step_seconds = finite_float(value.get("step_seconds"))
+    if step_seconds is not None and step_seconds <= 0:
+        step_seconds = None
+    points: list[dict[str, Any]] = []
+    for item in raw_points[:64]:
+        if not isinstance(item, dict):
+            continue
+        lead = _optional_nonnegative_int(item.get("lead"))
+        target_step = _optional_nonnegative_int(item.get("target_step"))
+        expected = finite_float(item.get("expected"))
+        if lead is None or lead < 1 or target_step is None or expected is None:
+            continue
+        lower = finite_float(item.get("lower"))
+        upper = finite_float(item.get("upper"))
+        banded = lower is not None and upper is not None and lower <= upper
+        target_time = item.get("target_time")
+        points.append(
+            {
+                "lead": lead,
+                "target_step": target_step,
+                "target_time": target_time[:64]
+                if isinstance(target_time, str)
+                else None,
+                "expected": expected,
+                "lower": lower if banded else None,
+                "upper": upper if banded else None,
+            }
+        )
+    if not points:
+        return None
+    return {
+        "issued_at": issued_at[:64],
+        "origin_step": origin_step,
+        "origin_time": origin_time[:64] if isinstance(origin_time, str) else None,
+        "time_basis": time_basis,
+        "step_seconds": step_seconds,
+        "points": points,
+    }
+
+
 def _normalize_forecasts(value: Any) -> list[dict[str, Any]]:
     """What each forecaster step expected of the observation, bounded and JSON-safe.
 
@@ -112,17 +168,19 @@ def _normalize_forecasts(value: Any) -> list[dict[str, Any]]:
         upper = finite_float(candidate.get("upper"))
         banded = lower is not None and upper is not None and lower <= upper
         slot = candidate.get("slot")
-        forecasts.append(
-            {
-                "detector_id": identifier[:100],
-                "target": target[:120],
-                "slot": slot[:120] if isinstance(slot, str) else None,
-                "lead": _optional_nonnegative_int(candidate.get("lead")),
-                "expected": expected,
-                "lower": lower if banded else None,
-                "upper": upper if banded else None,
-            }
-        )
+        entry: dict[str, Any] = {
+            "detector_id": identifier[:100],
+            "target": target[:120],
+            "slot": slot[:120] if isinstance(slot, str) else None,
+            "lead": _optional_nonnegative_int(candidate.get("lead")),
+            "expected": expected,
+            "lower": lower if banded else None,
+            "upper": upper if banded else None,
+        }
+        issued = _normalize_issued(candidate.get("issued"))
+        if issued is not None:
+            entry["issued"] = issued
+        forecasts.append(entry)
     return forecasts
 
 

@@ -269,6 +269,7 @@ export type ComponentGraphMonitorStarted = {
   reading_ids: Array<string>;
   shadow: boolean;
   stage: string;
+  pending_models: Array<string>;
 };
 
 export type ComponentPart = {
@@ -594,10 +595,12 @@ export type GraphPart = {
 
 export type GraphReplayCreate = {
   graph: Record<string, unknown>;
-  bindings: Record<string, Array<string>>;
+  bindings?: Record<string, Array<string>> | null;
+  readings_csv?: string | null;
   dataset_id?: string | null;
   days?: number;
   max_stale_ms?: number | null;
+  include_recording?: boolean;
 };
 
 export type GraphReplayLabels = {
@@ -622,6 +625,7 @@ export type GraphReplayView = {
   end: string;
   seconds: number;
   label_evaluation?: GraphReplayLabels | null;
+  recording?: string | null;
 };
 
 export type HTTPValidationError = {

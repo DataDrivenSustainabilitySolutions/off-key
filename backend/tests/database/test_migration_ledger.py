@@ -9,6 +9,9 @@ from off_key_core.db.migrate import BASELINE, migration_checksum, migration_file
 
 APPLIED_CHECKSUMS = {
     BASELINE: "1325abc3d43ef0194d6edcdd8e36a09e419123a9c9abae9ae55f87b75914a34e",
+    "001_component_graph_evidence.sql": (
+        "7fef2ffd071f9a690bcedaf2bc82b99e19cb081773611f779c022731a66875a0"
+    ),
 }
 
 

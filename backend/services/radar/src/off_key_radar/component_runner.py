@@ -15,6 +15,10 @@ from typing import Any
 
 DEFAULT_FUEL = 10_000_000
 DEFAULT_TIMEOUT_SECONDS = 5.0
+# Keyframe snapshots for stateful built-ins (e.g. MovingMad / HalfSpaceTrees)
+# routinely exceed asyncio's 64 KiB StreamReader default on a single JSON line.
+MAX_LINE_BYTES = 16 * 1024 * 1024
+MAX_STDERR_BYTES = 64 * 1024
 
 
 class ComponentStepError(RuntimeError):
@@ -65,7 +69,28 @@ class ComponentGraphRunner:
         self._max_stale_ms = max_stale_ms
         self._timeout_seconds = timeout_seconds
         self._process: asyncio.subprocess.Process | None = None
+        self._stderr_buffer = bytearray()
+        self._stderr_task: asyncio.Task[None] | None = None
         self._latest: dict[str, list[tuple[int, float] | None]] = {}
+
+    async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
+        try:
+            while chunk := await stream.read(4096):
+                self._stderr_buffer.extend(chunk)
+                if len(self._stderr_buffer) > MAX_STDERR_BYTES:
+                    del self._stderr_buffer[
+                        : len(self._stderr_buffer) - MAX_STDERR_BYTES
+                    ]
+        except (asyncio.CancelledError, OSError):
+            return
+
+    async def _collect_stderr(self) -> str:
+        task = self._stderr_task
+        if task is not None and not task.done():
+            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+                async with asyncio.timeout(min(self._timeout_seconds, 1.0)):
+                    await task
+        return bytes(self._stderr_buffer).decode("utf-8", "replace").strip()
 
     async def start(self, restore_path: Path | None = None) -> None:
         if self._process is not None:
@@ -81,12 +106,18 @@ class ComponentGraphRunner:
         ]
         if restore_path is not None:
             args.extend(["--restore", str(restore_path)])
+        self._stderr_buffer.clear()
         self._process = await asyncio.create_subprocess_exec(
             *args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            limit=MAX_LINE_BYTES,
         )
+        if self._process.stderr is not None:
+            self._stderr_task = asyncio.create_task(
+                self._drain_stderr(self._process.stderr)
+            )
 
     def _resolve_lanes(
         self,
@@ -129,15 +160,25 @@ class ComponentGraphRunner:
                 aligned[name] = resolved
         return aligned
 
+    async def _stop_stderr_task(self) -> None:
+        task = self._stderr_task
+        self._stderr_task = None
+        if task is None:
+            return
+        if not task.done():
+            task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
     async def _kill(self) -> None:
         process = self._process
         self._process = None
-        if process is None:
-            return
-        if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
-        await process.wait()
+        if process is not None:
+            if process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+            await process.wait()
+        await self._stop_stderr_task()
 
     async def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
         if (
@@ -151,11 +192,8 @@ class ComponentGraphRunner:
         try:
             await self._process.stdin.drain()
         except (BrokenPipeError, ConnectionResetError) as exc:
-            stderr = b""
-            if self._process.stderr is not None:
-                stderr = await self._process.stderr.read()
-            detail = stderr.decode("utf-8", "replace").strip()
             await self._kill()
+            detail = await self._collect_stderr()
             raise ComponentStepError(
                 detail or "Component host closed stdin unexpectedly."
             ) from exc
@@ -167,19 +205,27 @@ class ComponentGraphRunner:
             raise ComponentStepError(
                 f"Component host timed out after {self._timeout_seconds:g}s."
             ) from exc
+        except ValueError as exc:
+            await self._kill()
+            raise ComponentStepError(
+                f"Component host response exceeded {MAX_LINE_BYTES} bytes."
+            ) from exc
         if not line:
-            stderr = b""
-            if self._process.stderr is not None:
-                stderr = await self._process.stderr.read()
-            detail = stderr.decode("utf-8", "replace").strip()
+            detail = await self._collect_stderr()
             await self._kill()
             raise ComponentStepError(
                 detail or "Component host closed stdout unexpectedly."
             )
-        message = json.loads(line)
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError as exc:
+            await self._kill()
+            raise ComponentStepError("Component host returned malformed JSON.") from exc
         if not isinstance(message, dict):
+            await self._kill()
             raise ComponentStepError("Component host returned a non-object JSON line.")
         if isinstance(failure := message.get("failure"), dict):
+            await self._kill()
             raise ComponentStepError(
                 str(failure.get("reason") or "Component step failed."),
                 node=failure.get("node"),
@@ -206,6 +252,7 @@ class ComponentGraphRunner:
 
     async def close(self) -> None:
         if self._process is None:
+            await self._stop_stderr_task()
             return
         process = self._process
         self._process = None
@@ -221,3 +268,5 @@ class ComponentGraphRunner:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
+        finally:
+            await self._stop_stderr_task()

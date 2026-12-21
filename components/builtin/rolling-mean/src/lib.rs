@@ -64,9 +64,14 @@ impl Component for RollingMean {
         if self.window.len() < self.size {
             return Ok(vec![None]);
         }
-        Ok(vec![Some(PortValue::Number(
-            neumaier_sum(&self.window) / self.size as f64,
-        ))])
+        let n = self.size as f64;
+        let value = neumaier_sum(&self.window) / n;
+        let value = if value.is_finite() {
+            value
+        } else {
+            self.window.iter().map(|&v| v / n).sum()
+        };
+        Ok(vec![Some(PortValue::Number(value))])
     }
 }
 
@@ -158,5 +163,16 @@ mod tests {
         }];
         let error = Settings::check(&RollingMean::card().settings, given).unwrap_err();
         assert_eq!(error.message, "size is 0; it must be between 1 and 100000");
+    }
+
+    #[test]
+    fn extreme_finite_values_stay_finite() {
+        let mut component = RollingMean::init(&size(3)).unwrap();
+        let means: Vec<_> = [1e308, 1e308, 1e308]
+            .into_iter()
+            .map(|x| mean(component.step(&tick(x)).unwrap()))
+            .collect();
+        let last = means[2].unwrap();
+        assert!(last.is_finite(), "expected finite mean, got {last}");
     }
 }

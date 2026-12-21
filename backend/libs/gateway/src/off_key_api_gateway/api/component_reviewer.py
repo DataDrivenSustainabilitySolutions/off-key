@@ -1,6 +1,7 @@
 """Anthropic-backed automated reviewer for component promotion requests."""
 
 import asyncio
+import logging
 from functools import lru_cache
 
 import anthropic
@@ -11,7 +12,10 @@ from off_key_domain.services.components.reviewer import (
     ReviewOutcome,
     build_review_prompt,
     parse_review_decision,
+    review_size_deferral,
 )
+
+logger = logging.getLogger(__name__)
 
 REVIEW_TIMEOUT_SECONDS = 30.0
 REVIEW_MAX_TOKENS = 512
@@ -26,6 +30,8 @@ class AnthropicComponentReviewer:
         self._client = anthropic.AsyncAnthropic(api_key=key) if key else None
 
     async def review(self, request: ComponentReviewRequest) -> ReviewOutcome:
+        if deferral := review_size_deferral(request):
+            return deferral
         if self._client is None:
             return ReviewOutcome(
                 decision=None,
@@ -47,6 +53,12 @@ class AnthropicComponentReviewer:
                     ],
                 )
         except Exception as exc:
+            logger.warning(
+                "event=component_reviewer.failed component=%s target=%s error=%s",
+                request.name,
+                request.target,
+                type(exc).__name__,
+            )
             return ReviewOutcome(
                 decision=None,
                 decided_by=None,

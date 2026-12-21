@@ -121,7 +121,7 @@ async def create_component_graph_monitor(
 
         if refusal := shadow_refusal(starts=caller.starts, shadow=monitor.shadow):
             raise HTTPException(403, refusal)
-    return await start_component_graph(monitor)
+    return await start_component_graph(monitor, caller=caller)
 
 
 @router.get("/{monitor_id}", response_model=MonitorDetail, openapi_extra=OPEN_TO_AGENTS)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from off_key_core.db.base import Base
-from off_key_core.db.components import LibraryComponent
+from off_key_core.db.components import ComponentPromotion, LibraryComponent
 from off_key_radar.component_artifacts import (
     materialize_graph_components,
     required_components,
@@ -48,7 +48,9 @@ class _AsyncSessionAdapter:
 
 def _session_factory():
     engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine, tables=[LibraryComponent.__table__])
+    Base.metadata.create_all(
+        engine, tables=[LibraryComponent.__table__, ComponentPromotion.__table__]
+    )
     sync_factory = sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -131,6 +133,85 @@ async def test_materialize_fetches_reviewed_wasm_from_db_and_enforces_stage(
             allow_unreviewed=True,
         )
         assert (shadow_dir / "cusum-drift.wasm").read_bytes() == payload
+    finally:
+        engine.dispose()
+
+
+async def test_materialize_rejects_shadow_only_review_for_live_monitor(tmp_path: Path):
+    shadow_payload = b"\x00asm\x01\x00\x00\x00shadow-only"
+    shadow_digest = _digest(shadow_payload)
+    live_payload = b"\x00asm\x01\x00\x00\x00live-approved"
+    live_digest = _digest(live_payload)
+    engine, sync_factory, factory = _session_factory()
+    try:
+        with sync_factory() as session:
+            session.add_all(
+                [
+                    LibraryComponent(
+                        id="comp-shadow-only",
+                        name="cusum-drift",
+                        version=1,
+                        source="// rust shadow",
+                        written_by="agent",
+                        author_name="bot",
+                        stage="reviewed",
+                        build_state="built",
+                        wasm=shadow_payload,
+                        wasm_digest=shadow_digest,
+                    ),
+                    ComponentPromotion(
+                        id=1,
+                        component_id="comp-shadow-only",
+                        from_stage="tested",
+                        to_stage="reviewed",
+                        target="shadow",
+                        level="automatic",
+                        state="approved",
+                        requested_by="bot",
+                        decided_by="policy: automatic",
+                    ),
+                    LibraryComponent(
+                        id="comp-live-ok",
+                        name="cusum-drift",
+                        version=2,
+                        source="// rust live",
+                        written_by="agent",
+                        author_name="bot",
+                        stage="reviewed",
+                        build_state="built",
+                        wasm=live_payload,
+                        wasm_digest=live_digest,
+                    ),
+                    ComponentPromotion(
+                        id=2,
+                        component_id="comp-live-ok",
+                        from_stage="tested",
+                        to_stage="reviewed",
+                        target="live",
+                        level="ask",
+                        state="approved",
+                        requested_by="bot",
+                        decided_by="alice@example.com",
+                    ),
+                ]
+            )
+            session.commit()
+
+        with pytest.raises(RuntimeError, match="allowed stages"):
+            await materialize_graph_components(
+                _graph("cusum-drift", shadow_digest),
+                tmp_path / "live-blocked",
+                session_factory=factory,
+                allow_unreviewed=False,
+            )
+
+        live_dir = await materialize_graph_components(
+            _graph("cusum-drift", live_digest),
+            tmp_path / "live-ok",
+            session_factory=factory,
+            allow_unreviewed=False,
+        )
+        assert (live_dir / "cusum-drift.wasm").read_bytes() == live_payload
     finally:
         engine.dispose()
 

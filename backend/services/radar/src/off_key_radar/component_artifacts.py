@@ -13,8 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from off_key_core.db.components import LibraryComponent
-from sqlalchemy import select
+from off_key_core.db.components import ComponentPromotion, LibraryComponent
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 COMPONENT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -105,6 +105,22 @@ async def materialize_graph_components(
 
     needed = required_components(graph)
     allowed_stages = SHADOW_STAGES if allow_unreviewed else LIVE_STAGES
+    live_approved = exists(
+        select(ComponentPromotion.id).where(
+            ComponentPromotion.component_id == LibraryComponent.id,
+            ComponentPromotion.to_stage == "reviewed",
+            ComponentPromotion.target == "live",
+            ComponentPromotion.state == "approved",
+        )
+    )
+    stage_condition = (
+        LibraryComponent.stage.in_(SHADOW_STAGES)
+        if allow_unreviewed
+        else or_(
+            LibraryComponent.stage == "live",
+            (LibraryComponent.stage == "reviewed") & live_approved,
+        )
+    )
     missing = await asyncio.to_thread(
         _copy_matching_from_fallback, needed, target_dir, fallback_dir
     )
@@ -127,7 +143,7 @@ async def materialize_graph_components(
                     LibraryComponent.name == name,
                     LibraryComponent.wasm_digest == digest,
                     LibraryComponent.build_state == "built",
-                    LibraryComponent.stage.in_(allowed_stages),
+                    stage_condition,
                     LibraryComponent.wasm.is_not(None),
                 )
                 .limit(1)

@@ -48,22 +48,25 @@ def claimed_reading_ids(record) -> list[str]:
                 seen.append(reading_id)
     launch = getattr(record, "launch_config", None)
     if isinstance(launch, dict):
-        pipeline = launch.get("pipeline")
-        if isinstance(pipeline, dict):
-            bindings = pipeline.get("bindings")
-            if isinstance(bindings, list):
-                for item in bindings:
-                    reading_id = (
-                        item.get("reading_id")
-                        if isinstance(item, dict)
-                        else getattr(item, "reading_id", None)
-                    )
-                    if (
-                        isinstance(reading_id, str)
-                        and reading_id
-                        and reading_id not in seen
-                    ):
-                        seen.append(reading_id)
+        for section_name in ("pipeline", "component_graph"):
+            section = launch.get(section_name)
+            if not isinstance(section, dict):
+                continue
+            bindings = section.get("bindings")
+            if not isinstance(bindings, list):
+                continue
+            for item in bindings:
+                reading_id = (
+                    item.get("reading_id")
+                    if isinstance(item, dict)
+                    else getattr(item, "reading_id", None)
+                )
+                if (
+                    isinstance(reading_id, str)
+                    and reading_id
+                    and reading_id not in seen
+                ):
+                    seen.append(reading_id)
     return seen
 
 

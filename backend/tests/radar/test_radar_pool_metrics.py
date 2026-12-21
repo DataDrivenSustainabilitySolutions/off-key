@@ -62,3 +62,60 @@ async def test_memory_kills_and_lease_losses_are_counted(monkeypatch):
     pool.kill_all()
     assert pool.lease_losses == 1
     assert "aberration_radar_pool_lease_losses_total 1.0" in scrape(pool)
+
+
+@pytest.mark.asyncio
+async def test_resident_bytes_counts_descendants_and_discard_kills_process_group():
+    import asyncio
+    import os
+    import sys
+
+    grandchild_code = (
+        "import sys, time; "
+        "buf = bytearray(24 * 1024 * 1024); "
+        "buf[0::4096] = b'x' * (len(buf) // 4096); "
+        "print('READY', flush=True); "
+        "time.sleep(30)"
+    )
+    parent_code = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {grandchild_code!r}]); "
+        "time.sleep(30)"
+    )
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        parent_code,
+        stdout=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    assert proc.stdout is not None
+    try:
+        ready = await asyncio.wait_for(proc.stdout.readline(), timeout=5.0)
+        assert ready == b"READY\n"
+
+        rss = pool_worker.resident_bytes(proc.pid) or 0
+        assert rss >= 20 * 1024 * 1024
+
+        pool = RadarPool(None, OPTIONS, lambda: False)  # type: ignore[arg-type]
+        wrapped = pool_worker.Child(
+            id="tree",
+            kind="monitor",
+            restart=True,
+            attempt=1,
+            memory_limit_bytes=None,
+            process=proc,
+        )
+        pool.children["tree"] = wrapped
+        pool.discard(wrapped)
+        await asyncio.wait_for(proc.wait(), timeout=5.0)
+        # Parent and grandchild both hold stdout; EOF proves the grandchild died too.
+        trailing = await asyncio.wait_for(proc.stdout.read(), timeout=2.0)
+        assert trailing == b""
+    finally:
+        import contextlib
+
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, 9)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(proc.wait(), timeout=2.0)

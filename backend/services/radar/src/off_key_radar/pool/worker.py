@@ -28,6 +28,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+import psutil
 from off_key_core.db.workloads import CRASH_HISTORY, OUTPUT_LIMIT
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -100,15 +101,40 @@ class Child:
 
 
 def resident_bytes(pid: int) -> int | None:
-    """Resident memory of a process, from /proc; None where unavailable."""
-    try:
-        with open(f"/proc/{pid}/status", encoding="ascii") as status:
-            for line in status:
-                if line.startswith("VmRSS:"):
-                    return int(line.split()[1]) * 1024
-    except (OSError, ValueError):
+    """Resident memory of a process and its descendants; None where unavailable."""
+    if pid <= 0:
         return None
-    return None
+    try:
+        proc = psutil.Process(pid)
+        total = proc.memory_info().rss
+    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, ValueError):
+        return None
+    try:
+        children = proc.children(recursive=True)
+    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+        children = []
+    for child in children:
+        try:
+            total += child.memory_info().rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    return total
+
+
+def _signal_child(process: asyncio.subprocess.Process, sig: signal.Signals) -> None:
+    """Signal a monitor and its process group (including aberration-host)."""
+    if process.returncode is not None:
+        return
+    if isinstance(process, asyncio.subprocess.Process):
+        with suppress(ProcessLookupError, PermissionError, OSError):
+            if os.getpgid(process.pid) == process.pid:
+                os.killpg(process.pid, sig)
+                return
+    with suppress(ProcessLookupError):
+        if sig == signal.SIGKILL:
+            process.kill()
+        else:
+            process.terminate()
 
 
 def exit_code(returncode: int) -> int:
@@ -313,7 +339,7 @@ class RadarPool:
     def discard(self, child: Child) -> None:
         """Kill a child whose row this worker can no longer vouch for."""
         if child.process.returncode is None:
-            child.process.kill()
+            _signal_child(child.process, signal.SIGKILL)
         if child.stopping is not None:
             child.stopping.cancel()
         if child.reader is not None:
@@ -353,7 +379,7 @@ class RadarPool:
                 )
                 child.killed_for_memory = True
                 self.memory_kills += 1
-                child.process.kill()
+                _signal_child(child.process, signal.SIGKILL)
 
     def _claim_budgets(self) -> list[tuple[list[str], int]]:
         budgets: list[tuple[list[str], int]] = []
@@ -473,14 +499,14 @@ class RadarPool:
     async def terminate(self, child: Child) -> None:
         process = child.process
         if process.returncode is None:
-            process.terminate()
+            _signal_child(process, signal.SIGTERM)
             try:
                 await asyncio.wait_for(
                     process.wait(), self.options.stop_timeout_seconds
                 )
             except TimeoutError:
                 logger.warning("event=radar_pool.child_killed workload=%s", child.id)
-                process.kill()
+                _signal_child(process, signal.SIGKILL)
                 await process.wait()
         await self.collect_output(child)
 

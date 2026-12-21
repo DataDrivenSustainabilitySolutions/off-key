@@ -71,8 +71,9 @@ def _shadow(launch: dict) -> bool:
 
 
 def _public_status(status: dict[str, Any], launch: dict) -> dict[str, Any]:
-    pipeline = launch.get("pipeline") or {}
-    return name_inputs_by_reading(status, pipeline.get("bindings")) or {}
+    section = launch.get("pipeline") or launch.get("component_graph") or {}
+    bindings = section.get("bindings") if isinstance(section, dict) else None
+    return name_inputs_by_reading(status, bindings) or {}
 
 
 def _origin(origin) -> dict[str, Any] | None:

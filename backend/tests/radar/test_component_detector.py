@@ -292,3 +292,59 @@ def test_component_graph_result_projects_to_evidence_and_anomalies(tmp_path: Pat
         assert prepared_shadow.anomalies == []
     finally:
         shadow_service.shutdown()
+
+
+def test_extract_events_ignores_wired_intermediate_events_and_preserves_alarm_window():
+    from off_key_radar.component_detector import (
+        _extract_events,
+        _extract_score,
+        _wired_sources,
+    )
+
+    graph = {
+        "format": "aberration.graph/1",
+        "nodes": [
+            {"id": "smooth", "component": "rolling-mean@0.1.0", "digest": "sha256:00"},
+            {"id": "rule", "component": "zscore-rule@0.1.0", "digest": "sha256:01"},
+            {"id": "debounce", "component": "debounce@0.1.0", "digest": "sha256:02"},
+        ],
+        "wires": [
+            {"from": "temp", "to": "smooth.x"},
+            {"from": "smooth.mean", "to": "rule.x"},
+            {"from": "rule.fired", "to": "debounce.in"},
+        ],
+    }
+    wired = _wired_sources(graph)
+
+    # Intermediate rule.fired is suppressed by debounce.alarm=None: no alarm,
+    # and smooth.mean (42.5 C) must not leak into anomaly_score.
+    suppressed_ports = {
+        "temp": 42.5,
+        "smooth.mean": 42.5,
+        "rule.fired": {"reason": "transient spike", "strength": 6.0},
+        "debounce.alarm": None,
+    }
+    suppressed_events = _extract_events(suppressed_ports, wired_sources=wired)
+    assert suppressed_events == []
+    assert (
+        _extract_score(suppressed_ports, suppressed_events, wired_sources=wired) == 0.0
+    )
+
+    # Terminal Alarm carries evidence_from/evidence_to and negative strength magnitude.
+    alarm_ports = {
+        "temp": 5.0,
+        "smooth.mean": 5.0,
+        "rule.fired": {"reason": "drop", "strength": -15.0},
+        "debounce.alarm": {
+            "reason": "sustained drop",
+            "strength": -15.0,
+            "evidence_from": 1766000000000,
+            "evidence_to": 1766000005000,
+        },
+    }
+    alarm_events = _extract_events(alarm_ports, wired_sources=wired)
+    assert len(alarm_events) == 1
+    assert alarm_events[0]["port"] == "debounce.alarm"
+    assert alarm_events[0]["evidence_from"] == 1766000000000
+    assert alarm_events[0]["evidence_to"] == 1766000005000
+    assert _extract_score(alarm_ports, alarm_events, wired_sources=wired) == 15.0

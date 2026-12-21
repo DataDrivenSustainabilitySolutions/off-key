@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from off_key_core.db.collection_runtime import read_collection_runtime
-from off_key_core.db.components import LibraryComponent
+from off_key_core.db.components import ComponentPromotion, LibraryComponent
+from off_key_core.db.models import Agent, User
 from off_key_core.schemas.components import (
     ComponentGraphExecutionConfig,
     ComponentGraphMonitorCreate,
@@ -16,11 +17,12 @@ from off_key_core.schemas.components import (
 from off_key_core.schemas.pipelines import BoundInput
 from off_key_core.schemas.radar import RadarStartConfig, validate_service_name
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...errors import ValidationError
 from ..orchestration.radar import RadarOrchestrationService
+from ..pipelines import history
 
 COMPONENT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -116,27 +118,46 @@ async def _verify_graph_components(
     fallback_dir: Path | None = None,
 ) -> None:
     needed = _required_graph_nodes(graph)
-    allowed_stages = SHADOW_STAGES if shadow else LIVE_STAGES
+    live_approved = exists(
+        select(ComponentPromotion.id).where(
+            ComponentPromotion.component_id == LibraryComponent.id,
+            ComponentPromotion.to_stage == "reviewed",
+            ComponentPromotion.target == "live",
+            ComponentPromotion.state == "approved",
+        )
+    )
     for name, digest in needed.items():
         if _has_local_artifact(fallback_dir, name, digest):
             continue
+        stage_condition = (
+            LibraryComponent.stage.in_(SHADOW_STAGES)
+            if shadow
+            else or_(
+                LibraryComponent.stage == "live",
+                (LibraryComponent.stage == "reviewed") & live_approved,
+            )
+        )
         stmt = (
             select(LibraryComponent.id)
             .where(
                 LibraryComponent.name == name,
                 LibraryComponent.wasm_digest == digest,
                 LibraryComponent.build_state == "built",
-                LibraryComponent.stage.in_(allowed_stages),
+                stage_condition,
                 LibraryComponent.wasm.is_not(None),
             )
             .limit(1)
         )
         found = (await session.execute(stmt)).scalar_one_or_none()
         if found is None:
+            if shadow:
+                raise ValidationError(
+                    f"Component {name!r} ({digest}) must be built and promoted to "
+                    "tested before starting a shadow monitor"
+                )
             raise ValidationError(
                 f"Component {name!r} ({digest}) must be built and promoted to "
-                f"{'tested' if shadow else 'reviewed'} before starting a "
-                f"{'shadow' if shadow else 'live'} monitor"
+                "reviewed for live before starting a live monitor"
             )
 
 
@@ -144,6 +165,7 @@ async def start_component_graph_monitor(
     session: AsyncSession,
     request: ComponentGraphMonitorCreate,
     *,
+    caller: User | Agent | None = None,
     orchestrator: RadarOrchestrationService | None = None,
     fallback_dir: Path | None = None,
 ) -> ComponentGraphMonitorStarted:
@@ -229,6 +251,15 @@ async def start_component_graph_monitor(
     service = await (
         orchestrator or RadarOrchestrationService(session)
     ).create_radar_service(start_cfg)
+    if caller is not None:
+        history.record(
+            session,
+            service.id,
+            "started",
+            caller,
+            shadow=request.shadow,
+        )
+        await session.commit()
     return ComponentGraphMonitorStarted(
         monitor_id=service.id,
         display_name=display_name,

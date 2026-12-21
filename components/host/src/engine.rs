@@ -94,6 +94,7 @@ pub fn engine() -> Result<Engine> {
     config.cranelift_nan_canonicalization(true);
     config.wasm_multi_memory(false);
     config.wasm_memory64(false);
+    config.wasm_relaxed_simd(false);
     Engine::new(&config)
 }
 

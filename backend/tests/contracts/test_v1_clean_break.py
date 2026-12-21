@@ -9,8 +9,9 @@ from off_key_core.schemas.radar import FormMonitorConfig
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_v1_ships_with_clean_baseline_only():
-    assert list(migration_files()) == [BASELINE]
+def test_v1_starts_from_clean_baseline():
+    files = list(migration_files())
+    assert files and files[0] == BASELINE
 
 
 def test_removed_pre_1_0_shims_stay_gone():

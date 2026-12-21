@@ -348,10 +348,13 @@ class CiWorkflowTests(unittest.TestCase):
                 if entry["service"] == "frontend":
                     self.assertEqual(entry["target"], "production")
                     continue
-                expected_target = "radar" if entry["service"] == "mqtt-radar" else ""
+                expected_target = {
+                    "core": "core",
+                    "mqtt-radar": "radar",
+                }.get(entry["service"], "")
                 expected_contexts = (
                     "components=./components"
-                    if entry["service"] == "mqtt-radar"
+                    if entry["service"] in {"core", "mqtt-radar"}
                     else ""
                 )
                 self.assertEqual(entry["target"], expected_target)

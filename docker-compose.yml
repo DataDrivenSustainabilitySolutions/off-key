@@ -122,6 +122,9 @@ services:
   core:
     build:
       context: ./backend/
+      target: core
+      additional_contexts:
+        components: ./components
       args:
         SERVICE_NAME: aberration-core
         SERVICE_ROOT: services/core
@@ -199,33 +202,6 @@ services:
         - "import urllib.request; urllib.request.urlopen('http://localhost:8030/health', timeout=2)"
     deploy:
       replicas: ${RADAR_POOL_REPLICAS:-1}
-
-  dojo-worker:
-    # Replays Dojo runs from the RADAR image; each replica runs one at a time.
-    build:
-      context: ./backend/
-      target: radar
-      additional_contexts:
-        components: ./components
-      args:
-        SERVICE_NAME: off-key-radar
-        SERVICE_ROOT: services/radar
-    image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
-    environment:
-      <<: [*runtime-env, *logging-env, *radar-login, *database-env]
-      DOJO_MEMORY_LIMIT_MB: "${DOJO_MEMORY_LIMIT_MB:-1024}"
-      FORECAST_API_URL: "${FORECAST_API_URL:-}"
-    command: [ "/app/bin/python", "-m", "off_key_radar.dojo" ]
-    depends_on:
-      core:
-        condition: service_healthy
-      timescaledb:
-        condition: service_healthy
-    networks:
-      - app-network
-    restart: always
-    deploy:
-      replicas: ${DOJO_WORKER_REPLICAS:-2}
 
   forecast:
     # Pretrained forecasting models (Timestral) for forecaster steps. Opt-in,

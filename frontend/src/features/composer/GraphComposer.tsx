@@ -16,6 +16,7 @@ import { anyFirings, parseRecording, type Recording } from "./recording";
 import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, inputReadings, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
 import { BUILT_IN_ENTRIES, downloadGraphJson } from "./graphMeta";
+import { composerTemplates } from "./templates";
 import exampleText from "./fixtures/oven.graph.json?raw";
 import "./composer.css";
 
@@ -391,6 +392,7 @@ export function GraphComposer() {
     setPositions({ ...positions, [id]: placeNew(positions, 0) });
     setSelected(id); setPreview(undefined); setStartingMonitor(false);
   };
+  const templates = useMemo(() => composerTemplates(library), [library]);
   const previewed = preview ? library.get(preview) : undefined;
   const hasPanel = Boolean(startingMonitor || previewed || selected);
 
@@ -410,6 +412,14 @@ export function GraphComposer() {
           onClick={() => navigate(`/chat?saved=${encodeURIComponent(savedId)}&label=${encodeURIComponent(graph.title.trim() || "Saved graph")}`)}>
           Ask in chat</button>}
         {canManageMonitors && savedId && <button type="button" onClick={() => void deleteSaved()}>Delete saved</button>}
+        {templates.length > 0 && <select aria-label="Starter templates" value=""
+          onChange={event => {
+            const chosenTemplate = templates.find(item => item.id === event.target.value);
+            if (chosenTemplate) open(chosenTemplate.build());
+          }}>
+          <option value="">Templates…</option>
+          {templates.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>}
         <button type="button" onClick={() => open(emptyGraph())}>New graph</button>
         <button type="button" onClick={() => open(EXAMPLE)}>Open example</button>
         <button type="button" onClick={() => file.current?.click()}>Open file</button>

@@ -655,11 +655,12 @@ class DetectorInputs(TypedDict):
 
 
 class DetectorResult(TypedDict):
-    """One detector's score and its surprise against its own calibration."""
+    """One detector's score, surprise, and optional multivariate attributions."""
 
     detector_id: str
     score: float | None
     surprise: float | None
+    attributions: list[FeatureAttribution]
 
 
 class Device(TypedDict):
@@ -861,6 +862,17 @@ class FavoriteRef(TypedDict):
 
     kind: Literal["device", "reading", "monitor"]
     id: str
+
+
+class FeatureAttribution(TypedDict):
+    """Per-feature contribution to a joint multivariate detector score."""
+
+    # Reading or feature identifier contributing to the joint score.
+    target: str
+    # Per-feature contribution magnitude.
+    score: float
+    # Normalized share of total attribution in [0, 1].
+    share: float
 
 
 class FiredAt(TypedDict):

@@ -390,10 +390,10 @@ def _handle_infer_call(
         return {"ok": False, "error": str(exc), "retryable": retryable}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "retryable": False}
-    return {
-        "ok": True,
-        "scores": scored.scores,
-    }
+    reply: dict[str, Any] = {"ok": True, "scores": scored.scores}
+    if scored.feature_scores is not None:
+        reply["feature_scores"] = scored.feature_scores
+    return reply
 
 
 def handle_host_call(

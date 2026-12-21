@@ -42,23 +42,52 @@ def _optional_nonnegative_int(value: Any) -> int | None:
     return value
 
 
-def _normalize_detector_results(value: Any) -> list[dict[str, Any]]:
-    """Each combined detector's score and surprise, bounded and JSON-safe."""
+MAX_STORED_INPUTS = 64
+"""The most features of one detector an evidence row keeps."""
+
+
+def _normalize_attributions(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
-    return [
-        {
+    out: list[dict[str, Any]] = []
+    for item in value[:MAX_STORED_INPUTS]:
+        if not isinstance(item, dict):
+            continue
+        target = item.get("target")
+        score = finite_float(item.get("score"))
+        share = finite_float(item.get("share"))
+        if not isinstance(target, str) or score is None or share is None:
+            continue
+        out.append(
+            {
+                "target": target[:120],
+                "score": max(0.0, score),
+                "share": min(max(share, 0.0), 1.0),
+            }
+        )
+    return out
+
+
+def _normalize_detector_results(value: Any) -> list[dict[str, Any]]:
+    """Each combined detector's score, surprise, and optional attributions."""
+    if not isinstance(value, list):
+        return []
+    results: list[dict[str, Any]] = []
+    for candidate in value[:MAX_DETECTORS]:
+        if not isinstance(candidate, dict) or not isinstance(
+            candidate.get("detector_id"), str
+        ):
+            continue
+        entry: dict[str, Any] = {
             "detector_id": candidate["detector_id"][:100],
             "score": finite_float(candidate.get("score")),
             "surprise": finite_float(candidate.get("surprise")),
         }
-        for candidate in value[:MAX_DETECTORS]
-        if isinstance(candidate, dict) and isinstance(candidate.get("detector_id"), str)
-    ]
-
-
-MAX_STORED_INPUTS = 64
-"""The most features of one detector an evidence row keeps."""
+        attributions = _normalize_attributions(candidate.get("attributions"))
+        if attributions:
+            entry["attributions"] = attributions
+        results.append(entry)
+    return results
 
 
 def _input_values(value: dict[Any, Any]) -> dict[str, float | None]:

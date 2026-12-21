@@ -45,6 +45,7 @@ WITHOUT_THE_GRANT = [
     "read_conversation",
     "reply_to_conversation",
     "read_library",
+    "download_host_model",
     "get_component_template",
     "write_component",
     "replay_component",
@@ -178,6 +179,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "delete_mine",
         "propose_labels",
         "reply_to_conversation",
+        "download_host_model",
         "write_component",
         "replay_component",
         "request_component_review",
@@ -1274,8 +1276,18 @@ async def test_read_library_host_models_returns_timestral(gateway, key):
     async with connected(gateway) as client:
         out = said(await client.call_tool("read_library", {"host_models": True}))
     assert out["configured"] is False
-    assert any(
-        item["component"] == "timestral-forecaster@0.1.0"
-        and item["digest"].startswith("sha256:")
-        for item in out["components"]
-    )
+    components = {item["component"]: item for item in out["components"]}
+    assert "timestral-forecaster@0.1.0" in components
+    assert components["timestral-forecaster@0.1.0"]["digest"].startswith("sha256:")
+    assert "window-scorer@0.1.0" in components
+    assert components["window-scorer@0.1.0"]["digest"].startswith("sha256:")
+
+
+@pytest.mark.asyncio
+async def test_download_host_model_returns_503_when_unconfigured(gateway, key):
+    async with connected(gateway) as client:
+        result = await client.call_tool(
+            "download_host_model", {"model": "mistralai/Timestral-5M"}
+        )
+    assert result.is_error
+    assert "FORECAST_API_URL" in result.content[0].text

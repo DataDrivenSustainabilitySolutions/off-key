@@ -68,6 +68,14 @@ pub struct ForecastRecord {
     pub future: Vec<ForecastStep>,
 }
 
+/// Sideband per-feature attribution evidence emitted by multivariate window scorers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttributionRecord {
+    pub node: String,
+    pub score: f64,
+    pub feature_scores: Vec<f64>,
+}
+
 /// Successful batched forecast reply from the parent process.
 #[derive(Clone, Debug)]
 pub struct ForecastReply {
@@ -79,6 +87,7 @@ pub struct ForecastReply {
 #[derive(Clone, Debug)]
 pub struct WindowScoreReply {
     pub scores: Vec<f64>,
+    pub feature_scores: Option<Vec<Vec<f64>>>,
 }
 
 /// Outcome of a host inference call.
@@ -186,6 +195,8 @@ struct WindowScoreRpcResponse {
     #[serde(default)]
     scores: Vec<f64>,
     #[serde(default)]
+    feature_scores: Option<Vec<Vec<f64>>>,
+    #[serde(default)]
     error: Option<String>,
     #[serde(default)]
     retryable: bool,
@@ -263,6 +274,7 @@ impl<R: BufRead, W: Write> HostCaller for StdioHostCaller<'_, R, W> {
         }
         CallOutcome::Ok(WindowScoreReply {
             scores: reply.scores,
+            feature_scores: reply.feature_scores,
         })
     }
 }
@@ -850,6 +862,8 @@ struct WindowScoreSnapshot {
     format: u32,
     history: Vec<Vec<Option<f64>>>,
     last_score: Option<f64>,
+    #[serde(default)]
+    last_feature_scores: Option<Vec<f64>>,
     ticks_since_infer: usize,
 }
 
@@ -859,6 +873,7 @@ pub struct WindowScoreInstance {
     config: WindowScoreConfig,
     history: VecDeque<Vec<Option<f64>>>,
     last_score: Option<f64>,
+    last_feature_scores: Option<Vec<f64>>,
     ticks_since_infer: usize,
 }
 
@@ -869,6 +884,7 @@ impl WindowScoreInstance {
             config,
             history: VecDeque::with_capacity(cap),
             last_score: None,
+            last_feature_scores: None,
             ticks_since_infer: 0,
         }
     }
@@ -882,6 +898,7 @@ impl WindowScoreInstance {
             format: 1,
             history: self.history.iter().cloned().collect(),
             last_score: self.last_score,
+            last_feature_scores: self.last_feature_scores.clone(),
             ticks_since_infer: self.ticks_since_infer,
         };
         serde_json::to_vec(&state).context("failed to serialize window scorer snapshot")
@@ -904,10 +921,18 @@ impl WindowScoreInstance {
                 history.push_back(cleaned);
             }
         }
+        let last_feature_scores = state.last_feature_scores.and_then(|vals| {
+            let cleaned: Vec<f64> = vals
+                .into_iter()
+                .map(|x| if x.is_finite() && x >= 0.0 { x } else { 0.0 })
+                .collect();
+            (!cleaned.is_empty()).then_some(cleaned)
+        });
         Ok(Self {
             config,
             history,
             last_score: state.last_score.filter(|x| x.is_finite()),
+            last_feature_scores,
             ticks_since_infer: state.ticks_since_infer,
         })
     }
@@ -936,6 +961,7 @@ impl WindowScoreInstance {
         {
             self.history.clear();
             self.last_score = None;
+            self.last_feature_scores = None;
         }
         if self.history.len() >= self.config.context {
             self.history.pop_front();
@@ -953,12 +979,19 @@ impl WindowScoreInstance {
         self.history.iter().cloned().collect()
     }
 
-    /// Record the score returned by the remote inference service.
-    pub fn apply_score(&mut self, score: f64) -> Result<()> {
+    /// Record the score and optional per-feature attributions returned by the inference service.
+    pub fn apply_score(&mut self, score: f64, feature_scores: Option<Vec<f64>>) -> Result<()> {
         if !score.is_finite() {
             bail!("window scorer returned non-finite score");
         }
         self.last_score = Some(score);
+        self.last_feature_scores = feature_scores.and_then(|vals| {
+            let cleaned: Vec<f64> = vals
+                .into_iter()
+                .map(|x| if x.is_finite() && x >= 0.0 { x } else { 0.0 })
+                .collect();
+            (!cleaned.is_empty()).then_some(cleaned)
+        });
         self.ticks_since_infer = 0;
         Ok(())
     }
@@ -966,6 +999,20 @@ impl WindowScoreInstance {
     /// Output port values for the current tick.
     pub fn current_outputs(&self) -> Vec<Option<PortValue>> {
         vec![self.last_score.map(PortValue::Number)]
+    }
+
+    /// Sideband per-feature attribution record for the current tick, if available.
+    pub fn current_attribution(&self, node: &str) -> Option<AttributionRecord> {
+        let score = self.last_score?;
+        let feature_scores = self.last_feature_scores.as_ref()?;
+        if feature_scores.is_empty() {
+            return None;
+        }
+        Some(AttributionRecord {
+            node: node.to_string(),
+            score,
+            feature_scores: feature_scores.clone(),
+        })
     }
 
     /// Dry-schedule one tick during segment-batched offline replay.
@@ -1125,11 +1172,19 @@ mod tests {
         assert!(inst.push_observation(Some(vec![Some(15.0), Some(85.0)])));
         assert_eq!(inst.window().len(), 16);
         assert_eq!(inst.window()[0].len(), 2);
-        inst.apply_score(4.25).unwrap();
+        inst.apply_score(4.25, Some(vec![0.85, 3.40])).unwrap();
 
         let snap = inst.snapshot().unwrap();
         let mut restored_raw = host.restore(&settings, &snap).unwrap();
         let restored = restored_raw.as_window_scorer_mut().unwrap();
+        assert_eq!(
+            inst.current_attribution("ws"),
+            restored.current_attribution("ws")
+        );
+        assert_eq!(
+            restored.current_attribution("ws").unwrap().feature_scores,
+            vec![0.85, 3.40]
+        );
 
         // Next tick (stride=2) holds 4.25 without firing an RPC; tick after triggers.
         assert!(!inst.push_observation(Some(vec![Some(16.0), Some(84.0)])));

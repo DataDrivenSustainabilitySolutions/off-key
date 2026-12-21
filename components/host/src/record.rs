@@ -2,8 +2,8 @@
 //! every tick, as `aberration.recording/1`.
 
 use crate::builtin_remote::{
-    self, CallOutcome, DisabledHostCaller, ForecastRecord, HostCaller, MAX_FORECAST_BATCH,
-    RemoteInstance, StdioHostCaller,
+    self, AttributionRecord, CallOutcome, DisabledHostCaller, ForecastRecord, HostCaller,
+    MAX_FORECAST_BATCH, RemoteInstance, StdioHostCaller,
 };
 use crate::engine::{self, Card, Host, Port, PortType, PortValue, Running, Setting, Shape, Tick};
 use crate::graph::{self, Graph, Kind, Layout, Width};
@@ -606,6 +606,7 @@ impl<'a> Run<'a> {
             self.values[i] = Flow::Lanes(input[index].clone());
         }
         let mut forecasts: Vec<ForecastRecord> = Vec::new();
+        let mut attributions: Vec<AttributionRecord> = Vec::new();
         for (position, node) in layout.nodes.iter().enumerate() {
             let host = &self.loaded.hosts[self.loaded.uses[node.index]];
             let card = host.card();
@@ -639,7 +640,11 @@ impl<'a> Run<'a> {
                                         ),
                                     });
                                 }
-                                if let Err(error) = scorer.apply_score(reply.scores[0]) {
+                                let feat_scores = reply
+                                    .feature_scores
+                                    .and_then(|mut all| all.drain(..).next());
+                                if let Err(error) = scorer.apply_score(reply.scores[0], feat_scores)
+                                {
                                     return Err(Stopped {
                                         node: node.id.clone(),
                                         instance: 0,
@@ -660,6 +665,9 @@ impl<'a> Run<'a> {
                                 });
                             }
                         }
+                    }
+                    if let Some(attr) = scorer.current_attribution(&node.id) {
+                        attributions.push(attr);
                     }
                     let outputs = scorer.current_outputs();
                     store_outputs(card, &mut self.values, node.outputs, 0, outputs).map_err(
@@ -797,7 +805,14 @@ impl<'a> Run<'a> {
                     .map_err(stopped)?;
             }
         }
-        Ok(tick_line(layout, &self.values, time, bits, &forecasts))
+        Ok(tick_line(
+            layout,
+            &self.values,
+            time,
+            bits,
+            &forecasts,
+            &attributions,
+        ))
     }
 
     /// Run a contiguous segment `[start..=end]` in topological node order so
@@ -824,6 +839,7 @@ impl<'a> Run<'a> {
             }
         }
         let mut tick_forecasts: Vec<Vec<ForecastRecord>> = vec![Vec::new(); seg_len];
+        let mut tick_attributions: Vec<Vec<AttributionRecord>> = vec![Vec::new(); seg_len];
         let mut valid_len = seg_len;
         let mut earliest_stop: Option<Stopped> = None;
 
@@ -855,7 +871,7 @@ impl<'a> Run<'a> {
                         }
                     }
                     // Pass 2: score windows in batches of MAX_FORECAST_BATCH.
-                    let mut fetched: HashMap<usize, f64> = HashMap::new();
+                    let mut fetched: HashMap<usize, (f64, Option<Vec<f64>>)> = HashMap::new();
                     for chunk in triggers.chunks(MAX_FORECAST_BATCH) {
                         let batch: Vec<Vec<Vec<Option<f64>>>> =
                             chunk.iter().map(|(_, w)| w.clone()).collect();
@@ -877,8 +893,10 @@ impl<'a> Run<'a> {
                                     });
                                     break;
                                 }
+                                let mut feats_iter =
+                                    reply.feature_scores.unwrap_or_default().into_iter();
                                 for ((offset, _), score) in chunk.iter().zip(reply.scores) {
-                                    fetched.insert(*offset, score);
+                                    fetched.insert(*offset, (score, feats_iter.next()));
                                 }
                             }
                             CallOutcome::Retryable => {}
@@ -902,8 +920,8 @@ impl<'a> Run<'a> {
                         let index = start + offset;
                         let time = readings.times[index];
                         let _ = scorer.push_observation(row);
-                        if let Some(score) = fetched.remove(&offset)
-                            && let Err(error) = scorer.apply_score(score)
+                        if let Some((score, feat_scores)) = fetched.remove(&offset)
+                            && let Err(error) = scorer.apply_score(score, feat_scores)
                         {
                             valid_len = offset;
                             earliest_stop = Some(Stopped {
@@ -914,6 +932,9 @@ impl<'a> Run<'a> {
                                 reason: format!("{error:#}"),
                             });
                             break;
+                        }
+                        if let Some(attr) = scorer.current_attribution(&node.id) {
+                            tick_attributions[offset].push(attr);
                         }
                         if let Err(reason) = store_outputs_at(
                             card,
@@ -1134,13 +1155,16 @@ impl<'a> Run<'a> {
             for (slot_idx, (key, _)) in layout.slots.iter().enumerate() {
                 ports.insert(key.clone(), slot_flows[slot_idx][offset].json(bits));
             }
-            if tick_forecasts[offset].is_empty() {
-                lines.push(json!({"time": time, "ports": ports}));
-            } else {
-                lines.push(
-                    json!({"time": time, "ports": ports, "forecasts": tick_forecasts[offset]}),
-                );
+            let mut line = Map::new();
+            line.insert("time".into(), json!(time));
+            line.insert("ports".into(), Value::Object(ports));
+            if !tick_forecasts[offset].is_empty() {
+                line.insert("forecasts".into(), json!(tick_forecasts[offset]));
             }
+            if !tick_attributions[offset].is_empty() {
+                line.insert("attributions".into(), json!(tick_attributions[offset]));
+            }
+            lines.push(Value::Object(line));
         }
         (lines, earliest_stop)
     }
@@ -1222,16 +1246,22 @@ fn tick_line(
     time: i64,
     bits: bool,
     forecasts: &[ForecastRecord],
+    attributions: &[AttributionRecord],
 ) -> Value {
     let mut ports = Map::new();
     for ((key, _), flow) in layout.slots.iter().zip(values) {
         ports.insert(key.clone(), flow.json(bits));
     }
-    if forecasts.is_empty() {
-        json!({"time": time, "ports": ports})
-    } else {
-        json!({"time": time, "ports": ports, "forecasts": forecasts})
+    let mut line = Map::new();
+    line.insert("time".into(), json!(time));
+    line.insert("ports".into(), Value::Object(ports));
+    if !forecasts.is_empty() {
+        line.insert("forecasts".into(), json!(forecasts));
     }
+    if !attributions.is_empty() {
+        line.insert("attributions".into(), json!(attributions));
+    }
+    Value::Object(line)
 }
 
 pub fn header(loaded: &Loaded, readings: &Readings, window: (usize, usize), every: usize) -> Value {
@@ -2036,7 +2066,10 @@ mod tests {
                         (a - b).abs()
                     })
                     .collect();
-                CallOutcome::Ok(WindowScoreReply { scores })
+                CallOutcome::Ok(WindowScoreReply {
+                    scores,
+                    feature_scores: None,
+                })
             }
         }
 
@@ -2140,16 +2173,20 @@ mod tests {
             ) -> CallOutcome<WindowScoreReply> {
                 self.calls += 1;
                 self.total_windows += windows.len();
-                let scores = windows
-                    .iter()
-                    .map(|win| {
-                        let last = win.last().cloned().unwrap_or_default();
-                        let a = last.first().copied().flatten().unwrap_or(0.0);
-                        let b = last.get(1).copied().flatten().unwrap_or(0.0);
-                        (a - b).abs()
-                    })
-                    .collect();
-                CallOutcome::Ok(WindowScoreReply { scores })
+                let mut scores = Vec::with_capacity(windows.len());
+                let mut feature_scores = Vec::with_capacity(windows.len());
+                for win in windows {
+                    let last = win.last().cloned().unwrap_or_default();
+                    let a = last.first().copied().flatten().unwrap_or(0.0);
+                    let b = last.get(1).copied().flatten().unwrap_or(0.0);
+                    let diff = (a - b).abs();
+                    scores.push(diff);
+                    feature_scores.push(vec![diff * 0.2, diff * 0.8]);
+                }
+                CallOutcome::Ok(WindowScoreReply {
+                    scores,
+                    feature_scores: Some(feature_scores),
+                })
             }
         }
 
@@ -2226,5 +2263,9 @@ mod tests {
         assert_eq!(batch_caller.total_windows, 6);
         assert_eq!(tick_lines, batch_lines);
         assert_eq!(batch_lines[21]["ports"]["ws.score"], json!(8.0));
+        assert_eq!(
+            batch_lines[21]["attributions"],
+            json!([{"node": "ws", "score": 8.0, "feature_scores": [1.6, 6.4]}])
+        );
     }
 }

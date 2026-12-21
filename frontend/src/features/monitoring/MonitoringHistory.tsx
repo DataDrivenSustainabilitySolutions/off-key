@@ -24,6 +24,8 @@ import type { HistoryPreference } from "@/types/telemetry-history";
 import { forecastKeyEntries } from "@/features/charts/forecast-key";
 import { latestScoreText } from "@/features/charts/latest-score";
 import { ForecastCoverage, ForecastOptions } from "./ForecastControls";
+import { SensorAttributions } from "@/features/workspace/SensorAttributions";
+import { extractSensorAttributions } from "@/features/workspace/attributions";
 import { ChartKey, type KeyEntry } from "@/features/charts/ChartKey";
 import { AnomalyStrip } from "@/features/charts/AnomalyStrip";
 import { monitorColors } from "@/features/charts/monitor-colors";
@@ -80,9 +82,18 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
   }), [completeModel, intervalLabel, lead, showScores, showResiduals, markers, rationale]);
   const shownForecasts = model.forecasts ?? [];
   const coverage = useMemo(() => intervalCoverage(model.forecasts ?? []), [model.forecasts]);
+  const latestAttributions = useMemo(() => {
+    const labelById = new Map(inputs.map(item => [item.stream.id, item.stream.label]));
+    const rows = history.monitoring.evidence.filter(item => item.monitor_id === service.id);
+    for (let idx = rows.length - 1; idx >= 0; idx -= 1) {
+      const items = extractSensorAttributions(rows[idx]?.detector_results, id => labelById.get(id) ?? id);
+      if (items.length > 0) return items;
+    }
+    return [];
+  }, [history.monitoring.evidence, inputs, service.id]);
   const domain = getChartDomain(model.extent);
   const description = `${selectedInputs.length} displayed ${selectedInputs.length === 1 ? "reading" : "readings"} of ${inputs.length} monitored ${inputs.length === 1 ? "input" : "inputs"}: ${selectedInputs.map(input => input.stream.label).join(", ")}. `
-    + `${inputs.length > 1 ? "Joint detector result across all inputs; no per-sensor attribution. " : ""}`
+    + `${inputs.length > 1 ? (latestAttributions.length ? "Joint detector result with per-sensor contribution estimates. " : "Joint detector result across all inputs; no per-sensor attribution. ") : ""}`
     + `${forecasts.length ? `Observed values with the forecast${coverage.checked ? `, its ${intervalLabel} and ${coverage.outside} values outside it` : ""}; ${showResiduals ? "signed residuals below; " : ""}future times are estimated from recent cadence. ` : ""}Independent value scales, shared time, hover and zoom. Times in ${timeZone}.`;
   // One interval for the whole chart, so every pane's means and peaks cover the same spans of time.
   const displayModel = useMemo(() => {
@@ -159,7 +170,9 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
       </div>}
     </div>
     {!forecasts.length && inputs.length > 1 && <p className="mn-history-scope">
-      Joint result across all {inputs.length} inputs. Display selection does not change detection.</p>}
+      {latestAttributions.length > 0
+        ? `Joint result across all ${inputs.length} inputs with per-sensor contribution estimates. Display selection does not change detection.`
+        : `Joint result across all ${inputs.length} inputs. Display selection does not change detection.`}</p>}
     {chartable.length > 1 && <details className="mn-history-readings"><summary>Displayed readings · {selectedInputs.length} of {chartable.length}</summary>
       <fieldset><legend>Choose up to {MAX_VISIBLE_READINGS} readings to display</legend>{chartable.map(input => {
         const checked = selectedInputs.some(selected => selected.stream.id === input.stream.id);
@@ -194,6 +207,7 @@ export function MonitoringHistory({ service, inputs, connections, historyCache, 
       <strong>{latestScore!.headline}</strong>
       <span>{latestScore!.detail} · Service alarm {alarmText(latest)}</span>
     </output>}
+    {latestAttributions.length > 0 && <SensorAttributions items={latestAttributions} heading="Latest sensor contributions" note="Estimated share of the latest joint score." />}
     {model.extent && problem && <p className="mn-history-problem" role="status">{problem}</p>}
   </section>;
 }

@@ -22,26 +22,28 @@ TOPIC = "telemetry/observation/x"
 class _StubDetector:
     def __init__(self) -> None:
         self.processed_count = 0
+        self.last_checkpoint = 0
 
     def process_data_point(
         self,
-        features,
-        timestamp=None,
+        data,
         topic=None,
         charger_id=None,
-        context=None,
-        readings=None,
-        **_kwargs,
+        timestamp=None,
     ):
         self.processed_count += 1
         return AnomalyResult(
             anomaly_score=0.1,
             is_anomaly=False,
             severity="normal",
-            timestamp=timestamp or datetime.now(UTC),
+            timestamp=(
+                datetime.fromtimestamp(timestamp, tz=UTC)
+                if isinstance(timestamp, (int, float))
+                else (timestamp or datetime.now(UTC))
+            ),
             model_info={"strategy": "component_graph", "model_type": "component_graph"},
-            raw_data=dict(features),
-            processed_features=dict(features),
+            raw_data=dict(data),
+            processed_features=dict(data),
             topic=topic,
             charger_id=charger_id,
             context={
@@ -50,23 +52,34 @@ class _StubDetector:
                     "sequence_number": self.processed_count,
                 }
             },
-            readings=readings or {},
         )
 
+    def get_model_info(self) -> dict:
+        return {
+            "state": "operational",
+            "phase": "operational",
+            "strategy": "component_graph",
+            "model_type": "component_graph",
+            "processed_count": self.processed_count,
+        }
+
+    def checkpoint_phase(self) -> str:
+        return "operational"
+
+    def export_checkpoint(self) -> dict:
+        return {}
+
     def refresh_background_state(self) -> None:
+        pass
+
+    def wait_for_background(self) -> None:
         pass
 
     def get_pipeline_state(self) -> dict:
         return {}
 
-    def get_health_info(self) -> dict:
-        return {
-            "state": "operational",
-            "primary_service_stats": {
-                "phase": "operational",
-                "processed_count": self.processed_count,
-            },
-        }
+    def attach_observation_metadata(self, timestamp, input_timestamps) -> None:
+        pass
 
     def shutdown(self) -> None:
         pass

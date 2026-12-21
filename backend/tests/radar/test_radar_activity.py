@@ -243,3 +243,36 @@ def test_component_graph_monitor_reports_inference_stalled_when_silent():
     status = monitor.get_health_status()
     assert status.status == "degraded"
     assert status.metrics["operational_status"]["activity"]["inference_stalled"]
+
+
+def test_component_graph_monitor_waits_for_first_reading_without_degrading():
+    clock = [100.0]
+    tracker = ActivityTracker({"a"}, clock=lambda: clock[0])
+    monitor = HealthMonitor()
+    monitor.started_monotonic = time.monotonic()
+    monitor.set_components(
+        detector=SimpleNamespace(
+            get_health_info=lambda: {
+                "state": "healthy",
+                "primary_service_stats": {
+                    "strategy": "component_graph",
+                    "state": "operational",
+                    "phase": "operational",
+                },
+            }
+        ),
+        message_processor=SimpleNamespace(
+            get_metrics=lambda: {
+                "message_count": 0,
+                "processed_message_count": 0,
+                "activity": tracker.snapshot(),
+            },
+            stale_after_seconds=lambda: {"a": 5.0},
+        ),
+    )
+    clock[0] = 200.0
+    status = monitor.get_health_status()
+    assert status.status == "healthy"
+    assert status.metrics["operational_status"]["stage"] == "waiting_for_data"
+    assert not status.metrics["operational_status"]["activity"]["inference_stalled"]
+    assert not status.metrics["operational_status"]["activity"]["inputs_stalled"]

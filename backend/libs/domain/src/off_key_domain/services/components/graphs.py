@@ -75,15 +75,19 @@ class SavedGraphLibrary:
 
     async def list_graphs(self) -> list[SavedGraphSummary]:
         rows = (
-            await self.session.execute(
-                select(MonitoringPipeline)
-                .where(MonitoringPipeline.archived.is_(False))
-                .order_by(
-                    MonitoringPipeline.updated_at.desc(),
-                    MonitoringPipeline.id.desc(),
+            (
+                await self.session.execute(
+                    select(MonitoringPipeline)
+                    .where(MonitoringPipeline.archived.is_(False))
+                    .order_by(
+                        MonitoringPipeline.updated_at.desc(),
+                        MonitoringPipeline.id.desc(),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return [_summary(row) for row in rows if _is_component_graph(row)]
 
     async def get_graph(self, graph_id: str) -> SavedGraphView:

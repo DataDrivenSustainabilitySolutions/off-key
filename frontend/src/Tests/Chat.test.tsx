@@ -173,7 +173,7 @@ describe("Chat", () => {
     expect(screen.getByRole("link", { name: "plant-b/supply_temp" }).getAttribute("href")).toBe("/sources?reading=plant-b%2Fsupply_temp");
     expect(screen.getByRole("button", { name: /Boiler watch · 1 step/ }).getAttribute("aria-pressed")).toBe("true");
     expect(await screen.findByRole("region", { name: "Design" })).toBeTruthy();
-    expect(await screen.findByText("Test of boiler")).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Test" })).toBeTruthy();
     const handoff = await screen.findByRole("region", { name: "Proposal" });
     expect(within(handoff).getByRole("link", { name: /Open Designs/ }).getAttribute("href")).toBe("/designs");
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Also the return" } });

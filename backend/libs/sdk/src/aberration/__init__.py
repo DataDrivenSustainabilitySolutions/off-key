@@ -16,25 +16,19 @@ import json
 import os
 import time
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from aberration.api import (
-    DatasetView,
-    ExperimentView,
     GraphReplayCreate,
     GraphReplayView,
     Measurement,
     Operations,
-    PipelineDefinition,
-    RunView,
 )
 
 __all__ = ["ApiError", "Client", "TimedOut"]
-
-ENDED_RUN = {"succeeded", "failed", "cancelled"}
 
 
 class ApiError(Exception):
@@ -210,48 +204,6 @@ class Client(Operations):
             payload["max_stale_ms"] = max_stale_ms
         return self.replay_component_graph(payload)
 
-    def test_design(
-        self,
-        definition: PipelineDefinition,
-        bindings: Mapping[str, str],
-        *,
-        days: int = 7,
-        dataset_id: str | None = None,
-        name: str = "Test by an agent",
-    ) -> RunView:
-        """Replay a design over recorded values in the Dojo, as the MCP tool
-        ``test_design`` does, and return the queued run.
-
-        ``bindings`` maps the design's input slots to reading ids, or with
-        ``dataset_id`` to series names too. Without a dataset the last ``days``
-        of the bound readings are copied into a new one; pass the run's
-        ``dataset_id`` to the next test, so variants replay the same values.
-        Follow it with ``wait_for_run`` and ``get_dojo_run_report``.
-        """
-        if dataset_id is not None:
-            dataset = self.get_dojo_dataset(dataset_id)
-        else:
-            now = datetime.now(UTC)
-            dataset = self.import_dojo_history(
-                {
-                    "name": f"{name} · last {days} days",
-                    "reading_ids": sorted(set(bindings.values())),
-                    "start": (now - timedelta(days=days)).isoformat(),
-                    "end": now.isoformat(),
-                }
-            )
-        series = _bound(dataset)
-        if missing := sorted(set(bindings.values()) - series.keys()):
-            raise ValueError(f"The dataset holds no values of {', '.join(missing)}")
-        return self.create_dojo_run(
-            {
-                "dataset_id": dataset["id"],
-                "name": name,
-                "definition": definition,
-                "bindings": {slot: series[ref] for slot, ref in bindings.items()},
-            }
-        )
-
     def wait_until[T](
         self,
         read: Callable[[], T],
@@ -268,36 +220,3 @@ class Client(Operations):
                 raise TimedOut(what, state)
             time.sleep(self._pause)
         return state
-
-    def wait_for_run(self, run_id: str, *, timeout: float = 600) -> RunView:
-        """A Dojo run once it has succeeded, failed or been cancelled."""
-        return self.wait_until(
-            lambda: self.get_dojo_run(run_id),
-            lambda run: run["status"] in ENDED_RUN,
-            timeout=timeout,
-            what=f"Run {run_id}",
-        )
-
-    def wait_for_experiment(
-        self, experiment_id: str, *, timeout: float = 3600
-    ) -> ExperimentView:
-        """An experiment once none of its runs waits or runs."""
-        return self.wait_until(
-            lambda: self.get_dojo_experiment(experiment_id),
-            lambda experiment: not _active(experiment["runs"]),
-            timeout=timeout,
-            what=f"Experiment {experiment_id}",
-        )
-
-
-def _active(runs: Mapping[str, int]) -> bool:
-    return bool(runs.get("queued") or runs.get("running"))
-
-
-def _bound(dataset: DatasetView) -> dict[str, str]:
-    """A dataset's series by the reading they were copied from and by name."""
-    found = {item["name"]: item["id"] for item in dataset["series"]}
-    for item in dataset["series"]:
-        if reading := item.get("reading_id"):
-            found[reading] = item["id"]
-    return found

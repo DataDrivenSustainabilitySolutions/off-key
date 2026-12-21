@@ -5,14 +5,12 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import get_type_hints
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from aberration import ApiError, Client, TimedOut
+from aberration import ApiError, Client
 from aberration.api import (
-    ExperimentView,
     Operations,
 )
 from off_key_api_gateway import providers
@@ -174,74 +172,6 @@ def recorded(answers: dict[str, list]) -> tuple[Client, Recorded]:
     return Client(
         "http://api", "offkey_x", http=httpx.Client(transport=transport), pause=0
     ), transport
-
-
-def test_test_design_copies_history_and_binds_slots_to_its_series():
-    client, transport = recorded(
-        {
-            "POST /v1/dojo/datasets/history": [DATASET],
-            "POST /v1/dojo/runs": [{"id": "run-1", "status": "queued"}],
-        }
-    )
-
-    run = client.test_design({"nodes": []}, {"value": "r-power"}, days=3)
-
-    assert run["id"] == "run-1"
-    [(_, _, history), (_, _, created)] = transport.sent
-    assert history["reading_ids"] == ["r-power"]
-    assert created == {
-        "dataset_id": "d1",
-        "name": "Test by an agent",
-        "definition": {"nodes": []},
-        "bindings": {"value": "s1"},
-    }
-
-
-def test_test_design_on_a_dataset_binds_by_series_name_and_refuses_unknown_ones():
-    client, transport = recorded(
-        {
-            "GET /v1/dojo/datasets/d1": [DATASET, DATASET],
-            "POST /v1/dojo/runs": [{"id": "run-2", "status": "queued"}],
-        }
-    )
-
-    client.test_design({}, {"value": "uploaded"}, dataset_id="d1")
-    with pytest.raises(ValueError, match="no values of r-gone"):
-        client.test_design({}, {"value": "r-gone"}, dataset_id="d1")
-
-    assert transport.sent[1][2]["bindings"] == {"value": "s2"}
-
-
-def test_waiting_reads_until_the_run_ends_or_time_is_up():
-    client, _ = recorded(
-        {
-            "GET /v1/dojo/runs/run-1": [
-                {"status": "queued"},
-                {"status": "running"},
-                {"status": "succeeded"},
-            ],
-            "GET /v1/dojo/runs/run-2": [{"status": "running"}],
-        }
-    )
-
-    assert client.wait_for_run("run-1")["status"] == "succeeded"
-    with pytest.raises(TimedOut) as late:
-        client.wait_for_run("run-2", timeout=0)
-    assert late.value.last == {"status": "running"}
-
-
-def test_wait_for_experiment_is_typed_and_waits_for_active_runs():
-    assert get_type_hints(Client.wait_for_experiment)["return"] is ExperimentView
-    client, _ = recorded(
-        {
-            "GET /v1/dojo/experiments/exp-1": [
-                {"id": "exp-1", "runs": {"running": 1}},
-                {"id": "exp-1", "runs": {"succeeded": 2}},
-            ]
-        }
-    )
-
-    assert client.wait_for_experiment("exp-1")["runs"] == {"succeeded": 2}
 
 
 def test_redirects_and_broken_error_json_raise_api_error():

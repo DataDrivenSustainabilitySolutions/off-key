@@ -1,6 +1,5 @@
 import type { InputSlot } from "@/types/pipelines.generated";
-import type { DatasetSeriesView, LabelSuggestion, MethodMetrics, RunPromotion, RunSummary } from "@/types/dojo.generated";
-import { templateHref } from "@/domain/monitoring/monitoringView";
+import type { DatasetSeriesView, LabelSuggestion, RunSummary } from "@/types/dojo.generated";
 import { dateTimeFormat, LOCALE } from "@/lib/locale";
 
 const featureName = (label: string) =>
@@ -61,13 +60,6 @@ export function runState(run: Pick<RunSummary, "status" | "points_read" | "point
   }
 }
 
-export const isActive = (run: Pick<RunSummary, "status">) => run.status === "queued" || run.status === "running";
-
-/** What a run's results hold, which follows from the design's detection rule: p-values
- * and martingale evidence, or scores against a threshold. */
-export const resultKindLabel = (kind: string) =>
-  kind === "static_baseline" ? "Conformal alarm" : kind === "adaptive_stream" ? "Score threshold" : kind;
-
 /** A duration in the largest unit that keeps it readable: 45 s, 12 min, 3.5 h, 2.1 d. */
 export function formatDuration(seconds: number | null | undefined) {
   if (seconds == null) return "–";
@@ -77,31 +69,6 @@ export function formatDuration(seconds: number | null | undefined) {
   if (seconds < 86_400) return `${round(seconds / 3600)} h`;
   return `${round(seconds / 86_400)} d`;
 }
-
-export const formatRate = (value: number | null | undefined) =>
-  value == null ? "–" : `${Math.round(value * 100)} %`;
-
-export const formatScore = (value: number | null | undefined) => value == null ? "–" : value.toFixed(3);
-
-/** A share that is often below one percent: 0.25 %, 3.1 %, 42 %. */
-export const formatShare = (value: number | null | undefined) =>
-  value == null ? "–" : `${(value * 100).toLocaleString(LOCALE, { maximumSignificantDigits: 2 })} %`;
-
-/** Compared calibration methods, best first: most labels detected, then fewest false alarms
- * per day, then the shortest delay. A method that stopped early goes last. */
-export function rankMethods(methods: MethodMetrics[]) {
-  const key = (item: MethodMetrics) => [item.failed ? 1 : 0, -(item.detection_rate ?? -1),
-    item.false_alarms_per_day ?? Infinity, item.median_delay_seconds ?? Infinity];
-  return methods.map((item, index) => ({ item, index, key: key(item) })).sort((a, b) => {
-    for (let position = 0; position < a.key.length; position += 1) {
-      if (a.key[position] !== b.key[position]) return a.key[position]! < b.key[position]! ? -1 : 1;
-    }
-    return a.index - b.index;
-  }).map(entry => entry.item);
-}
-
-export const formatPerDay = (value: number | null | undefined) =>
-  value == null ? "–" : (value >= 10 ? Math.round(value) : Math.round(value * 100) / 100).toLocaleString(LOCALE);
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -156,20 +123,6 @@ export function formatShortDate(value: string, now = Date.now()) {
     month: "short", day: "numeric", ...(date.getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }),
   }).format(date);
 }
-
-export const runName = (run: Pick<RunSummary, "name" | "created_at">) => run.name || `Run of ${formatInstant(run.created_at)}`;
-
-export const DATASET_TABS = [
-  { id: "values", label: "Labels" },
-  { id: "runs", label: "Runs" },
-] as const;
-export type DatasetTab = typeof DATASET_TABS[number]["id"];
-export const datasetTab = (value: string | null): DatasetTab =>
-  DATASET_TABS.find(item => item.id === value)?.id ?? "values";
-
-/** Monitoring opens the new template with each slot's recorded reading suggested. */
-export const monitoringHandOff = (promotion: RunPromotion) => templateHref(promotion.pipeline_id,
-  Object.fromEntries(promotion.bindings.flatMap(item => item.reading_id ? [[item.slot_id, item.reading_id]] : [])));
 
 /** The note a suggested label gets when it is added as it is. */
 export function suggestionNote(item: Pick<LabelSuggestion, "alarm_count">) {

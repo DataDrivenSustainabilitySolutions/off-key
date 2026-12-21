@@ -161,13 +161,6 @@ class AlarmDetail(TypedDict):
     evidence: NotRequired[ChartEvidence | None]
 
 
-class AlarmExcerpt(TypedDict):
-    """The results from a few before an alarm to a few after it."""
-
-    start: str
-    results: list[RunResult]
-
-
 class AlarmPage(TypedDict):
     # Newest first.
     items: list[Alarm]
@@ -210,20 +203,6 @@ class AlarmReadingCount(TypedDict):
     count: int
 
 
-class AlarmRegions(TypedDict):
-    """Alarm shares of scored results by where they lie against the labels."""
-
-    # Away from every label and the stretches before and after it: the false-alarm rate
-    # on normal data.
-    clean: float | None
-    # In the stretch before each label, as long as the label.
-    before: float | None
-    # Inside the labels.
-    inside: float | None
-    # In the stretch after each label, as long again as the label or until the next one.
-    after: float | None
-
-
 class AlarmSelection(TypedDict):
     """Exactly one explicit selection or a filter across all result pages."""
 
@@ -239,21 +218,6 @@ class AlarmSummary(TypedDict):
     devices: int
     # Newest matching alarm.
     latest: str | None
-
-
-class ArmComparison(TypedDict):
-    """An arm against the baseline, paired by dataset and repeat."""
-
-    arm: str
-    compared: int
-    # Pairs where the arm's value is higher.
-    higher: int
-    lower: int
-    ties: int
-    # Arm minus baseline.
-    mean_delta: float | None
-    # Two-sided Wilcoxon signed-rank p-value over the pairs.
-    p_value: float | None
 
 
 class AssistantStatus(TypedDict):
@@ -456,12 +420,6 @@ class CollectionRuleScope(TypedDict):
     reading_id: NotRequired[str | None]
 
 
-class Comparison(TypedDict):
-    dataset_id: str
-    labels: list[LabelView]
-    runs: list[RunMetrics]
-
-
 class ComponentDraft(TypedDict):
     # The component's name in the library, lowercase with dashes, such as
     # slow-drift-rule. A new name starts at version 1.
@@ -514,12 +472,6 @@ class ComponentTemplate(TypedDict):
     wit: str
     # How to write one, and the rules the host enforces.
     guide: str
-
-
-class Constraint(TypedDict):
-    metric: str
-    bound: Literal["<=", ">="]
-    value: float
 
 
 class ConversationAgent(TypedDict):
@@ -639,11 +591,6 @@ class DatasetProfile(TypedDict):
     # Null where the dataset has no label.
     labels: NotRequired[LabelCoverage | None]
     notes: list[str]
-
-
-class DatasetRef(TypedDict):
-    id: str
-    name: str
 
 
 class DatasetSeriesView(TypedDict):
@@ -832,36 +779,6 @@ class EndedMonitorData(TypedDict):
     runs: int
 
 
-class EntryCreate(TypedDict):
-    """Add to an investigation's record. Entries are never edited or removed.
-
-    - ``protocol``: what will be measured and how, before the evidence.
-    - ``note``: reasoning, a dead end, a change of plan.
-    - ``evidence``: what one experiment or run shows. With
-      ``objectives`` an experiment is drawn as its front, with ``metric`` as
-      its table on that metric.
-    - ``case``: a window of a run and what was seen there, with whether it
-      ``supports`` or ``contradicts`` the answer, or is ``unclear``.
-    - ``conclusion``: the answer, optionally the pipeline proposal that
-      carries a changed method. A later conclusion replaces an earlier one.
-    - ``review``: a member's verdict on the latest conclusion.
-    """
-
-    kind: Literal["protocol", "note", "evidence", "case", "conclusion", "review"]
-    text: str
-    experiment_id: NotRequired[str | None]
-    run_id: NotRequired[str | None]
-    # Evidence on an experiment: <metric>:max or :min, two or more.
-    objectives: NotRequired[list[str]]
-    metric: NotRequired[str | None]
-    start_at: NotRequired[str | None]
-    end_at: NotRequired[str | None]
-    # Only on a case: what the window shows.
-    reading: NotRequired[Literal["supports", "contradicts", "unclear"] | None]
-    proposal_id: NotRequired[str | None]
-    verdict: NotRequired[Literal["accept", "question", "reject"] | None]
-
-
 class Evidence(TypedDict):
     """The complete detector evidence of one observation of a monitor."""
 
@@ -898,156 +815,6 @@ class Evidence(TypedDict):
     # The detection rule fired and a Mute alarms step kept the alarm from being raised;
     # alarm is then false.
     muted: bool
-
-
-class ExperimentArm(TypedDict):
-    # The design's name and the arm's grid values.
-    name: str
-    design: str
-    # The grid values that make this arm.
-    settings: dict[str, Any]
-
-
-class ExperimentCell(TypedDict):
-    """One arm on one dataset: one run per repeat."""
-
-    arm: str
-    dataset_id: str
-    # The repeat keys' values of this run.
-    repeat: dict[str, Any]
-    # Null once the run was deleted.
-    run_id: str | None
-
-
-class ExperimentCreate(TypedDict):
-    """Replay designs over datasets, varying any settings, in one request.
-
-    Every design runs with every combination of the ``grid``'s values, on every
-    dataset, as one run each. A grid key is a path into the design:
-    ``settings.seed``, ``settings.learning`` or ``nodes.<step id>.params.<name>``.
-    The keys in ``repeat_over`` are repeats, not alternatives: their values are
-    folded into a spread, such as seeds of a detector. The other keys make arms
-    of their own, beside the designs.
-    """
-
-    name: str
-    description: NotRequired[str]
-    designs: list[ExperimentDesign]
-    dataset_ids: list[str]
-    # Design paths mapped to the values to try, each applied to every design that has
-    # the path.
-    grid: NotRequired[dict[str, list[Any]]]
-    # Grid keys whose values are repeats: the table reports their mean and spread
-    # instead of an arm per value.
-    repeat_over: NotRequired[list[str]]
-    alignment: NotRequired[RunAlignment]
-
-
-class ExperimentDesign(TypedDict):
-    name: str
-    definition: PipelineDefinition
-    # Input slot ids mapped to a series name, looked up in each dataset. A slot left out
-    # takes the series named like its id or label, or a dataset's only series when the
-    # design has one input.
-    bindings: NotRequired[dict[str, str]]
-
-
-class ExperimentExport(TypedDict):
-    experiment_id: str
-    name: str
-    exported_at: str
-    grid: dict[str, list[Any]]
-    repeat_over: list[str]
-    runs: list[ExportedRun]
-
-
-class ExperimentFront(TypedDict):
-    experiment_id: str
-    objectives: list[Objective]
-    constraints: list[Constraint]
-    points: list[FrontPoint]
-    # The arms of rank 1.
-    front: list[str]
-    complete: bool
-    metrics: list[str]
-
-
-class ExperimentListPage(TypedDict):
-    items: list[ExperimentSummary]
-    next_offset: int | None
-
-
-class ExperimentSummary(TypedDict):
-    id: str
-    name: str
-    description: str
-    arms: int
-    datasets: int
-    # The experiment's runs by status.
-    runs: dict[str, int]
-    # No run of the experiment waits or runs.
-    complete: bool
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-
-
-class ExperimentTable(TypedDict):
-    """Arms as rows, datasets as columns, one metric in each cell."""
-
-    experiment_id: str
-    metric: str
-    baseline: str
-    arms: list[str]
-    datasets: list[DatasetRef]
-    cells: list[TableCell]
-    # Per arm over every dataset: the mean and spread of its cells.
-    overall: list[TableCell]
-    comparisons: list[ArmComparison]
-    complete: bool
-    # Every metric path the table can show.
-    metrics: list[str]
-
-
-class ExperimentView(TypedDict):
-    id: str
-    name: str
-    description: str
-    arms: int
-    datasets: int
-    # The experiment's runs by status.
-    runs: dict[str, int]
-    # No run of the experiment waits or runs.
-    complete: bool
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    arm_list: list[ExperimentArm]
-    dataset_ids: list[str]
-    grid: dict[str, list[Any]]
-    repeat_over: list[str]
-    cells: list[ExperimentCell]
-
-
-class ExportedRun(TypedDict):
-    """One run of an experiment, with what pins it down."""
-
-    arm: str
-    design: str
-    settings: dict[str, Any]
-    repeat: dict[str, Any]
-    run_id: str
-    # Datasets never change once made.
-    dataset_id: str
-    dataset_name: str
-    dataset_points: int
-    # The compiled design's fingerprint.
-    design_fingerprint: str
-    # The worker's code revision and Aberrant version that replayed the run.
-    engine: dict[str, str]
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    # Every number of the run's metrics, by path.
-    metrics: dict[str, float | None]
 
 
 class Fault(TypedDict):
@@ -1149,23 +916,6 @@ class ForgotPasswordRequest(TypedDict):
     email: str
 
 
-class FrontPoint(TypedDict):
-    arm: str
-    # Per objective, in order: the mean and spread over every dataset and repeat.
-    values: list[Spread]
-    # Per constraint, in order.
-    constraint_values: list[Spread]
-    # Every constraint holds on the mean.
-    feasible: bool
-    # The constraints the arm breaks.
-    violations: list[str]
-    # 1 on the front; 2 on the front once those are gone, and so on. Null for an arm
-    # that breaks a constraint or lacks a value.
-    rank: int | None
-    # Feasible arms at least as good on every objective and better on one.
-    dominated_by: list[str]
-
-
 class Fuel(TypedDict):
     median: int
     p99: int
@@ -1256,92 +1006,6 @@ class IngestTokenSummary(TypedDict):
     expires_at: NotRequired[str | None]
 
 
-class InputSlot(TypedDict):
-    """A reading the design takes in; a service binds a real reading to it."""
-
-    # Name of the input in formulas and feature names.
-    id: str
-    # Name of the input as it is shown.
-    label: str
-    unit: NotRequired[str | None]
-    # Value type of the bound reading (number, boolean, text, or identifier).
-    value_type: NotRequired[Literal["number", "boolean", "text", "identifier"]]
-
-
-class InvestigationCreate(TypedDict):
-    """Open an investigation: a question to answer with evidence, for review.
-
-    The answer may be a number, a trade-off or a changed method; what the
-    investigation keeps is how it was reached.
-    """
-
-    question: str
-    # Why the question matters and what is known already.
-    context: NotRequired[str]
-
-
-class InvestigationEntry(TypedDict):
-    id: str
-    # 1 for the first entry, in the order written.
-    position: int
-    kind: Literal["protocol", "note", "evidence", "case", "conclusion", "review"]
-    text: str
-    experiment_id: NotRequired[str | None]
-    run_id: NotRequired[str | None]
-    objectives: list[str]
-    metric: NotRequired[str | None]
-    start_at: NotRequired[str | None]
-    end_at: NotRequired[str | None]
-    reading: NotRequired[Literal["supports", "contradicts", "unclear"] | None]
-    proposal_id: NotRequired[str | None]
-    verdict: NotRequired[Literal["accept", "question", "reject"] | None]
-    # A case's or a cited run's dataset.
-    dataset_id: NotRequired[str | None]
-    # What the entry cites was deleted after it was written.
-    missing: bool
-    # The member's email or the agent key's name.
-    author: str
-    by_agent: bool
-    created_at: str
-
-
-class InvestigationListPage(TypedDict):
-    items: list[InvestigationSummary]
-    next_offset: int | None
-
-
-class InvestigationSummary(TypedDict):
-    id: str
-    question: str
-    # open until a conclusion; concluded while it waits for a review; then the verdict
-    # of the latest review.
-    status: Literal["open", "concluded", "accepted", "questioned", "rejected"]
-    # Entries by kind.
-    entries: dict[str, int]
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    # When the latest entry was written.
-    updated_at: str
-
-
-class InvestigationView(TypedDict):
-    id: str
-    question: str
-    # open until a conclusion; concluded while it waits for a review; then the verdict
-    # of the latest review.
-    status: Literal["open", "concluded", "accepted", "questioned", "rejected"]
-    # Entries by kind.
-    entries: dict[str, int]
-    created_by: int | None
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    # When the latest entry was written.
-    updated_at: str
-    context: str
-    record: list[InvestigationEntry]
-
-
 class IssuedForecast(TypedDict):
     """The forecast trajectory issued after learning the observation."""
 
@@ -1405,33 +1069,6 @@ class LabelList(TypedDict):
     items: list[LabelView]
 
 
-class LabelOutcome(TypedDict):
-    label_id: str
-    start_at: str
-    end_at: str
-    # 'detected' if the run alarmed inside the interval, 'missed' if it scored the
-    # interval without alarming, and 'unscored' if the run produced no score during it,
-    # for example because the detector was still learning.
-    outcome: Literal["detected", "missed", "unscored"]
-    first_alarm_at: str | None
-    # From the start of the label to the first alarm inside it.
-    delay_seconds: float | None
-    # Scored results inside the label.
-    results: int
-    # How likely the run's alarms outside labels, scattered at random, would hit the
-    # label: 1 - (1 - alarm_share) ^ results.
-    chance: NotRequired[float | None]
-    # Share of the scored results that alarm before the label, for as long as the label
-    # lasts or back to the last one's stretch.
-    alarm_share_before: NotRequired[float | None]
-    # Share of the scored results inside the label that alarm.
-    alarm_share_inside: NotRequired[float | None]
-    # Share of the scored results that alarm after the label, for as long again as the
-    # label lasted or until the next one: a design that learned the fault alarms when it
-    # ends. Null without scored results there.
-    alarm_share_after: NotRequired[float | None]
-
-
 class LabelRule(TypedDict):
     """Propose a label for every interval where a condition holds."""
 
@@ -1487,43 +1124,6 @@ class LabelView(TypedDict):
     suggested_by_agent: NotRequired[str | None]
     created_by: int | None
     created_at: str
-
-
-class LearnEverything(TypedDict):
-    """Every scored observation teaches the detectors, alarms included."""
-
-    kind: NotRequired[Literal["everything"]]
-
-
-class LearnSkippingAlarms(TypedDict):
-    """Experimental: an observation whose score crosses the boundary teaches
-    the detectors nothing, so a fault does not become their normal. After
-    ``accept_after`` such observations in a row the change counts as the new
-    normal: the held observations are learned in order, and every one after
-    them until a score falls back below the boundary.
-
-    On readings whose normal level drifts, detectors that stop learning fall
-    behind and can alarm on most of the data; a run's withheld share shows it.
-    """
-
-    kind: Literal["skip_alarms"]
-    # Crossing observations in a row after which learning resumes.
-    accept_after: NotRequired[int]
-
-
-class LearningMetrics(TypedDict):
-    """What the design's learning policy kept the detectors from learning."""
-
-    # Scored results the detectors did not learn.
-    withheld: int
-    # Of the scored results, the share the detectors did not learn.
-    withheld_share: float | None
-    # Stretches of withheld results in a row.
-    episodes: int
-    # Results in a typical stretch.
-    median_episode_results: float | None
-    # Results in the longest stretch.
-    longest_episode_results: int | None
 
 
 class LibraryComponentSummary(TypedDict):
@@ -1711,60 +1311,6 @@ class MessageView(TypedDict):
     created_at: str
 
 
-class MethodComparison(TypedDict):
-    """Calibration methods side by side on one finished run.
-
-    Every method saw the same detector scores in the same order: first the
-    calibration window, then each scored observation. They share one alarm
-    rate and one number of exceedances in a row, so only the method differs.
-    """
-
-    run_id: str
-    run_name: str
-    # The alarm rate every method aimed at.
-    alpha: float
-    # Scores above the boundary in a row that raise an alarm.
-    consecutive: int
-    # Results the methods judged.
-    results: int
-    # First result the methods judged; the run's own step started there too.
-    scored_from: str | None
-    scored_to: str | None
-    labels_total: int
-    # Judged time outside every label, the base of the rates.
-    evaluated_seconds: float
-    # The run's own step first.
-    methods: list[MethodMetrics]
-
-
-class MethodMetrics(TypedDict):
-    """One calibration method on the detector scores of one run."""
-
-    # 'fixed_split', or an adapting method's id.
-    method: str
-    name: str
-    family: Literal["fixed", "conformal", "bayesian", "extreme_value"]
-    # The run's own calibration step, with the settings of the design. Every other
-    # method ran with its defaults.
-    own: bool
-    # Why the method stopped on these scores. Its counts then cover only the results
-    # before it stopped, and it has no share or rate, which would be over results it
-    # never judged.
-    failed: str | None
-    # Results on which the method alarmed.
-    alarm_count: int
-    # alarm_count over the results the methods judged.
-    alarm_share: float | None
-    # Labels the run scored; a method that stopped may not have reached all of them.
-    labels_scored: int
-    labels_detected: int
-    detection_rate: float | None
-    median_delay_seconds: float | None
-    # Alarm onsets outside every label.
-    false_alarms: int
-    false_alarms_per_day: float | None
-
-
 class MonitorDetail(TypedDict):
     """One monitor with the configuration it was started with."""
 
@@ -1884,34 +1430,12 @@ class Notice(TypedDict):
     message: str
 
 
-class Objective(TypedDict):
-    metric: str
-    direction: Literal["max", "min"]
-
-
 class ObservedDetector(TypedDict):
     """One detector's part in a sampled observation of combined detectors."""
 
     detector_id: str
     score: float | None
     surprise: float | None
-
-
-class OutlineBucket(TypedDict):
-    """The results of one stretch of time."""
-
-    start_at: str
-    results: int
-    # The lowest and the highest score in the stretch, read like a result's 'score';
-    # null where nothing was scored yet.
-    score_min: float | None
-    score_max: float | None
-    # The lowest and the highest alarm threshold in the stretch; null where the results
-    # carry none.
-    threshold_min: float | None
-    threshold_max: float | None
-    # How many of the results alarmed.
-    alarms: int
 
 
 class PasswordReset(TypedDict):
@@ -1990,50 +1514,6 @@ class PermissionInfo(TypedDict):
     description: str
 
 
-class PipelineDefinition(TypedDict):
-    """A monitoring design.
-
-    A design has no lane of its own: how it runs follows from how its steps
-    learn, and a calibration step sits between the detectors and the alarm
-    policy.
-    """
-
-    schema_version: NotRequired[Literal[2]]
-    input_slots: NotRequired[list[InputSlot]]
-    nodes: NotRequired[list[PipelineNode]]
-    edges: NotRequired[list[PipelineEdge]]
-    settings: NotRequired[PipelineSettings]
-
-
-class PipelineEdge(TypedDict):
-    """A connection from the output of one step to the input of another."""
-
-    # Id of the step the connection leaves.
-    source: str
-    # Id of the step the connection enters.
-    target: str
-    # Place among the inputs of a step that takes several.
-    order: NotRequired[int]
-
-
-class PipelineNode(TypedDict):
-    """One step of a design."""
-
-    # Name of the step within the design; connections refer to it.
-    id: str
-    # What the step is; its component has the same.
-    kind: Literal[
-        "source", "transform", "merge", "detector", "calibration", "policy", "output"
-    ]
-    # Id of a component in the catalog, such as prepare.smooth.
-    component: str
-    # Version of the component the step was made for.
-    contract_version: NotRequired[int]
-    # Settings of the step, named as the component's fields are.
-    params: NotRequired[dict[str, Any]]
-    label: NotRequired[str | None]
-
-
 class PipelineNodePreview(TypedDict):
     """One node's bounded inputs and output from a sampled observation pass."""
 
@@ -2093,20 +1573,6 @@ class PipelineRuntimeState(TypedDict):
     preparation: NotRequired[PreparationState | None]
 
 
-class PipelineSettings(TypedDict):
-    training_window_size: NotRequired[int]
-    calibration_window_size: NotRequired[int]
-    # Size the calibration window from the alarm rate: enough scores for a few above the
-    # boundary, and never fewer than it needs. The compiled design carries the chosen
-    # size.
-    calibration_window_automatic: NotRequired[bool]
-    seed: NotRequired[int | None]
-    conformal_strategy: NotRequired[Literal["split"]]
-    # What the detectors that keep learning take in once the monitor scores. The Prepare
-    # stage, a calibration step that adapts and detectors fitted once are not affected.
-    learning: NotRequired[LearnEverything | LearnSkippingAlarms]
-
-
 class PipelineWorkspace(TypedDict):
     monitors: list[MonitorSummary]
     authoring_enabled: bool
@@ -2150,15 +1616,6 @@ class PreparationState(TypedDict):
     rejected: int
     held_back: int
     muted: int
-
-
-class PromotedBinding(TypedDict):
-    slot_id: str
-    slot_label: str
-    series_name: str
-    # Catalogue reading the bound series was copied from, the suggested live input for
-    # this slot; null for an uploaded series.
-    reading_id: str | None
 
 
 class PromotionView(TypedDict):
@@ -2373,33 +1830,6 @@ class ReplayView(TypedDict):
     created_at: str
 
 
-class ReportAlarm(TypedDict):
-    """One alarm: alarmed results in a row, from its first to its last."""
-
-    start: str
-    end: str
-    # Alarmed results it holds.
-    results: int
-    first_sequence: int
-    last_sequence: int
-    # Whether it overlaps no label of the dataset; null when the dataset has no labels
-    # or the caller may not see them.
-    false_alarm: bool | None
-
-
-class ReportAlarms(TypedDict):
-    # Separate alarms, several results to one.
-    count: int
-    # Alarms per 24 hours of the metrics' evaluated time.
-    per_day: float | None
-    # False when the run alarmed more often than one report counts.
-    complete: bool
-    # The first alarms, false alarms first when labels are shown.
-    listed: list[ReportAlarm]
-    # The results around the first listed alarms.
-    excerpts: list[AlarmExcerpt]
-
-
 class RetentionPolicyStatus(TypedDict):
     table: Literal["telemetry", "monitoring_evidence", "anomalies"]
     retention_days: NotRequired[float | None]
@@ -2440,333 +1870,6 @@ class RoleUpdate(TypedDict):
 
     name: NotRequired[str | None]
     permissions: NotRequired[list[Permission] | None]
-
-
-class RunAlignment(TypedDict):
-    """How series sampled at different moments combine into one input.
-
-    The rules a live monitor applies, measured in the data's own time: each
-    series' last value counts for ``hold_intervals`` of that series' usual
-    interval, and never for less than ``minimum_hold_seconds``.
-
-    ``replay_order="delivery"`` replays recorded history in the exact committed
-    ``log_seq`` order using server receipt timestamps as the monitor clock,
-    reproducing live incidents faithfully. ``"event_time"`` (the default) orders
-    points by event timestamp for offline evaluation and CSV datasets.
-    """
-
-    hold_intervals: NotRequired[float]
-    minimum_hold_seconds: NotRequired[float]
-    replay_order: NotRequired[Literal["event_time", "delivery"]]
-
-
-class RunBinding(TypedDict):
-    slot_id: str
-    series_id: str
-    series_name: str
-
-
-class RunCost(TypedDict):
-    """What replaying the run took, so a cheaper design shows as one."""
-
-    # From the worker's start to its end.
-    replay_seconds: float
-    # Values replayed per second; null for an instant run.
-    values_per_second: float | None
-
-
-class RunCreate(TypedDict):
-    """Replay one detection design over one dataset."""
-
-    dataset_id: str
-    name: NotRequired[str]
-    # The design, as the pipeline library stores a draft.
-    definition: PipelineDefinition
-    # Each input slot id of the design, mapped to a series id of the dataset.
-    bindings: dict[str, str]
-    alignment: NotRequired[RunAlignment]
-    # Also try every other calibration method on the run's detector scores, for `GET
-    # /v1/dojo/runs/{run_id}/calibration`. The replay takes longer. A design whose
-    # detection rule is the conformal martingale has no boundary on its scores and is
-    # refused.
-    compare_calibration: NotRequired[bool]
-
-
-class RunDiagnostics(TypedDict):
-    """What a run's scores and alarms say without labels.
-
-    Each figure describes the run itself and is safe on data that is not
-    stationary: none assumes the scores follow a distribution. ``findings``
-    puts in words the ones far enough from the usual to act on.
-    """
-
-    # Results the run produced.
-    results: int
-    # Share of the results with a score; the rest was warm-up.
-    scored_share: float | None
-    # From the first result to the first score.
-    warm_up_seconds: float | None
-    # Share of scored results that alarmed.
-    alarm_share: float | None
-    # Separate alarms: runs of consecutive alarming results.
-    alarm_episodes: int
-    episodes_per_day: NotRequired[float | None]
-    longest_episode_seconds: NotRequired[float | None]
-    # Episodes that began within five results after a gap in the data longer than five
-    # usual intervals.
-    episodes_after_gaps: int
-    # Share of the scored results that lie that close after a gap: what
-    # episodes_after_gaps would be by chance.
-    after_gap_share: float | None
-    # Rank correlation of the scores with time, from -1 to 1: positive where the scores
-    # grow more unusual over the run.
-    score_trend: NotRequired[float | None]
-    # How the scores rank with each input series' value, strongest first.
-    follows: list[ScoreFollows]
-    # Share of the scores that equal the most common one.
-    commonest_score_share: NotRequired[float | None]
-    # Share of the alarm episodes after the first that begin within 10 results of the
-    # previous one's end. High, the alarm flaps on and off around its boundary rather
-    # than marking separate events. Null with fewer than two episodes.
-    quick_returns: NotRequired[float | None]
-    # Only in a comparison of two or more runs: alarm episodes no other compared run
-    # alarmed within 10 usual intervals of. Where designs disagree is where to look, and
-    # label, first. Null outside a comparison or past 20,000 episodes.
-    alarms_alone: NotRequired[int | None]
-    findings: list[str]
-
-
-class RunListPage(TypedDict):
-    items: list[RunSummary]
-    next_offset: NotRequired[int | None]
-
-
-class RunMetrics(TypedDict):
-    """Event metrics of one finished run against its dataset's labels.
-
-    A label is one event: alarming once inside it detects it. Alarms outside
-    every label count as false alarms, once per onset, so an alarm held over
-    many consecutive results is one false alarm.
-    """
-
-    run_id: str
-    run_name: str
-    strategy: str
-    # First result with a score; nothing before it can alarm.
-    scored_from: str | None
-    # Last result of the run.
-    scored_to: str | None
-    labels_total: int
-    # Labels the run produced scores for.
-    labels_scored: int
-    labels_detected: int
-    # labels_detected / labels_scored; null without scored labels.
-    detection_rate: float | None
-    median_delay_seconds: float | None
-    max_delay_seconds: float | None
-    # Results with an alarm, inside or outside.
-    alarm_count: int
-    # Alarm onsets outside every label.
-    false_alarms: int
-    # Scored time outside every label, the base of the rate.
-    evaluated_seconds: float
-    # false_alarms per 24 hours of evaluated time; null when no time outside the labels
-    # was scored.
-    false_alarms_per_day: float | None
-    # Share of scored results outside every label that alarmed: time in alarm, which an
-    # alarm that never stops shows as 1 where false_alarms shows 1 onset.
-    alarm_share: NotRequired[float | None]
-    # Scored labels an alarm this frequent would hit by chance.
-    chance_detections: NotRequired[float | None]
-    # Detections beyond chance: (labels_detected - chance_detections) / (labels_scored -
-    # chance_detections). 0 for chance and for an alarm that never stops, 1 for every
-    # label; null when chance alone would detect them all.
-    adjusted_detection_rate: NotRequired[float | None]
-    # Threshold-free metrics of the scores; null when the run scored nothing.
-    scores: NotRequired[ScoreMetrics | None]
-    # With a learning policy other than learning everything: what it held back. Null
-    # past the time limit, like scores.
-    learning: NotRequired[LearningMetrics | None]
-    # Alarm shares on clean data, inside labels and after them. Null past the time
-    # limit.
-    alarm_regions: NotRequired[AlarmRegions | None]
-    # What the scores and alarms say without labels; null when they took too long to
-    # read.
-    diagnostics: NotRequired[RunDiagnostics | None]
-    # What the replay took; null before it ended.
-    cost: NotRequired[RunCost | None]
-    labels: list[LabelOutcome]
-
-
-class RunOutline(TypedDict):
-    """A run's results summed up over equal stretches of time."""
-
-    run_id: str
-    strategy: str
-    # When the first and the last result were scored; null for a run without results.
-    start_at: str | None
-    end_at: str | None
-    # How long one stretch is.
-    bucket_seconds: float
-    # The stretches that hold results, in time order.
-    buckets: list[OutlineBucket]
-
-
-class RunPromote(TypedDict):
-    """Save a run's design as a template in the pipeline library."""
-
-    name: str
-    description: NotRequired[str]
-
-
-class RunPromotion(TypedDict):
-    # The new template in the library.
-    pipeline_id: str
-    pipeline_name: str
-    bindings: list[PromotedBinding]
-
-
-class RunReport(TypedDict):
-    """What a finished test found, as the caller may see it.
-
-    A dataset with hidden labels keeps where its anomalies lie from keys:
-    their report leaves the labels out and calls no alarm false.
-    """
-
-    run_id: str
-    labels_hidden: bool
-    metrics: RunMetrics
-    alarms: ReportAlarms
-
-
-class RunResult(TypedDict):
-    sequence: int
-    timestamp: str
-    # What the detector did, for example 'collecting', 'warmup' or 'ready'/'operational'
-    # once it scores.
-    phase: str
-    # The p-value for a static baseline (lower is more unusual) or the anomaly score for
-    # an adaptive stream (higher is more unusual); null while the detector is still
-    # learning.
-    score: float | None
-    # The alarm threshold of an adaptive score; null for a static baseline, which alarms
-    # on a martingale over its p-values.
-    threshold: float | None
-    alarm: bool
-
-
-class RunResultsPage(TypedDict):
-    items: list[RunResult]
-    # Pass as 'after' to read the next page.
-    next_after: NotRequired[int | None]
-
-
-class RunSteps(TypedDict):
-    """A few observations of a run, spread from its first result to its last."""
-
-    run_id: str
-    # In time order; empty until the run has ended.
-    samples: list[StepSample]
-
-
-class RunSummary(TypedDict):
-    id: str
-    dataset_id: str
-    name: str
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    strategy: str
-    points_total: int
-    points_read: int
-    result_count: int
-    alarm_count: int
-    error: str | None
-    created_by: int | None
-    # The agent whose key queued the run, by name.
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    started_at: str | None
-    finished_at: str | None
-    # The run also tries the other calibration methods on its scores; `GET
-    # /v1/dojo/runs/{run_id}/calibration` compares them.
-    compares_calibration: bool
-    # The experiment that queued the run, if any.
-    experiment_id: NotRequired[str | None]
-
-
-class RunView(TypedDict):
-    id: str
-    dataset_id: str
-    name: str
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    strategy: str
-    points_total: int
-    points_read: int
-    result_count: int
-    alarm_count: int
-    error: str | None
-    created_by: int | None
-    # The agent whose key queued the run, by name.
-    created_by_agent: NotRequired[str | None]
-    created_at: str
-    started_at: str | None
-    finished_at: str | None
-    # The run also tries the other calibration methods on its scores; `GET
-    # /v1/dojo/runs/{run_id}/calibration` compares them.
-    compares_calibration: bool
-    # The experiment that queued the run, if any.
-    experiment_id: NotRequired[str | None]
-    # The compiled design.
-    definition: dict[str, Any]
-    bindings: list[RunBinding]
-    alignment: RunAlignment
-    cancel_requested: bool
-    # Points that formed no observation, by reason, for example 'missing_reading' or
-    # 'waiting_for_reading'.
-    stats: dict[str, int]
-
-
-class ScoreFollows(TypedDict):
-    # An input series of the run.
-    series: str
-    # Rank correlation of the scores with the series' value at each result, from -1 to
-    # 1: positive where higher values score as more unusual.
-    correlation: float
-
-
-class ScoreMetrics(TypedDict):
-    """How well a run's scores rank labelled results above the rest.
-
-    Threshold-free: they judge the detector's scores, not the alarms its
-    calibration and alarm rule made of them. Only scored results count, so a
-    run's warm-up is left out. Results are ranked most unusual first: the
-    highest anomaly scores, or the lowest p-values of a static baseline.
-    """
-
-    scored_results: int
-    # Scored results inside a label.
-    labelled_results: int
-    # Average precision of the scores against the labels; chance level is
-    # labelled_results / scored_results.
-    pr_auc: float | None
-    # Area under the ROC curve; 0.5 is chance. Looks good on rare anomalies almost by
-    # default, so read it beside pr_auc.
-    auroc: float | None
-    # Volume under the range-PR surface: PR-AUC against labels widened by a buffer that
-    # fades out over 0 to 50 typical intervals on each side, averaged over 11 buffer
-    # sizes. Forgives scores that peak just before or after a label.
-    vus_pr: float | None
-    # When the most unusual score came, the earliest of equal ones: the highest score,
-    # or a static baseline's lowest p-value.
-    top_score_at: str | None
-    # With exactly one label: whether the most unusual score lies within 100 typical
-    # intervals of it, as the UCR archive scores a series. Null with more or fewer
-    # labels.
-    top1_hit: bool | None
-    # Autocorrelation of the scores 20 results apart. Near 1, the scores follow a level
-    # that moves slowly, so the detector scores where the series is rather than what is
-    # unusual: take time out before it, with Lags, Change or a forecaster. Null below 40
-    # scored results or for scores that never change.
-    score_autocorrelation: NotRequired[float | None]
 
 
 class Season(TypedDict):
@@ -2930,14 +2033,6 @@ class SourceDiscoveryResult(TypedDict):
     duration_ms: int
 
 
-class Spread(TypedDict):
-    mean: float | None
-    # Sample standard deviation over repeats.
-    sd: float | None
-    # Repeats with a value.
-    repeats: int
-
-
 class StatisticEvidence(TypedDict):
     value: float | None
     is_infinite: bool
@@ -2951,18 +2046,6 @@ class Step(TypedDict):
     reading_id: NotRequired[str | None]
     # Whether the call failed.
     failed: NotRequired[bool]
-
-
-class StepSample(TypedDict):
-    """What one observation of a run looked like at every step."""
-
-    # The result this observation gave.
-    sequence: int
-    timestamp: str
-    phase: str
-    # By step: the values that went in and came out, at most the first eight features of
-    # each, and why a step gave none.
-    steps: dict[str, PipelineNodePreview]
 
 
 class StepsPart(TypedDict):
@@ -3100,14 +2183,6 @@ class SystemStream(TypedDict):
     category: NotRequired[str]
     policy: NotRequired[CollectionPolicy | None]
     max_silence_seconds: NotRequired[int | None]
-
-
-class TableCell(TypedDict):
-    arm: str
-    dataset_id: str
-    value: Spread
-    # Runs still waiting, running or unscored.
-    pending: int
 
 
 class TestPart(TypedDict):
@@ -4494,389 +3569,4 @@ class Operations:
         return self._call(
             "DELETE",
             f"/v1/dojo/datasets/{_segment(dataset_id)}/labels/{_segment(label_id)}",
-        )
-
-    def compare_dojo_runs(self, dataset_id: str, *, run_ids: list[str]) -> Comparison:
-        """Up to six finished runs of the dataset, scored against its labels.
-
-        Repeat `run_ids` for each run, for example
-        `?run_ids=a&run_ids=b`. Each run carries the metrics of
-        `GET /v1/dojo/runs/{run_id}/metrics`, and `labels` lists the intervals
-        they were scored against.
-
-        `GET /v1/dojo/datasets/{dataset_id}/comparison` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/datasets/{_segment(dataset_id)}/comparison",
-            query={"run_ids": run_ids},
-        )
-
-    def list_dojo_runs(
-        self,
-        *,
-        dataset_id: str | None = None,
-        status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-        | None = None,
-        limit: int | None = None,
-        offset: int | None = None,
-        mine: bool | None = None,
-    ) -> RunListPage:
-        """Runs, newest first, optionally of one dataset or in one status.
-
-        `mine=true` keeps the runs the caller queued: a key's own, or the
-        member's own.
-
-        `GET /v1/dojo/runs` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/runs",
-            query={
-                "dataset_id": dataset_id,
-                "status": status,
-                "limit": limit,
-                "offset": offset,
-                "mine": mine,
-            },
-        )
-
-    def create_dojo_run(self, body: RunCreate) -> RunView:
-        """Queue a replay of one design over one dataset.
-
-        `definition` is a design as the pipeline library stores it; `bindings`
-        maps each of its input slot ids to a series id of the dataset. The design
-        is compiled and bound now, so errors in it are refused here. The run then
-        waits for a Dojo worker; poll `GET /v1/dojo/runs/{run_id}` for `status`
-        and `points_read` of `points_total`. Points are replayed in time order
-        through the same alignment and detector code as a live monitor, with the
-        data's own timestamps as the clock. At most 20 runs wait or run at once.
-
-        With `compare_calibration` the replay also gives the run's detector scores
-        to every other calibration method, which takes longer; read the result
-        with `GET /v1/dojo/runs/{run_id}/calibration`.
-
-        `POST /v1/dojo/runs` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/runs", body=body)
-
-    def get_dojo_run(self, run_id: str) -> RunView:
-        """One run with its design, bindings, progress and result counts.
-
-        `stats` counts observations that produced no result, by reason, so a run
-        with few results says whether alignment or rejection held them back.
-
-        `GET /v1/dojo/runs/{run_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}")
-
-    def delete_dojo_run(self, run_id: str) -> None:
-        """Delete a finished run and its results. This cannot be undone.
-
-        A key deletes only a run it queued that no proposal that waits or was
-        accepted and no monitor names as its test; others answer 403 or 409.
-
-        `DELETE /v1/dojo/runs/{run_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/dojo/runs/{_segment(run_id)}")
-
-    def cancel_dojo_run(self, run_id: str) -> RunView:
-        """Cancel a run. A waiting run ends at once; a running one within seconds,
-        keeping the results it stored so far. A key cancels only a run it queued.
-
-        `POST /v1/dojo/runs/{run_id}/cancel` · agent keys: any
-        """
-        return self._call("POST", f"/v1/dojo/runs/{_segment(run_id)}/cancel")
-
-    def promote_dojo_run(self, run_id: str, body: RunPromote) -> RunPromotion:
-        """Save the run's design as a new template in the pipeline library.
-
-        Needs `manage_monitors` as well as `use_dojo`. `bindings` lists each
-        input slot with the series it was bound to and, for a series copied from
-        recorded history, its catalogue `reading_id`: the live input to suggest
-        when the template starts a monitor. Uploaded series have none.
-
-        `POST /v1/dojo/runs/{run_id}/promote` · members only, not agent keys
-        """
-        return self._call(
-            "POST", f"/v1/dojo/runs/{_segment(run_id)}/promote", body=body
-        )
-
-    def get_dojo_run_metrics(self, run_id: str) -> RunMetrics:
-        """Event metrics of a finished run against its dataset's current labels.
-
-        Each label is one event: `detected` if the run alarmed inside it, with
-        the delay from its start to the first alarm; `missed` if the run scored
-        it without alarming; `unscored` if the run had no scores then, for
-        example while the detector was still learning. `detection_rate` covers
-        scored labels only. Alarm onsets outside every label are `false_alarms`,
-        and `false_alarms_per_day` divides them by the scored time outside the
-        labels. Only a run with status `succeeded` has metrics.
-
-        `GET /v1/dojo/runs/{run_id}/metrics` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}/metrics")
-
-    def get_dojo_run_report(self, run_id: str) -> RunReport:
-        """What a finished run found: its metrics, its separate alarms (several
-        alarmed results in a row make one) with how many per day, and the
-        results around the first few.
-
-        With labels, each alarm says whether it was false, and false alarms are
-        listed first. A dataset with hidden labels keeps them from keys: their
-        report leaves the labels out. Only a run with status `succeeded` has a
-        report.
-
-        `GET /v1/dojo/runs/{run_id}/report` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}/report")
-
-    def compare_dojo_run_calibration(self, run_id: str) -> MethodComparison:
-        """Calibration methods side by side on the scores of one finished run.
-
-        A run started with `compare_calibration` gave its detector scores to every
-        other calibration method as well: the calibration window first, then each
-        scored observation, as its own calibration step saw them. All methods aim
-        at the alarm rate `alpha` and alarm after `consecutive` scores in a row
-        above their boundary; the others run with their default settings.
-        `methods` lists the run's own step first, then the fixed split and the
-        methods that adapt. Each has the numbers of
-        `GET /v1/dojo/runs/{run_id}/metrics` against the dataset's current labels,
-        counted from the first result the methods judged, and `alarm_share`, the
-        share of judged results it alarmed on. A method that stopped on these
-        scores says why in `failed`. A run started without the comparison answers
-        409.
-
-        `GET /v1/dojo/runs/{run_id}/calibration` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}/calibration")
-
-    def list_dojo_run_results(
-        self,
-        run_id: str,
-        *,
-        after: int | None = None,
-        alarm: bool | None = None,
-        limit: int | None = None,
-    ) -> RunResultsPage:
-        """One row per detector result, in order, a page at a time.
-
-        Pass the returned `next_after` as `after` to continue; it is null on the
-        last page. `score` is null while the detector is still learning.
-        Pass `alarm=true` to read only the results that alarmed.
-
-        `GET /v1/dojo/runs/{run_id}/results` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/runs/{_segment(run_id)}/results",
-            query={"after": after, "alarm": alarm, "limit": limit},
-        )
-
-    def outline_dojo_run_results(
-        self, run_id: str, *, buckets: int | None = None
-    ) -> RunOutline:
-        """A run's results summed up over equal stretches of time, for a chart.
-
-        The time from the first to the last result is cut into `buckets` equal
-        stretches. Each stretch that holds results says how many, how many of
-        them alarmed, and the lowest and highest `score` and `threshold` among
-        them, so a peak between two drawn points is not lost. Read `score` as
-        in `GET /v1/dojo/runs/{run_id}/results`: `strategy` says whether it is
-        a p-value or an anomaly score. A run still under way answers with the
-        results it has stored so far.
-
-        `GET /v1/dojo/runs/{run_id}/outline` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/runs/{_segment(run_id)}/outline",
-            query={"buckets": buckets},
-        )
-
-    def sample_dojo_run_steps(self, run_id: str) -> RunSteps:
-        """What a few observations of a run looked like at every step.
-
-        A run keeps 12 to 23 of its observations, spread from its first result
-        to its last. Each says, by step of the design, which values went in and
-        which came out (at most the first eight features of each), or why the
-        step gave none: `state` is `ready`, `initializing`,
-        `waiting_for_dependency`, `held_back`, `rejected` or `not_executed`,
-        and `reason` says more. A detector's `output` is its score. The list
-        is empty until the run has ended.
-
-        `GET /v1/dojo/runs/{run_id}/steps` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/runs/{_segment(run_id)}/steps")
-
-    def list_dojo_experiments(
-        self,
-        *,
-        limit: int | None = None,
-        offset: int | None = None,
-        mine: bool | None = None,
-    ) -> ExperimentListPage:
-        """Experiments, newest first.
-
-        `GET /v1/dojo/experiments` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/experiments",
-            query={"limit": limit, "offset": offset, "mine": mine},
-        )
-
-    def create_dojo_experiment(self, body: ExperimentCreate) -> ExperimentView:
-        """Queue designs over datasets with settings varied, one run per cell.
-
-        `grid` maps a setting's path (`settings.<name>` or
-        `nodes.<step id>.params.<name>`) to the values to try. Keys named in
-        `repeat_over` are repeats, such as a seed, and fold into a mean and
-        spread; the other keys make arms beside the designs. Every run is
-        queued, or none is, and the whole experiment takes one place among the
-        20 that may wait or run at once.
-
-        `POST /v1/dojo/experiments` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/experiments", body=body)
-
-    def get_dojo_experiment(self, experiment_id: str) -> ExperimentView:
-        """An experiment's arms, datasets, grid and the run of every cell.
-
-        `GET /v1/dojo/experiments/{experiment_id}` · agent keys: any
-        """
-        return self._call("GET", f"/v1/dojo/experiments/{_segment(experiment_id)}")
-
-    def delete_dojo_experiment(self, experiment_id: str) -> None:
-        """Delete an experiment with its runs. A key deletes only an experiment
-        it made.
-
-        `DELETE /v1/dojo/experiments/{experiment_id}` · agent keys: any
-        """
-        return self._call("DELETE", f"/v1/dojo/experiments/{_segment(experiment_id)}")
-
-    def get_dojo_experiment_table(
-        self,
-        experiment_id: str,
-        *,
-        metric: str | None = None,
-        baseline: str | None = None,
-    ) -> ExperimentTable:
-        """One metric, named by its path in a run's metrics, for every arm on
-        every dataset: the mean and spread over repeats, and each arm against the
-        baseline dataset by dataset under a Wilcoxon signed-rank test.
-
-        `metrics` lists every path that can be read. Reading the table calculates
-        missing metrics for a few seconds; `pending` counts those still to come.
-
-        `GET /v1/dojo/experiments/{experiment_id}/table` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/experiments/{_segment(experiment_id)}/table",
-            query={"metric": metric, "baseline": baseline},
-        )
-
-    def get_dojo_experiment_front(
-        self,
-        experiment_id: str,
-        *,
-        objective: list[str],
-        constraint: list[str] | None = None,
-    ) -> ExperimentFront:
-        """The arms over several metrics at once, each over every dataset and
-        repeat. An arm that breaks a constraint stays off the front; the others
-        are ranked by non-dominated sorting, rank 1 being the Pareto front, and
-        each names the arms that beat it on every objective.
-
-        `GET /v1/dojo/experiments/{experiment_id}/front` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/experiments/{_segment(experiment_id)}/front",
-            query={"objective": objective, "constraint": constraint},
-        )
-
-    def export_dojo_experiment(
-        self, experiment_id: str, *, format: Literal["json", "csv"] | None = None
-    ) -> ExperimentExport | str:
-        """Every run with every metric, the dataset and its size, the design's
-        fingerprint and the code that replayed it, as JSON or as CSV.
-
-        `GET /v1/dojo/experiments/{experiment_id}/export` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            f"/v1/dojo/experiments/{_segment(experiment_id)}/export",
-            query={"format": format},
-        )
-
-    def cancel_dojo_experiment(self, experiment_id: str) -> ExperimentView:
-        """Cancel every waiting and running run of the experiment.
-
-        `POST /v1/dojo/experiments/{experiment_id}/cancel` · agent keys: any
-        """
-        return self._call(
-            "POST", f"/v1/dojo/experiments/{_segment(experiment_id)}/cancel"
-        )
-
-    def list_dojo_investigations(
-        self,
-        *,
-        limit: int | None = None,
-        offset: int | None = None,
-        mine: bool | None = None,
-        status: Literal["open", "concluded", "accepted", "questioned", "rejected"]
-        | None = None,
-    ) -> InvestigationListPage:
-        """Investigations, newest first; `status=concluded` lists those waiting for
-        a review.
-
-        `GET /v1/dojo/investigations` · agent keys: any
-        """
-        return self._call(
-            "GET",
-            "/v1/dojo/investigations",
-            query={"limit": limit, "offset": offset, "mine": mine, "status": status},
-        )
-
-    def create_dojo_investigation(self, body: InvestigationCreate) -> InvestigationView:
-        """Open an investigation: a question to answer with evidence, for review.
-
-        `POST /v1/dojo/investigations` · agent keys: any
-        """
-        return self._call("POST", "/v1/dojo/investigations", body=body)
-
-    def get_dojo_investigation(self, investigation_id: str) -> InvestigationView:
-        """An investigation with its whole record, in the order it was written.
-
-        `GET /v1/dojo/investigations/{investigation_id}` · agent keys: any
-        """
-        return self._call(
-            "GET", f"/v1/dojo/investigations/{_segment(investigation_id)}"
-        )
-
-    def delete_dojo_investigation(self, investigation_id: str) -> None:
-        """Delete an investigation with its record. A key deletes only its own,
-        and none a member has reviewed.
-
-        `DELETE /v1/dojo/investigations/{investigation_id}` · agent keys: any
-        """
-        return self._call(
-            "DELETE", f"/v1/dojo/investigations/{_segment(investigation_id)}"
-        )
-
-    def add_dojo_investigation_entry(
-        self, investigation_id: str, body: EntryCreate
-    ) -> InvestigationView:
-        """Add a protocol, note, evidence, case, conclusion or review. Entries are
-        never edited or removed. Only who opened the investigation concludes it,
-        and only a member reviews it.
-
-        `POST /v1/dojo/investigations/{investigation_id}/entries` · agent keys: any
-        """
-        return self._call(
-            "POST",
-            f"/v1/dojo/investigations/{_segment(investigation_id)}/entries",
-            body=body,
         )

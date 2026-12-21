@@ -14,19 +14,12 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from statistics import median
 from types import FunctionType
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from urllib.parse import quote
-from uuid import uuid4
 
 import anyio
 import httpx2
 from off_key_core.schemas.agents import AgentProfile
-from off_key_core.schemas.pipeline_tools import (
-    STEP_ID,
-    ComponentSearchQuery,
-    DesignEditOp,
-)
-from off_key_core.schemas.pipelines import MonitorRationale
 from off_key_core.utils.timestamps import parse_utc_timestamp
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -346,30 +339,19 @@ def _room(capacity: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 @tool(Nothing)
 async def get_access(api: Api, args: Nothing):
-    """What this key may do, how many monitors run against how many may, and
-    how many proposals wait. Read it first: it says whether a design of yours
-    can start now or only be proposed, and whether a member who accepts a
-    proposal has room to start it."""
-    waiting = await api.get("/v1/pipeline-proposals", {"status": "open"})
-    room = _room(waiting.get("capacity"))
-    if room is not None:
-        running = await api.get("/v1/monitors", {"active": True})
-        shadow = sum(1 for item in running if item.get("shadow"))
-        room |= {"live": len(running) - shadow, "shadow": shadow}
-    answer = {
+    """What this key may do and how many monitors are currently running."""
+    running = await api.get("/v1/monitors", {"active": True})
+    shadow = sum(1 for item in running if item.get("shadow"))
+    return {
         "key": api.agent.name,
         "starts": api.agent.starts.value,
         "may": _MAY[api.agent.starts],
-        "monitors": room,
-        "open_proposals": len(waiting.get("items", [])),
+        "monitors": {
+            "running": len(running),
+            "live": len(running) - shadow,
+            "shadow": shadow,
+        },
     }
-    if room is not None and room["free"] == 0:
-        answer["note"] = (
-            f"All {room['limit']} monitor places are taken. Nothing starts until "
-            "a member stops a monitor or raises the limit, unless a design "
-            "replaces a running monitor: propose it with replace_monitor_id."
-        )
-    return answer
 
 
 class Devices(Args):
@@ -488,230 +470,6 @@ async def profile_reading(api: Api, args: Profile):
     return await api.get(
         f"/v1/readings/{_segment(args.reading_id)}/profile", {"days": args.days}
     )
-
-
-@tool(ComponentSearchQuery)
-async def search_components(api: Api, args: ComponentSearchQuery):
-    """Find steps by what they should do, a few lines each, the best fit first.
-    Use it whenever a design needs a step you cannot name: a way to calm noise,
-    to follow a daily rhythm, to combine readings, another detector."""
-    return await api.get("/v1/pipeline-components/search", _sent(args))
-
-
-class Component(Args):
-    component_id: str = Field(
-        description="Id of a component, as search_components gives it."
-    )
-
-
-@tool(Component)
-async def get_component(api: Api, args: Component):
-    """One step in full: what it does, when to use it, and every setting with
-    its help, bounds and default. Read it before you add the step or change
-    its settings."""
-    return await api.get(f"/v1/pipeline-components/{_segment(args.component_id)}")
-
-
-@tool(Nothing)
-async def list_designs(api: Api, args: Nothing):
-    """The designs to start from: the built-in starters, the templates members
-    saved, and the monitors with the readings each watches. Read one with
-    get_design."""
-    catalog = await api.get("/v1/pipeline-components")
-    saved = await api.get("/v1/pipelines", {"limit": 100})
-    monitors = await api.get("/v1/monitors")
-    return {
-        "starters": [
-            {"id": item["id"], "name": item["name"]} for item in catalog["templates"]
-        ],
-        "templates": [
-            {key: item[key] for key in ("id", "name", "description")}
-            for item in saved["items"]
-        ],
-        "monitors": [
-            {
-                key: item.get(key)
-                for key in ("id", "display_name", "reading_ids", "active", "shadow")
-            }
-            | {"started_by": _started_by(item)}
-            for item in monitors
-        ],
-    }
-
-
-class DesignRef(Args):
-    source: Literal["starter", "template", "monitor", "proposal"] = Field(
-        description="Where the design is, as list_designs or list_proposals names it."
-    )
-    id: str
-
-
-@tool(DesignRef)
-async def get_design(api: Api, args: DesignRef):
-    """One design with its `definition` and `layout`, and for a monitor or a
-    proposal the `bindings` of its inputs to readings. Change it with
-    edit_design."""
-    key = _segment(args.id)
-    if args.source == "starter":
-        catalog = await api.get("/v1/pipeline-components")
-        found = next((t for t in catalog["templates"] if t["id"] == args.id), None)
-        if found is None:
-            raise ApiRefusal(404, f"No starter is called {args.id!r}")
-        return found
-    if args.source == "template":
-        saved = await api.get(f"/v1/pipelines/{key}")
-        return {
-            "name": saved["name"],
-            "description": saved["description"],
-            "definition": saved["draft"],
-            "layout": saved["layout"],
-        }
-    if args.source == "proposal":
-        return await api.get(f"/v1/pipeline-proposals/{key}")
-    running = await api.get(f"/v1/monitors/{key}/pipeline")
-    bound = ((running.get("run") or {}).get("binding_metadata") or {}).get("readings")
-    return {
-        "definition": running["definition"],
-        "layout": running["layout"],
-        "bindings": {item["slot_id"]: item["reading_id"] for item in bound or ()},
-    }
-
-
-class AddBlock(Args):
-    """Copy a saved block's steps in, from `after` to `before`: before a
-    step with one input it goes in front; before a calibration it scores
-    beside the detectors."""
-
-    op: Literal["add_block"]
-    block_id: str
-    id: str | None = Field(
-        default=None,
-        pattern=STEP_ID,
-        max_length=90,
-        description="Its steps become id_1, id_2, ...",
-    )
-    after: str | None = None
-    before: str | None = None
-
-
-EditOrBlock = Annotated[
-    DesignEditOp | AddBlock,
-    Field(discriminator="op"),
-]
-
-
-class Edit(Args):
-    definition: Design | None = Field(
-        default=None, description=DESIGN + " Left out, the design starts empty."
-    )
-    layout: Design | None = Field(default=None, description=LAYOUT)
-    edits: list[EditOrBlock] = Field(
-        min_length=1, max_length=100, description="The changes to make, in order."
-    )
-
-
-async def _block_edits(api: Api, edits: list[Any]) -> list[dict[str, Any]]:
-    """The edits with each block spelled out as the steps it copies in."""
-    blocks: dict[str, Any] | None = None
-    sent: list[dict[str, Any]] = []
-    for edit in edits:
-        if not isinstance(edit, AddBlock):
-            sent.append(edit.model_dump(mode="json", exclude_unset=True))
-            continue
-        if blocks is None:
-            listed = await api.get("/v1/pipeline-blocks")
-            blocks = {item["id"]: item for item in listed["items"]}
-        block = blocks.get(edit.block_id)
-        if block is None:
-            raise ApiRefusal(422, f"There is no block {edit.block_id}; list_blocks")
-        prefix = edit.id or "block"
-        names = [f"{prefix}_{index}" for index in range(1, len(block["steps"]) + 1)]
-        for index, (name, step) in enumerate(zip(names, block["steps"], strict=True)):
-            sent.append(
-                {
-                    "op": "add_step",
-                    "component": step["component"],
-                    "id": name,
-                    "params": step["params"],
-                    **({"label": step["label"]} if step.get("label") else {}),
-                    **({"after": names[index - 1]} if index else {}),
-                }
-            )
-        if edit.after is not None:
-            sent.append({"op": "connect", "source": edit.after, "target": names[0]})
-        if edit.before is not None:
-            sent.append({"op": "connect", "source": names[-1], "target": edit.before})
-    return sent
-
-
-@tool(Edit)
-async def edit_design(api: Api, args: Edit):
-    """Change a design in small edits and check the result. Either every edit
-    is made or none, and nothing is saved: the answer holds the changed
-    `definition` and `layout`, the ids the edits `added`, and a `report` with
-    the issues left. A design that would not run is no error, so read
-    `report.issues` and fix them with further edits. `add_block` copies in a
-    saved block from list_blocks."""
-    body = _sent(args)
-    body["edits"] = await _block_edits(api, args.edits)
-    answer = await api.post("/v1/pipelines/edit", body)
-    nodes = (answer.get("definition") or {}).get("nodes") or []
-    answer["report"] = _compact(answer.get("report") or {}, nodes)
-    if not any(node.get("kind") == "detector" for node in nodes):
-        answer["note"] = STARTER_NOTE
-    return answer
-
-
-STARTER_NOTE = (
-    "The design has no detector yet. A starter is quicker than building one: "
-    "list_designs lists them and get_design with source 'starter' gives one."
-)
-# A step after the detector works on scores, so its features say nothing new.
-SCORED = {"calibration", "policy", "output"}
-# What a report says that an agent needs only where it differs.
-QUIET = {
-    "selected_node_id": None,
-    "features_complete": True,
-    "provenance_complete": True,
-    "issues_truncated": False,
-    "preparation_observations": 0,
-    "ready_after": {},
-}
-
-
-def _compact(report: dict[str, Any], nodes: list[dict[str, Any]]) -> dict[str, Any]:
-    """The report without what the agent holds or what says nothing: the design
-    it came with, the fingerprint, defaults, and features after the detector."""
-    scored = {node.get("id") for node in nodes if node.get("kind") in SCORED}
-    compact = {
-        key: value
-        for key, value in report.items()
-        if key not in {"definition", "definition_omitted", "fingerprint"}
-        and (key not in QUIET or value != QUIET[key])
-    }
-    if "features" in compact:
-        compact["features"] = {
-            step: [
-                {key: value for key, value in item.items() if value not in (None, [])}
-                for item in columns
-            ]
-            for step, columns in compact["features"].items()
-            if step not in scored
-        }
-    return compact
-
-
-class Check(Args):
-    definition: Design = Field(description=DESIGN)
-
-
-@tool(Check)
-async def validate_design(api: Api, args: Check):
-    """Check a design you hold without changing it: whether it would run, the
-    issues if not, and the features at every step. edit_design already checks
-    what it returns, so use this for a design that came from elsewhere."""
-    report = await api.post("/v1/pipelines/validate", _sent(args))
-    return _compact(report, args.definition.get("nodes") or [])
 
 
 class InjectedFault(Args):
@@ -1124,147 +882,9 @@ def _unscored(run: dict) -> str:
     )
 
 
-class Proposal(Args):
-    name: str = Field(
-        min_length=1, max_length=120, description="The name the monitor would carry."
-    )
-    rationale: MonitorRationale = Field(
-        description="Why it is worth running: one or two sentences per field."
-    )
-    reason: str | None = Field(
-        default=None,
-        description="Anything the four fields leave out. Usually not needed.",
-    )
-    definition: Design = Field(description=DESIGN)
-    layout: Design | None = Field(default=None, description=LAYOUT)
-    bindings: dict[str, str] = Field(min_length=1, description=BINDINGS)
-    test_run_id: str | None = Field(
-        default=None,
-        description=(
-            "The `run_id` of the test that supports it: one that succeeded, on "
-            "this very design. Test again after any change but a title."
-        ),
-    )
-    replace_monitor_id: str | None = Field(
-        default=None,
-        description="A running monitor the design is meant to take the place of.",
-    )
-
-
-@tool(Proposal, changes=True)
-async def propose_design(api: Api, args: Proposal):
-    """Hand a design to a member to decide on. This is how a design of yours
-    comes to run: a member opens it on the canvas, reads your reason and
-    starts or declines it. The design must check without errors. Propose once
-    it is tested, and say in the rationale's evidence what the test showed."""
-    made = await api.post("/v1/pipeline-proposals", _sent(args))
-    # Read back as a member opens it: readings by name, the test's figures.
-    made = await api.get(f"/v1/pipeline-proposals/{made['id']}")
-    if args.replace_monitor_id is None:
-        try:
-            waiting = await api.get("/v1/pipeline-proposals", {"status": "open"})
-        except ApiRefusal:
-            # The proposal is made; a hint that cannot be read must not hide it.
-            return made
-        room = _room(waiting.get("capacity"))
-        if room is not None and room["free"] == 0:
-            made["note"] = (
-                f"All {room['limit']} monitor places are taken, so a member who "
-                "accepts this cannot start it until a monitor stops or the limit "
-                "is raised. Say so in your report to them."
-            )
-    return made
-
-
-class Proposals(Args):
-    status: Literal["open", "accepted", "declined", "withdrawn"] | None = Field(
-        default=None, description="Only proposals in this state."
-    )
-
-
-@tool(Proposals)
-async def list_proposals(api: Api, args: Proposals):
-    """The proposals, the newest first, without their designs: who made each,
-    whether it still waits, and for a decided one who decided and their
-    `decision_note`. Read it to learn what became of your proposals and why one
-    was declined."""
-    return await api.get("/v1/pipeline-proposals", _sent(args))
-
-
-class ProposalRef(Args):
-    proposal_id: str
-
-
-@tool(ProposalRef, changes=True)
-async def withdraw_proposal(api: Api, args: ProposalRef):
-    """Take back a proposal of yours that still waits, for example before you
-    propose a better design in its place."""
-    return await api.post(
-        f"/v1/pipeline-proposals/{_segment(args.proposal_id)}/withdraw"
-    )
-
-
-class Blocks(Args):
-    pass
-
-
-@tool(Blocks)
-async def list_blocks(api: Api, args: Blocks):
-    """Saved blocks, steps a design copies in with `add_block`; one ending in
-    a detector is a whole scorer. Each says who saved it and what its test
-    found."""
-    listed = await api.get("/v1/pipeline-blocks")
-    return {
-        "blocks": [
-            {
-                key: item[key]
-                for key in (
-                    "id",
-                    "name",
-                    "description",
-                    "author",
-                    "evidence",
-                    "run_id",
-                    "steps",
-                )
-                if item.get(key) not in (None, "")
-            }
-            for item in listed["items"]
-        ]
-    }
-
-
-class BlockStep(Args):
-    component: str = Field(min_length=1, max_length=160)
-    params: dict[str, Any] = Field(default_factory=dict)
-    label: str | None = Field(default=None, max_length=120)
-
-
-class SaveBlock(Args):
-    name: str = Field(min_length=1, max_length=120)
-    description: str = Field(
-        min_length=1, max_length=2000, description="What it catches, and when."
-    )
-    steps: list[BlockStep] = Field(
-        min_length=1, max_length=16, description="In order; a detector may end it."
-    )
-    run_id: str = Field(description="A finished Dojo run that ran these steps.")
-
-
-@tool(SaveBlock, changes=True)
-async def save_block(api: Api, args: SaveBlock):
-    """Keep steps that worked as a block members add from the composer's
-    palette and agents with `add_block`: such as a score you invented with
-    formula and rolling steps ending in rule.score. It cites the run that
-    tested it."""
-    return await api.post("/v1/pipeline-blocks", _sent(args))
-
-
 class Mine(Args):
-    block_id: str | None = None
     run_id: str | None = None
     dataset_id: str | None = None
-    proposal_id: str | None = None
     experiment_id: str | None = None
     investigation_id: str | None = None
 
@@ -1296,20 +916,16 @@ async def list_my_tests(api: Api, args: Nothing):
 @tool(Mine, deletes=True)
 async def delete_mine(api: Api, args: Mine):
     """Delete one thing your key made: a test or experiment, cancelled
-    first if it runs; a dataset with only your tests on it; an investigation
-    nobody reviewed; a block you saved; or a proposal once withdrawn or
-    declined. A test a proposal, monitor or investigation cites stays."""
+    first if it runs; a dataset with only your tests on it; or an investigation
+    nobody reviewed."""
     named = _sent(args)
     if len(named) != 1:
         raise ApiRefusal(
             422,
-            "Name one of run_id, dataset_id, experiment_id, "
-            "investigation_id, proposal_id or block_id",
+            "Name one of run_id, dataset_id, experiment_id or investigation_id",
         )
     direct = {
         "investigation_id": "/v1/dojo/investigations",
-        "proposal_id": "/v1/pipeline-proposals",
-        "block_id": "/v1/pipeline-blocks",
     }
     [(name, identifier)] = named.items()
     if name in direct:
@@ -2196,69 +1812,6 @@ async def request_component_review(api: Api, args: ReviewArgs):
     return await api.post(f"/v1/components/{_segment(args.component_id)}/reviews", body)
 
 
-class Start(Args):
-    name: str = Field(
-        min_length=1, max_length=120, description="The name the monitor carries."
-    )
-    definition: Design = Field(description=DESIGN)
-    layout: Design | None = Field(default=None, description=LAYOUT)
-    bindings: dict[str, str] = Field(min_length=1, description=BINDINGS)
-    idempotency_key: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description=(
-            "Any text naming this start. Sent again, it answers with the same "
-            "start, not a second monitor: use it to repeat a call whose answer "
-            "you missed."
-        ),
-    )
-    shadow: bool = Field(
-        default=False,
-        description=(
-            "Start in shadow: it scores as any other and records the alarms it "
-            "would raise as muted evidence, raising none. A key limited to "
-            "shadow must set it."
-        ),
-    )
-    rationale: MonitorRationale = Field(
-        description="Why it runs, for members: one or two sentences per field."
-    )
-    test_run_id: str | None = Field(
-        default=None,
-        description=(
-            "The `run_id` of the test that supports it: one that succeeded, on "
-            "this very design. It stays with the monitor as its evidence."
-        ),
-    )
-
-
-@tool(Start, changes=True, starts=True)
-async def start_monitor(api: Api, args: Start):
-    """Start a monitor that runs a design on its readings, without a member's
-    decision. A live monitor raises alarms people act on, so start only a
-    design you have tested, and propose instead where you are unsure. With
-    `shadow` it alerts nobody: use that to see on live readings what a design
-    would raise, then propose it with what you saw. A member takes a shadow
-    monitor live. The answer is a start in progress; follow it with get_start,
-    and use its `monitor_id` with get_monitor and stop_monitor. Replacing a
-    running monitor stays with a member: propose that."""
-    started = await api.post(
-        "/v1/pipelines/apply",
-        {
-            "display_name": args.name,
-            "definition": args.definition,
-            "bindings": args.bindings,
-            "idempotency_key": args.idempotency_key or uuid4().hex,
-            "shadow": args.shadow,
-            "rationale": args.rationale.model_dump(mode="json"),
-        }
-        | ({"layout": args.layout} if args.layout else {})
-        | ({"test_run_id": args.test_run_id} if args.test_run_id else {}),
-    )
-    return _start(started)
-
-
 class ComponentGraphStart(Args):
     name: str = Field(min_length=1, max_length=120, description="Monitor name.")
     graph: dict[str, Any] = Field(description="Pinned aberration.graph/1 document.")
@@ -2287,32 +1840,6 @@ async def start_component_graph_monitor(api: Api, args: ComponentGraphStart):
     if args.max_stale_ms is not None:
         payload["max_stale_ms"] = args.max_stale_ms
     return await api.post("/v1/monitors/component-graph", payload)
-
-
-def _start(activation: dict[str, Any]) -> dict[str, Any]:
-    """A start without the id of its run inside the monitor, which no tool
-    reads and which agents took for a test's `run_id`."""
-    return {key: value for key, value in activation.items() if key != "run_id"}
-
-
-class StartRef(Args):
-    activation_id: str = Field(description="The `id` start_monitor answered with.")
-    wait_seconds: int = WAIT
-
-
-@tool(StartRef, starts=True)
-async def get_start(api: Api, args: StartRef):
-    """How a start stands: its `phase`, and once that is `succeeded` the
-    monitor runs under `monitor_id`. `failed` comes with the `error` and the
-    issues that stopped it."""
-    path = f"/v1/pipeline-activations/{_segment(args.activation_id)}"
-    return _start(
-        await _settled(
-            lambda: api.get(path),
-            lambda state: state["phase"] in {"succeeded", "failed", "cancelled"},
-            args.wait_seconds,
-        )
-    )
 
 
 class Stop(Args):

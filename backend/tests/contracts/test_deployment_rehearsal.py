@@ -5,11 +5,11 @@ The next identical deployment checks that retries do not duplicate workers.
 The stack is fresh, so the test first creates the state it expects back.
 """
 
+import hashlib
 import json
 import os
 import subprocess
 import time
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +19,7 @@ from paho.mqtt import publish
 from paho.mqtt.client import CallbackAPIVersion
 from paho.mqtt.client import Client as MQTTClient
 
-from tests.support.deployment import bare_template, wait_until_service_accepts_data
+from tests.support.deployment import wait_until_service_accepts_data
 from tests.support.integration_catalogue import (
     add_recorded_entity,
     remove_recorded_entity,
@@ -54,47 +54,6 @@ def wait_for_measurement(client, entity, value):
     pytest.fail(f"Measurement {value} did not reach persistent storage")
 
 
-# What a detector setting means to a saved monitor. Its label, help and where an
-# editor shows it are presentation, and an older binary may word them otherwise.
-# A listing may leave out a key at its empty value; it reads as that value.
-SETTING_CONTRACT = {
-    "name": None,
-    "type": None,
-    "default": None,
-    "required": False,
-    "has_default": False,
-    "minimum": None,
-    "maximum": None,
-    "exclusive_minimum": None,
-    "exclusive_maximum": None,
-    "options": None,
-    "nullable": False,
-    "discriminator": None,
-}
-
-
-def setting_contract(fields):
-    """Detector settings without their presentation, for comparing releases."""
-    return [
-        {
-            **{key: field.get(key, empty) for key, empty in SETTING_CONTRACT.items()},
-            "fields": setting_contract(field.get("fields") or []),
-            "variants": {
-                choice: setting_contract(variant)
-                for choice, variant in (field.get("variants") or {}).items()
-            },
-        }
-        for field in fields
-    ]
-
-
-def detector_settings(client):
-    return {
-        name: setting_contract(model["fields"])
-        for name, model in get_json(client, "/v1/detectors").items()
-    }
-
-
 def get_json(client, path, **kwargs):
     response = client.get(path, **kwargs)
     response.raise_for_status()
@@ -115,236 +74,16 @@ def refresh_authentication(client):
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-def wait_for_activation(client, identifier):
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        progress = get_json(client, f"/v1/pipeline-activations/{identifier}")
-        if progress["phase"] == "succeeded":
-            return progress
-        if progress["phase"] in {"failed", "cancelled"}:
-            pytest.fail(f"Graph activation did not succeed: {progress}")
-        time.sleep(1)
-    pytest.fail(f"Graph activation did not finish within 180 seconds: {progress}")
-
-
-def graph_definition(catalog):
-    definition = bare_template(catalog)
-    definition["input_slots"] = [
-        {"id": "processed", "label": "Processed current"},
-        {"id": "raw", "label": "Raw temperature"},
-    ]
-    definition["nodes"][1]["params"] = {
-        "n_trees": 4,
-        "max_leaf_samples": 3,
-        "window_size": 128,
-        "seed": 42,
-    }
-    definition["nodes"][1:1] = [
-        {
-            "id": "selected",
-            "kind": "transform",
-            "component": "features.select",
-            "params": {"features": ["processed"]},
-        },
-        {"id": "scaled", "kind": "transform", "component": "adaptive.standard_scaler"},
-        {
-            "id": "raw",
-            "kind": "transform",
-            "component": "features.select",
-            "params": {"features": ["raw"]},
-        },
-        {"id": "joined", "kind": "merge", "component": "features.merge"},
-    ]
-    definition["edges"] = [
-        {"source": source, "target": target, "order": order}
-        for source, target, order in (
-            ("input", "selected", 0),
-            ("selected", "scaled", 0),
-            ("input", "raw", 0),
-            ("scaled", "joined", 0),
-            ("raw", "joined", 1),
-            ("joined", "detector", 0),
-            ("detector", "calibrate", 0),
-            ("calibrate", "policy", 0),
-            ("policy", "output", 0),
-        )
-    ]
-    definition["settings"].update(training_window_size=4, calibration_window_size=2)
-    return definition
-
-
-@dataclass
-class SavedGraph:
-    display_name: str
-    design: dict
-    revision: dict
-    initial_run: dict
-    layout: dict
-    activation_id: str
-    run_ids: list[str]
-    service_ids: list[str]
-    releases: int = 0
-
-
-def exercise_graph(client, entity, service_id, run_id, batch):
-    """Send real source data and await one coherent operational observation."""
-    wait_until_service_accepts_data(client, service_id)
-    publisher = MQTTClient(
-        CallbackAPIVersion.VERSION2, client_id=f"rehearsal-graph-{service_id}"
-    )
-    publisher.connect(
-        os.getenv("E2E_SOURCE_MQTT_HOST", "localhost"),
-        int(os.getenv("E2E_SOURCE_MQTT_PORT", "1884")),
-    )
-    publisher.loop_start()
-
-    def publish_frame(index):
-        for key, value in (
-            ("current", 1.0 + batch + index / 100),
-            ("temperature", 20.0 + batch + index / 100),
-        ):
-            message = publisher.publish(entity.topics[key], str(value), qos=1)
-            message.wait_for_publish(timeout=5)
-            assert message.is_published()
-
-    try:
-        # Pace the frames across several diagnostic sampling intervals.
-        for index in range(30):
-            publish_frame(index)
-            time.sleep(0.1)
-        deadline = time.monotonic() + 120
-        state = None
-        while time.monotonic() < deadline:
-            state = get_json(client, f"/v1/monitors/{service_id}/pipeline/state")
-            if state:
-                assert state["run_id"] == run_id
-                assert state["phase"] != "failed", state
-                learning = state.get("adaptive_learning", {})
-                observation = state.get("observation")
-                # Each log read refreshes the observation, so a score-ready sample
-                # can appear before the run has learned from every paced frame;
-                # wait for enough of them instead of judging the first sample.
-                # A restored run replays readings from before the release first;
-                # judge the first observation of this batch.
-                if (
-                    learning.get("state") == "operational"
-                    and learning.get("model_updates", 0) >= 8
-                    and observation is not None
-                    and observation["sequence_number"] >= 8
-                    and observation["passes"]["score"]["detector"]["state"] == "ready"
-                    and observation["passes"]["score"]["input"]["output"]["processed"]
-                    >= 1.0 + batch
-                ):
-                    assert learning["ready"]
-                    assert state["sequence_number"] >= observation["sequence_number"]
-                    assert state["nodes"]["detector"]["score_count"] > 0
-                    assert len(observation["input_timestamps"]) == 2
-                    score = observation["passes"]["score"]
-                    assert (
-                        1.0 + batch
-                        <= score["input"]["output"]["processed"]
-                        <= (1.29 + batch)
-                    )
-                    assert (
-                        20.0 + batch
-                        <= score["input"]["output"]["raw"]
-                        <= (20.29 + batch)
-                    )
-                    assert score["detector"]["input"] == score["joined"]["output"]
-                    assert set(score["detector"]["input"]) == {"processed", "raw"}
-                    assert (
-                        score["detector"]["input"]["raw"]
-                        == score["raw"]["output"]["raw"]
-                        == score["input"]["output"]["raw"]
-                    )
-                    return
-            # A frame per wait gives the restored graph a fresh step to score.
-            publish_frame(29)
-            time.sleep(1)
-    finally:
-        publisher.disconnect()
-        publisher.loop_stop()
-    pytest.fail(f"Restored graph did not process coherent source data: {state}")
-
-
-def create_saved_graph(client, entity):
-    catalog = get_json(client, "/v1/pipeline-components")
-    assert catalog["authoring_enabled"]
-    definition = graph_definition(catalog)
-    layout = {
-        "nodes": {
-            node["id"]: {"x": index * 225 + 17, "y": index % 2 * 125 + 31}
-            for index, node in enumerate(definition["nodes"])
-        },
-        "viewport": {"x": 23, "y": 47, "zoom": 0.8},
-    }
-    display_name = "Saved graph " + entity.device_id
-    created = client.post(
-        "/v1/pipelines",
-        json={"name": display_name, "definition": definition, "layout": layout},
-    )
-    created.raise_for_status()
-    design = created.json()
-    published = client.post(
-        f"/v1/pipelines/{design['id']}/revisions",
-        json={"expected_version": design["version"]},
-    )
-    published.raise_for_status()
-    revision = published.json()
-    activated = client.post(
-        "/v1/pipeline-activations",
-        json={
-            "revision_id": revision["id"],
-            "bindings": dict(
-                zip(("processed", "raw"), entity.reading_ids, strict=True)
-            ),
-            "display_name": display_name,
-            "idempotency_key": "rehearsal-" + entity.device_id,
-        },
-    )
-    activated.raise_for_status()
-    activation = wait_for_activation(client, activated.json()["id"])
-    exercise_graph(
-        client, entity, activation["monitor_id"], activation["run_id"], batch=0
-    )
-    view = get_json(client, f"/v1/monitors/{activation['monitor_id']}/pipeline")
-    assert {
-        item["slot_id"]: item["reading_id"]
-        for item in view["run"]["execution"]["bindings"]
-    } == dict(zip(("processed", "raw"), entity.reading_ids, strict=True))
-    # How TACTIC records a bound reading stays inside; the run names readings only.
-    assert all(
-        set(item) <= {"slot_id", "reading_id", "unit"}
-        for item in view["run"]["execution"]["bindings"]
-    )
-    # A per-run arrangement is independent from the published design layout.
-    changed_layout = deepcopy(view["layout"])
-    changed_layout["nodes"]["joined"]["x"] += 83
-    arranged = client.put(
-        f"/v1/monitors/{activation['monitor_id']}/pipeline/layout", json=changed_layout
-    )
-    arranged.raise_for_status()
-    return SavedGraph(
-        display_name=display_name,
-        design=get_json(client, f"/v1/pipelines/{design['id']}"),
-        revision=revision,
-        initial_run=view["run"],
-        layout=arranged.json(),
-        activation_id=activation["id"],
-        run_ids=[view["run"]["id"]],
-        service_ids=[activation["monitor_id"]],
-    )
-
-
-def assert_one_graph_workload(saved, expected_image):
-    """Exactly one current workload row runs the graph, pinned to this release."""
-    postgres = subprocess.run(
+def _running_service_container(
+    service_suffix: str, *, allow_multiple: bool = False
+) -> str:
+    containers = subprocess.run(
         [
             "docker",
             "ps",
             "--quiet",
             "--filter",
-            f"label=com.docker.swarm.service.name={REHEARSAL_STACK}_postgres",
+            f"label=com.docker.swarm.service.name={REHEARSAL_STACK}_{service_suffix}",
             "--filter",
             "status=running",
         ],
@@ -353,7 +92,230 @@ def assert_one_graph_workload(saved, expected_image):
         text=True,
         timeout=30,
     ).stdout.split()
-    assert len(postgres) == 1, "Expected one running database container"
+    if allow_multiple:
+        assert containers, f"Expected at least one running {service_suffix} container"
+    else:
+        assert len(containers) == 1, f"Expected one running {service_suffix} container"
+    return containers[0]
+
+
+def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
+    """Copy the compiled built-in zscore-rule.wasm from the RADAR pool into
+    library_components as a live component so POST /v1/monitors/component-graph
+    exercises the full Postgres artifact + backup/restore path."""
+    radar = _running_service_container("mqtt-radar", allow_multiple=True)
+    wasm_bytes = subprocess.run(
+        [
+            "docker",
+            "exec",
+            radar,
+            "cat",
+            "/usr/local/share/aberration/components/zscore-rule.wasm",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+    assert wasm_bytes, "Built-in zscore-rule.wasm is missing in RADAR image"
+    digest = f"sha256:{hashlib.sha256(wasm_bytes).hexdigest()}"
+    hex_wasm = wasm_bytes.hex()
+    component_id = "rehearsal-zscore-rule-v1"
+    postgres = _running_service_container("postgres")
+    sql = (
+        "INSERT INTO library_components "
+        "(id, name, version, source, member_id, written_by, author_name, "
+        "stage, build_state, role, wasm, wasm_digest) "
+        f"VALUES ('{component_id}', 'zscore-rule', 1, '// built-in zscore-rule', "
+        f"{member_id}, 'member', 'Rehearsal Operator', 'live', 'built', 'rule', "
+        f"decode('{hex_wasm}', 'hex'), '{digest}') "
+        "ON CONFLICT (name, version) DO UPDATE SET "
+        "stage = 'live', build_state = 'built', "
+        "wasm = EXCLUDED.wasm, wasm_digest = EXCLUDED.wasm_digest "
+        "RETURNING id;"
+    )
+    row_id = (
+        subprocess.run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                postgres,
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "-tAq",
+            ],
+            input=sql,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        .stdout.splitlines()[0]
+        .strip()
+    )
+    return row_id, digest
+
+
+def component_graph_payload(
+    display_name: str,
+    reading_id: str,
+    digest: str,
+    *,
+    shadow: bool = False,
+) -> dict:
+    return {
+        "display_name": display_name,
+        "shadow": shadow,
+        "graph": {
+            "format": "aberration.graph/1",
+            "title": display_name,
+            "inputs": [
+                {
+                    "id": "x",
+                    "reading": {
+                        "source": "rehearsal",
+                        "entity": reading_id,
+                        "field": "temperature",
+                    },
+                }
+            ],
+            "nodes": [
+                {
+                    "id": "spike",
+                    "component": "zscore-rule@0.1.0",
+                    "digest": digest,
+                    "settings": {"size": 5, "threshold": 3.0, "direction": "both"},
+                }
+            ],
+            "wires": [{"from": "x", "to": "spike.x"}],
+        },
+        "bindings": {"x": [reading_id]},
+    }
+
+
+@dataclass
+class SavedGraphMonitor:
+    monitor_id: str
+    display_name: str
+    component_id: str
+    digest: str
+    evidence_count: int = 0
+    releases: int = 0
+
+
+def _dump_radar_diagnostics() -> str:
+    parts: list[str] = []
+    try:
+        postgres = _running_service_container("postgres")
+        rows = subprocess.run(
+            [
+                "docker",
+                "exec",
+                postgres,
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "-c",
+                "SELECT id, state, desired, runtime, attempts, exit_code, detail "
+                "FROM radar_workloads ORDER BY created_at DESC LIMIT 10;",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        parts.append("radar_workloads:\n" + rows.stdout + rows.stderr)
+    except Exception as exc:
+        parts.append(f"radar_workloads query failed: {exc}")
+    logs = subprocess.run(
+        [
+            "docker",
+            "service",
+            "logs",
+            "--tail",
+            "80",
+            f"{REHEARSAL_STACK}_mqtt-radar",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    parts.append("mqtt-radar logs:\n" + logs.stdout + logs.stderr)
+    return "\n".join(parts)
+
+
+def wait_for_rehearsal_monitor(client, monitor_id: str) -> None:
+    try:
+        wait_until_service_accepts_data(client, monitor_id)
+    except BaseException as exc:
+        pytest.fail(f"{exc}\n\n{_dump_radar_diagnostics()}")
+
+
+def exercise_component_graph(client, entity, saved: SavedGraphMonitor, batch: int):
+    """Send real MQTT telemetry and wait for fresh component_graph evidence."""
+    wait_for_rehearsal_monitor(client, saved.monitor_id)
+    publisher = MQTTClient(
+        CallbackAPIVersion.VERSION2, client_id=f"rehearsal-graph-{saved.monitor_id}"
+    )
+    publisher.connect(
+        os.getenv("E2E_SOURCE_MQTT_HOST", "localhost"),
+        int(os.getenv("E2E_SOURCE_MQTT_PORT", "1884")),
+    )
+    publisher.loop_start()
+
+    last_value = 0.0
+
+    def publish_value(value: float) -> None:
+        nonlocal last_value
+        last_value = value
+        message = publisher.publish(entity.topics["temperature"], str(value), qos=1)
+        message.wait_for_publish(timeout=5)
+        assert message.is_published()
+
+    try:
+        base = 20.0 + batch * 0.5
+        for index in range(10):
+            publish_value(base + (index % 3) * 0.05)
+            time.sleep(0.1)
+        publish_value(base + 40.0)
+        deadline = time.monotonic() + 120
+        rows: list[dict] = []
+        retries = 0
+        while time.monotonic() < deadline:
+            rows = get_json(
+                client,
+                "/v1/evidence/chart",
+                params={
+                    "reading_id": entity.readings["temperature"],
+                    "monitor_id": saved.monitor_id,
+                },
+            )
+            if len(rows) > saved.evidence_count and any(
+                row.get("strategy") == "component_graph" for row in rows
+            ):
+                saved.evidence_count = len(rows)
+                return last_value
+            retries += 1
+            publish_value(round(base + 0.02 + retries * 0.001, 4))
+            time.sleep(1)
+    finally:
+        publisher.disconnect()
+        publisher.loop_stop()
+    pytest.fail(
+        f"Component-graph monitor {saved.monitor_id} did not emit fresh evidence "
+        f"(previous={saved.evidence_count}, current={len(rows)})"
+    )
+
+
+def assert_one_graph_workload(monitor_id: str, expected_image: str):
+    """Exactly one current workload row runs the monitor, pinned to this release."""
+    postgres = _running_service_container("postgres")
     query = (
         "SELECT coalesce(json_agg(json_build_object("
         "'service', labels->>'radar_service_id', 'runtime', runtime, "
@@ -365,7 +327,7 @@ def assert_one_graph_workload(saved, expected_image):
             [
                 "docker",
                 "exec",
-                postgres[0],
+                postgres,
                 "psql",
                 "-U",
                 "postgres",
@@ -381,61 +343,11 @@ def assert_one_graph_workload(saved, expected_image):
         ).stdout
     )
     assert rows, "The production graph has no RADAR workload"
-    matches = [row for row in rows if row["service"] in saved.service_ids]
-    assert len(matches) == 1, "Retired graph workers survived deployment"
+    matches = [row for row in rows if row["service"] == monitor_id]
+    assert len(matches) == 1, f"Expected one workload for {monitor_id}, got {matches}"
     (current,) = matches
     assert current["runtime"].split("@")[-1] == expected_image.split("@")[-1]
     assert (current["state"], current["desired"]) == ("running", "run")
-
-
-def assert_graph_restored(client, entity, saved, workers, release):
-    assert not get_json(client, "/v1/pipeline-components")["authoring_enabled"]
-    matches = [item for item in workers if item["display_name"] == saved.display_name]
-    assert len(matches) == 1
-    service_id = matches[0]["id"]
-    # A release restarts the same monitor and run, resuming what it learned.
-    assert service_id == saved.service_ids[-1]
-    view = get_json(client, f"/v1/monitors/{service_id}/pipeline")
-    run = view["run"]
-    assert run["status"] == "running" and run["ended_at"] is None
-    assert run["id"] == saved.run_ids[-1]
-    started = [
-        event
-        for event in get_json(client, f"/v1/monitors/{service_id}/pipeline/timeline")[
-            "events"
-        ]
-        if event["kind"] == "runtime_started"
-    ]
-    latest = max(started, key=lambda event: event["occurred_at"])
-    assert latest["detail"]["restored_from_checkpoint"] is True, latest
-    assert view["layout"] == saved.layout
-    assert view["definition"] == saved.revision["definition"]
-    assert run["binding_metadata"] == saved.initial_run["binding_metadata"]
-    assert (
-        run["execution"]["fingerprint"] == saved.initial_run["execution"]["fingerprint"]
-    )
-    saved.releases += 1
-    exercise_graph(client, entity, service_id, run["id"], batch=saved.releases)
-    assert [item["id"] for item in view["history"]] == list(reversed(saved.run_ids))
-    for ancestor in view["history"]:
-        assert ancestor["revision_id"] == saved.revision["id"]
-        retained = get_json(client, f"/v1/monitors/{ancestor['monitor_id']}/pipeline")[
-            "run"
-        ]
-        assert retained["id"] == ancestor["id"]
-        assert (
-            retained["execution"]["bindings"]
-            == saved.initial_run["execution"]["bindings"]
-        )
-    assert get_json(client, f"/v1/pipelines/{saved.design['id']}") == saved.design
-    assert (
-        get_json(
-            client,
-            f"/v1/pipelines/{saved.design['id']}/revisions/{saved.revision['id']}",
-        )
-        == saved.revision
-    )
-    assert_one_graph_workload(saved, release["images"]["mqtt_radar"])
 
 
 def test_redeploy_restores_state_and_resumes_once():
@@ -450,13 +362,8 @@ def test_redeploy_restores_state_and_resumes_once():
     ):
         refresh_authentication(client)
         member = get_json(client, "/v1/me")
-        discovery_fields = detector_settings(client)
-        assert all(discovery_fields.values())
         entity = add_recorded_entity(
             client, label="Rehearsal entity", keys=("temperature",)
-        )
-        graph_entity = add_recorded_entity(
-            client, label="Rehearsal graph entity", keys=("current", "temperature")
         )
         # A second member, their session, an invitation, favourites, alarms, a
         # group and recorded history: every redeployment must hand all of it back.
@@ -464,29 +371,29 @@ def test_redeploy_restores_state_and_resumes_once():
         snapshot = get_json(client, "/v1/catalogue")
         revisions = get_json(client, "/v1/catalogue/revisions")
         topic = entity.topics["temperature"]
-        graph = None
+        saved: SavedGraphMonitor | None = None
         completed = False
         try:
-            graph = create_saved_graph(client, graph_entity)
-            publish.single(topic, "23.5", hostname="localhost", port=1884, qos=1)
-            saved_data = wait_for_measurement(client, entity, 23.5)
+            component_id, digest = seed_builtin_zscore_component(member["id"])
+            display_name = "Saved component graph " + entity.device_id
             started = client.post(
-                "/v1/monitors",
-                json={
-                    "display_name": "Saved monitoring service",
-                    "reading_ids": list(entity.reading_ids),
-                    "monitoring": {
-                        "strategy": "static_baseline",
-                        "model_type": "pyod_iforest",
-                    },
-                },
+                "/v1/monitors/component-graph",
+                json=component_graph_payload(
+                    display_name, entity.readings["temperature"], digest
+                ),
             )
             started.raise_for_status()
-            wait_until_service_accepts_data(
-                client,
-                started.json()["monitor_id"],
-                activation_id=started.json()["activation_id"],
+            started_body = started.json()
+            saved = SavedGraphMonitor(
+                monitor_id=started_body["monitor_id"],
+                display_name=display_name,
+                component_id=component_id,
+                digest=digest,
             )
+            exercise_component_graph(client, entity, saved, batch=0)
+            publish.single(topic, "23.5", hostname="localhost", port=1884, qos=1)
+            saved_data = wait_for_measurement(client, entity, 23.5)
+
             current_release = json.loads(
                 (directory / "production-release.json").read_text()
             )["release"]
@@ -509,7 +416,6 @@ def test_redeploy_restores_state_and_resumes_once():
                 subprocess.run(command, cwd=root, check=True, timeout=1200)
                 refresh_authentication(client)
                 assert get_json(client, "/v1/me") == member
-                assert detector_settings(client) == discovery_fields
                 current = client.get("/v1/catalogue").json()
                 assert current["revision"] == snapshot["revision"]
                 assert current["document"] == snapshot["document"]
@@ -521,18 +427,28 @@ def test_redeploy_restores_state_and_resumes_once():
                 assert get_json(client, "/v1/catalogue/revisions") == revisions
                 restorable.assert_restored()
                 assert get_measurements(client, entity).json() == saved_data
+                components = get_json(client, "/v1/components")
+                assert any(
+                    item["id"] == saved.component_id
+                    and item["wasm_digest"] == saved.digest
+                    for item in components
+                )
                 monitors = client.get("/v1/monitors", params={"active": "true"})
                 monitors.raise_for_status()
                 workers = [
                     item
                     for item in monitors.json()
-                    if item["display_name"] == "Saved monitoring service"
+                    if item["display_name"] == saved.display_name
                 ]
                 assert len(workers) == 1
-                assert workers[0]["display_name"] == "Saved monitoring service"
-                wait_until_service_accepts_data(client, workers[0]["id"])
-                assert_graph_restored(
-                    client, graph_entity, graph, monitors.json(), current_release
+                assert workers[0]["id"] == saved.monitor_id
+                saved.releases += 1
+                last_value = exercise_component_graph(
+                    client, entity, saved, batch=saved.releases
+                )
+                saved_data = wait_for_measurement(client, entity, last_value)
+                assert_one_graph_workload(
+                    saved.monitor_id, current_release["images"]["mqtt_radar"]
                 )
                 record = json.loads((directory / "stack/release.json").read_text())
                 assert (
@@ -543,18 +459,12 @@ def test_redeploy_restores_state_and_resumes_once():
                 evidence_path = directory / "redeploy-evidence.json"
                 evidence = json.loads(evidence_path.read_text())
                 evidence["cutovers"][-1]["graph"] = {
-                    "revision_id": graph.revision["id"],
-                    "run_id": graph.run_ids[-1],
-                    "history_run_ids": graph.run_ids,
-                    "binding_fingerprint": graph.initial_run["execution"][
-                        "fingerprint"
-                    ],
-                    "layout_preserved": True,
-                    "binding_metadata_preserved": True,
+                    "monitor_id": saved.monitor_id,
+                    "component_id": saved.component_id,
+                    "digest": saved.digest,
+                    "evidence_count": saved.evidence_count,
                     "coherent_score_observed": True,
                     "one_owned_worker": True,
-                    "authoring_enabled": False,
-                    "discovery_fields_preserved": True,
                 }
                 evidence_path.write_text(json.dumps(evidence, indent=2))
             assert list((directory / "backups/postgres").glob("*/*.dump"))
@@ -563,23 +473,14 @@ def test_redeploy_restores_state_and_resumes_once():
             wait_for_measurement(client, entity, 24.5)
             completed = True
         finally:
-            # Preserve failed cutovers and activation state for diagnostics.
-            # Workflow cleanup always removes the disposable production stack.
+            # Preserve failed cutovers for diagnostics; workflow cleanup removes
+            # the disposable production stack.
             if (
                 completed
                 and not (directory / "stack/release-maintenance.json").exists()
             ):
-                monitors = client.get("/v1/monitors").json()
-                for worker in monitors:
-                    if worker["display_name"] == "Saved monitoring service" or (
-                        graph is not None
-                        and worker["display_name"] == graph.display_name
-                    ):
-                        client.delete(f"/v1/monitors/{worker['id']}").raise_for_status()
-                # Incomplete graph activation retains its inputs until the
-                # workflow's production-stack cleanup, preserving its error.
-                if graph is not None:
-                    remove_recorded_entity(client, graph_entity)
+                if saved is not None:
+                    client.delete(f"/v1/monitors/{saved.monitor_id}").raise_for_status()
                 remove_recorded_entity(client, entity)
                 restorable.remove()
 
@@ -591,25 +492,22 @@ def test_static_updates_preserve_backend_tasks_active_monitors_and_ingestion():
         base_url=os.getenv("E2E_GATEWAY_URL", "http://localhost:8000"), timeout=210
     ) as client:
         refresh_authentication(client)
+        member = get_json(client, "/v1/me")
+        _, digest = seed_builtin_zscore_component(member["id"])
         entity = add_recorded_entity(
             client, label="Static cutover", keys=("temperature",)
         )
         started = client.post(
-            "/v1/monitors",
-            json={
-                "display_name": "Unchanged static release monitor",
-                "reading_ids": list(entity.reading_ids),
-                "monitoring": {
-                    "strategy": "static_baseline",
-                    "model_type": "pyod_iforest",
-                },
-            },
+            "/v1/monitors/component-graph",
+            json=component_graph_payload(
+                "Unchanged static release monitor",
+                entity.readings["temperature"],
+                digest,
+            ),
         )
         started.raise_for_status()
         monitor = started.json()
-        wait_until_service_accepts_data(
-            client, monitor["monitor_id"], activation_id=monitor["activation_id"]
-        )
+        wait_until_service_accepts_data(client, monitor["monitor_id"])
         completed = False
         try:
             subprocess.run(

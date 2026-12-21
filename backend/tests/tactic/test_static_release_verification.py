@@ -112,3 +112,18 @@ async def test_static_completion_requires_its_own_reservation_and_original_worke
         }
         session.commit.assert_awaited_once()
         assert service.workload_id == "original-worker"
+
+
+@pytest.mark.asyncio
+async def test_verify_monitor_accepts_component_graph_without_pipeline_run():
+    service = SimpleNamespace(
+        active=True,
+        operational_updated_at=datetime.now(UTC),
+        operational_stage="running",
+        launch_config={"component_graph": {"graph": {"schema": "aberration.graph/1"}}},
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=None),
+        get=AsyncMock(return_value=service),
+    )
+    await deployment.verify_monitor(session, "cg-monitor")

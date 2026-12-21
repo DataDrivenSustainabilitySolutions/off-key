@@ -1,6 +1,5 @@
 """What the API lets an agent's key do."""
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -9,9 +8,8 @@ from off_key_api_gateway import providers
 from off_key_api_gateway.api import access
 from off_key_api_gateway.api.rate_limiter import limiter
 from off_key_core.auth.agents import new_agent_key
-from off_key_core.models.pipelines import pipeline_catalog
 from off_key_core.schemas.agents import AgentProfile
-from off_key_core.schemas.pipelines import PipelineActivationView
+from off_key_core.schemas.components import ComponentGraphMonitorStarted
 
 from tests.support.gateway import (
     AGENT_KEY,
@@ -35,14 +33,12 @@ class Services:
         self.mocks = {
             provider: AsyncMock(name=provider.__name__)
             for provider in (
-                providers.get_pipeline_activations,
+                providers.get_component_graph_monitor_starter,
                 providers.get_agent_service,
                 providers.get_member_service,
                 providers.get_favorite_service,
                 providers.get_system_service,
                 providers.get_radar_orchestration_service,
-                providers.get_pipeline_library,
-                providers.get_pipeline_blocks,
                 providers.get_alarm_service,
                 providers.get_dojo_datasets,
                 providers.get_dojo_labels,
@@ -71,10 +67,6 @@ def gateway(services):
     limiter.reset()
 
 
-def design() -> dict:
-    return pipeline_catalog(True).templates[0].definition.model_dump(mode="json")
-
-
 @pytest.mark.asyncio
 async def test_a_key_reads_and_checks_a_design_as_itself(
     gateway, services, monkeypatch
@@ -84,11 +76,6 @@ async def test_a_key_reads_and_checks_a_design_as_itself(
         me = await client.get("/v1/agents/me", headers=BY_KEY)
         assert me.status_code == 200
         assert AgentProfile.model_validate(me.json()).name == "Designer"
-        checked = await client.post(
-            "/v1/pipelines/validate", headers=BY_KEY, json={"definition": design()}
-        )
-        assert checked.status_code == 200 and checked.json()["valid"]
-    # Checking a design compiles it in process; nothing is stored.
     assert services.asked() == []
 
 
@@ -106,16 +93,8 @@ async def test_a_key_is_refused_wherever_a_route_is_not_open_to_it(
         ("PUT", "/recording"),
         ("GET", "/storage"),
         ("POST", "/live/views"),
-        ("POST", "/monitors"),
         ("PATCH", "/monitors/example"),
         ("DELETE", "/monitors/example"),
-        ("PUT", "/monitors/example/pipeline/layout"),
-        ("POST", "/pipelines"),
-        ("PATCH", "/pipelines/example"),
-        ("PUT", "/pipelines/example/draft"),
-        ("POST", "/pipelines/example/revisions"),
-        ("POST", "/pipeline-activations"),
-        ("POST", "/forecast-models/downloads"),
         ("POST", "/alarms"),
         ("DELETE", "/alarms/example"),
         ("PATCH", "/dojo/datasets/example"),
@@ -146,72 +125,47 @@ async def test_a_key_is_refused_wherever_a_route_is_not_open_to_it(
 @pytest.mark.asyncio
 async def test_a_key_starts_a_service_only_when_it_may(gateway, services, monkeypatch):
     start = {
-        "definition": design(),
-        "bindings": {"value": "reading-1"},
         "display_name": "Pump vibration",
-        "idempotency_key": "one",
+        "graph": {
+            "format": "aberration.graph/1",
+            "title": "Pump vibration",
+            "inputs": [{"id": "x", "reading": {"id": "reading-1"}}],
+            "nodes": [
+                {
+                    "id": "rule",
+                    "component": "zscore-rule@0.1.0",
+                    "digest": "sha256:" + "a" * 64,
+                }
+            ],
+            "wires": [{"from": "x", "to": "rule.x"}],
+        },
+        "bindings": {"x": ["reading-1"]},
+        "shadow": False,
     }
     key = agent()
-    now = datetime.now(UTC).isoformat()
-    activations = services.of(providers.get_pipeline_activations)
-    activations.apply.return_value = PipelineActivationView.model_validate(
-        {
-            "id": "activation-1",
-            "phase": "requested",
-            "service_id": "service-1",
-            "run_id": "run-1",
-            "predecessor_service_id": None,
-            "error": None,
-            "created_at": now,
-            "updated_at": now,
-        }
+    starter = services.of(providers.get_component_graph_monitor_starter)
+    starter.return_value = ComponentGraphMonitorStarted(
+        monitor_id="service-1",
+        display_name="Pump vibration",
+        reading_ids=["reading-1"],
+        shadow=False,
+        stage="starting",
     )
     Callers(monkeypatch, agent=key)
     async with asgi_client(gateway) as client:
-        for method, path in (
-            ("POST", "/pipelines/apply"),
-            ("POST", "/pipeline-activations/example/cancel"),
-        ):
-            refused = await client.request(
-                method, "/v1" + path, headers=BY_KEY, json=start
-            )
-            assert refused.status_code == 403
-            assert "may not start" in refused.json()["detail"]
+        refused = await client.post(
+            "/v1/monitors/component-graph", headers=BY_KEY, json=start
+        )
+        assert refused.status_code == 403
+        assert "may not start" in refused.json()["detail"]
         assert services.asked() == []
         # The grant is read with every request, so it holds from the next one.
         key.starts = "live"
-        # A key says why it starts a monitor, for the members who read it.
-        unexplained = await client.post(
-            "/v1/pipelines/apply", headers=BY_KEY, json=start
+        started = await client.post(
+            "/v1/monitors/component-graph", headers=BY_KEY, json=start
         )
-        assert unexplained.status_code == 422
-        assert "rationale" in unexplained.json()["detail"]
-        start["rationale"] = RATIONALE
-        started = await client.post("/v1/pipelines/apply", headers=BY_KEY, json=start)
-        assert started.status_code == 202
+        assert started.status_code == 201
         assert started.json()["monitor_id"] == "service-1"
-        # A key that starts in shadow only is refused a live start and may
-        # start in shadow.
-        key.starts = "shadow"
-        live = await client.post("/v1/pipelines/apply", headers=BY_KEY, json=start)
-        assert live.status_code == 403
-        shadowed = await client.post(
-            "/v1/pipelines/apply", headers=BY_KEY, json=start | {"shadow": True}
-        )
-        assert shadowed.status_code == 202
-    applied = activations.apply.await_args_list
-    assert [call.args[0].shadow for call in applied] == [False, True]
-    # The start goes into the monitor's history as the key's.
-    assert {call.args[1].id for call in applied} == {key.id}
-    assert applied[0].args[0].rationale.watches == RATIONALE["watches"]
-
-
-RATIONALE = {
-    "watches": "Pump vibration rising above its usual daily band.",
-    "why": "A moving Mahalanobis distance on vibration and current.",
-    "evidence": "1 alarm in 9 scored hours of the last week; no labels.",
-    "limits": "First mornings alarm until it has seen a few days.",
-}
 
 
 @pytest.mark.asyncio
@@ -239,7 +193,7 @@ async def test_a_revoked_or_unknown_key_is_nobody(gateway, services, monkeypatch
     Callers(monkeypatch, agent=agent())
     other = {"Authorization": f"Bearer {new_agent_key()}"}
     async with asgi_client(gateway) as client:
-        for path in ("/agents/me", "/devices", "/pipelines"):
+        for path in ("/agents/me", "/devices", "/components"):
             response = await client.get("/v1" + path, headers=other)
             assert response.status_code == 401
     assert services.asked() == []

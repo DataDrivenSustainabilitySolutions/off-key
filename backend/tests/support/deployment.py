@@ -49,7 +49,7 @@ def wait_until_service_accepts_data(
         last_status = service.get("operational_status") if service else None
         if isinstance(last_status, dict):
             stage = last_status.get("stage")
-            if stage == "waiting_for_data":
+            if stage in {"waiting_for_data", "operational"}:
                 return
             if stage in {"failed", "stopped"}:
                 pytest.fail(

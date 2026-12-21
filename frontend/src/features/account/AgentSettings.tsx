@@ -10,7 +10,7 @@ import { getApiUrl } from "@/lib/api-config";
 import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
 import { getErrorMessage } from "@/lib/errors";
-import type { MonitorSummary, PipelineProposalList, PipelineProposalSummary } from "@/types/pipelines.generated";
+import type { MonitorSummary, PipelineProposalSummary } from "@/types/pipelines.generated";
 import { agentActivity } from "./agentActivity";
 
 type Draft = { name: string; starts: AgentStarts };
@@ -48,13 +48,11 @@ export function AgentSettings() {
     return () => { active = false; };
   }, []);
 
-  // What each agent did is a hint beside its key; the keys read without it.
   useEffect(() => {
     const controller = new AbortController();
     const read = { signal: controller.signal };
-    void Promise.all([apiUtils.get<PipelineProposalList>("/v1/pipeline-proposals", read).then(list => list.items),
-      apiUtils.get<MonitorSummary[]>(API_CONFIG.ENDPOINTS.MONITORING.LIST, read)])
-      .then(([proposals, monitors]) => { if (!controller.signal.aborted) setActivity({ proposals, monitors }); }, () => undefined);
+    void apiUtils.get<MonitorSummary[]>(API_CONFIG.ENDPOINTS.MONITORING.LIST, read)
+      .then(monitors => { if (!controller.signal.aborted) setActivity({ proposals: [], monitors }); }, () => undefined);
     return () => controller.abort();
   }, []);
 

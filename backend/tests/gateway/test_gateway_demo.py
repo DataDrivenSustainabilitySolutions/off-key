@@ -127,7 +127,6 @@ def app(stores, login):
             get_db_async: returning(AsyncMock()),
             providers.get_system_service: returning(stores.system),
             providers.get_dojo_datasets: returning(stores.datasets),
-            providers.get_pipeline_proposals: returning(stores.proposals),
         }
         return built
 
@@ -263,17 +262,6 @@ async def test_guest_budgets_are_per_address(app):
         ]
     async with asgi_client(demo_app, client=("203.0.113.8", 1)) as client:
         assert (await client.get("/v1/catalogue")).status_code == 200
-
-
-async def test_guests_read_proposals_with_agents_named_and_members_hidden(app):
-    async with asgi_client(app()) as client:
-        response = await client.get("/v1/pipeline-proposals")
-    assert response.status_code == 200
-    assert "private-admin@example.com" not in response.text
-    by_member, by_agent = response.json()["items"]
-    assert (by_member["author"], by_member["decided_by"]) == ("A member", "A member")
-    assert (by_agent["author"], by_agent["decided_by"]) == ("Scout", "A member")
-    assert by_member["reason"] == "Flags stops between stations"
 
 
 async def test_guests_are_recognised_behind_the_deployed_api_root_path(app):

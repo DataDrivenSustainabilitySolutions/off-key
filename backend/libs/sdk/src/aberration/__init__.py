@@ -26,7 +26,6 @@ from aberration.api import (
     ExperimentView,
     Measurement,
     Operations,
-    PipelineActivationView,
     PipelineDefinition,
     RunView,
 )
@@ -34,7 +33,6 @@ from aberration.api import (
 __all__ = ["ApiError", "Client", "TimedOut"]
 
 ENDED_RUN = {"succeeded", "failed", "cancelled"}
-ENDED_START = {"succeeded", "failed", "cancelled"}
 
 
 class ApiError(Exception):
@@ -264,17 +262,6 @@ class Client(Operations):
             lambda experiment: not _active(experiment["runs"]),
             timeout=timeout,
             what=f"Experiment {experiment_id}",
-        )
-
-    def wait_for_start(
-        self, activation_id: str, *, timeout: float = 300
-    ) -> PipelineActivationView:
-        """A start of a monitor once it has succeeded, failed or been cancelled."""
-        return self.wait_until(
-            lambda: self.get_activation(activation_id),
-            lambda start: start["phase"] in ENDED_START,
-            timeout=timeout,
-            what=f"Start {activation_id}",
         )
 
 

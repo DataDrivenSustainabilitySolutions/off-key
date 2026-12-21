@@ -266,7 +266,7 @@ it("allows a key to start monitors and revokes it after confirmation", async () 
   const agents = await screen.findByRole("region", { name: "Agents" });
   const allow = await within(agents).findByRole("combobox", { name: "Starting monitors for Night shift agent" }) as HTMLSelectElement;
   expect(allow.value).toBe("nothing");
-  expect(await within(agents).findByText(/1 proposal \(1 waiting\) · 1 monitor running \(1 in shadow\)/)).toBeTruthy();
+  expect(await within(agents).findByText(/1 monitor running \(1 in shadow\)/)).toBeTruthy();
   // Shadow lies between proposing and starting live: the key starts monitors that raise no alarm.
   fireEvent.change(allow, { target: { value: "shadow" } });
   await waitFor(() => expect(updateAgent).toHaveBeenCalledExactlyOnceWith(7, "shadow"));

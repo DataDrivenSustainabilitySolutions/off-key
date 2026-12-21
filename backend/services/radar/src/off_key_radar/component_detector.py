@@ -191,6 +191,65 @@ def _extract_forecasts(
     return out
 
 
+def _extract_attributions(
+    raw: Any,
+    node_inputs: Mapping[str, tuple[str | None, list[str]]],
+    key_to_reading: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        node = item.get("node")
+        score = item.get("score")
+        raw_features = item.get("feature_scores")
+        if (
+            not isinstance(node, str)
+            or isinstance(score, bool)
+            or not isinstance(score, int | float)
+            or not math.isfinite(float(score))
+            or not isinstance(raw_features, list)
+            or not raw_features
+        ):
+            continue
+        _, keys = node_inputs.get(node, (None, []))
+        cleaned: list[tuple[str, float]] = []
+        for lane, raw_val in enumerate(raw_features[:64]):
+            if (
+                isinstance(raw_val, bool)
+                or not isinstance(raw_val, int | float)
+                or not math.isfinite(float(raw_val))
+            ):
+                val = 0.0
+            else:
+                val = max(0.0, float(raw_val))
+            raw_target = keys[lane] if lane < len(keys) else f"{node}[{lane}]"
+            target = key_to_reading.get(raw_target, raw_target)
+            cleaned.append((target, val))
+        total = sum(val for _, val in cleaned)
+        n = len(cleaned)
+        cleaned.sort(key=lambda pair: -pair[1])
+        attributions = [
+            {
+                "target": target,
+                "score": round(val, 6),
+                "share": round((val / total) if total > 0 else (1.0 / n), 4),
+            }
+            for target, val in cleaned
+        ]
+        out.append(
+            {
+                "detector_id": node,
+                "score": float(score),
+                "surprise": None,
+                "attributions": attributions,
+            }
+        )
+    return out
+
+
 def _is_event(value: Any) -> bool:
     return (
         isinstance(value, dict)
@@ -309,6 +368,11 @@ class ComponentGraphDetectionService:
         self._node_inputs = _node_input_sources(
             self._graph_config.graph, self._graph_config.input_lanes
         )
+        self._key_to_reading = {
+            item.input_key: item.reading_id
+            for item in self._graph_config.bindings
+            if item.input_key and item.reading_id
+        }
         self.processed_count = 0
         self.last_checkpoint = 0
         self.anomaly_count = 0
@@ -387,6 +451,19 @@ class ComponentGraphDetectionService:
         service.anomaly_count = int(checkpoint.get("anomaly_count", 0))
         return service
 
+    def _pack_inputs(self, data: Mapping[str, Any]) -> dict[str, list[float | None]]:
+        inputs: dict[str, list[float | None]] = {}
+        for input_id, keys in self._graph_config.input_lanes.items():
+            lanes: list[float | None] = []
+            for key in keys:
+                raw = data.get(key)
+                if isinstance(raw, int | float) and not isinstance(raw, bool):
+                    lanes.append(float(raw))
+                else:
+                    lanes.append(None)
+            inputs[input_id] = lanes
+        return inputs
+
     def process_data_point(
         self,
         data: dict[str, Any],
@@ -396,18 +473,7 @@ class ComponentGraphDetectionService:
     ) -> AnomalyResult:
         now_seconds = timestamp if timestamp is not None else time.time()
         time_ms = round(now_seconds * 1000)
-        inputs: dict[str, list[float | None]] = {}
-        for input_id, keys in self._graph_config.input_lanes.items():
-            lanes: list[float | None] = []
-            for key in keys:
-                raw = data.get(key)
-                if raw is None or isinstance(raw, bool):
-                    lanes.append(None)
-                elif isinstance(raw, int | float):
-                    lanes.append(float(raw))
-                else:
-                    lanes.append(None)
-            inputs[input_id] = lanes
+        inputs = self._pack_inputs(data)
 
         try:
             response = self._loop_runner.run(self._runner.step(time_ms, inputs))
@@ -428,6 +494,11 @@ class ComponentGraphDetectionService:
             event_time=event_time,
             origin_step=self.processed_count,
             step_seconds=self._estimate_step_seconds(),
+        )
+        attributions = _extract_attributions(
+            response.get("attributions"),
+            self._node_inputs,
+            self._key_to_reading,
         )
         score = _extract_score(ports, events, wired_sources=self._wired_sources)
         is_anomaly = bool(events) and not self.config.shadow
@@ -456,6 +527,8 @@ class ComponentGraphDetectionService:
         context: dict[str, Any] = {"component_graph": component_context}
         if forecasts:
             context["forecasts"] = forecasts
+        if attributions:
+            context["detectors"] = attributions
         return AnomalyResult(
             anomaly_score=score,
             is_anomaly=is_anomaly,

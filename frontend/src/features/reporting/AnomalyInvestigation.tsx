@@ -6,6 +6,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PageShell } from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { useCatalogue } from '@/features/workspace/catalogue-context';
+import { SensorAttributions } from '@/features/workspace/SensorAttributions';
+import { extractSensorAttributions } from '@/features/workspace/attributions';
 import { modelName } from '@/domain/monitoring/serviceModel';
 import { alarmSource, detailsHref } from '@/features/workspace/reporting-scope';
 import DynamicTelemetryChart from '@/features/charts/DynamicTelemetryChart';
@@ -57,6 +59,10 @@ function EventView({ detail }: { detail: AlarmDetail }) {
   const description = anomalyDescription(alarm);
   const source = alarmSource(alarm, system.snapshot?.document);
   const triggers = anomalyTriggers(evidence ?? null);
+  const attributions = useMemo(
+    () => extractSensorAttributions(evidence?.detector_results, id => alarm.reading_labels[id] ?? id),
+    [evidence?.detector_results, alarm.reading_labels],
+  );
   const returnPath = (location.state as { reportingReturn?: string } | null)?.reportingReturn;
   const back = returnPath === '/anomalies' || returnPath?.startsWith('/anomalies?') ? returnPath : '/anomalies';
   const deletion = useAlarmDeletion(async () => { navigate(back, { replace: true }); });
@@ -87,7 +93,9 @@ function EventView({ detail }: { detail: AlarmDetail }) {
         <p className="rp-explanation">{description.explanation}</p>
         <div className="rp-reading-links rp-event-signals" aria-label="Involved readings">{alarm.reading_ids.map(id => <Link key={id}
           aria-current={signal === id ? 'page' : undefined} state={{ reportingReturn: back }} to={anomalyHref(alarm.alarm_id, id)}>{alarm.reading_labels[id] ?? id}</Link>)}</div>
-        {alarm.multivariate && <p className="rp-note">Joint result across the involved readings. No single reading is established as the cause.</p>}
+        {attributions.length > 0
+          ? <SensorAttributions items={attributions} heading="Estimated sensor contributions" note="Share of the joint anomaly score at this observation." />
+          : alarm.multivariate && <p className="rp-note">Joint result across the involved readings. No single reading is established as the cause.</p>}
       </div>
       <dl className="rp-evidence-summary">{evidence?.strategy !== 'adaptive_stream' && <div><dt>{getAnomalyValueLabel(alarm.value_type)}</dt><dd>{formatAnomalyValue(alarm.value, alarm.value_type)}</dd></div>}
         {evidence?.model_type && <div><dt>Model</dt><dd>{modelName(evidence.model_type)}</dd></div>}

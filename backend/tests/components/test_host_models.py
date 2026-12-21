@@ -23,7 +23,10 @@ from off_key_core.utils.forecast_client import ForecastClient, InferenceRouter
 from off_key_radar.component_artifacts import required_components
 from off_key_radar.component_detector import ComponentGraphDetectionService
 from off_key_radar.config.config import AnomalyDetectionConfig
-from off_key_radar.result_records import _normalize_forecasts
+from off_key_radar.result_records import (
+    _normalize_detector_results,
+    _normalize_forecasts,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 HOST_BIN = ROOT / "components" / "target" / "release" / "aberration-host"
@@ -107,16 +110,20 @@ def _fake_forecast_transport(calls: list[dict], *, status: int = 200):
         if url.endswith("/v1/infer"):
             windows = payload["windows"]
             scores = []
+            feature_scores = []
             for win in windows:
                 last = win[-1]
                 a = last[0] if last and last[0] is not None else 0.0
                 b = last[1] if len(last) > 1 and last[1] is not None else 0.0
-                scores.append(abs(a - b))
+                diff = abs(a - b)
+                scores.append(diff)
+                feature_scores.append([diff * 0.2, diff * 0.8])
             return 200, json.dumps(
                 {
                     "model": payload["model"],
                     "revision": "built-in",
                     "scores": scores,
+                    "feature_scores": feature_scores,
                     "elapsed_ms": 0.4,
                 }
             ).encode("utf-8")
@@ -601,6 +608,17 @@ def test_radar_detector_streams_window_scorer_and_restores_checkpoint(tmp_path):
         assert len(calls) == 2
         assert res17.anomaly_score == pytest.approx(12.0)
         assert res17.processed_features["ws.score"] == pytest.approx(12.0)
+        normalized_detectors = _normalize_detector_results(
+            res17.context.get("detectors")
+        )
+        assert len(normalized_detectors) == 1
+        assert normalized_detectors[0]["detector_id"] == "ws"
+        assert normalized_detectors[0]["score"] == pytest.approx(12.0)
+        attrs = normalized_detectors[0]["attributions"]
+        assert [(a["target"], a["share"]) for a in attrs] == [
+            ("plant/b", pytest.approx(0.8)),
+            ("plant/a", pytest.approx(0.2)),
+        ]
     finally:
         restored.shutdown()
 
@@ -656,6 +674,13 @@ async def test_record_host_calls_batches_window_scorer_windows(tmp_path):
     tick_lines = [line for line in recorded if "ports" in line]
     assert len(tick_lines) == 26
     assert tick_lines[21]["ports"]["ws.score"] == pytest.approx(9.0)
+    assert tick_lines[21]["attributions"] == [
+        {
+            "node": "ws",
+            "score": pytest.approx(9.0),
+            "feature_scores": [pytest.approx(1.8), pytest.approx(7.2)],
+        }
+    ]
 
 
 def test_inference_router_splits_cpu_and_gpu_models():

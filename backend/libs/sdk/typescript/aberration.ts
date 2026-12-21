@@ -434,6 +434,7 @@ export type DetectorResult = {
   detector_id: string;
   score: number | null;
   surprise: number | null;
+  attributions: Array<FeatureAttribution>;
 };
 
 export type Device = {
@@ -551,6 +552,12 @@ export type Favorite = {
 export type FavoriteRef = {
   kind: "device" | "reading" | "monitor";
   id: string;
+};
+
+export type FeatureAttribution = {
+  target: string;
+  score: number;
+  share: number;
 };
 
 export type FiredAt = {

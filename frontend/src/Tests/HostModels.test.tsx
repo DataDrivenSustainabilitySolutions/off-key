@@ -376,4 +376,90 @@ describe("Host-backed model components in Composer", () => {
     );
     postSpy.mockRestore();
   });
+
+  it("extracts and renders sorted per-sensor multivariate attributions", async () => {
+    const { SensorAttributions } = await import(
+      "../features/workspace/SensorAttributions"
+    );
+    const { extractSensorAttributions } = await import(
+      "../features/workspace/attributions"
+    );
+    const items = extractSensorAttributions(
+      [{
+        detector_id: "ws",
+        score: 12.0,
+        surprise: null,
+        attributions: [
+          { target: "r-temp", score: 2.4, share: 0.2 },
+          { target: "r-press", score: 9.6, share: 0.8 },
+        ],
+      }],
+      id => (id === "r-press" ? "Chamber pressure" : id === "r-temp" ? "Zone 1" : id),
+    );
+    expect(items.map(item => [item.label, item.percent])).toEqual([
+      ["Chamber pressure", 80],
+      ["Zone 1", 20],
+    ]);
+
+    render(<SensorAttributions items={items} heading="Estimated sensor contributions" />);
+    const region = screen.getByRole("region", { name: "Estimated sensor contributions" });
+    expect(within(region).getByText("Chamber pressure")).toBeTruthy();
+    expect(within(region).getByText("80%")).toBeTruthy();
+    expect(within(region).getByText("Zone 1")).toBeTruthy();
+    expect(within(region).getByText("20%")).toBeTruthy();
+  });
+
+  it("builds valid host-model starter templates from the live library", async () => {
+    const { composerTemplates } = await import("../features/composer/templates");
+    const { BUILT_IN_ENTRIES } = await import("../features/composer/graphMeta");
+    const { graphIssues } = await import("../features/composer/graph");
+
+    const windowScorerEntry: LibraryEntry = {
+      component: "window-scorer@0.1.0",
+      digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      builtIn: true,
+      runtime: "remote-inference",
+      author: { kind: "member", name: "Aberration model service" },
+      source: { path: "components/host/src/builtin_remote.rs", text: "" },
+      card: {
+        title: "Multivariate window scorer",
+        description: "Multivariate scorer",
+        role: "model",
+        category: "window-scorer",
+        version: "0.1.0",
+        learns: false,
+        inputs: [{ name: "x", type: "features", shape: "joint", description: "Window" }],
+        outputs: [{ name: "score", type: "score", shape: "joint", description: "Score" }],
+        settings: [
+          {
+            name: "model",
+            description: "Model",
+            kind: {
+              choice: {
+                options: ["multivariate/pca-reconstruction", "multivariate/mahalanobis-distance"],
+                default: "multivariate/pca-reconstruction",
+              },
+            },
+          },
+          { name: "context", description: "Context", kind: { integer: { min: 16, max: 2048, default: 64 } } },
+          { name: "stride", description: "Stride", kind: { integer: { min: 1, max: 64, default: 1 } } },
+        ],
+      },
+    };
+    const lib = libraryOf([...BUILT_IN_ENTRIES, TIMESTRAL_ENTRY, windowScorerEntry]);
+    const templates = composerTemplates(lib);
+    expect(templates.map(t => t.id)).toEqual([
+      "timestral-forecast",
+      "multivariate-window-scorer",
+    ]);
+
+    for (const template of templates) {
+      const built = template.build();
+      // Only unnamed input readings are expected until bound by the member.
+      const nonNamingIssues = graphIssues(built, lib).filter(
+        issue => !issue.message.includes("Name the source"),
+      );
+      expect(nonNamingIssues).toEqual([]);
+    }
+  });
 });

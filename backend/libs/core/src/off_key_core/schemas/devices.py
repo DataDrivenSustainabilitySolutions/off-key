@@ -280,12 +280,25 @@ class DetectorInputs(BaseModel):
     inputs: dict[str, float | None]
 
 
+class FeatureAttribution(BaseModel):
+    """Per-feature contribution to a joint multivariate detector score."""
+
+    target: str = Field(
+        description="Reading or feature identifier contributing to the joint score."
+    )
+    score: float = Field(ge=0, description="Per-feature contribution magnitude.")
+    share: float = Field(
+        ge=0, le=1, description="Normalized share of total attribution in [0, 1]."
+    )
+
+
 class DetectorResult(BaseModel):
-    """One detector's score and its surprise against its own calibration."""
+    """One detector's score, surprise, and optional multivariate attributions."""
 
     detector_id: str
     score: float | None
     surprise: float | None
+    attributions: list[FeatureAttribution] = Field(default_factory=list)
 
 
 class IssuedPoint(BaseModel):

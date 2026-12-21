@@ -95,6 +95,7 @@ const STEP_WORDS: Record<string, string> = {
   list_monitors: "Listed the monitors",
   get_monitor: "Read a monitor",
   read_library: "Read the component library",
+  download_host_model: "Started downloading model weights",
   get_component_template: "Read the component template",
   write_component: "Wrote and built a component",
   replay_component: "Replayed a component on recorded values",

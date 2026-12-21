@@ -45,9 +45,16 @@ live monitors hold a reading exclusively; shadow monitors share readings with \
 live monitors and with each other.
 2. read_library lists compiled components and their stage (draft, tested, \
 reviewed, live), cards, ports, and settings. Pass `component_id` to read one \
-version's source, card, replays, and promotions. list_saved_graphs, \
-get_saved_graph, and save_graph read and persist reusable `aberration.graph/1` \
-graphs shared with members in the composer.
+version's source, card, replays, and promotions. Pass `host_models=true` to \
+inspect host-backed models, their pinned `sha256:` digests, and inference \
+service readiness: `timestral-forecaster@0.1.0` for per-feature forecasting \
+(`score`, `residual`, `expected`, plus forward forecast bands) and \
+`window-scorer@0.1.0` for joint multivariate sliding-window scoring \
+(`multivariate/pca-reconstruction`, `multivariate/mahalanobis-distance`, with \
+per-sensor attribution). Call `download_host_model` if a pretrained checkpoint \
+reports `not_downloaded` before replaying. list_saved_graphs, get_saved_graph, \
+and save_graph read and persist reusable `aberration.graph/1` graphs shared \
+with members in the composer.
 3. Writing a component: read get_component_template first for the Rust \
 template, WIT contract, and host rules. write_component adds a draft and \
 compiles it in a sealed sandbox in about a second; versions are immutable, so \
@@ -1151,8 +1158,8 @@ class LibraryRef(Args):
     host_models: bool = Field(
         default=False,
         description=(
-            "List host-backed pretrained models (e.g. timestral-forecaster@0.1.0) "
-            "with pinned digests and forecast service status."
+            "List host-backed models (timestral-forecaster@0.1.0, window-scorer@0.1.0) "
+            "with pinned digests, capabilities, and inference service status."
         ),
     )
 
@@ -1161,8 +1168,8 @@ class LibraryRef(Args):
 async def read_library(api: Api, args: LibraryRef):
     """The component library, newest first, with each version's stage: draft,
     tested, reviewed or live. With component_id, one version: card, source, diff,
-    replays and promotions. With host_models=true, list host-backed pretrained
-    models such as Timestral."""
+    replays and promotions. With host_models=true, list host-backed models
+    (Timestral forecaster and multivariate window scorer) and service readiness."""
     if args.host_models:
         return await api.get("/v1/components/host-models")
     if args.component_id:
@@ -1170,6 +1177,23 @@ async def read_library(api: Api, args: LibraryRef):
     params = _sent(args)
     params.pop("host_models", None)
     return await api.get("/v1/components", params)
+
+
+class HostModelDownloadArgs(Args):
+    model: str = Field(
+        min_length=1,
+        max_length=200,
+        description=(
+            "Model id from read_library(host_models=true), e.g. mistralai/Timestral-5M."
+        ),
+    )
+
+
+@tool(HostModelDownloadArgs, changes=True)
+async def download_host_model(api: Api, args: HostModelDownloadArgs):
+    """Ask the model inference service to start downloading weights for one
+    host-backed checkpoint (returns immediately with download status)."""
+    return await api.post("/v1/components/host-models/download", {"model": args.model})
 
 
 @tool(Nothing)

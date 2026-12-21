@@ -44,6 +44,7 @@ const STARTERS = [
   "What happened today that didn't raise an alarm?",
   "Which readings stopped changing this week?",
   "Tell me when a temperature drifts slowly, not just when it jumps.",
+  "Watch two correlated sensors together and tell me which one breaks the pattern.",
 ];
 
 /** Who answers a conversation, as the agent picker names it. */

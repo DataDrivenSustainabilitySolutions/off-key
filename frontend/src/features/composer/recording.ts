@@ -1,4 +1,6 @@
 import { LOCALE } from "@/lib/locale";
+import type { SensorAttributionItem } from "@/lib/attributions";
+import { inputReadings, type Graph, type Reading } from "./graph";
 
 /**
  * A replay recording (`aberration.recording/1`): every port of a graph at every tick, one JSON
@@ -13,6 +15,12 @@ type SingleValue = number | EventValue | AlarmValue | null;
 /** A port of width n > 1 is a list of n values; a joint features output is a list of numbers. */
 export type PortValue = SingleValue | SingleValue[];
 
+type RecordedAttribution = {
+  node: string;
+  score: number;
+  feature_scores: number[];
+};
+
 type RecordingHeader = {
   format: typeof RECORDING_FORMAT;
   graph: string;
@@ -25,7 +33,11 @@ type RecordingHeader = {
 };
 
 type Failure = { node: string; instance: number; tick: number; time: number; reason: string };
-type RecordedTick = { time: number; ports: Record<string, PortValue> };
+export type RecordedTick = {
+  time: number;
+  ports: Record<string, PortValue>;
+  attributions?: RecordedAttribution[];
+};
 
 export type Recording = { header: RecordingHeader; ticks: RecordedTick[]; failure?: Failure };
 
@@ -124,3 +136,117 @@ export function fullValue(value: PortValue | undefined): string[] {
 /** What an input port receives from its wire: a joint port gets a vector only when every feature has a value. */
 export const arriving = (port: { shape: "per-feature" | "joint" }, value: PortValue | undefined): PortValue | undefined =>
   port.shape === "joint" && Array.isArray(value) && value.some(item => item === null) ? null : value;
+
+function readingLabel(reading: Reading | undefined, inputId: string, lane: number, width: number): { target: string; label: string } {
+  const parts = reading
+    ? [reading.source, reading.entity, reading.field].map(part => part.trim()).filter(Boolean)
+    : [];
+  if (parts.length > 0) {
+    const target = parts.join("/");
+    const label = reading?.field.trim()
+      ? (reading.entity.trim() ? `${reading.entity.trim()} · ${reading.field.trim()}` : reading.field.trim())
+      : target;
+    return { target, label };
+  }
+  const target = width === 1 ? inputId : `${inputId}[${lane}]`;
+  return { target, label: `Feature ${lane + 1}` };
+}
+
+function upstreamInputId(graph: Graph, nodeId: string): string | undefined {
+  const inputIds = new Set(graph.inputs.map(input => input.id));
+  const parentOf = new Map<string, string>();
+  for (const wire of graph.wires) {
+    const dst = wire.to.split(".")[0]!;
+    const src = wire.from.split(".")[0]!;
+    if (!parentOf.has(dst)) parentOf.set(dst, src);
+  }
+  let current = nodeId;
+  const seen = new Set<string>();
+  while (parentOf.has(current) && !seen.has(current)) {
+    seen.add(current);
+    current = parentOf.get(current)!;
+  }
+  return inputIds.has(current) ? current : undefined;
+}
+
+/** Tick index with the highest multivariate attribution score, if any tick carries attributions. */
+export function peakAttributedTick(recording: Recording): number | undefined {
+  let bestTick: number | undefined;
+  let bestScore = -Infinity;
+  recording.ticks.forEach((tick, index) => {
+    if (!Array.isArray(tick.attributions)) return;
+    for (const item of tick.attributions) {
+      if (typeof item?.score === "number" && Number.isFinite(item.score) && item.score > bestScore && Array.isArray(item.feature_scores) && item.feature_scores.length > 0) {
+        bestScore = item.score;
+        bestTick = index;
+      }
+    }
+  });
+  return bestTick;
+}
+
+/**
+ * Extract normalized, descending-sorted per-sensor attributions from one replay tick.
+ * When `nodeId` is given, only that node's attribution record is considered; otherwise
+ * the highest-scoring attributed node at that tick is shown.
+ */
+export function tickAttributions(
+  tick: RecordedTick | undefined,
+  graph: Graph,
+  options?: {
+    nodeId?: string;
+    bindings?: Record<string, string[]>;
+    labelFor?: (target: string) => string;
+  },
+): SensorAttributionItem[] {
+  if (!tick || !Array.isArray(tick.attributions) || tick.attributions.length === 0) return [];
+  const candidates = tick.attributions.filter(
+    item =>
+      item &&
+      typeof item.node === "string" &&
+      typeof item.score === "number" &&
+      Number.isFinite(item.score) &&
+      Array.isArray(item.feature_scores) &&
+      item.feature_scores.length > 0 &&
+      (!options?.nodeId || item.node === options.nodeId),
+  );
+  if (candidates.length === 0) return [];
+  const primary = candidates.reduce((best, current) => (current.score > best.score ? current : best));
+  const inputId = upstreamInputId(graph, primary.node);
+  const input = inputId ? graph.inputs.find(item => item.id === inputId) : undefined;
+  const readings = input ? inputReadings(input) : [];
+  const bound = inputId ? options?.bindings?.[inputId] : undefined;
+
+  const cleaned = primary.feature_scores.slice(0, 64).map((raw, lane) => {
+    const score = typeof raw === "number" && Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    const boundId = bound?.[lane];
+    if (boundId) {
+      return {
+        target: boundId,
+        label: options?.labelFor ? options.labelFor(boundId) : boundId,
+        score,
+      };
+    }
+    const { target, label } = readingLabel(readings[lane], inputId ?? primary.node, lane, Math.max(readings.length, primary.feature_scores.length));
+    return {
+      target,
+      label: options?.labelFor ? options.labelFor(target) : label,
+      score,
+    };
+  });
+  const total = cleaned.reduce((sum, item) => sum + item.score, 0);
+  const count = cleaned.length;
+  return cleaned
+    .map(item => {
+      const share = total > 0 ? item.score / total : 1 / count;
+      return {
+        detectorId: primary.node,
+        target: item.target,
+        label: item.label,
+        score: item.score,
+        share,
+        percent: Math.round(Math.min(Math.max(share, 0), 1) * 100),
+      };
+    })
+    .sort((a, b) => b.share - a.share || b.score - a.score);
+}

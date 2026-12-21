@@ -66,7 +66,8 @@ component; a passing replay moves a draft to `tested`.
    - replay_graph replays a full multi-node `aberration.graph/1` graph over \
 live history (`days`) or a Dojo dataset (`dataset_id`). Pass `faults` to \
 inject synthetic faults into a labelled dataset copy and get precision, \
-recall, and detection delay in `label_evaluation`.
+recall, and detection delay in `label_evaluation` (plus `peak_attributions` \
+and per-firing `attributions` for multivariate models).
 5. Promoting and starting a monitor:
    - request_component_review hands a `tested` component to the promotion \
 policy for `shadow` or `live` monitors.
@@ -77,9 +78,11 @@ components).
 6. Inspecting and stopping monitors: list_monitors shows every monitor (with \
 `mine` on those your key started), get_monitor shows details (including its \
 pinned `component_graph` when present), get_monitor_alarms lists the alarms \
-it raised (or in shadow would have raised), and find_alarms searches across \
-monitors. Stop a noisy or blind shadow monitor your key started with \
-stop_monitor. Live monitors stay with members.
+it raised (or in shadow would have raised) along with per-sensor \
+`attributions` for multivariate monitors so you can explain which sensors \
+drove an anomaly, and find_alarms searches across monitors. Stop a noisy or \
+blind shadow monitor your key started with stop_monitor. Live monitors stay \
+with members.
 7. Datasets and labelling: get_dataset lists or inspects Dojo datasets, \
 get_dataset_values reads their points, profile_series profiles every series \
 at once, propose_labels suggests anomaly intervals for member review, and \
@@ -902,14 +905,56 @@ def _public(episode: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in episode.items() if key not in SEQUENCES}
 
 
+def _primary_attributions(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Sorted per-sensor attributions from the highest-scoring attributed detector."""
+    detectors = row.get("detector_results")
+    if not isinstance(detectors, list):
+        return []
+    best_score = -math.inf
+    best_items: list[dict[str, Any]] = []
+    for detector in detectors:
+        if not isinstance(detector, Mapping):
+            continue
+        raw_attrs = detector.get("attributions")
+        if not isinstance(raw_attrs, list) or not raw_attrs:
+            continue
+        raw_score = detector.get("score")
+        score = (
+            float(raw_score)
+            if isinstance(raw_score, int | float) and not isinstance(raw_score, bool)
+            else -math.inf
+        )
+        items = [
+            {
+                "target": item["target"],
+                "score": item["score"],
+                "share": item["share"],
+            }
+            for item in raw_attrs
+            if isinstance(item, Mapping)
+            and isinstance(item.get("target"), str)
+            and isinstance(item.get("score"), int | float)
+            and not isinstance(item.get("score"), bool)
+            and isinstance(item.get("share"), int | float)
+            and not isinstance(item.get("share"), bool)
+        ]
+        if items and (not best_items or score > best_score):
+            best_score = score
+            best_items = sorted(
+                items,
+                key=lambda entry: (-float(entry["share"]), -float(entry["score"])),
+            )
+    return best_items
+
+
 @tool(MonitorAlarms)
 async def get_monitor_alarms(api: Api, args: MonitorAlarms):
     """The alarms a running monitor raised, or in shadow would have raised, in
     the shape of a test's: when each began and ended, how many results it
-    spans, and its highest score against the threshold, the newest last.
-    `muted` says it alerted nobody. Read the values around one with
-    get_values, and compare the count per day with the test behind the
-    monitor."""
+    spans, its highest score against the threshold, and per-sensor
+    `attributions` for multivariate models, the newest last. `muted` says it
+    alerted nobody. Read the values around one with get_values, and compare
+    the count per day with the test behind the monitor."""
     monitor_id = _segment(args.monitor_id)
     monitor = await api.get(f"/v1/monitors/{monitor_id}")
     readings = monitor.get("reading_ids") or []
@@ -938,14 +983,15 @@ async def get_monitor_alarms(api: Api, args: MonitorAlarms):
     listed = []
     for episode in episodes[-ALARMS_LISTED:]:
         peak = peaks[episode["first"]]
-        listed.append(
-            _public(episode)
-            | {
-                "score": peak.get("anomaly_score"),
-                "threshold": peak.get("threshold"),
-                "muted": peak.get("muted", False),
-            }
-        )
+        entry = _public(episode) | {
+            "score": peak.get("anomaly_score"),
+            "threshold": peak.get("threshold"),
+            "muted": peak.get("muted", False),
+        }
+        attributions = _primary_attributions(peak)
+        if attributions:
+            entry["attributions"] = attributions
+        listed.append(entry)
     answer = {
         "monitor_id": args.monitor_id,
         "shadow": monitor.get("shadow", False),

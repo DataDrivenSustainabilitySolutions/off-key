@@ -565,6 +565,7 @@ export type FiredAt = {
   port: string;
   reason: string;
   strength: number | null;
+  attributions: Array<FeatureAttribution>;
 };
 
 export type ForecastEvidence = {
@@ -632,6 +633,7 @@ export type GraphReplayView = {
   end: string;
   seconds: number;
   label_evaluation?: GraphReplayLabels | null;
+  peak_attributions: Array<FeatureAttribution>;
   recording?: string | null;
 };
 

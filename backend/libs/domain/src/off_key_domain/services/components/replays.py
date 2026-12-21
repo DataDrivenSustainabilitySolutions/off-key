@@ -104,14 +104,23 @@ class _Buckets:
         ]
 
 
-def _fired(time: int, port: str, value: Mapping[str, Any]) -> dict[str, Any]:
+def _fired(
+    time: int,
+    port: str,
+    value: Mapping[str, Any],
+    *,
+    attributions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     reason = value.get("reason")
-    return {
+    record: dict[str, Any] = {
         "time": time,
         "port": port,
         "reason": str(reason)[:MAX_REASON] if reason is not None else "",
         "strength": _number(value.get("strength")),
     }
+    if attributions:
+        record["attributions"] = attributions
+    return record
 
 
 def _fuel(used: list[int], buckets: _Buckets, budget: int) -> dict[str, Any] | None:
@@ -213,47 +222,187 @@ def _event_ports(header: Mapping[str, Any]) -> set[str]:
     }
 
 
+def _reading_target(input_id: str, lane: int, raw: Any, width: int) -> str:
+    if isinstance(raw, Mapping):
+        parts = [
+            str(raw.get(key) or "").strip()
+            for key in ("source", "entity", "field")
+            if str(raw.get(key) or "").strip()
+        ]
+        if parts:
+            return "/".join(parts)
+    return input_id if width == 1 else f"{input_id}[{lane}]"
+
+
+def _input_targets(
+    graph: Mapping[str, Any],
+    bindings: Mapping[str, Sequence[str]] | None,
+) -> dict[str, list[str]]:
+    targets: dict[str, list[str]] = {}
+    for item in graph.get("inputs") or ():
+        if not isinstance(item, Mapping):
+            continue
+        input_id = item.get("id")
+        if not isinstance(input_id, str) or not input_id:
+            continue
+        bound = bindings.get(input_id) if bindings else None
+        if bound:
+            targets[input_id] = [str(ref) for ref in bound]
+            continue
+        readings = item.get("readings")
+        if isinstance(readings, Sequence) and not isinstance(readings, str | bytes):
+            width = len(readings)
+            targets[input_id] = [
+                _reading_target(input_id, lane, entry, width)
+                for lane, entry in enumerate(readings)
+            ]
+        else:
+            targets[input_id] = [_reading_target(input_id, 0, item.get("reading"), 1)]
+    return targets
+
+
+def _wire_parents(graph: Mapping[str, Any]) -> dict[str, str]:
+    parent_of: dict[str, str] = {}
+    for wire in graph.get("wires") or ():
+        if not isinstance(wire, Mapping):
+            continue
+        src, dst = wire.get("from"), wire.get("to")
+        if isinstance(src, str) and isinstance(dst, str):
+            parent_of.setdefault(dst.split(".", 1)[0], src.split(".", 1)[0])
+    return parent_of
+
+
+def _node_input_targets(
+    graph: Mapping[str, Any] | None,
+    bindings: Mapping[str, Sequence[str]] | None,
+) -> dict[str, list[str]]:
+    """Map each graph node id to its ordered upstream sensor target identifiers."""
+    if not isinstance(graph, Mapping):
+        return {}
+    input_targets = _input_targets(graph, bindings)
+    parent_of = _wire_parents(graph)
+    resolved: dict[str, list[str]] = {}
+    for node in parent_of:
+        cur = node
+        seen: set[str] = set()
+        while cur in parent_of and cur not in seen:
+            seen.add(cur)
+            cur = parent_of[cur]
+        if cur in input_targets:
+            resolved[node] = list(input_targets[cur])
+    return resolved
+
+
+def _extract_tick_attributions(
+    raw: Any, node_targets: Mapping[str, list[str]]
+) -> tuple[float, list[dict[str, Any]]] | None:
+    """Normalize the highest-scoring attributed node on one recording tick."""
+    if not isinstance(raw, list):
+        return None
+    best: tuple[float, list[dict[str, Any]]] | None = None
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        node = item.get("node")
+        score = _number(item.get("score"))
+        raw_features = item.get("feature_scores")
+        if (
+            not isinstance(node, str)
+            or score is None
+            or not isinstance(raw_features, list)
+            or not raw_features
+        ):
+            continue
+        targets = node_targets.get(node, [])
+        cleaned: list[tuple[str, float]] = []
+        for lane, raw_val in enumerate(raw_features[:64]):
+            parsed = _number(raw_val)
+            val = max(0.0, parsed) if parsed is not None else 0.0
+            target = targets[lane] if lane < len(targets) else f"{node}[{lane}]"
+            cleaned.append((target, val))
+        total = sum(val for _, val in cleaned)
+        count = len(cleaned)
+        cleaned.sort(key=lambda pair: -pair[1])
+        normalized = [
+            {
+                "target": target,
+                "score": round(val, 6),
+                "share": round((val / total) if total > 0 else (1.0 / count), 4),
+            }
+            for target, val in cleaned
+        ]
+        if best is None or score > best[0]:
+            best = (score, normalized)
+    return best
+
+
+def _stopped_failure(stop: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "tick": stop.get("tick") if isinstance(stop.get("tick"), int) else None,
+        "time": stop.get("time") if isinstance(stop.get("time"), int) else None,
+        "reason": str(stop.get("reason") or "Graph stopped")[:1000],
+    }
+
+
+def _tick_firings(
+    time: int,
+    ports: Mapping[str, Any],
+    event_ports: set[str],
+    attributions: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for port_id, value in ports.items():
+        if not isinstance(value, Mapping):
+            continue
+        if event_ports and port_id not in event_ports:
+            continue
+        if not event_ports and "reason" not in value and "strength" not in value:
+            continue
+        records.append(_fired(time, str(port_id), value, attributions=attributions))
+    return records
+
+
 def summarize_graph(
     lines: Sequence[Mapping[str, Any]],
     *,
     labels: Sequence[tuple[int, int]] | None = None,
+    graph: Mapping[str, Any] | None = None,
+    bindings: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Summarize `aberration-host record` JSONL lines and optional label intervals."""
     event_ports: set[str] = set()
+    node_targets = _node_input_targets(graph, bindings)
     ticks = 0
     fired: list[dict[str, Any]] = []
     fired_times: list[int] = []
     fired_count = 0
     stopped_failure: dict[str, Any] | None = None
+    peak_score: float | None = None
+    peak_attributions: list[dict[str, Any]] = []
 
     for line in lines:
         if line.get("format") == "aberration.recording/1":
             event_ports = _event_ports(line)
             continue
         if isinstance(line.get("stopped"), Mapping):
-            stop = line["stopped"]
-            stopped_failure = {
-                "tick": stop.get("tick") if isinstance(stop.get("tick"), int) else None,
-                "time": stop.get("time") if isinstance(stop.get("time"), int) else None,
-                "reason": str(stop.get("reason") or "Graph stopped")[:1000],
-            }
+            stopped_failure = _stopped_failure(line["stopped"])
             continue
         time = line.get("time")
         ports = line.get("ports")
         if not isinstance(time, int) or not isinstance(ports, Mapping):
             continue
         ticks += 1
-        for port_id, value in ports.items():
-            if not isinstance(value, Mapping):
-                continue
-            if event_ports and port_id not in event_ports:
-                continue
-            if not event_ports and "reason" not in value and "strength" not in value:
-                continue
+        tick_attr = _extract_tick_attributions(line.get("attributions"), node_targets)
+        if tick_attr is not None and (peak_score is None or tick_attr[0] > peak_score):
+            peak_score, peak_attributions = tick_attr
+        events = _tick_firings(
+            time, ports, event_ports, tick_attr[1] if tick_attr is not None else None
+        )
+        for event in events:
             fired_count += 1
             fired_times.append(time)
             if len(fired) < MAX_FIRED:
-                fired.append(_fired(time, str(port_id), value))
+                fired.append(event)
 
     return {
         "ticks": ticks,
@@ -261,4 +410,5 @@ def summarize_graph(
         "fired_count": fired_count,
         "stopped": stopped_failure,
         "label_evaluation": _evaluate_labels(fired_times, labels) if labels else None,
+        "peak_attributions": peak_attributions,
     }

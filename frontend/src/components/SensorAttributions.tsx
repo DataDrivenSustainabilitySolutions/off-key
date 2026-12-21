@@ -1,4 +1,4 @@
-import type { SensorAttributionItem } from "./attributions";
+import type { SensorAttributionItem } from "@/lib/attributions";
 import "./SensorAttributions.css";
 
 export function SensorAttributions({

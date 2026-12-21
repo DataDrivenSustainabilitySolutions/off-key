@@ -881,6 +881,8 @@ class FiredAt(TypedDict):
     port: str
     reason: str
     strength: float | None
+    # Per-sensor attributions at this firing when produced by a multivariate model.
+    attributions: list[FeatureAttribution]
 
 
 class ForecastEvidence(TypedDict):
@@ -976,6 +978,8 @@ class GraphReplayView(TypedDict):
     seconds: float
     # Detection metrics against the Dojo dataset's visible labels.
     label_evaluation: NotRequired[GraphReplayLabels | None]
+    # Per-sensor attributions at the highest-scoring attributed tick of the replay.
+    peak_attributions: list[FeatureAttribution]
     # Full `aberration.recording/1` NDJSON lines when `include_recording` was requested.
     recording: NotRequired[str | None]
 

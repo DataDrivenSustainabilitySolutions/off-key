@@ -49,7 +49,7 @@ function replay(changes: Partial<ReplayView> = {}): ReplayView {
     id: "r1", component_id: "sha256:abc", bindings: { x: "plant-b/supply_temp" }, settings: {},
     start: "2026-12-11T10:00:00Z", end: "2026-12-18T10:00:00Z", ticks: 2016, passed: true, failure: null,
     summary: {
-      fired: [{ time: 1766052000000, port: "drift", reason: "mean rose 3.1 K", strength: 0.8 }],
+      fired: [{ time: 1766052000000, port: "drift", reason: "mean rose 3.1 K", strength: 0.8, attributions: [] }],
       fired_count: 7,
       inputs: { x: [[1766000000000, 40, 42], [1766003000000, 41, 41]] },
       outputs: {},

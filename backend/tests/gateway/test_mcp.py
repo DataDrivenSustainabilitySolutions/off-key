@@ -1291,3 +1291,50 @@ async def test_download_host_model_returns_503_when_unconfigured(gateway, key):
         )
     assert result.is_error
     assert "FORECAST_API_URL" in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_get_monitor_alarms_includes_multivariate_attributions(
+    gateway, key, stores
+):
+    stores.monitors.get_radar_service.return_value = monitor(
+        id="mv-1",
+        display_name="Oven correlation",
+        reading_ids=["r-temp", "r-pressure"],
+        shadow=False,
+    )
+    stores.data.chart_evidence.return_value = [
+        {
+            "monitor_id": "mv-1",
+            "timestamp": "2026-03-01T00:05:00Z",
+            "sequence_number": 10,
+            "reading_ids": ["r-temp", "r-pressure"],
+            "input_timestamps": {},
+            "strategy": "component_graph",
+            "anomaly_score": 11.5,
+            "threshold": 4.0,
+            "alarm": True,
+            "muted": False,
+            "created": "2026-03-01T00:05:00Z",
+            "detector_results": [
+                {
+                    "detector_id": "ws",
+                    "score": 11.5,
+                    "surprise": None,
+                    "attributions": [
+                        {"target": "r-temp", "score": 2.3, "share": 0.2},
+                        {"target": "r-pressure", "score": 9.2, "share": 0.8},
+                    ],
+                }
+            ],
+        }
+    ]
+    async with connected(gateway) as client:
+        alarms = said(
+            await client.call_tool("get_monitor_alarms", {"monitor_id": "mv-1"})
+        )
+    assert alarms["count"] == 1
+    assert alarms["listed"][0]["attributions"] == [
+        {"target": "r-pressure", "score": 9.2, "share": 0.8},
+        {"target": "r-temp", "score": 2.3, "share": 0.2},
+    ]

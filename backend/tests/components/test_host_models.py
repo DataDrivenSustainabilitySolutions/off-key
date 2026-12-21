@@ -209,7 +209,7 @@ def test_radar_detector_streams_timestral_emits_forecasts_and_checkpoints(tmp_pa
         assert normalized[0]["lower"] == pytest.approx(18.0)
         assert normalized[0]["upper"] == pytest.approx(22.0)
 
-        # Snapshot mid-horizon (3 cached steps left) and verify next tick needs 0 HTTP calls.
+        # Snapshot mid-horizon (3 cached steps left); next tick needs 0 HTTP calls.
         checkpoint = detector.export_checkpoint()
         assert checkpoint["keyframe"]["nodes"]["fc"]
         res_next = detector.process_data_point(
@@ -265,7 +265,8 @@ async def test_record_host_calls_batches_multiple_stride_windows(tmp_path):
     proc.stdin.close()
     await proc.wait()
     assert proc.returncode == 0
-    # 32 ticks with warmup 16 and stride 4 -> 4 trigger ticks * 2 lanes = 8 windows in ONE batch!
+    # 32 ticks (warmup 16, stride 4) -> 4 trigger ticks * 2 lanes = 8 windows
+    # dispatched in a single batched /forecast HTTP call.
     assert len(calls) == 1
     assert len(calls[0]["payload"]["series"]) == 8
     tick_lines = [line for line in recorded if "ports" in line]

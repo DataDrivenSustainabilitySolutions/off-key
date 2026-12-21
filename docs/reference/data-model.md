@@ -49,16 +49,14 @@ The tables behind the API: entities, relationships and time-series storage.
 
 | Entity | Primary key | Purpose |
 | --- | --- | --- |
-| `monitoring_pipelines` | `id` | Pipeline designs and templates with their editable draft |
+| `monitoring_pipelines` | `id` | Saved component graphs and pipeline designs |
 | `monitoring_pipeline_revisions` | `id` | Immutable compiled revisions of a pipeline |
-| `monitoring_pipeline_blocks` | `id` | Named chains of steps the composer copies into a design. `name` is unique, and no design, revision or run refers to a block |
-| `monitoring_pipeline_proposals` | `id` | Designs an agent or a member handed to a member to decide on: the name and the reason, the design with its layout and bindings, the author, and the decision with who made it and what they answered. It holds the design itself and no foreign key, so it reads the same after a run, a service or the agent's key is gone |
 | `monitor_records` | `id` | Who started or stopped each monitor and why: the author (an agent's name or a member's email), the rationale of a start in four short fields (what it watches, why this design, the evidence, its limits), the test behind it, and the note of a stop. Rows are only added, and the service id is no foreign key, so a monitor's history outlives it |
 | `monitoring_pipeline_runs` | `id` | A revision bound to inputs and running as one monitoring service |
-| `monitoring_pipeline_activations` | `id` | Idempotent activation requests and their phase through preflight, start and heartbeat |
+| `monitoring_pipeline_activations` | `id` | Idempotent activation requests and their phase through start and heartbeat |
 | `monitoring_pipeline_run_events` | `id` | A run's lifecycle events (setup phases, stage changes, data gaps, worker crashes, end), kept after its service is purged |
 | `radar_runtime_checkpoints` | `service_id` | Signed detector checkpoint for each running RADAR service |
-| `radar_workloads` | `id` | What the RADAR pool runs: one row per monitor or preflight job, with its runtime, typed launch and memory limit, the control plane's `desired` intent, and the pool's report (`state`, the replica holding its lease and until when, attempts, exit code and the last ten crashes). A replica claims a row with a lease and runs it as a child process |
+| `radar_workloads` | `id` | What the RADAR pool runs: one row per monitor workload, with its runtime, typed launch and memory limit, the control plane's `desired` intent, and the pool's report (`state`, the replica holding its lease and until when, attempts, exit code and the last ten crashes). A replica claims a row with a lease and runs it as a child process |
 
 ### Dojo
 
@@ -68,19 +66,14 @@ The tables behind the API: entities, relationships and time-series storage.
 | `dojo_dataset_series` | `id` | One named series of a dataset, with its unit and, for copies, the catalogue reading it came from |
 | `dojo_dataset_points` | `(series_id, timestamp)` | The values; independent of `telemetry`, so retention never removes them |
 | `dojo_dataset_labels` | `id` | A known problem on a dataset: an interval with a note; labels of one dataset never overlap. One added from a proposed label keeps its `rule` and `suggested_by_agent` |
-| `dojo_pending_labels` | `id` | A label a member or an agent proposed, by a condition over the series or as an interval, with the `rule` that found it; waits for a member to add or dismiss it and scores no run |
-| `dojo_runs` | `id` | One design replayed over one dataset: the bound configuration, status, progress, worker heartbeat and counts; a run created by an experiment carries its `experiment_id` |
-| `dojo_run_results` | `(run_id, sequence)` | One detector result of a run: time, phase, score, threshold and alarm; for a run that compares calibration methods, `method_alarms` has one bit per method that would have alarmed |
-| `dojo_experiments` | `id` | Designs × setting values × datasets, as runs: its name, its arms, grid, repeat keys and the run of every cell; its runs carry its `experiment_id` |
-| `dojo_investigations` | `id` | A question answered with evidence: the question, its context and who opened it; an agent's keeps its name and id like a dataset |
-| `dojo_investigation_entries` | `id` | One entry of an investigation's record, numbered in the order written and never changed: its kind, text, author and what it cites in `body` (an experiment, run, window, metric, objectives, pipeline proposal or verdict) |
+| `dojo_pending_labels` | `id` | A label a member or an agent proposed, by a condition over the series or as an interval, with the `rule` that found it; waits for a member to add or dismiss it |
 
 ### Chats
 
 | Entity | Primary key | Purpose |
 | --- | --- | --- |
 | `design_conversations` | `id` | A member working out a monitor with an agent: its title, the member, the agent that answers (the hosted assistant or a key), its `state` (`idle`, `waiting`, `working` or `failed`), the last `problem` and when the current reply started |
-| `design_messages` | `id` | One message of a conversation, in order: who wrote it (`member` or `agent`) and its `parts`: text, readings, a design, a test, a proposal, choices, and in an agent's reply its steps and a component or replay it may read |
+| `design_messages` | `id` | One message of a conversation, in order: who wrote it (`member` or `agent`) and its `parts`: text, readings, choices, and in an agent's reply its steps, component graph, and a component or replay it may read |
 
 ### Component library
 
@@ -99,12 +92,10 @@ The tables behind the API: entities, relationships and time-series storage.
 - `monitoring_pipeline_run_events.run_id → monitoring_pipeline_runs.id`; a run also keeps `final_status`, the runtime status it ended with.
 - `dojo_dataset_series.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_points.series_id` names its series without a foreign key, which would slow large imports; the Dojo service deletes points with their dataset. `dojo_datasets.created_by → users.id` is cleared when the member is removed.
 - `dojo_dataset_labels.dataset_id → dojo_datasets.id`, deleted with the dataset. `dojo_dataset_labels.created_by → users.id` is cleared when the member is removed. `dojo_pending_labels.dataset_id → dojo_datasets.id`, deleted with the dataset; its `created_by → users.id` is cleared when the member is removed, and an agent's keeps its name and id like a dataset.
-- `dojo_runs.dataset_id → dojo_datasets.id`, deleted with the dataset, which is refused while one of its runs waits or runs. `dojo_runs.experiment_id → dojo_experiments.id` is cleared if an experiment row goes some other way; the Dojo service deletes an experiment's runs with it. `dojo_run_results.run_id` has no foreign key, like dataset points; the Dojo service deletes results with their run. `dojo_runs.created_by → users.id` is cleared when the member is removed.
 - `agent_owners.agent_id → agents.id` and `agent_owners.member_id → users.id`, both deleted with their row.
 - `hosted_agents.agent_id → agents.id`, deleted with the agent.
-- `design_conversations.member_id → users.id`, deleted with the member; `agent_id → agents.id` is cleared when the key is deleted. `design_messages.conversation_id → design_conversations.id`, deleted with the conversation. A part names runs and proposals by id without a foreign key, so a message outlives them.
+- `design_conversations.member_id → users.id`, deleted with the member; `agent_id → agents.id` is cleared when the key is deleted. `design_messages.conversation_id → design_conversations.id`, deleted with the conversation.
 - `library_components.parent_id → library_components.id`, the version before; `agent_id → agents.id`, `member_id → users.id` and `conversation_id → design_conversations.id` are cleared when those go, and `author_name` stays. `component_replays` and `component_promotions` are deleted with their version; a promotion's `replay_id` is cleared with its replay. `component_policy_rules.agent_id → agents.id`, deleted with the key.
-- `dojo_investigation_entries.investigation_id → dojo_investigations.id`, deleted with the investigation; what an entry cites in `body` has no foreign key, so the record outlives a deleted run and marks it missing. `created_by → users.id` on both is cleared when the member is removed.
 
 ## Time-series characteristics
 

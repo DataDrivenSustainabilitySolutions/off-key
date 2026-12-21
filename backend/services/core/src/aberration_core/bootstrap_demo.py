@@ -17,11 +17,9 @@ from off_key_core.auth.demo import DEMO_VIEWER_PERMISSIONS, DEMO_VIEWER_ROLE
 from off_key_core.auth.permissions import ADMIN_ROLE
 from off_key_core.config.env import load_env
 from off_key_core.db.base import get_async_engine, get_async_session_local
-from off_key_core.db.models import DojoDataset, DojoRun, DojoSeries, MemberRole, User
+from off_key_core.db.models import DojoDataset, MemberRole, User
 from off_key_core.demo.catalogue import FeedSelection, catalogue
 from off_key_core.demo.settings import DemoSettings
-from off_key_core.models.pipeline_catalog import pipeline_catalog
-from off_key_core.schemas.dojo import RunCreate
 from off_key_core.schemas.members import validate_new_password
 from off_key_core.schemas.system import SystemChange
 from off_key_core.schemas.system_collection import SystemCollectionChange
@@ -30,13 +28,10 @@ from off_key_domain.errors import ConflictError
 from off_key_domain.services.accounts.members import MemberService, _hash_password
 from off_key_domain.services.catalogue.system import SystemService
 from off_key_domain.services.dojo.datasets import DojoDatasets
-from off_key_domain.services.dojo.runs import DojoRuns
 from sqlalchemy import select
 
 DEMO_DATASET = "Pump power sample"
-DEMO_RUNS = ("static_baseline", "adaptive_stream")
-# Ten hours at 10 s intervals: clears the 1,560-observation starter warm-up
-# before the labelled fault at observations 2,400..2,580.
+# Ten hours at 10 s intervals with one labelled fault at observations 2,400..2,580.
 DEMO_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 DEMO_POINTS = 3_600
 DEMO_STEP = timedelta(seconds=10)
@@ -137,62 +132,28 @@ def demo_telemetry() -> tuple[list[tuple[datetime, float]], tuple[datetime, date
 
 
 async def seed_dojo(session) -> str:
-    """A sample telemetry dataset and a run of each starter on it, unless they exist."""
+    """Seed a sample telemetry dataset in the Dojo unless it already exists."""
     dataset_id = await session.scalar(
         select(DojoDataset.id).where(DojoDataset.name == DEMO_DATASET).limit(1)
     )
+    if dataset_id is not None:
+        return "kept"
     admin = await session.scalar(
         select(User.id).where(User.role == ADMIN_ROLE).order_by(User.id).limit(1)
     )
-    if dataset_id is None:
-        points, label = demo_telemetry()
-        dataset = await DojoDatasets(session).import_values(
-            DEMO_DATASET,
-            "Ten hours of simulated pump power at 10 s intervals, with one "
-            "labelled bearing-drag surge after warm-up.",
-            "csv",
-            {"filename": "demo-pump-power.csv", "seeded_by": "demo"},
-            {"value": points},
-            created_by=admin,
-            labels=[label],
-            label_note="Simulated bearing-drag surge",
-        )
-        dataset_id = dataset.id
-        series_id = dataset.series[0].id
-    else:
-        series_id = await session.scalar(
-            select(DojoSeries.id)
-            .where(DojoSeries.dataset_id == dataset_id)
-            .order_by(DojoSeries.position)
-            .limit(1)
-        )
-        if series_id is None:
-            return "kept"
-    ran = set(
-        (
-            await session.scalars(
-                select(DojoRun.name).where(DojoRun.dataset_id == dataset_id)
-            )
-        ).all()
+    points, label = demo_telemetry()
+    await DojoDatasets(session).import_values(
+        DEMO_DATASET,
+        "Ten hours of simulated pump power at 10 s intervals, with one "
+        "labelled bearing-drag surge after warm-up.",
+        "csv",
+        {"filename": "demo-pump-power.csv", "seeded_by": "demo"},
+        {"value": points},
+        created_by=admin,
+        labels=[label],
+        label_note="Simulated bearing-drag surge",
     )
-    templates = {item.id: item for item in pipeline_catalog().templates}
-    runs = DojoRuns(session)
-    made = 0
-    for template_id in DEMO_RUNS:
-        template = templates[template_id]
-        if template.name in ran:
-            continue
-        await runs.create(
-            RunCreate(
-                dataset_id=dataset_id,
-                name=template.name,
-                definition=template.definition,
-                bindings={"value": series_id},
-            ),
-            created_by=admin,
-        )
-        made += 1
-    return f"{made} {'run' if made == 1 else 'runs'} started" if made else "kept"
+    return "dataset loaded"
 
 
 async def main() -> None:

@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { ProtectedRoute } from "@/auth/ProtectedRoute";
 import { endSession, refreshSession, subscribeToSession, tokenManager, waitForLogout } from "@/auth/session";
-import { clearNavigationDrafts } from "@/lib/navigation-draft";
+import { clearNavigationDrafts, navigationDraft, rememberNavigation } from "@/lib/navigation-draft";
 import { apiClient, apiUtils, ApiRequestError } from "@/lib/api-client";
-import { readStoredDraft, storeDraft } from "@/lib/navigation-draft";
 import { BrowserVerificationError } from "@/lib/browser-verification";
 
 // Public-access discovery is covered by DemoGuest; these tests exercise sessions.
@@ -87,22 +86,24 @@ describe("remembered session recovery", () => {
   });
 
   it("preserves this member's setup drafts when a remembered login is restored", async () => {
+    clearNavigationDrafts();
     localStorage.setItem("token_storage_type", "remembered");
     localStorage.setItem("session_member", "42");
-    storeDraft("pipeline-setup:42", { name: "Unfinished monitoring" });
+    rememberNavigation("pipeline-setup:42", { name: "Unfinished monitoring" });
     fetchMock.mockResolvedValueOnce(response(token(3600, "restored")));
     renderSession();
     await screen.findByText(member.email);
-    expect(readStoredDraft("pipeline-setup:42")).toEqual({ name: "Unfinished monitoring" });
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toEqual({ name: "Unfinished monitoring" });
   });
 
   it("clears setup drafts when the signed-in account changes", async () => {
+    clearNavigationDrafts();
     tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
-    storeDraft("pipeline-setup:42", { name: "Private setup" });
+    rememberNavigation("pipeline-setup:42", { name: "Private setup" });
     await act(async () => { tokenManager.setToken(token(3600, "other", 43)); });
-    expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toBeUndefined();
   });
 
   it("never writes a remembered access token to browser storage", () => {
@@ -307,15 +308,15 @@ describe("gentle session endings", () => {
     tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
-    storeDraft("pipeline-setup:42", { name: "Unsaved design" });
+    rememberNavigation("pipeline-setup:42", { name: "Unsaved design" });
     fetchMock.mockResolvedValueOnce(new Response("Expired", { status: 401 }));
     await act(async () => { await refreshSession().catch(() => undefined); });
     expect(tokenManager.getToken()).toBeNull();
-    expect(readStoredDraft("pipeline-setup:42")).toEqual({ name: "Unsaved design" });
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toEqual({ name: "Unsaved design" });
     await act(async () => { tokenManager.setToken(token(3600, "signed-in-again")); });
-    expect(readStoredDraft("pipeline-setup:42")).toEqual({ name: "Unsaved design" });
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toEqual({ name: "Unsaved design" });
     await act(async () => { tokenManager.setToken(token(3600, "someone-else", 43)); });
-    expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toBeUndefined();
   });
 
   it("drops drafts when the member signs out on purpose, here or in another tab", async () => {
@@ -323,13 +324,13 @@ describe("gentle session endings", () => {
     tokenManager.setToken(token());
     renderSession();
     await screen.findByText(member.email);
-    storeDraft("pipeline-setup:42", { name: "Private setup" });
+    rememberNavigation("pipeline-setup:42", { name: "Private setup" });
     act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "session_signed_out", newValue: "1" })); });
-    expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
-    storeDraft("pipeline-setup:42", { name: "Private setup" });
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toBeUndefined();
+    rememberNavigation("pipeline-setup:42", { name: "Private setup" });
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
     fireEvent.click(screen.getByRole("button", { name: "Logout" }));
-    expect(readStoredDraft("pipeline-setup:42")).toBeUndefined();
+    expect(navigationDraft("pipeline-setup:42", () => undefined)).toBeUndefined();
     expect(localStorage.getItem("session_signed_out")).toBeTruthy();
     await act(async () => { await waitForLogout(); });
   });

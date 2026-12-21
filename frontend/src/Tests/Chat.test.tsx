@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationView, MessageView } from "@/types/api.generated";
-import { blocks, draftTitle, inlineMarkdown, latestDesign, stateLine, stepLine, withNewer } from "@/features/conversations/model";
+import { blocks, draftTitle, inlineMarkdown, stateLine, stepLine, withNewer } from "@/features/conversations/model";
 
 const { api, auth, library, composer } = vi.hoisted(() => ({
   api: {
@@ -26,7 +26,6 @@ vi.mock("@/features/composer/api", async importOriginal => {
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
 vi.mock("@/features/dojo/api", () => ({
   dojoApi: {
-    run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })),
     datasets: vi.fn(async () => ({ items: [{ id: "d1", name: "Pump trips", series_count: 2, point_count: 240 }], next_offset: null })),
   },
 }));
@@ -35,9 +34,18 @@ const { Chat } = await import("@/features/conversations/Chat");
 
 const message = (id: number, author: MessageView["author"], parts: MessageView["parts"]): MessageView =>
   ({ id, author, author_name: author === "member" ? "m@example.test" : "Aberration assistant", parts, created_at: "2026-12-18T10:00:00Z" });
-const design = { type: "design" as const, name: "Boiler watch",
-  definition: { nodes: [{ id: "a", component_id: "x" }], edges: [], input_slots: [] },
-  layout: { nodes: { a: { x: 0, y: 0 } } } };
+const graphPart = {
+  type: "graph" as const,
+  name: "Boiler watch",
+  graph: {
+    format: "aberration.graph/1",
+    title: "Boiler watch",
+    inputs: [{ id: "flow", reading: { entity: "plant-b", field: "supply_temp" } }],
+    nodes: [{ id: "rule", component: "zscore-rule@0.1.0", digest: "sha256:abc", settings: { size: 30, threshold: 3 } }],
+    wires: [{ from: "flow", to: "rule.x" }],
+  },
+  bindings: { flow: ["plant-b/supply_temp"] },
+};
 
 function conversation(changes: Partial<ConversationView> = {}): ConversationView {
   return {
@@ -48,9 +56,7 @@ function conversation(changes: Partial<ConversationView> = {}): ConversationView
       message(2, "agent", [
         { type: "text", text: "I found **two** readings. Which one?" },
         { type: "readings", reading_ids: ["plant-b/supply_temp"] },
-        design,
-        { type: "test", run_id: "run-1" },
-        { type: "proposal", proposal_id: "p1" },
+        graphPart,
         { type: "choices", question: "Which reading?", options: ["Supply", "Return"] },
       ]),
     ],
@@ -93,11 +99,10 @@ describe("the conversation model", () => {
     expect(stateLine({ ...base, responder: "assistant", state: "working" })).toBe("Assistant is working on it…");
   });
 
-  it("keeps each message once, in order, and finds the newest design", () => {
+  it("keeps each message once, in order", () => {
     const one = message(1, "member", [{ type: "text", text: "a" }]);
-    const two = message(2, "agent", [design]);
+    const two = message(2, "agent", [graphPart]);
     expect(withNewer([one, two], [two, message(3, "member", [{ type: "text", text: "b" }])]).map(item => item.id)).toEqual([1, 2, 3]);
-    expect(latestDesign([one, two])?.message.id).toBe(2);
   });
 
   it("reads the little Markdown agents write", () => {
@@ -185,12 +190,10 @@ describe("Chat", () => {
     })));
   });
 
-  it("starts about the readings the member came from, without a design pane", async () => {
+  it("starts about the readings the member came from", async () => {
     api.create.mockResolvedValue(conversation({ id: "c9" }));
     visit(`/chat?reading=pump%2Fflow&reading=pump%2Fflow&reading=pump%2Fpower&reading=${"x".repeat(201)}`);
-    const page = await screen.findByRole("main", { name: "Chat" });
-    expect(page.getAttribute("data-canvas")).toBe("false");
-    expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();
+    expect(await screen.findByRole("main", { name: "Chat" })).toBeTruthy();
     expect(within(screen.getByRole("list", { name: "Readings" })).getAllByRole("link").map(link => link.textContent))
       .toEqual(["pump/flow", "pump/power"]);
     await screen.findByRole("button", { name: "Answered by Assistant. Choose who answers" });
@@ -215,7 +218,6 @@ describe("Chat", () => {
     visit("/chat/c1");
     const steps = (await screen.findByText("2 steps")).closest("details")!;
     expect(within(steps).getAllByRole("listitem").map(item => item.textContent)).toEqual(["Read the alarms", "Read the values of pump/flow"]);
-    expect(screen.queryByRole("complementary", { name: "Design and test" })).toBeNull();
   });
 
   it("offers an agent key when the server has no assistant, and says why", async () => {
@@ -230,17 +232,13 @@ describe("Chat", () => {
     expect((within(dialog).getByRole("button", { name: /Log in with ChatGPT/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("shows what a reply carries and hands the proposal to the member", async () => {
+  it("shows what a reply carries including an inline graph card and choices", async () => {
     api.post.mockResolvedValue(message(3, "member", [{ type: "text", text: "Supply" }]));
     visit("/chat/c1");
     expect(await screen.findByRole("heading", { name: "Watch the boiler" })).toBeTruthy();
     expect(screen.getByText("two").tagName).toBe("STRONG");
     expect(screen.getByRole("link", { name: "plant-b/supply_temp" }).getAttribute("href")).toBe("/sources?reading=plant-b%2Fsupply_temp");
-    expect(screen.getByRole("button", { name: /Boiler watch · 1 step/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(await screen.findByRole("region", { name: "Design" })).toBeTruthy();
-    expect(await screen.findByRole("region", { name: "Test" })).toBeTruthy();
-    const handoff = await screen.findByRole("region", { name: "Proposal" });
-    expect(within(handoff).getByRole("link", { name: /Open Designs/ }).getAttribute("href")).toBe("/designs");
+    expect(await screen.findByRole("region", { name: "Boiler watch" })).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Also the return" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Which reading?" })).getByRole("button", { name: "Supply" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("c1", { parts: [{ type: "text", text: "Supply" }] }));

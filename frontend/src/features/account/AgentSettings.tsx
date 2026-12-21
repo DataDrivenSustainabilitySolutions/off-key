@@ -10,7 +10,7 @@ import { getApiUrl } from "@/lib/api-config";
 import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
 import { getErrorMessage } from "@/lib/errors";
-import type { MonitorSummary, PipelineProposalSummary } from "@/types/pipelines.generated";
+import type { MonitorSummary } from "@/types/pipelines.generated";
 import { agentActivity } from "./agentActivity";
 
 type Draft = { name: string; starts: AgentStarts };
@@ -39,7 +39,7 @@ export function AgentSettings() {
   const [notice, setNotice] = useState("");
   const [confirm, confirmation] = useConfirm();
   const keyField = useRef<HTMLInputElement>(null);
-  const [activity, setActivity] = useState<{ proposals: PipelineProposalSummary[]; monitors: MonitorSummary[] }>();
+  const [monitors, setMonitors] = useState<MonitorSummary[]>();
 
   useEffect(() => {
     let active = true;
@@ -52,7 +52,7 @@ export function AgentSettings() {
     const controller = new AbortController();
     const read = { signal: controller.signal };
     void apiUtils.get<MonitorSummary[]>(API_CONFIG.ENDPOINTS.MONITORING.LIST, read)
-      .then(monitors => { if (!controller.signal.aborted) setActivity({ proposals: [], monitors }); }, () => undefined);
+      .then(list => { if (!controller.signal.aborted) setMonitors(list); }, () => undefined);
     return () => controller.abort();
   }, []);
 
@@ -119,7 +119,7 @@ export function AgentSettings() {
         {agents.map(agent => <li key={agent.id}>
           <SettingsRow className="is-wrapping" label={agent.name}
             detail={<><span className="block">{`Key ending in ${agent.key_hint}${agent.created_by ? ` · Created by ${agent.created_by}` : ""}`}</span>
-              {activity && <span className="block">{agentActivity(agent.name, activity.proposals, activity.monitors)}</span>}</>}>
+              {monitors && <span className="block">{agentActivity(agent.name, monitors)}</span>}</>}>
             <select aria-label={`Starting monitors for ${agent.name}`} className="app-settings-select" value={agent.starts} disabled={busy}
               onChange={(event) => void allow(agent, event.target.value as AgentStarts)}>{levels}</select>
             <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" disabled={busy}

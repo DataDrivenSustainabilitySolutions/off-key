@@ -8,7 +8,7 @@ import { ShadowReview } from "@/features/monitoring/ShadowReview";
 import { RationaleCard } from "@/features/workspace/RationaleCard";
 import { apiUtils } from "@/lib/api-client";
 import type { ActiveService } from "@/types/monitoring";
-import type { MonitorOrigin, MonitorSummary, PipelineProposalSummary } from "@/types/pipelines.generated";
+import type { MonitorOrigin, MonitorSummary } from "@/types/pipelines.generated";
 
 vi.mock("@/lib/api-client", async (original) => ({
   ...(await original<typeof import("@/lib/api-client")>()),
@@ -97,16 +97,13 @@ describe("a monitor's steps", () => {
 });
 
 describe("an agent's activity", () => {
-  const proposal = (author: string, status: PipelineProposalSummary["status"]) =>
-    ({ author, author_kind: "agent", status }) as PipelineProposalSummary;
   const monitor = (author: string, active: boolean, shadow: boolean) =>
     ({ id: author, active, shadow, origin: { author, author_kind: "agent" } }) as MonitorSummary;
 
-  it("counts its proposals by decision and the monitors it designed that run", () => {
-    const proposals = [proposal("Designer", "open"), proposal("designer", "accepted"), proposal("Designer", "accepted"), proposal("Other", "declined")];
+  it("counts the monitors it designed that run", () => {
     const monitors = [monitor("Designer", true, true), monitor("Designer", true, false), monitor("Designer", false, false), monitor("Other", true, false)];
-    expect(agentActivity("Designer", proposals, monitors)).toBe("3 proposals (1 waiting, 2 started) · 2 monitors running (1 in shadow)");
-    expect(agentActivity("Quiet", proposals, monitors)).toBe("No proposals or monitors yet");
+    expect(agentActivity("Designer", monitors)).toBe("2 monitors running (1 in shadow)");
+    expect(agentActivity("Quiet", monitors)).toBe("No monitors yet");
   });
 });
 

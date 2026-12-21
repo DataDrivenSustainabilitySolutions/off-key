@@ -12,20 +12,20 @@ from off_key_core.auth.permissions import (
     MEMBER_ROLE,
 )
 from off_key_core.db.maintenance import DeploymentInProgressError
-from off_key_core.schemas.radar import FormMonitorConfig, RadarServiceLabel
+from off_key_core.schemas.radar import RadarServiceLabel
 from off_key_domain.services.orchestration import radar, radar_queries
 from pydantic import ValidationError
 
+from tests.support.form_pipeline import form_launch
 from tests.support.gateway import gateway_app, member, returning
 from tests.support.orchestration import scalars_result
 
 
 def configuration():
-    return FormMonitorConfig(
+    return form_launch(
         service_name="stable-workload",
         topics=["telemetry/room-input/temperature"],
         display_name="Climate",
-        monitoring={"strategy": "static_baseline", "model_type": "pyod_iforest"},
     ).model_dump(mode="json")
 
 
@@ -67,7 +67,7 @@ def test_service_names_are_strict_at_both_boundaries(value):
     with pytest.raises(ValidationError):
         RadarServiceLabel(display_name=value)
     with pytest.raises(ValidationError):
-        FormMonitorConfig(
+        form_launch(
             service_name="stable",
             topics=["telemetry/room-input/value"],
             display_name=value,
@@ -79,8 +79,8 @@ async def test_overview_metadata_comes_from_saved_configuration_without_docker_c
     service = orchestration(row(configuration()))
     result = await service.list_radar_services()
     assert result[0]["display_name"] == "Climate"
-    assert result[0]["monitoring_strategy"] == "static_baseline"
-    assert result[0]["model_type"] == "pyod_iforest"
+    assert result[0]["monitoring_strategy"] == "component_graph"
+    assert result[0]["model_type"] == "component_graph"
     assert "configuration" not in result[0]
     service.workloads.get_status_and_labels.assert_not_awaited()
 
@@ -102,8 +102,9 @@ async def test_detail_exposes_detector_settings_without_connection_credentials()
     service = orchestration(row(config))
     detail = await service.get_radar_service("monitor")
     assert detail["configuration"] == {
-        "monitoring": config["monitoring"],
+        "monitoring": {},
         "performance_config": config["performance_config"],
+        "component_graph": config["component_graph"],
     }
     assert "mqtt_config" not in detail
 

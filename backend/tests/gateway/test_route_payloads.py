@@ -60,8 +60,8 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
         selected = http.get(overview, params={"selected_monitor_id": "m1"})
         unknown = http.get(overview, params={"selected_monitor_id": "x"})
         none = http.get(overview)
-    assert selected.json()["pipeline_state"] is None
     # The overview answers with the API's names; container details stay inside.
+    assert "pipeline_state" not in selected.json()
     assert selected.json()["selected_monitor_id"] == "m1"
     monitor = selected.json()["monitors"][0]
     assert "pipeline_state" not in monitor["operational_status"]
@@ -69,8 +69,8 @@ def test_workspace_reports_the_selected_service_state_and_tolerates_unknowns():
     assert monitor["active"] is True
     assert "service_name" not in monitor
     assert (monitor["alarms_24h"], monitor["last_alarm_at"]) == (0, None)
-    assert unknown.json()["pipeline_state"] is None
-    assert none.json()["pipeline_state"] is None
+    assert unknown.json()["selected_monitor_id"] == "x"
+    assert none.json()["selected_monitor_id"] is None
     session.get.assert_not_awaited()
 
 

@@ -1,10 +1,40 @@
 import type { JsonValue } from "../../types/monitoring";
-import type { ComponentField } from "../../types/pipelines.generated";
 
-export type FieldDescriptor = Omit<ComponentField, "default" | "options" | "fields" | "variants"> & {
+type FieldCondition = {
+  field: string;
+  equals?: Array<string | number | boolean | null> | null;
+  not_equals?: Array<string | number | boolean | null> | null;
+};
+
+export type FieldDescriptor = {
+  name: string;
+  label: string;
+  type:
+    | "number"
+    | "integer"
+    | "boolean"
+    | "string"
+    | "enum"
+    | "features"
+    | "rename"
+    | "number_pair"
+    | "number_list"
+    | "object"
+    | "object_list";
   default?: JsonValue;
+  required?: boolean;
+  has_default?: boolean;
+  minimum?: number | null;
+  maximum?: number | null;
+  exclusive_minimum?: number | null;
+  exclusive_maximum?: number | null;
   options?: JsonValue[] | null;
+  nullable?: boolean;
+  description?: string;
+  advanced?: boolean;
+  shown_when?: FieldCondition | null;
   fields?: FieldDescriptor[];
+  discriminator?: string | null;
   variants?: Record<string, FieldDescriptor[]> | null;
 };
 export type ParameterPath = (string | number)[];

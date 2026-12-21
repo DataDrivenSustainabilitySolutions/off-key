@@ -17,7 +17,6 @@ from off_key_api_gateway.settings import AppSettings
 from off_key_core.auth.agents import new_agent_key
 from off_key_core.db.base import get_db_async
 from off_key_core.db.models import Agent
-from off_key_core.models.pipelines import pipeline_catalog
 from off_key_domain.errors import InfrastructureError
 
 from tests.support.gateway import BY_KEY, BY_MEMBER, Callers, agent, member, returning
@@ -146,41 +145,6 @@ def said(result):
     [content] = result.content
     answer = json.loads(content.text)
     return answer["error"] if result.is_error else answer
-
-
-def starter(name: str = "adaptive_stream") -> dict:
-    found = next(item for item in pipeline_catalog(True).templates if item.id == name)
-    return found.model_dump(mode="json")
-
-
-TESTED = {
-    "scored_hours": 32.5,
-    "alarm_share": 0.04,
-    "false_alarms": 1,
-    "false_alarms_per_day": 0.74,
-    "median_delay_seconds": 600.0,
-    "faults": [],
-}
-
-
-def proposal(**fields) -> dict:
-    return {
-        "id": "p1",
-        "name": "Pump vibration",
-        "reason": "Catches the bearing fault of March with one alarm a week.",
-        "author": "Designer",
-        "author_kind": "agent",
-        "status": "open",
-        "test_run_id": "run-1",
-        "replace_service_id": None,
-        "decided_by": None,
-        "decided_at": None,
-        "decision_note": None,
-        "created_at": THEN,
-        "definition": starter()["definition"],
-        "layout": starter()["layout"],
-        "bindings": {"value": "r-power"},
-    } | fields
 
 
 @pytest.mark.asyncio
@@ -966,7 +930,20 @@ async def test_an_agent_answers_a_conversation_with_what_the_member_should_see(
         },
         False,
     )
-    design = starter()
+    sample_graph = {
+        "format": "aberration.graph/1",
+        "title": "Power spike",
+        "inputs": [{"id": "x"}],
+        "nodes": [
+            {
+                "id": "rule",
+                "component": "zscore-rule@0.1.0",
+                "digest": "sha256:" + "0" * 64,
+                "settings": {"size": 5, "threshold": 3.0},
+            }
+        ],
+        "wires": [{"from": "x", "to": "rule.x"}],
+    }
     async with connected(gateway) as client:
         answer = said(
             await client.call_tool(
@@ -975,9 +952,8 @@ async def test_an_agent_answers_a_conversation_with_what_the_member_should_see(
                     "conversation_id": "c1",
                     "text": "Here it is.",
                     "reading_ids": ["r-power"],
-                    "definition": design,
-                    "bindings": {"source": "r-power"},
-                    "run_id": "run-1",
+                    "graph": sample_graph,
+                    "graph_bindings": {"x": ["r-power"]},
                     "choices": {"question": "Start it?", "options": ["Yes", "No"]},
                 },
             )
@@ -988,11 +964,10 @@ async def test_an_agent_answers_a_conversation_with_what_the_member_should_see(
     assert [part.type for part in message.parts] == [
         "text",
         "readings",
-        "design",
-        "test",
+        "graph",
         "choices",
     ]
-    assert message.parts[2].bindings == {"source": "r-power"}
+    assert message.parts[2].bindings == {"x": ["r-power"]}
 
 
 def test_a_reply_shows_a_component_or_its_replay():

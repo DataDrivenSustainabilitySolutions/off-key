@@ -49,7 +49,6 @@ Every edit is checked. The status chip reads **Valid** with the time until the f
 | | Scope | Use |
 | --- | --- | --- |
 | **Template** | A whole design with its layout | **Load template** offers the built-in starting flows and **Your templates**. **Save template** stores the current design. Shared with every member. |
-| **Design file** | A whole design as `<name>.design.json` | **Download as a file** in the Save dialog; **Open a file…** or drop it on the canvas. Holds no readings. See [Design file](../reference/design-file.md). |
 | **Block** | A chain of up to 16 steps | **Save as block** in a step's menu. Listed below the steps in **Add step**. Adding one copies its steps into the design. |
 
 Starting a monitor never requires saving a template.

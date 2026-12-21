@@ -13,15 +13,6 @@ export type AccessToken = {
   session_expires_in?: number | null;
 };
 
-export type AdaptiveLearningState = {
-  state: string;
-  model_updates: number;
-  warmup_updates: number;
-  warmup_required: number;
-  ready: boolean;
-  reason: string | null;
-};
-
 export type AgentCreate = {
   name: string;
   starts?: AgentStarts;
@@ -153,13 +144,6 @@ export type Autocorrelation = {
   persistent: boolean;
   suggested_lags: Array<SuggestedLag>;
   seasons: Array<Season>;
-};
-
-export type BatchTrainingState = {
-  state: string;
-  training_samples: number;
-  calibration_samples: number;
-  frozen: boolean;
 };
 
 export type BrokerReconnect = {
@@ -435,17 +419,9 @@ export type DatasetWithFaults = {
 };
 
 export type DeletionRefusal = {
-  kind: "experiment" | "dataset";
+  kind: "dataset";
   id: string;
   reason: string;
-};
-
-export type DesignPart = {
-  type?: "design";
-  name?: string | null;
-  definition: Record<string, unknown>;
-  layout?: Record<string, unknown> | null;
-  bindings?: Record<string, string> | null;
 };
 
 export type DetectorInputs = {
@@ -492,7 +468,6 @@ export type DiscoveryPathError = {
 };
 
 export type DojoDeletion = {
-  experiment_ids?: Array<string>;
   dataset_ids?: Array<string>;
 };
 
@@ -927,14 +902,14 @@ export type MemberUpdate = {
 };
 
 export type MessageCreate = {
-  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
 };
 
 export type MessageView = {
   id: number;
   author: "member" | "agent";
   author_name: string;
-  parts: Array<TextPart | ReadingsPart | ReferencesPart | DesignPart | TestPart | ProposalPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
+  parts: Array<TextPart | ReadingsPart | ReferencesPart | ComponentPart | ReplayPart | GraphPart | ChoicesPart | StepsPart>;
   created_at: string;
 };
 
@@ -1014,12 +989,6 @@ export type Notice = {
   message: string;
 };
 
-export type ObservedDetector = {
-  detector_id: string;
-  score: number | null;
-  surprise: number | null;
-};
-
 export type PasswordReset = {
   token: string;
   new_password: string;
@@ -1076,64 +1045,9 @@ export type PermissionInfo = {
   description: string;
 };
 
-export type PipelineNodePreview = {
-  input: Record<string, number> | null;
-  output: Record<string, number> | number | null;
-  state: string;
-  reason?: string | null;
-};
-
-export type PipelineNodeRuntime = {
-  state: string;
-  learn_count: number;
-  score_count: number;
-  learn_time_ns: number;
-  score_time_ns: number;
-  ready: boolean;
-  learned_updates: number | null;
-  readiness_observed: number | null;
-  readiness_required: number | null;
-  readiness_reason: string | null;
-  blocked_by: Array<string>;
-  error?: string | null;
-  rejections: Record<string, number>;
-};
-
-export type PipelineObservation = {
-  sequence_number: number;
-  timestamp: string;
-  phase: string;
-  input_timestamps: Record<string, string>;
-  passes: PipelineObservationPasses;
-  detectors?: Array<ObservedDetector> | null;
-};
-
-export type PipelineObservationPasses = {
-  score: Record<string, PipelineNodePreview>;
-  learn: Record<string, PipelineNodePreview>;
-};
-
-export type PipelineRuntimeState = {
-  run_id: string;
-  revision_id: string;
-  fingerprint: string;
-  captured_at: string;
-  phase: string;
-  sequence_number: number;
-  nodes: Record<string, PipelineNodeRuntime>;
-  observation: PipelineObservation | null;
-  truncated: boolean;
-  diagnostic_errors: number;
-  adaptive_learning?: AdaptiveLearningState | null;
-  batch_training?: BatchTrainingState | null;
-  preparation?: PreparationState | null;
-};
-
 export type PipelineWorkspace = {
   monitors: Array<MonitorSummary>;
-  authoring_enabled: boolean;
   selected_monitor_id?: string | null;
-  pipeline_state?: PipelineRuntimeState | null;
 };
 
 export type PolicyOrigin = {
@@ -1156,15 +1070,6 @@ export type PolicyView = {
   rules: Array<PolicyRule>;
 };
 
-export type PreparationState = {
-  ready: boolean;
-  observed: number;
-  required: number;
-  rejected: number;
-  held_back: number;
-  muted: number;
-};
-
 export type PromotionView = {
   id: number;
   component_id: string;
@@ -1180,11 +1085,6 @@ export type PromotionView = {
   stub?: string | null;
   created_at: string;
   decided_at: string | null;
-};
-
-export type ProposalPart = {
-  type?: "proposal";
-  proposal_id: string;
 };
 
 export type PushIngestResponse = {
@@ -1631,11 +1531,6 @@ export type SystemStream = {
   category?: string;
   policy?: CollectionPolicy | null;
   max_silence_seconds?: number | null;
-};
-
-export type TestPart = {
-  type?: "test";
-  run_id: string;
 };
 
 export type TextPart = {

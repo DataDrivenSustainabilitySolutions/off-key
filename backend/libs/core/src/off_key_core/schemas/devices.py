@@ -11,7 +11,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from .radar import AlarmStatistic, BettingFunction
+AlarmStatistic = Literal[
+    "martingale",
+    "restarted_martingale",
+    "cusum",
+    "shiryaev_roberts",
+]
+BettingFunction = Literal["power", "simple_mixture", "simple_jumper"]
 
 
 class Device(BaseModel):

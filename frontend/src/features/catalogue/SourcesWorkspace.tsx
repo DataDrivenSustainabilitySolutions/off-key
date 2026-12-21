@@ -1,10 +1,10 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SystemLiveControls } from "./SystemLiveControls";
-import { scopeForNode, safeServiceReturn, policyLabel, recordingScopeReadingIds } from "@/domain/system/collectionRules";
+import { scopeForNode, policyLabel, recordingScopeReadingIds } from "@/domain/system/collectionRules";
 import { readingTargetId } from "@/domain/monitoring/serviceModel";
 import { useRecording } from "./useRecording";
 import { SourceRecordingInspector } from "./SourceRecordingInspector";
@@ -122,7 +122,6 @@ export function SourcesWorkspace({
       aria-label={`Record ${label}`} onClick={() => void recording.save(startRecording(id, polled))}>
       {busy ? "Starting…" : "Record"}</Button>;
   };
-  const safeReturn = safeServiceReturn(params.get("returnTo"));
   const selectedLabel = catalogueSelectionLabel(document, selected);
   const favouriteItem = !!selected && favourites.some(item =>
     (selected.entityKind === "device" ? item.kind === "device" : item.kind === "reading") && item.id === selected.objectId);
@@ -235,7 +234,6 @@ export function SourcesWorkspace({
       ? <WorkspaceBack label="Sources" />
       : <div><h1>Sources</h1>
         <p className="app-page-subtitle">Brokers and APIs that send readings, and whether each one is recorded.</p></div>}<div className="ex-workspace-actions">
-      {safeReturn !== "/" && <Link to={safeReturn}>Return to monitor setup</Link>}
       {selectedConnection && selectedConnection.protocol !== "push" && system.canEdit && <Button variant="outline" size="sm"
         disabled={system.saving} title="Inspect live messages or endpoints and add discovered readings"
         onClick={() => setDiscovering(true)}>Discover readings</Button>}

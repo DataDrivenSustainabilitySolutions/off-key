@@ -12,9 +12,9 @@ import sys
 
 def check_pretrained_models():
     import torch
-    from off_key_core.models.adaptive import TIMESTRAL_CHECKPOINTS
     from off_key_forecast.config.config import ForecastSettings
     from off_key_forecast.providers import default_providers, timestral_installed
+    from off_key_forecast.providers.timestral import CHECKPOINTS
     from timestral import TimestralForecaster
 
     if not timestral_installed():
@@ -28,7 +28,7 @@ def check_pretrained_models():
         raise RuntimeError(f"expected the CPU build of torch, got {torch.__version__}")
     providers = default_providers(ForecastSettings().config)
     offered = {provider.spec.id for provider in providers}
-    missing = sorted(set(TIMESTRAL_CHECKPOINTS) - offered)
+    missing = sorted(set(CHECKPOINTS) - offered)
     if missing:
         raise RuntimeError(f"the service does not offer {', '.join(missing)}")
     print(f"Forecast image carries torch {torch.__version__} and timestral")

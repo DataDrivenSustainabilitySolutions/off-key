@@ -4,11 +4,9 @@ import { buildForecastEvidence, formatForecastValue, intervalCoverage, intervalS
 import { buildForecastChartSeries, formatForecastTooltip } from "@/features/charts/forecast-chart";
 import { buildServiceHistoryModel } from "@/features/monitoring/historyModel";
 import { buildMonitoringChartOption } from "@/features/charts/telemetry-chart";
-import { historyPresentation } from "@/features/monitoring/historyPresentation";
 import { futureForecastPoints } from "@/features/charts/forecast-future";
 import type { ForecastEvidence, IssuedForecast } from "@/types/monitoring";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
-import type { PipelineServiceView } from "@/types/pipelines.generated";
 import { chartEvidence } from "./support/fixtures/monitoring";
 
 const start = Date.parse("2026-11-11T12:00:00Z");
@@ -19,11 +17,11 @@ const forecast = (changes: Partial<ForecastEvidence> = {}): ForecastEvidence => 
 const row = (seconds: number, forecasts = [forecast()], observed: number | null = 50.2) => chartEvidence({
   monitor_id: "monitor", timestamp: at(seconds), sequence_number: seconds + 1, strategy: "adaptive_stream", anomaly_score: 2,
   reading_ids: ["reading"], input_timestamps: { reading: at(seconds - 0.075) }, forecasts,
-  detector_inputs: [{ detector_id: null, inputs: { frequency: observed } }], threshold: 1.5, alarm: true,
+  detector_inputs: [{ detector_id: null, inputs: { reading: observed, frequency: observed } }], threshold: 1.5, alarm: true,
 });
 const input: MonitoringInput = { stream: { id: "reading", label: "Frequency", broker_id: "broker", topic: "frequency",
   category: "Other", value_type: "number", unit: "Hz" }, binding: { policy: { mode: "original", interval_seconds: 1 } }, path: "Meter", place: "Meter" };
-const presentation = { bindings: { input_1: "reading" }, rawInputs: {}, intervalLabel: "NexCP interval" };
+const bindings = { input_1: "reading" };
 const colors = { foreground: "#111", mutedForeground: "#666", border: "#ddd", popover: "#fff", popoverForeground: "#111", muted: "#eee", primary: "#3a7e72" };
 const issued = (origin = 0.925): IssuedForecast => ({
   issued_at: at(origin + 0.2), origin_step: 20, origin_time: at(origin), time_basis: "estimated_cadence", step_seconds: 1,
@@ -33,8 +31,14 @@ const issued = (origin = 0.925): IssuedForecast => ({
 
 describe("forecast evidence presentation", () => {
   it("overlays a raw forecast at its exact input timestamp and removes the repeated input", () => {
-    const { model } = buildServiceHistoryModel({ serviceId: "monitor", inputs: [input], allInputs: [input], presentation,
-      evidence: [row(1)], histories: new Map([["reading", [{ timestamp: at(0.925), value: 50.2 }]]]), dark: false });
+    const rawRow = chartEvidence({
+      monitor_id: "monitor", timestamp: at(1), sequence_number: 2, strategy: "component_graph", anomaly_score: 2,
+      reading_ids: ["reading"], input_timestamps: { reading: at(0.925) },
+      forecasts: [forecast({ target: "reading", slot: "reading" })],
+      detector_inputs: [{ detector_id: null, inputs: { reading: 50.2 } }], threshold: 1.5, alarm: true,
+    });
+    const { model } = buildServiceHistoryModel({ serviceId: "monitor", inputs: [input], allInputs: [input],
+      evidence: [rawRow], histories: new Map([["reading", [{ timestamp: at(0.925), value: 50.2 }]]]), dark: false });
     expect(model.detectorInputs).toEqual([]);
     expect(model.forecasts![0]!.data[0]!.value[0]).toBe(start + 925);
     expect(model.forecasts![0]!.name).toBe("Frequency (Hz) · 1 update ahead");
@@ -51,14 +55,14 @@ describe("forecast evidence presentation", () => {
   });
 
   it("retains every lead and detector instead of taking the first forecast per feature", () => {
-    const series = buildForecastEvidence([row(1, [forecast({ lead: 12 }), forecast(), forecast({ detector_id: "seasonal" })])], presentation.bindings);
+    const series = buildForecastEvidence([row(1, [forecast({ lead: 12 }), forecast(), forecast({ detector_id: "seasonal" })])], bindings);
     expect(series).toHaveLength(3);
     expect(series.map(line => line.lead)).toEqual([1, 1, 12]);
     expect(new Set(series.map(line => line.id)).size).toBe(3);
   });
 
   it("uses exact signed residuals and asymmetric calibrated bounds, including intervals crossing zero", () => {
-    const [series] = buildForecastEvidence([{ ...row(1, [forecast({ lower: 49.7, upper: 50.1 })]), alarm: false }], presentation.bindings);
+    const [series] = buildForecastEvidence([{ ...row(1, [forecast({ lower: 49.7, upper: 50.1 })]), alarm: false }], bindings);
     const options = buildForecastChartSeries(series!, 0, 1, "blue", "amber");
     const residual = options.find(line => line.id === `residual:${series!.id}`)!;
     expect(residual.data).toEqual([expect.objectContaining({ value: [start + 925, expect.closeTo(0.2), expect.closeTo(-0.3), expect.closeTo(0.1)] })]);
@@ -69,11 +73,11 @@ describe("forecast evidence presentation", () => {
   });
 
   it("keeps transformed or unassociated forecasts off the raw reading axis", () => {
-    for (const [slot, bindings] of [[null, presentation.bindings], ["input_1", {}]] as const) {
+    for (const slot of [null, "input_1"] as const) {
       const { model } = buildServiceHistoryModel({ serviceId: "monitor", inputs: [input], allInputs: [input],
-        presentation: { ...presentation, bindings }, evidence: [row(1, [forecast({ slot })])], histories: new Map(), dark: false });
+        evidence: [row(1, [forecast({ slot })])], histories: new Map(), dark: false });
       expect(model.forecasts![0]!.readingId).toBeUndefined();
-      expect(model.detectorInputs).toHaveLength(1);
+      expect(model.detectorInputs).toHaveLength(2);
       const option = buildMonitoringChartOption({ model: { ...model, secondarySeries: [] }, colors, timeZone: "UTC",
         accessibleDescription: "Transformed", viewport: { mode: "live" }, layout: "monitoring" });
       expect(option.series).toEqual(expect.arrayContaining([expect.objectContaining({ id: `forecast:${model.forecasts![0]!.id}`, yAxisIndex: 1 })]));
@@ -81,7 +85,7 @@ describe("forecast evidence presentation", () => {
   });
 
   it("breaks missing and paused forecasts and never invents a band", () => {
-    const series = buildForecastEvidence([row(0), row(1, [forecast({ lower: 51, upper: 49 })]), row(2, []), row(3), row(60)], presentation.bindings)[0]!;
+    const series = buildForecastEvidence([row(0), row(1, [forecast({ lower: 51, upper: 49 })]), row(2, []), row(3), row(60)], bindings)[0]!;
     expect(series.data[1]!.value.slice(2)).toEqual([null, null]);
     expect(series.data.some(point => point.value[1] === null)).toBe(true);
     expect(series.data[series.data.length - 2]!.value[1]).toBeNull();
@@ -94,26 +98,14 @@ describe("forecast evidence presentation", () => {
 
   it("breaks a raw forecast when its exact input timestamp is missing", () => {
     const missing = { ...row(1), input_timestamps: {} };
-    const series = buildForecastEvidence([row(0), missing, row(2)], presentation.bindings)[0]!;
+    const series = buildForecastEvidence([row(0), missing, row(2)], bindings)[0]!;
     expect(series.data[1]!.value).toEqual([start + 1000, null, null, null]);
     expect(formatForecastValue(50.03125)).toBe("50.03125");
     expect(formatForecastValue(50.03135)).toBe("50.03135");
   });
 
-  it("does not infer raw identity from names, values, or slot ordering", () => {
-    const definition: PipelineServiceView["definition"] = { input_slots: [{ id: "input_1", label: "Frequency" }],
-      nodes: [{ id: "timestral", kind: "detector", component: "detector:forecast.timestral" },
-        { id: "calibration", kind: "calibration", component: "calibrate.nexcp" }], edges: [{ source: "features", target: "timestral" }] };
-    const view: PipelineServiceView = { definition, history: [], layout: {},
-      run: { id: "run", monitor_id: "monitor", revision_id: "revision", pipeline_id: "pipeline", predecessor_run_id: null, status: "active", created_at: at(0), ended_at: null,
-        execution: { definition, revision_id: "revision", run_id: "run", fingerprint: "test", bindings: [{ slot_id: "input_1", reading_id: "reading" }] } },
-      validation: { valid: true, definition, features: { features: [{ name: "raw", raw: true, slots: ["input_1"] }, { name: "frequency", raw: false, slots: ["input_1"] }] } } };
-    expect(historyPresentation(view)).toEqual({ bindings: { input_1: "reading" }, intervalLabel: "NexCP interval",
-      rawInputs: { "input::raw": "reading", "input:timestral:raw": "reading" } });
-  });
-
   it("names the interval and residual once and does not attach a neighbouring forecast to an unscored sample", () => {
-    const series = buildForecastEvidence([row(1)], presentation.bindings)[0]!;
+    const series = buildForecastEvidence([row(1)], bindings)[0]!;
     const point = series.data[0]!;
     const entries = [
       { seriesId: `forecast:${series.id}`, seriesName: `${series.name} forecast`, value: point.value, data: point },
@@ -132,7 +124,7 @@ describe("forecast evidence presentation", () => {
   });
 
   it("continues the forecast from the latest observed value with the calibrated lead's interval", () => {
-    const series = buildForecastEvidence([row(1, [forecast({ issued: issued(), lead: 3 })])], presentation.bindings)[0]!;
+    const series = buildForecastEvidence([row(1, [forecast({ issued: issued(), lead: 3 })])], bindings)[0]!;
     series.future = futureForecastPoints(series.issued, start + 925, series.lead);
     const chart = buildForecastChartSeries(series, 0, -1, "blue", "amber");
     expect(chart.map(line => line.id)).toEqual(expect.arrayContaining([`forecast:${series.id}`, `future:${series.id}`]));
@@ -150,7 +142,7 @@ describe("forecast evidence presentation", () => {
   it("fills the gap between a value and the interval it left in the outside colour, never as an alarm", () => {
     const rows = [row(1, [forecast()], 50.2), row(2, [forecast()], 50.05), row(3, [forecast()], 49.8),
       row(4, [forecast({ lower: null, upper: null })], 52)].map(item => ({ ...item, alarm: false }));
-    const series = buildForecastEvidence(rows, presentation.bindings)[0]!;
+    const series = buildForecastEvidence(rows, bindings)[0]!;
     const chart = buildForecastChartSeries(series, 0, 1, "blue", "amber");
     const find = (id: string) => chart.find(line => line.id === id)!;
     expect(find(`forecast:${series.id}`).markPoint).toBeUndefined();
@@ -165,7 +157,7 @@ describe("forecast evidence presentation", () => {
     expect(crossing[0]).toBeCloseTo(start + 925 + 1000 * 2 / 3, 3);
     expect(crossing[1]).toBeCloseTo(50.1, 6);
     // Inside an alarm the alarm band already tells it, so the same misses get no fill of their own.
-    const alarmed = buildForecastEvidence(rows.map(item => ({ ...item, alarm: true })), presentation.bindings)[0]!;
+    const alarmed = buildForecastEvidence(rows.map(item => ({ ...item, alarm: true })), bindings)[0]!;
     expect(buildForecastChartSeries(alarmed, 0, 1, "blue", "amber").some(line => String(line.id).startsWith("outside:"))).toBe(false);
     // Values without an interval are not checked, so they count neither way.
     expect(intervalCoverage([series])).toEqual({ checked: 3, outside: 2 });
@@ -175,8 +167,9 @@ describe("forecast evidence presentation", () => {
   });
 
   it("extends the shared time extent and never computes residuals for future values", () => {
-    const { model } = buildServiceHistoryModel({ serviceId: "monitor", inputs: [input], allInputs: [input], presentation,
-      evidence: [row(1, [forecast({ issued: issued(), lead: 3 })])],
+    const { model } = buildServiceHistoryModel({ serviceId: "monitor", inputs: [input], allInputs: [input],
+      evidence: [{ ...row(1, [forecast({ target: "reading", slot: "reading", issued: issued(), lead: 3 })]),
+        detector_inputs: [{ detector_id: null, inputs: { reading: 50.2 } }] }],
       histories: new Map([["reading", [{ timestamp: at(0.925), value: 50.2 }]]]), dark: false });
     expect(model.extent?.[1]).toBe(start + 3925);
     const option = buildMonitoringChartOption({ model: { ...model, secondarySeries: [], showResiduals: false },
@@ -188,14 +181,14 @@ describe("forecast evidence presentation", () => {
   });
 
   it("uses only targets beyond observed history and does not reuse an old issuance after failure", () => {
-    const make = (rows = [row(1, [forecast({ issued: issued(), lead: 3 })])], operational = true) => buildServiceHistoryModel({
-      serviceId: "monitor", inputs: [input], allInputs: [input], presentation, operational, evidence: rows,
+    const make = (rows = [row(1, [forecast({ target: "reading", slot: "reading", issued: issued(), lead: 3 })])], operational = true) => buildServiceHistoryModel({
+      serviceId: "monitor", inputs: [input], allInputs: [input], operational, evidence: rows,
       histories: new Map([["reading", [{ timestamp: at(2.925), value: 50.4 }]]]), dark: false,
     }).model.forecasts![0]!;
     expect(make().future?.map(point => point.lead)).toEqual([3]);
     expect(make(undefined, false).future).toEqual([]);
-    expect(make([row(1, [forecast({ issued: issued() })]), row(2)]).future).toEqual([]);
-    expect(make([row(1, [forecast({ issued: issued() })]), row(2, [])]).future).toEqual([]);
+    expect(make([row(1, [forecast({ target: "reading", slot: "reading", issued: issued() })]), row(2)]).future).toEqual([]);
+    expect(make([row(1, [forecast({ target: "reading", slot: "reading", issued: issued() })]), row(2, [])]).future).toEqual([]);
     expect(futureForecastPoints({ ...issued(), time_basis: "unavailable" }, start + 925, 3)).toEqual([]);
     expect(futureForecastPoints({ ...issued(), origin_time: "invalid" }, start + 925, 3)).toEqual([]);
     expect(futureForecastPoints(undefined, start + 925, 3)).toEqual([]);

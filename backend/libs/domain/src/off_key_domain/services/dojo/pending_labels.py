@@ -21,8 +21,12 @@ from off_key_core.db.models import (
     DojoPoint,
     User,
 )
-from off_key_core.models.pipeline_formula import FormulaError, evaluator, parse
-from off_key_core.models.pipeline_prepare import PrepareFailure
+from off_key_core.models.pipeline_formula import (
+    FormulaError,
+    PrepareFailure,
+    evaluator,
+    parse,
+)
 from off_key_core.schemas.dojo import (
     MAX_LABEL_SUGGESTIONS,
     MAX_PENDING_LABELS,

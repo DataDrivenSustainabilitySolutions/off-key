@@ -10,7 +10,6 @@ import pytest_asyncio
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 
-from tests.support.pipeline_database import pipeline_database  # noqa: F401
 from tests.support.runtime_cache import reset_settings_caches
 from tests.support.telemetry_log import telemetry_log  # noqa: F401
 

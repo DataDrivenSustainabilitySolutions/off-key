@@ -12,6 +12,9 @@ APPLIED_CHECKSUMS = {
     "001_component_graph_evidence.sql": (
         "7fef2ffd071f9a690bcedaf2bc82b99e19cb081773611f779c022731a66875a0"
     ),
+    "002_drop_retired_pipeline_and_dojo_tables.sql": (
+        "ea2823e62dd6b863af8aee4e1ad896e1234d39a85f9964e6a7f50cace8e72403"
+    ),
 }
 
 

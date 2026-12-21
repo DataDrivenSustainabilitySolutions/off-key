@@ -44,14 +44,9 @@ from .components import LibraryComponent as LibraryComponent
 from .conversations import DesignConversation as DesignConversation
 from .conversations import DesignMessage as DesignMessage
 from .dojo import DojoDataset as DojoDataset
-from .dojo import DojoExperiment as DojoExperiment
-from .dojo import DojoInvestigation as DojoInvestigation
-from .dojo import DojoInvestigationEntry as DojoInvestigationEntry
 from .dojo import DojoLabel as DojoLabel
 from .dojo import DojoPendingLabel as DojoPendingLabel
 from .dojo import DojoPoint as DojoPoint
-from .dojo import DojoRun as DojoRun
-from .dojo import DojoRunResult as DojoRunResult
 from .dojo import DojoSeries as DojoSeries
 from .evidence_clock import MonitoringEvidenceClock as MonitoringEvidenceClock
 from .ingest import IngestIdempotencyKey as IngestIdempotencyKey
@@ -65,12 +60,6 @@ from .pipelines import (
 )
 from .pipelines import (
     PipelineActivation as PipelineActivation,
-)
-from .pipelines import (
-    PipelineBlock as PipelineBlock,
-)
-from .pipelines import (
-    PipelineProposal as PipelineProposal,
 )
 from .pipelines import (
     PipelineRevision as PipelineRevision,

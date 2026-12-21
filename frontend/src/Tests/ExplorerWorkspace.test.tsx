@@ -112,22 +112,18 @@ beforeAll(async () => {
   await import("@/features/readings/ExplorerPreview");
 });
 
-import pipelineCatalogFixture from "./support/fixtures/pipelineCatalog.generated.json";
-
-const defaultCatalog = pipelineCatalogFixture;
 /** What an endpoint a test does not set answers: no recorded history, or nothing. */
 const otherwise = (endpoint: string) => endpoint.includes("/measurements/buckets?")
   ? { representation: "raw", points: [], interval_ms: 0, sample_count: 0, extent: null }
-  : endpoint === "/v1/pipeline-components" ? defaultCatalog
   : [];
 const emptyReport: AlarmPage = { items: [], next: null, summary: { count: 0, devices: 0, latest: null }, readings: [], unknown_reading_ids: [] };
 
 beforeEach(() => {
   auth.userId = 1; auth.isAuthenticated = true; auth.isGuest = false; auth.permissions = everything;
   clearNavigationDrafts();
-  vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot() : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: true } : otherwise(endpoint));
+  vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot() : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] } : otherwise(endpoint));
   vi.mocked(apiUtils.put).mockImplementation(async (_endpoint, payload) => snapshot((payload as { document: SystemDocument }).document, 8));
-  vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/alarms/query" ? emptyReport : endpoint === "/v1/pipelines/validate" ? { valid: true, issues: [], features: {} } : {});
+  vi.mocked(apiUtils.post).mockImplementation(async endpoint => endpoint === "/v1/alarms/query" ? emptyReport : {});
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => window.setTimeout(callback, 0));
   vi.stubGlobal("cancelAnimationFrame", (handle: number) => window.clearTimeout(handle));
@@ -155,7 +151,7 @@ function favouritesServer() {
 }
 function withServices(services: ActiveService[]) {
   vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot()
-    : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [...services], authoring_enabled: false } : /^\/v1\/monitors\/service-[a-z]+$/.test(endpoint) ? { configuration: { monitoring: {}, performance_config: {} } } : otherwise(endpoint));
+    : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [...services] } : /^\/v1\/monitors\/service-[a-z]+$/.test(endpoint) ? { configuration: { monitoring: {}, performance_config: {} } } : otherwise(endpoint));
 }
 
 describe("service-centred monitoring workspace", () => {
@@ -173,7 +169,7 @@ describe("service-centred monitoring workspace", () => {
     current.runtime.ingress = { revision: 1, status: "applied", sources: { broker: { state: "connected" } },
       readings: { temperature: { fresh_received_at: new Date().toISOString() } } };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? current
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] } : otherwise(endpoint));
     mount("/sources");
     await enterReadings();
     const catalogue = within(screen.getByRole("navigation", { name: "Catalogue" }));
@@ -336,7 +332,7 @@ describe("service-centred monitoring workspace", () => {
     saved.runtime.mode = "collection";
     saved.runtime.ingress = { status: "applied", revision: 1, sources: { broker: { state: "connected" } } };
     vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? saved
-      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false }
+      : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] }
       : otherwise(endpoint));
     mount();
     const preview = await selectTemperature();
@@ -605,7 +601,7 @@ describe("hierarchical explorer workspace", () => {
     expect(await screen.findByRole("button", { name: "Air temperature, preview" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Building broker, open" }).getAttribute("aria-expanded")).toBe("true");
     auth.userId = 2;
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot({ ...fixture(), label: "Other account" }) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot({ ...fixture(), label: "Other account" }) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] } : otherwise(endpoint));
     second.rerender(<RouterProvider router={makeRouter("/sources")} />);
     expect(await screen.findByRole("button", { name: "Building broker, open" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Air temperature, preview" })).toBeNull();
@@ -635,7 +631,7 @@ describe("hierarchical explorer workspace", () => {
 
   it("lets read-only users inspect signals without structural controls", async () => {
     auth.permissions = [];
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot(fixture(), 7, false) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot(fixture(), 7, false) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] } : otherwise(endpoint));
     mount();
     const preview = await selectTemperature();
     expect(within(preview).queryByRole("button", { name: "Rename reading" })).toBeNull();
@@ -648,7 +644,7 @@ describe("hierarchical explorer workspace", () => {
 
   it("offers monitor creation to a role that manages monitors but not sources", async () => {
     auth.permissions = ["manage_monitors"];
-    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot(fixture(), 7, false) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [], authoring_enabled: false } : otherwise(endpoint));
+    vi.mocked(apiUtils.get).mockImplementation(async endpoint => endpoint === "/v1/catalogue" ? snapshot(fixture(), 7, false) : endpoint.startsWith("/v1/monitors/overview") ? { monitors: [] } : otherwise(endpoint));
     mount();
     const preview = await selectTemperature();
     expect(within(preview).queryByRole("button", { name: "Rename reading" })).toBeNull();

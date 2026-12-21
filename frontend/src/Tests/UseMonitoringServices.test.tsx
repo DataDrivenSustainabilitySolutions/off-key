@@ -10,22 +10,18 @@ vi.mock("@/lib/api-client", () => ({
 beforeEach(() => {
   vi.mocked(apiUtils.get).mockResolvedValue({
     monitors: [],
-    authoring_enabled: true,
     selected_monitor_id: "run",
-    pipeline_state: { run_id: "run" },
   });
 });
 
 describe("coordinated monitoring snapshots", () => {
-  it("discovers the feature and retrieves selected graph status with one request", async () => {
+  it("retrieves workspace overview with one request", async () => {
     const hook = renderHook(() => useMonitoringServices(true, 5_000, "run"));
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
     expect(apiUtils.get).toHaveBeenCalledExactlyOnceWith(
       "/v1/monitors/overview?selected_monitor_id=run",
       expect.anything(),
     );
-    expect(hook.result.current.authoringEnabled).toBe(true);
-    expect(hook.result.current.pipelineState).toEqual({ run_id: "run" });
     expect(
       vi
         .mocked(apiUtils.get)
@@ -64,7 +60,7 @@ describe("shared monitoring service poll", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(apiUtils.get).mockReset();
-    vi.mocked(apiUtils.get).mockResolvedValue({ monitors: [{ id: "a" }], authoring_enabled: false });
+    vi.mocked(apiUtils.get).mockResolvedValue({ monitors: [{ id: "a" }] });
   });
   afterEach(() => { vi.useRealTimers(); });
 

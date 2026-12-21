@@ -5,7 +5,7 @@ import { navigationDraft, useNavigationDraft } from "@/lib/navigation-draft";
 import { settingsHref, settingsSectionOf } from "@/lib/settings-navigation";
 import { useSystemDocument } from "@/domain/system/useSystemDocument";
 import { createEmptySystem } from "@/domain/system/systemDocument";
-import { scopeReadingIds, safeServiceReturn } from "@/domain/system/collectionRules";
+import { scopeReadingIds } from "@/domain/system/collectionRules";
 import { SystemLiveTelemetry } from "@/domain/system/systemLiveTelemetry";
 import { ReadingHistoryCache } from "@/domain/readings/readingHistoryCache";
 import { buildNavigationIndex } from "@/domain/system/navigationIndex";
@@ -119,19 +119,15 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
       for (const key of ["source", "reading", "entity", "broker", "topic", "tab"]) url.searchParams.delete(key);
       return navigate(settingsHref(url, section), { replace: true, state: location.state });
     }
-    const returnTo = onSourcePage ? safeServiceReturn(params.get("returnTo")) : "/";
-    const base = returnTo === "/" ? "/sources" : `/sources?returnTo=${encodeURIComponent(returnTo)}`;
     const currentTab = params.get("tab");
     const stickyTab = options?.tab ?? (onSourcePage && isSourceTab(currentTab) ? currentTab : undefined);
-    const href = selectedSourceHref(base, node, stickyTab);
+    const href = selectedSourceHref("/sources", node, stickyTab);
     if (!section) return navigate(href);
     const url = new URL(href, "https://workspace.invalid");
     navigate(settingsHref(url, section), { replace: true, state: location.state });
   };
   const sectionHref = (path: string) => {
     if (path === "/" && location.pathname !== "/") {
-      const returnTo = safeServiceReturn(params.get("returnTo"));
-      if (returnTo !== "/") return returnTo;
       return navigationDraft(monitoringNavigationKey(userId), () => "/");
     }
     return path;

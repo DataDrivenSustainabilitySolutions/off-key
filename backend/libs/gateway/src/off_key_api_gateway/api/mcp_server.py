@@ -94,8 +94,9 @@ async def _call_tool(
     if not _offered(tool, state.api.agent):
         return _answer(
             f"This key may not start monitors, so {params.name} is not offered "
-            "to it. Propose the design with propose_design: a member decides "
-            "and starts it. get_access says what the key may do.",
+            "to it. Save the graph with save_graph and share it in the "
+            "conversation so a member can start it. get_access says what the "
+            "key may do.",
             refused=True,
         )
     try:

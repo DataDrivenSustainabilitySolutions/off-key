@@ -287,7 +287,7 @@ flowchart TB
 
 | Rule | Enforced by |
 | --- | --- |
-| Pipeline and Dojo schemas are defined once, as Pydantic models in `off_key_core`. Frontend types and the design-file JSON Schema are generated from them. | `make check` fails while generated files are stale. |
+| Pipeline and Dojo schemas are defined once, as Pydantic models in `off_key_core`. Frontend types and the SDK clients are generated from them. | `make check` fails while generated files are stale. |
 | A fresh database is built from the ORM models; only existing databases run migrations. | `aberration-core --schema apply` on the appliance and local stacks; the release job in production, where core starts with `--schema verify` |
 | Backend library layers only import downward: `aberration_core → off_key_api_gateway → off_key_domain → off_key_core`. | `backend/tests/contracts/test_architecture_boundaries.py` |
 | Frontend folders may only import downward: `app → pages → features → domain → shared`. | ESLint (`frontend/eslint-layers.js`) |
@@ -327,7 +327,7 @@ them on purpose.
 | **One owner per concern.** | The collector talks to sources and writes telemetry, TACTIC starts and stops monitors, RADAR writes evidence, the API serves people. |
 | **Replay equals live.** | Monitors and the Dojo read the same stored data with the same code and clock rules, so a test in the Dojo predicts live behavior. |
 | **Every alarm is explainable.** | Evidence stores what each detector saw and scored, and why the policy alarmed. |
-| **Schemas are defined once.** | Pydantic models in core generate the browser types and the design-file schema. |
+| **Schemas are defined once.** | Pydantic models in core generate the browser types and SDK clients. |
 | **Clean breaks over compatibility.** | No shims or old code paths for now; a release restarts monitors fresh. |
 
 ## Where to read next
@@ -337,6 +337,6 @@ them on purpose.
 | Run it locally | [Getting started](getting-started.md), [Local deployment](development/local-deployment.md) |
 | Use the app | [Workspace](user-guide/workspace.md), [Monitors](user-guide/monitoring.md), [Composer](user-guide/composer.md) |
 | Change a service | [Architecture](development/architecture.md), [Backend API](reference/backend-api.md) |
-| Change detection | [Monitoring pipelines](development/monitoring-pipelines.md), [Design file](reference/design-file.md) |
+| Change detection | [Monitoring pipelines](development/monitoring-pipelines.md) |
 | Test a design offline | [Dojo as a testbed](development/dojo.md) |
 | Operate production | [Production releases](operations/production.md), [Recovery](operations/recovery.md) |

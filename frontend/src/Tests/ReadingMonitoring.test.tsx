@@ -24,7 +24,7 @@ beforeEach(() => {
     if (endpoint.includes("/measurements")) return points;
     if (endpoint.includes("/evidence/chart?")) return evidence;
     if (endpoint.startsWith("/v1/alarms?")) return [];
-    if (endpoint.startsWith("/v1/monitors/overview")) return { monitors: [], authoring_enabled: false };
+    if (endpoint.startsWith("/v1/monitors/overview")) return { monitors: [] };
     throw new Error("Unexpected endpoint");
   });
 });

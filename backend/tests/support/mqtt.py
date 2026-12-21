@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from threading import Event
 
 from amqtt.broker import Broker
-from off_key_core.schemas.radar import AdaptiveStreamConfig
 
 ANONYMOUS_ACCESS = {
     "amqtt.plugins.authentication.AnonymousAuthPlugin": {"allow_anonymous": True}
@@ -135,19 +134,6 @@ async def wait_until(predicate, deadline_seconds=20):
         # Broker, Paho thread and database state do not expose asyncio events.
         while not predicate():  # noqa: ASYNC110
             await asyncio.sleep(0.01)
-
-
-def tiny_adaptive_monitoring() -> AdaptiveStreamConfig:
-    """Adaptive detector that trains and calibrates within a handful of inputs."""
-    return AdaptiveStreamConfig(
-        model_type="aberrant_knn",
-        model_params={
-            "k": 1,
-            "window_size": 8,
-        },
-        training_window_size=2,
-        calibration_window_size=3,
-    )
 
 
 def observe(detector, value):

@@ -98,7 +98,7 @@ export async function installSidebarMockApi(page: Page, {
     }
     if (path === "/v1/monitors/overview") return fulfillJson(route, { monitors: [], services: [] });
     // The Dojo lists read paged bodies, not bare arrays.
-    if (["/v1/dojo/datasets", "/v1/dojo/suites", "/v1/dojo/experiments", "/v1/dojo/investigations"].includes(path)) {
+    if (path === "/v1/dojo/datasets") {
       return fulfillJson(route, { items: [], next_offset: null });
     }
     // Lists the pages read; none of them is needed for navigation.

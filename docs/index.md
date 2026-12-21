@@ -75,7 +75,6 @@ Contracts to build against.
 
 - [Backend API](reference/backend-api.md)
 - [Data model](reference/data-model.md)
-- [Design file](reference/design-file.md)
 - [Environment variables](reference/environment-variables.md)
 - [Brand assets](reference/brand.md)
 

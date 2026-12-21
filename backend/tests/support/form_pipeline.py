@@ -1,14 +1,8 @@
-"""Bound pipelines equivalent to monitors configured with the setup forms."""
+"""Component-graph launch fixtures for RADAR and TACTIC tests."""
 
-from off_key_core.models.pipelines import (
-    compile_pipeline,
-    execution_fingerprint,
-    form_inputs,
-    lower_form_monitor,
-)
 from off_key_core.schemas.collection_policy import DEFAULT_INGEST_MAX_PAST_SECONDS
-from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
-from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
+from off_key_core.schemas.pipelines import BoundInput
+from off_key_core.schemas.radar import PerformanceConfig, RadarStartConfig
 from off_key_core.schemas.radar_launch import (
     ComponentGraphExecutionConfig,
     MonitorLaunch,
@@ -16,53 +10,10 @@ from off_key_core.schemas.radar_launch import (
 from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 
 
-def form_pipeline(
-    monitoring=None,
-    topics=("telemetry/entity/a",),
-    *,
-    performance_config=None,
-    revision_id="revision",
-    run_id="run",
-) -> PipelineExecutionConfig:
-    """The bound execution TACTIC would start for this form configuration."""
-    form = {"service_name": "form-monitor", "topics": list(topics)}
-    if monitoring is not None:
-        form["monitoring"] = (
-            monitoring.model_dump(mode="json")
-            if hasattr(monitoring, "model_dump")
-            else monitoring
-        )
-    if performance_config is not None:
-        form["performance_config"] = (
-            performance_config.model_dump(mode="json")
-            if hasattr(performance_config, "model_dump")
-            else performance_config
-        )
-    parsed = FormMonitorConfig.model_validate(form)
-    definition = compile_pipeline(lower_form_monitor(parsed)).definition
-    bindings = [
-        BoundInput(
-            slot_id=f"input_{index + 1}",
-            reading_id=topic,
-            entity_id=topic.split("/")[1] if "/" in topic else "entity",
-            accepted_topic=topic,
-            input_key=key,
-        )
-        for index, (key, topic) in enumerate(form_inputs(parsed))
-    ]
-    return PipelineExecutionConfig(
-        definition=definition,
-        bindings=bindings,
-        fingerprint=execution_fingerprint(definition, bindings),
-        revision_id=revision_id,
-        run_id=run_id,
-    )
-
-
 def minimal_component_graph(
     topics=("telemetry/entity/a",),
     *,
-    sensor_key_strategy: str = "leaf",
+    sensor_key_strategy: str = "full_hierarchy",
 ) -> ComponentGraphExecutionConfig:
     """A minimal valid component-graph execution config bound to these topics."""
     topic_list = list(topics)
@@ -126,34 +77,41 @@ def form_radar_config(
 
 
 def form_launch(*, runtime_image=None, **fields) -> RadarStartConfig:
-    """The pipeline launch that replaces a setup-form launch with these fields."""
-    form = FormMonitorConfig.model_validate(fields)
+    """A component-graph RadarStartConfig fixture for orchestration tests."""
+    fields.pop("monitoring", None)
+    topics = list(fields.pop("topics", ["telemetry/entity/a"]))
+    perf_raw = fields.pop("performance_config", None)
+    perf = (
+        PerformanceConfig.model_validate(perf_raw)
+        if perf_raw is not None
+        else PerformanceConfig()
+    )
     return RadarStartConfig(
-        **form.model_dump(exclude={"monitoring"}),
+        **fields,
+        topics=topics,
+        performance_config=perf,
         runtime_image=runtime_image,
-        pipeline=form_pipeline(
-            form.monitoring,
-            form.topics,
-            performance_config=form.performance_config,
+        component_graph=minimal_component_graph(
+            topics, sensor_key_strategy=perf.sensor_key_strategy
         ),
     )
 
 
 def stored_revision(launch: RadarStartConfig) -> list:
-    """Design rows that own the revision a test launch runs."""
+    """Design rows that own a synthetic revision for release/ended-monitor tests."""
     from off_key_core.db.pipelines import MonitoringPipeline, PipelineRevision
 
-    definition = launch.pipeline.definition.model_dump(mode="json")
+    graph = launch.component_graph.graph
     return [
         MonitoringPipeline(
-            id="form-design", name="Form monitor", draft=definition, is_template=False
+            id="form-design", name="Form monitor", draft=graph, is_template=False
         ),
         PipelineRevision(
-            id=launch.pipeline.revision_id,
+            id="revision",
             pipeline_id="form-design",
             number=1,
-            definition=definition,
-            fingerprint=launch.pipeline.fingerprint,
+            definition=graph,
+            fingerprint=launch.component_graph.fingerprint(),
             catalog_id="fixture",
         ),
     ]
@@ -166,8 +124,8 @@ def stored_run(launch: RadarStartConfig, service_id: str):
     return PipelineRun(
         id=f"run-{service_id}",
         service_id=service_id,
-        revision_id=launch.pipeline.revision_id,
-        execution=launch.pipeline.model_dump(mode="json"),
+        revision_id="revision",
+        execution=launch.component_graph.model_dump(mode="json"),
         launch_config=launch.model_dump(mode="json"),
         layout={},
         status="running",
@@ -183,7 +141,7 @@ def form_monitor_launch(
         service_id=service_id,
         lifecycle_version=1,
         component_graph=minimal_component_graph(
-            topics or ["telemetry/charger-sim-1/sine"]
+            topics or ["telemetry/charger-sim-1/sine"], sensor_key_strategy="leaf"
         ),
         **({"log_max_lateness_seconds": DEFAULT_INGEST_MAX_PAST_SECONDS} | fields),
     )

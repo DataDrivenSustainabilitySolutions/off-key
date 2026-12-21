@@ -61,9 +61,7 @@ async def get_monitor_overview(
     services = await service.list_radar_services()
     return PipelineWorkspace(
         services=services,
-        authoring_enabled=False,
         selected_service_id=selected_monitor_id,
-        pipeline_state=None,
     )
 
 

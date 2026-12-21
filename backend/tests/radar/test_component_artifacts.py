@@ -255,7 +255,6 @@ def test_radar_start_config_builds_component_graph_launch():
         validate_params=True,
     )
     assert launch.component_graph == graph_cfg
-    assert launch.pipeline is None
     labels = build_radar_workload_labels(launch, "off-key-mqtt-radar:latest")
     assert labels["monitoring_strategy"] == "component_graph"
     assert labels["radar_model_type"] == "component_graph"

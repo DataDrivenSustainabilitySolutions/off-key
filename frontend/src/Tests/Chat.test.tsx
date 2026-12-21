@@ -21,7 +21,12 @@ vi.mock("@/features/conversations/api", () => ({
 }));
 vi.mock("@/features/composer/api", () => ({ composerApi: composer }));
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ ...auth, isGuest: false }) }));
-vi.mock("@/features/dojo/api", () => ({ dojoApi: { run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })) } }));
+vi.mock("@/features/dojo/api", () => ({
+  dojoApi: {
+    run: vi.fn(async (id: string) => ({ id, name: "Test of boiler", status: "succeeded", alarm_count: 2 })),
+    datasets: vi.fn(async () => ({ items: [{ id: "d1", name: "Pump trips", series_count: 2, point_count: 240 }], next_offset: null })),
+  },
+}));
 
 const { Chat } = await import("@/features/conversations/Chat");
 
@@ -108,6 +113,7 @@ describe("the conversation model", () => {
     expect(stepLine({ tool: "find_alarms", failed: false })).toBe("Read the alarms");
     expect(stepLine({ tool: "get_monitor", failed: true })).toBe("Read a monitor (failed)");
     expect(stepLine({ tool: "replay_graph", failed: false })).toBe("Replayed a component graph on recorded values");
+    expect(stepLine({ tool: "get_system_health", failed: false })).toBe("Checked system health");
     expect(stepLine({ tool: "new_tool", failed: false })).toBe("New tool");
   });
 });
@@ -128,7 +134,7 @@ describe("Chat", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: "Location" }).textContent).toBe("/chat/c9"));
   });
 
-  it("autocompletes @-mentions for library components and saved graphs without prematurely sending", async () => {
+  it("autocompletes @-mentions across components, datasets, and health and attaches structured references on send", async () => {
     library.list.mockResolvedValue([{
       id: "sha256:abc", name: "slow-drift", version: 2, stage: "reviewed", title: "Slow drift",
       role: "rule", build_state: "built", written_by: "agent", author_name: "Claude", parent_id: null,
@@ -137,15 +143,43 @@ describe("Chat", () => {
     composer.listSavedGraphs.mockResolvedValue([{
       id: "g1", name: "Oven guard", updated_at: "2026-12-18T10:00:00Z", created_at: "2026-12-18T10:00:00Z",
     }]);
-    visit();
+    api.create.mockResolvedValue(conversation({ id: "c10" }));
+    visit("/chat?monitor=mon-42&label=Oven+watch");
     await screen.findByRole("button", { name: "Answered by Assistant. Choose who answers" });
+    expect(within(screen.getByRole("list", { name: "References" })).getByRole("link", { name: "Oven watch" }).getAttribute("href"))
+      .toBe("/?service=mon-42");
+
     const textbox = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
     fireEvent.change(textbox, { target: { value: "Reuse @slow", selectionStart: 11 } });
-    const listbox = await screen.findByRole("listbox", { name: "Mention a component, graph, or reading" });
+    const listbox = await screen.findByRole("listbox", { name: "Mention an item in the workspace" });
     expect(within(listbox).getByRole("option", { name: /Slow drift/ })).toBeTruthy();
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(textbox.value).toBe("Reuse @slow-drift ");
     expect(api.create).not.toHaveBeenCalled();
+
+    // Category prefix filtering (@ds:) narrows to Dojo datasets.
+    fireEvent.change(textbox, { target: { value: "Reuse @slow-drift on @ds:pump", selectionStart: 29 } });
+    const dsList = await screen.findByRole("listbox", { name: "Mention an item in the workspace" });
+    expect(within(dsList).getByRole("option", { name: /Pump trips/ })).toBeTruthy();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(textbox.value).toBe("Reuse @slow-drift on @pump-trips ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+      message: {
+        parts: [
+          { type: "text", text: "Reuse @slow-drift on @pump-trips" },
+          {
+            type: "references",
+            references: [
+              { kind: "monitor", id: "mon-42", label: "Oven watch" },
+              { kind: "component", id: "sha256:abc", label: "Slow drift" },
+              { kind: "dataset", id: "d1", label: "Pump trips" },
+            ],
+          },
+        ],
+      },
+    })));
   });
 
   it("starts about the readings the member came from, without a design pane", async () => {

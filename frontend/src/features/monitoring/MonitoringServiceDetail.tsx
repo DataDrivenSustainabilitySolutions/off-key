@@ -105,6 +105,7 @@ export default function MonitoringServiceDetail({ service, inputs, document, his
       <small>{strategyName(service)}{service.model_type ? ` · ${modelName(service.model_type)}` : ""}{service.shadow ? " · Shadow run" : ""}</small></div>
       <div className="mn-detail-actions">{!ended && <button className="mn-favourite ex-icon-button" aria-pressed={favourite} aria-label={favourite ? "Unpin monitor" : "Pin monitor"} onClick={onFavourite}><Pin size={17} /></button>}
         <ActionMenu label="Monitor actions" actions={[{ label: "Copy monitor ID", onSelect: () => void copyId() },
+          ...(canEdit ? [{ label: "Ask in chat", onSelect: () => navigate(`/chat?monitor=${encodeURIComponent(service.id)}&label=${encodeURIComponent(name)}`) }] : []),
           ...(canEdit && !ended && configuration?.component_graph ? [{ label: "Open in composer", onSelect: () => navigate(composerHref) }] : []),
           ...(canEdit && ended ? [{ label: "Erase its data", destructive: true, separated: true, onSelect: () => void askErase() }] : []),
           ...(canEdit && !ended ? [{ label: removeLabel, destructive: true, separated: true, onSelect: () => { setDeleteError(""); setEraseToo(false); setConfirm(true); } }] : [])]} />

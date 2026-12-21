@@ -358,4 +358,17 @@ describe("Designs workspace", () => {
     await screen.findByRole("heading", { name: "Designs are not open to you" });
     expect(dojoApi.dataset).not.toHaveBeenCalled();
   });
+
+  it("offers Ask in chat from DatasetDetail when manage_monitors is granted", async () => {
+    access.allowed = true;
+    access.monitors = true;
+    const router = createMemoryRouter([
+      { path: "/designs", element: <DojoWorkspace /> },
+      { path: "/chat", element: <p>Chat</p> },
+    ], { initialEntries: ["/designs?dataset=d1"] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ask in chat" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/chat"));
+    expect(router.state.location.search).toBe("?dataset=d1&label=Pump%20trips");
+  });
 });

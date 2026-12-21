@@ -20,6 +20,7 @@ from urllib.parse import quote
 import anyio
 import httpx2
 from off_key_core.schemas.agents import AgentProfile
+from off_key_core.schemas.conversations import Reference
 from off_key_core.utils.timestamps import parse_utc_timestamp
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -35,7 +36,8 @@ event outputs.
 
 A usual session:
 0. get_access says what your key may do and whether a monitor has room to \
-start now.
+start now. get_system_health gives a one-call overview of active/unhealthy \
+monitors, silent devices, components waiting for review, and recent alarms.
 1. list_devices and list_readings show what can be monitored. profile_reading \
 says what a reading looks like (cadence, gaps, range, seasonality, \
 autocorrelation), and get_values shows its values over a time range. Only \
@@ -43,7 +45,9 @@ live monitors hold a reading exclusively; shadow monitors share readings with \
 live monitors and with each other.
 2. read_library lists compiled components and their stage (draft, tested, \
 reviewed, live), cards, ports, and settings. Pass `component_id` to read one \
-version's source, card, replays, and promotions.
+version's source, card, replays, and promotions. list_saved_graphs, \
+get_saved_graph, and save_graph read and persist reusable `aberration.graph/1` \
+graphs shared with members in the composer.
 3. Writing a component: read get_component_template first for the Rust \
 template, WIT contract, and host rules. write_component adds a draft and \
 compiles it in a sealed sandbox in about a second; versions are immutable, so \
@@ -64,11 +68,11 @@ monitor in `shadow` (accepts `tested` components, records alarms without \
 alerting members, shares readings) or `live` (requires `reviewed`/`live` \
 components).
 6. Inspecting and stopping monitors: list_monitors shows every monitor (with \
-`mine` on those your key started), get_monitor shows details, \
-get_monitor_alarms lists the alarms it raised (or in shadow would have \
-raised), and find_alarms searches across monitors. Stop a noisy or blind \
-shadow monitor your key started with stop_monitor. Live monitors stay with \
-members.
+`mine` on those your key started), get_monitor shows details (including its \
+pinned `component_graph` when present), get_monitor_alarms lists the alarms \
+it raised (or in shadow would have raised), and find_alarms searches across \
+monitors. Stop a noisy or blind shadow monitor your key started with \
+stop_monitor. Live monitors stay with members.
 7. Datasets and labelling: get_dataset lists or inspects Dojo datasets, \
 get_dataset_values reads their points, profile_series profiles every series \
 at once, propose_labels suggests anomaly intervals for member review, and \
@@ -80,12 +84,15 @@ when a bound reading stays quiet past its usual cadence, and \
 get_monitor_alarms lists it.
 
 Chats: a member may ask you anything about their data in the web app, or talk \
-a new monitor through with you. Look before you answer: read the readings, \
-values, and alarms (find_alarms) the question is about, and report what you \
-saw with times and numbers. list_conversations shows the ones you answer \
-(`waiting` where the member wrote last); read_conversation reads one, and \
-reply_to_conversation answers it in short plain sentences, attaching readings, \
-component/replay cards, or `choices` when the member has to decide.\
+a new monitor through with you. Look before you answer: use get_system_health \
+or read the readings, monitors, datasets, saved graphs, values, and alarms \
+the question is about, and report what you saw with times and numbers. \
+list_conversations shows the ones you answer (`waiting` where the member \
+wrote last); read_conversation reads one (including structured `references` \
+parts), and reply_to_conversation answers it in short plain sentences, \
+attaching readings, structured `references` (monitors, datasets, graphs, \
+components, devices), component/replay cards, or `choices` when the member \
+has to decide.\
 """
 
 
@@ -154,6 +161,9 @@ class Api:
         return _answered(
             await self._client.post(path, json=body, headers=self._headers)
         )
+
+    async def put(self, path: str, body: Mapping[str, Any] | None = None) -> Any:
+        return _answered(await self._client.put(path, json=body, headers=self._headers))
 
     async def delete(self, path: str) -> Any:
         return _answered(await self._client.delete(path, headers=self._headers))
@@ -770,16 +780,20 @@ class MonitorRef(Args):
 @tool(MonitorRef)
 async def get_monitor(api: Api, args: MonitorRef):
     """One monitor: whether it runs and in shadow, its readings and how it is
-    doing, who started it, the rationale they gave, the test behind it, and
-    every start and stop since. Read its design with get_design."""
+    doing, who started it, the rationale they gave, the pinned component graph
+    if it is a component-graph monitor, and every start and stop since."""
     monitor = await api.get(f"/v1/monitors/{_segment(args.monitor_id)}")
     origin = monitor.get("origin")
-    return {
+    result: dict[str, Any] = {
         **_monitor(monitor),
         "status": monitor.get("operational_status") or {},
         "mine": _mine(monitor, api.agent.name),
         "origin": origin,
     }
+    component_graph = (monitor.get("configuration") or {}).get("component_graph")
+    if isinstance(component_graph, dict):
+        result["component_graph"] = component_graph
+    return result
 
 
 class Values(Args):
@@ -1016,6 +1030,14 @@ class Reply(Args):
     reading_ids: list[str] | None = Field(
         default=None, description="Readings to show as chips beside the text."
     )
+    references: list[Reference] | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "App items (monitors, datasets, graphs, components, devices, "
+            "alarms) to show as clickable chips beside the text."
+        ),
+    )
     definition: Design | None = Field(
         default=None, description="A design to show on the member's canvas. " + DESIGN
     )
@@ -1073,6 +1095,15 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
     parts: list[dict[str, Any]] = [{"type": "text", "text": args.text}]
     if args.reading_ids:
         parts.append({"type": "readings", "reading_ids": args.reading_ids})
+    if args.references:
+        parts.append(
+            {
+                "type": "references",
+                "references": [
+                    item.model_dump(exclude_none=True) for item in args.references
+                ],
+            }
+        )
     if args.definition is not None:
         extras = {
             "layout": args.layout,
@@ -1186,6 +1217,173 @@ async def request_component_review(api: Api, args: ReviewArgs):
     body = _sent(args)
     body.pop("component_id")
     return await api.post(f"/v1/components/{_segment(args.component_id)}/reviews", body)
+
+
+class SavedGraphRef(Args):
+    graph_id: str = Field(
+        description="Id of a saved graph, as list_saved_graphs gives it."
+    )
+
+
+class SaveGraphArgs(Args):
+    name: str = Field(min_length=1, max_length=120, description="Graph display name.")
+    graph: dict[str, Any] = Field(description="aberration.graph/1 document.")
+    description: str | None = Field(default=None, max_length=1000)
+    layout: dict[str, Any] | None = Field(
+        default=None, description="Optional composer node positions."
+    )
+    graph_id: str | None = Field(
+        default=None,
+        description=(
+            "Pass an existing saved graph id to update it instead of creating one."
+        ),
+    )
+
+
+@tool(Nothing)
+async def list_saved_graphs(api: Api, args: Nothing):
+    """Saved component graphs in the workspace, newest updated first."""
+    return await api.get("/v1/components/graphs")
+
+
+@tool(SavedGraphRef)
+async def get_saved_graph(api: Api, args: SavedGraphRef):
+    """Read one saved component graph (`aberration.graph/1`) and its layout."""
+    return await api.get(f"/v1/components/graphs/{_segment(args.graph_id)}")
+
+
+@tool(SaveGraphArgs, changes=True)
+async def save_graph(api: Api, args: SaveGraphArgs):
+    """Save or update a reusable `aberration.graph/1` graph shared with
+    members in Designs."""
+    body: dict[str, Any] = {"name": args.name, "graph": args.graph}
+    if args.description is not None:
+        body["description"] = args.description
+    if args.layout is not None:
+        body["layout"] = args.layout
+    if args.graph_id:
+        return await api.put(f"/v1/components/graphs/{_segment(args.graph_id)}", body)
+    return await api.post("/v1/components/graphs", body)
+
+
+class HealthQuery(Args):
+    hours: int = Field(
+        default=24,
+        ge=1,
+        le=168,
+        description="How many hours back to count recent alarms (default 24).",
+    )
+
+
+def _monitor_problem(monitor: Mapping[str, Any]) -> str | None:
+    status = monitor.get("operational_status") or {}
+    stage = status.get("stage")
+    if stage == "failed":
+        return str(status.get("error") or status.get("detail") or "failed")
+    if status.get("is_stale"):
+        return "stale status report"
+    activity = status.get("activity") or {}
+    if activity.get("inputs_stalled"):
+        return "inputs stalled"
+    if activity.get("inference_stalled"):
+        return "inference stalled"
+    if activity.get("persistence_stalled"):
+        return "persistence stalled"
+    if stage == "degraded":
+        return str(status.get("detail") or "degraded")
+    return None
+
+
+@tool(HealthQuery)
+async def get_system_health(api: Api, args: HealthQuery):
+    """A one-call snapshot of what needs attention right now: active and
+    unhealthy monitors, inactive devices, built components still awaiting
+    review, and recent alarms."""
+    since = (datetime.now(UTC) - timedelta(hours=args.hours)).isoformat()
+    monitors = await api.get("/v1/monitors", {"active": True})
+    devices = await api.get("/v1/devices")
+    alarms_page = await api.post("/v1/alarms/query", {"since": since, "limit": 10})
+
+    unhealthy: list[dict[str, Any]] = []
+    shadow_monitors: list[dict[str, Any]] = []
+    for item in monitors:
+        problem = _monitor_problem(item)
+        if problem:
+            unhealthy.append(
+                {
+                    "id": item["id"],
+                    "name": item.get("display_name") or item["id"],
+                    "shadow": bool(item.get("shadow")),
+                    "problem": problem,
+                }
+            )
+        if item.get("shadow"):
+            shadow_monitors.append(
+                {
+                    "id": item["id"],
+                    "name": item.get("display_name") or item["id"],
+                    "reading_ids": item.get("reading_ids") or [],
+                }
+            )
+
+    inactive_devices = [
+        {"id": item["id"], "label": item.get("label") or item["id"]}
+        for item in devices
+        if item.get("online") is False
+    ]
+
+    tested_components: list[dict[str, Any]] = []
+    saved_graph_count: int | None = None
+    try:
+        components = await api.get("/v1/components")
+        tested_components = [
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "version": item["version"],
+                "title": item.get("title"),
+            }
+            for item in components
+            if item.get("build_state") == "built" and item.get("stage") == "tested"
+        ][:20]
+    except ApiRefusal:
+        pass
+    try:
+        graphs = await api.get("/v1/components/graphs")
+        saved_graph_count = len(graphs)
+    except ApiRefusal:
+        pass
+
+    return {
+        "window_hours": args.hours,
+        "monitors": {
+            "active": len(monitors),
+            "live": len(monitors) - len(shadow_monitors),
+            "shadow": len(shadow_monitors),
+            "unhealthy": unhealthy,
+            "shadow_list": shadow_monitors[:15],
+        },
+        "devices": {
+            "total": len(devices),
+            "active": len(devices) - len(inactive_devices),
+            "inactive": inactive_devices[:20],
+        },
+        "recent_alarms": {
+            "count": alarms_page["summary"]["count"],
+            "devices": alarms_page["summary"]["devices"],
+            "latest": [
+                {
+                    "time": item["timestamp"],
+                    "device": item.get("device_label"),
+                    "kind": item["alarm_type"],
+                    "monitor_id": item.get("monitor_id"),
+                }
+                for item in alarms_page["items"][:10]
+            ],
+        },
+        "components_tested_not_reviewed": tested_components,
+        "saved_graphs": saved_graph_count,
+    }
 
 
 class ComponentGraphStart(Args):

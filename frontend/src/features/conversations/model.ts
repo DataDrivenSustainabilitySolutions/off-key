@@ -101,6 +101,7 @@ type Step = Extract<Part, { type: "steps" }>["steps"][number];
 
 const STEP_WORDS: Record<string, string> = {
   get_access: "Checked what it may do",
+  get_system_health: "Checked system health",
   list_devices: "Listed the devices",
   list_readings: "Listed the readings",
   profile_reading: "Profiled",

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUp, Bot, ChevronDown, Terminal } from "lucide-react";
+import { FeedContext } from "@/domain/monitoring/useMonitoringServices";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useAuth } from "@/auth/AuthContext";
 import { getErrorMessage } from "@/lib/errors";
@@ -12,7 +13,9 @@ import type {
   MessageView,
   SavedGraphSummary,
 } from "@/types/api.generated";
+import type { DatasetSummary } from "@/types/dojo.generated";
 import { composerApi } from "../composer/api";
+import { dojoApi } from "../dojo/api";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
 import { conversationsApi, conversationsChanged, libraryApi } from "./api";
 import { ConnectAgent } from "./ConnectAgent";
@@ -23,11 +26,14 @@ import {
   buildMentionItems,
   filterMentions,
   findActiveMention,
+  mergeReferences,
+  parseInitialReferences,
+  referencedEntities,
   referencedReadingIds,
   type MentionItem,
 } from "./mentions";
 import { CHAT_READINGS } from "../workspace/application-navigation";
-import { MessageParts, Readings } from "./MessageParts";
+import { MessageParts, Readings, References } from "./MessageParts";
 import { draftTitle, isAnswering, sameChoice, type Choice, lastId, latestDesign, latestTest, pollDelay, responderName, stateLine, withNewer } from "./model";
 import "./conversations.css";
 
@@ -60,10 +66,12 @@ function useResponders() {
   return { assistant, agents };
 }
 
-function useMentionTargets(enabled: boolean) {
+function useMentionTargets(enabled: boolean, canUseDojo: boolean) {
   const catalogue = useOptionalCatalogue();
+  const feed = useContext(FeedContext);
   const [components, setComponents] = useState<LibraryComponentSummary[]>([]);
   const [graphs, setGraphs] = useState<SavedGraphSummary[]>([]);
+  const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -73,13 +81,24 @@ function useMentionTargets(enabled: boolean) {
     void composerApi?.listSavedGraphs?.({ signal: controller.signal })
       ?.then(loaded => { if (!controller.signal.aborted && Array.isArray(loaded)) setGraphs(loaded); })
       .catch(() => { /* Saved graphs are optional for mention suggestions. */ });
+    if (canUseDojo) {
+      void dojoApi?.datasets?.({ limit: 50 }, controller.signal)
+        ?.then(page => { if (!controller.signal.aborted && Array.isArray(page?.items)) setDatasets(page.items); })
+        .catch(() => { /* Datasets are optional for mention suggestions. */ });
+    }
     return () => controller.abort();
-  }, [enabled]);
-  const readings = useMemo(
-    () => (catalogue?.document.readings ?? []).map(item => ({ id: item.id, label: item.label })),
-    [catalogue?.document.readings],
-  );
-  return useMemo(() => buildMentionItems(components, graphs, readings), [components, graphs, readings]);
+  }, [enabled, canUseDojo]);
+  const doc = catalogue?.document;
+  return useMemo(() => buildMentionItems({
+    monitors: feed?.services,
+    components,
+    graphs,
+    datasets,
+    devices: doc?.devices.map(item => ({ id: item.id, label: item.label })),
+    groups: doc?.groups.map(item => ({ id: item.id, label: item.label })),
+    brokers: doc?.brokers.map(item => ({ id: item.id, label: item.label })),
+    readings: doc?.readings.map(item => ({ id: item.id, label: item.label })),
+  }), [feed?.services, components, graphs, datasets, doc]);
 }
 
 /** The conversation, read once and then followed while the page is open. */
@@ -153,11 +172,13 @@ export function Chat() {
   const { conversationId } = useParams();
   const [params] = useSearchParams();
   const about = useMemo(() => [...new Set(params.getAll("reading").filter(id => id.length > 0 && id.length <= READING_ID_LENGTH))].slice(0, CHAT_READINGS), [params]);
+  const aboutRefs = useMemo(() => parseInitialReferences(params), [params]);
   const navigate = useNavigate();
   const { can } = useAuth();
   const mayDesign = can("manage_monitors");
+  const canUseDojo = can("use_dojo");
   const { assistant, agents } = useResponders();
-  const mentionItems = useMentionTargets(mayDesign);
+  const mentionItems = useMentionTargets(mayDesign, canUseDojo);
   const { conversation, error, loading, update, retry, lost } = useConversation(conversationId);
   const [picked, setPicked] = useState<Choice>();
   const [connecting, setConnecting] = useState(false);
@@ -237,9 +258,12 @@ export function Chat() {
       ...(!conversation ? about : []),
       ...mentionedReadings,
     ])].slice(0, CHAT_READINGS);
+    const mentionedRefs = referencedEntities(words, mentionItems);
+    const attachedRefs = mergeReferences(!conversation ? aboutRefs : [], mentionedRefs);
     const message = { parts: [
       { type: "text" as const, text: words },
       ...(attachedReadings.length ? [{ type: "readings" as const, reading_ids: attachedReadings }] : []),
+      ...(attachedRefs.length ? [{ type: "references" as const, references: attachedRefs }] : []),
     ] };
     try {
       if (!conversation) {
@@ -306,7 +330,11 @@ export function Chat() {
       {error ? <p className="chat-error" role="alert">{error}</p>
         : loading ? <p className="chat-muted" role="status">Opening the conversation…</p>
         : !conversation ? <div className="chat-intro">
-          {about.length > 0 && <div className="chat-about"><span>About</span><Readings ids={about} /></div>}
+          {(about.length > 0 || aboutRefs.length > 0) && <div className="chat-about">
+            <span>About</span>
+            {about.length > 0 && <Readings ids={about} />}
+            {aboutRefs.length > 0 && <References items={aboutRefs} />}
+          </div>}
           <p>Ask about your sources, readings and alarms, or say what you want watched. The agent reads the same recorded
             data you see. When you want a monitor, it designs one, tests it on history and hands it to you to start.</p>
           <ul className="chat-starters" aria-label="Examples">{STARTERS.map(starter => <li key={starter}>
@@ -329,7 +357,7 @@ export function Chat() {
         <MentionPicker items={suggestions} activeIndex={highlightedMention} onPick={pickMention} />
         <label className="ex-sr-only" htmlFor="chat-field">Message</label>
         <textarea id="chat-field" ref={field} value={text} rows={2} maxLength={20000}
-          placeholder={conversation ? "Reply… (type @ to mention a component, graph, or reading)" : "Ask anything about your data, or type @ to mention a component, graph, or reading…"}
+          placeholder={conversation ? "Reply… (type @ to mention monitors, datasets, graphs, components, or @health)" : "Ask anything about your data, or type @ to mention monitors, datasets, graphs, components, or @health…"}
           onChange={event => {
             setText(event.target.value);
             setCursor(event.target.selectionStart ?? event.target.value.length);

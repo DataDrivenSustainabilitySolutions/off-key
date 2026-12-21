@@ -1283,6 +1283,7 @@ class MessageCreate(TypedDict):
     parts: list[
         TextPart
         | ReadingsPart
+        | ReferencesPart
         | DesignPart
         | TestPart
         | ProposalPart
@@ -1300,6 +1301,7 @@ class MessageView(TypedDict):
     parts: list[
         TextPart
         | ReadingsPart
+        | ReferencesPart
         | DesignPart
         | TestPart
         | ProposalPart
@@ -1765,6 +1767,35 @@ class RecordingPreview(TypedDict):
 class RecordingStatus(TypedDict):
     revision: int
     runtime: CatalogueRuntime
+
+
+class Reference(TypedDict):
+    # What kind of item in the app this is.
+    kind: Literal[
+        "monitor",
+        "dataset",
+        "device",
+        "group",
+        "broker",
+        "component",
+        "graph",
+        "alarm",
+        "health",
+    ]
+    # The item's stable identifier.
+    id: str
+    # Human-readable name.
+    label: NotRequired[str | None]
+    # Optional ISO 8601 window start.
+    start: NotRequired[str | None]
+    # Optional ISO 8601 window end.
+    end: NotRequired[str | None]
+
+
+class ReferencesPart(TypedDict):
+    type: NotRequired[Literal["references"]]
+    # Structured items in the app this message is about.
+    references: list[Reference]
 
 
 class ReplayCreate(TypedDict):

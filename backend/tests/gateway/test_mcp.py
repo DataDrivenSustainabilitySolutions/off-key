@@ -50,6 +50,10 @@ WITHOUT_THE_GRANT = [
     "write_component",
     "replay_component",
     "request_component_review",
+    "list_saved_graphs",
+    "get_saved_graph",
+    "save_graph",
+    "get_system_health",
 ]
 
 
@@ -68,6 +72,7 @@ class Stores:
         self.alarms = AsyncMock()
         self.system = AsyncMock()
         self.components = AsyncMock()
+        self.graphs = AsyncMock()
 
     def overrides(self) -> dict:
         return {
@@ -81,6 +86,7 @@ class Stores:
             providers.get_alarm_service: returning(self.alarms),
             providers.get_system_service: returning(self.system),
             providers.get_component_library: returning(self.components),
+            providers.get_saved_graph_library: returning(self.graphs),
         }
 
     def asked(self) -> list:
@@ -211,6 +217,7 @@ async def test_an_agent_finds_the_tools_its_key_allows(gateway, key):
         "write_component",
         "replay_component",
         "request_component_review",
+        "save_graph",
         "start_component_graph_monitor",
         "stop_monitor",
     }
@@ -1111,3 +1118,122 @@ async def test_an_agent_deletes_its_own_dataset(gateway, key, stores):
         deleted = said(await client.call_tool("delete_mine", {"dataset_id": "d1"}))
     assert deleted == {"deleted": {"dataset_id": "d1"}}
     stores.datasets.remove.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_saved_graph_tools_and_system_health(gateway, key, stores):
+    graph_doc = {
+        "format": "aberration.graph/1",
+        "title": "Oven guard",
+        "inputs": [
+            {"id": "x", "reading": {"source": "s", "entity": "e", "field": "f"}}
+        ],
+        "nodes": [],
+        "wires": [],
+    }
+    stores.graphs.list_graphs.return_value = [
+        {
+            "id": "g1",
+            "name": "Oven guard",
+            "description": "",
+            "version": 1,
+            "node_count": 0,
+            "created_at": THEN,
+            "updated_at": THEN,
+        }
+    ]
+    stores.graphs.create_graph.return_value = {
+        "id": "g2",
+        "name": "Pump watch",
+        "description": "",
+        "version": 1,
+        "node_count": 0,
+        "graph": graph_doc,
+        "layout": {},
+        "created_at": THEN,
+        "updated_at": THEN,
+    }
+    stores.monitors.list_radar_services.return_value = [
+        {
+            "id": "mon-1",
+            "display_name": "Oven guard",
+            "shadow": True,
+            "status": True,
+            "stream_ids": ["oven/temp"],
+            "operational_status": {"stage": "degraded", "detail": "inputs slow"},
+        }
+    ]
+    stores.data.devices.return_value = [
+        {
+            "id": "oven-1",
+            "label": "Oven 1",
+            "kind": "oven",
+            "broker_id": "plant",
+            "parent_id": None,
+            "online": False,
+            "last_seen": None,
+            "reading_ids": ["oven/temp"],
+        }
+    ]
+    stores.alarms.query.return_value = {
+        "summary": {"count": 2, "devices": 1, "latest": THEN},
+        "readings": [],
+        "items": [
+            {
+                "alarm_id": "a1",
+                "timestamp": THEN,
+                "device_id": "oven-1",
+                "device_label": "Oven 1",
+                "reading_ids": ["oven/temp"],
+                "reading_labels": {"oven/temp": "Oven temp"},
+                "multivariate": False,
+                "alarm_type": "anomaly",
+                "monitor_id": "mon-1",
+                "value": 92.5,
+                "value_type": "score",
+            }
+        ],
+        "next": None,
+    }
+    stores.components.listed.return_value = [
+        {
+            "id": "sha256:abc",
+            "name": "slow-drift",
+            "version": 1,
+            "stage": "tested",
+            "title": "Slow drift",
+            "role": "rule",
+            "build_state": "built",
+            "written_by": "agent",
+            "author_name": "Claude",
+            "parent_id": None,
+            "wasm_digest": "sha256:wasm",
+            "created_at": THEN,
+        }
+    ]
+
+    async with connected(gateway) as client:
+        listed = said(await client.call_tool("list_saved_graphs", {}))
+        saved = said(
+            await client.call_tool(
+                "save_graph", {"name": "Pump watch", "graph": graph_doc}
+            )
+        )
+        health = said(await client.call_tool("get_system_health", {"hours": 12}))
+
+    assert listed[0]["id"] == "g1"
+    assert saved["id"] == "g2"
+    assert health["window_hours"] == 12
+    assert health["monitors"]["shadow"] == 1
+    assert health["monitors"]["unhealthy"] == [
+        {
+            "id": "mon-1",
+            "name": "Oven guard",
+            "shadow": True,
+            "problem": "inputs slow",
+        }
+    ]
+    assert health["devices"]["inactive"] == [{"id": "oven-1", "label": "Oven 1"}]
+    assert health["recent_alarms"]["count"] == 2
+    assert health["components_tested_not_reviewed"][0]["name"] == "slow-drift"
+    assert health["saved_graphs"] == 1

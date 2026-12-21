@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
-import { Download, Eye, EyeOff, Trash2 } from "lucide-react";
+import { Download, Eye, EyeOff, MessageSquare, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumb } from "@/components/Breadcrumb";
 import { InlineName } from "@/components/InlineName";
@@ -23,6 +23,7 @@ export function DatasetDetail({ id, listHref, onDeleted }: {
 }) {
   const { can } = useAuth();
   const editable = can("use_dojo");
+  const canChat = can("manage_monitors");
   const [dataset, setDataset] = useState<DatasetView | null>(null);
   const [labels, setLabels] = useState<LabelView[]>([]);
   const [error, setError] = useState("");
@@ -103,6 +104,10 @@ export function DatasetDetail({ id, listHref, onDeleted }: {
       <div><h1><InlineName value={dataset.name} onSave={rename} editable={editable} ariaLabel="Rename dataset" /></h1>
         <p className="dj-meta">{dataset.description && <>{dataset.description}<br /></>}{meta.join(" · ")}</p></div>
       <div className="dj-detail-actions">
+        {canChat && <button type="button" className="dj-action"
+          onClick={() => navigate(`/chat?dataset=${encodeURIComponent(dataset.id)}&label=${encodeURIComponent(dataset.name)}`)}>
+          <MessageSquare size={15} /> Ask in chat
+        </button>}
         <button type="button" className="dj-action" disabled={exporting} onClick={() => void exportCsv()}>
           <Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
         </button>

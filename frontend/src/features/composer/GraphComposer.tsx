@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { getErrorMessage } from "@/lib/errors";
 import type { SavedGraphSummary } from "@/types/api.generated";
@@ -84,6 +84,7 @@ function download(graph: Graph) {
 export function GraphComposer() {
   const { can } = useAuth();
   const canManageMonitors = can("manage_monitors");
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const componentParam = searchParams.get("component") ?? undefined;
   const savedParam = searchParams.get("saved") ?? undefined;
@@ -363,6 +364,9 @@ export function GraphComposer() {
         </select>}
         {canManageMonitors && <button type="button" disabled={saving} onClick={() => void saveToServer()}>
           {saving ? "Saving…" : savedId ? "Save" : "Save graph"}</button>}
+        {canManageMonitors && savedId && <button type="button"
+          onClick={() => navigate(`/chat?saved=${encodeURIComponent(savedId)}&label=${encodeURIComponent(graph.title.trim() || "Saved graph")}`)}>
+          Ask in chat</button>}
         {canManageMonitors && savedId && <button type="button" onClick={() => void deleteSaved()}>Delete saved</button>}
         <button type="button" onClick={() => open(emptyGraph())}>New graph</button>
         <button type="button" onClick={() => open(EXAMPLE)}>Open example</button>
@@ -432,6 +436,9 @@ export function GraphComposer() {
             <CardView entry={previewed} canCurate={canManageMonitors} onRefresh={refreshComponent} />
             <div className="cp-panel-actions">
               <button type="button" className="is-primary" onClick={() => add(previewed)}>Add to graph</button>
+              {canManageMonitors && previewed.id && <button type="button"
+                onClick={() => navigate(`/chat?component=${encodeURIComponent(previewed.id!)}&label=${encodeURIComponent(previewed.card.title)}`)}>
+                Ask in chat</button>}
             </div>
           </section>
             : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} onChange={setGraph} onRemove={remove} />}

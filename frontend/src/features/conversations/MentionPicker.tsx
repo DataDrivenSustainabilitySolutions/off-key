@@ -1,12 +1,18 @@
 import type { MentionItem, MentionKind } from "./mentions";
 
 const KIND_LABELS: Record<MentionKind, string> = {
+  health: "Health",
+  monitor: "Monitor",
   component: "Component",
   graph: "Graph",
+  dataset: "Dataset",
+  device: "Device",
+  group: "Group",
+  broker: "Broker",
   reading: "Reading",
 };
 
-/** Keyboard-navigable popover for `@`-mentioning components, saved graphs, and readings in chat. */
+/** Keyboard-navigable popover for `@`-mentioning anything in the workspace inside chat. */
 export function MentionPicker({
   items,
   activeIndex,
@@ -17,7 +23,7 @@ export function MentionPicker({
   onPick: (item: MentionItem) => void;
 }) {
   if (!items.length) return null;
-  return <ul className="chat-mentions" role="listbox" aria-label="Mention a component, graph, or reading">
+  return <ul className="chat-mentions" role="listbox" aria-label="Mention an item in the workspace">
     {items.map((item, index) => <li key={item.id} role="presentation">
       <button
         type="button"

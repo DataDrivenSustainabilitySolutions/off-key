@@ -16,7 +16,7 @@ const text = (value: string) => ({ type: "text", text: value });
 const SAMPLE_GRAPH = {
   format: "aberration.graph/1",
   title: "Boiler flow drift",
-  inputs: [{ id: "flow" }],
+  inputs: [{ id: "flow", reading: { entity: "boiler", field: "flow" } }],
   nodes: [
     { id: "smooth", component: "rolling-mean@0.1.0", digest: "sha256:smooth", settings: { size: 12 } },
     { id: "rule", component: "zscore-rule@0.1.0", digest: "sha256:rule", settings: { size: 30, threshold: 3.0 } },
@@ -171,9 +171,9 @@ for (const theme of ["light", "dark"] as const) {
     const recent = page.getByRole("region", { name: "Chats" });
     await expect(recent.getByRole("link", { name: "Boiler flow drift" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("link", { name: "Boiler flow temperature" })).toHaveAttribute("href", "/sources?reading=flow");
-    const card = page.getByRole("region", { name: "Component graph: Boiler flow drift" });
+    const card = page.getByRole("region", { name: "Boiler flow drift" });
     await expect(card).toBeVisible();
-    await expect(card.getByRole("link", { name: /Open in composer/ })).toHaveAttribute("href", "/designs?saved=g1");
+    await expect(card.getByRole("link", { name: /Edit in Designs/ })).toHaveAttribute("href", "/designs?saved=g1");
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-${theme}`);
 
@@ -201,7 +201,7 @@ for (const theme of ["light", "dark"] as const) {
     await installConversations(page, theme);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/chat/c1");
-    await expect(page.getByRole("region", { name: "Component graph: Boiler flow drift" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Boiler flow drift" })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-phone-${theme}`);
   });

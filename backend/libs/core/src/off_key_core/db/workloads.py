@@ -55,7 +55,7 @@ class RadarWorkload(Base):
     # Only a worker running this exact image may claim the row.
     runtime: Mapped[str] = mapped_column(Text, nullable=False)
     module: Mapped[str] = mapped_column(Text, nullable=False)
-    # What the child runs: a MonitorLaunch or a PreflightLaunch as JSON. The
+    # What the child runs: a MonitorLaunch as JSON. The
     # pool hands it to the child on standard input.
     launch: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     memory_limit_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

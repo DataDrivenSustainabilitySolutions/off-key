@@ -1,9 +1,7 @@
 import { getApiUrl } from "@/lib/api-config";
 import type {
   ConversationSummary,
-  DesignPart,
   MessageView,
-  TestPart,
 } from "@/types/api.generated";
 
 export type Part = MessageView["parts"][number];
@@ -33,20 +31,6 @@ export function stateLine(conversation: Responder): string | undefined {
   if (!conversation.agent_name) return "The agent that answered was removed. Choose another one.";
   return `Waiting for ${name}. It answers once it reads this conversation over MCP.`;
 }
-
-function latest<K extends Part["type"]>(messages: MessageView[], type: K) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const found = messages[index]!.parts.find(part => part.type === type);
-    if (found) return { part: found as Extract<Part, { type: K }>, message: messages[index]! };
-  }
-}
-
-/** The design the canvas shows: the newest one shown in the conversation. */
-export const latestDesign = (messages: MessageView[]): { part: DesignPart; message: MessageView } | undefined =>
-  latest(messages, "design");
-
-export const latestTest = (messages: MessageView[]): { part: TestPart; message: MessageView } | undefined =>
-  latest(messages, "test");
 
 /** Messages read so far with newer ones added, each once, in order. */
 export function withNewer(messages: MessageView[], newer: MessageView[]) {
@@ -106,15 +90,6 @@ const STEP_WORDS: Record<string, string> = {
   list_readings: "Listed the readings",
   profile_reading: "Profiled",
   get_values: "Read the values of",
-  search_components: "Looked up steps",
-  get_component: "Read a step",
-  list_designs: "Listed designs",
-  get_design: "Read a design",
-  edit_design: "Changed the design",
-  validate_design: "Checked the design",
-  test_design: "Tested the design on history",
-  get_test: "Read the test result",
-  propose_design: "Proposed the design",
   find_alarms: "Read the alarms",
   get_monitor_alarms: "Read a monitor's alarms",
   list_monitors: "Listed the monitors",

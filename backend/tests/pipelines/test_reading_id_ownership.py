@@ -153,12 +153,12 @@ async def test_orchestration_assert_topics_available_uses_reading_ids():
 
 def test_monitor_launch_preserves_catalogue_and_collection_revisions():
     """MonitorLaunch carries catalogue_revision and collection_revision provenance."""
-    from tests.support.pipelines import minimal_static_execution
+    from tests.support.form_pipeline import minimal_component_graph
 
     config = RadarStartConfig(
         service_name="pipeline-svc-1",
         topics=["telemetry/entity/a"],
-        pipeline=minimal_static_execution(),
+        component_graph=minimal_component_graph(["telemetry/entity/a"]),
         catalogue_revision=7,
         collection_revision=12,
     )

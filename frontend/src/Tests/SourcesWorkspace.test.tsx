@@ -118,21 +118,6 @@ describe("dedicated Sources configuration", () => {
     await waitFor(() => expect(router.state.location.search).toBe("?service=retained-service&tab=evidence&stream=temperature"));
   });
 
-  it("uses the explicit service setup return path from the upper-left Monitoring link", async () => {
-    rememberNavigation("monitoring:1:url", "/?service=another-monitor");
-    const returnTo = "/?create=monitoring&reading=temperature";
-    const router = mount(`/sources?broker=broker&returnTo=${encodeURIComponent(returnTo)}`);
-    await screen.findByRole("heading", { name: "Sources" });
-    const monitoring = within(screen.getByRole("navigation", { name: "Workspace" })).getByRole("link", { name: "Monitoring" });
-    const target = new URL(monitoring.getAttribute("href")!, "https://workspace.invalid");
-    expect(target.searchParams.get("create")).toBe("monitoring");
-    expect(target.searchParams.get("reading")).toBe("temperature");
-    expect(target.searchParams.has("source")).toBe(false);
-    fireEvent.click(monitoring);
-    await screen.findByRole("heading", { name: "Monitoring home" });
-    expect(new URLSearchParams(router.state.location.search).get("reading")).toBe("temperature");
-  });
-
   it("adds every kind of source from one Add menu without saving anything", async () => {
     mount();
     await screen.findByRole("heading", { name: "Sources" });

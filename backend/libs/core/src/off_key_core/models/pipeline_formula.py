@@ -17,8 +17,23 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .pipeline_formula_guards import assume
-from .pipeline_prepare import Bounds, PrepareFailure, finite_result
+from .pipeline_formula_guards import Bounds, assume
+
+
+class PrepareFailure(ValueError):
+    """A value a formula cannot turn into a finite one; its observation is skipped."""
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def finite_result(value: float) -> float:
+    """``value``, or a ``non_finite`` failure when a computation overflowed."""
+    if not math.isfinite(value):
+        raise PrepareFailure("non_finite", "The result is not a finite number")
+    return value
+
 
 MAX_EXPRESSION_LENGTH = 512
 MAX_DEPTH = 32

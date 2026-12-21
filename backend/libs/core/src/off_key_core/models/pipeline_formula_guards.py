@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from .pipeline_prepare import Bounds
+Bounds = tuple[float | None, float | None]
 
 if TYPE_CHECKING:
     from .pipeline_formula import Term

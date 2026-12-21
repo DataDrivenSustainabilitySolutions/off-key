@@ -6,11 +6,11 @@ import random
 import pytest
 from off_key_core.models.pipeline_formula import (
     FormulaError,
+    PrepareFailure,
     analyze,
     evaluator,
     parse,
 )
-from off_key_core.models.pipeline_prepare import PrepareFailure
 
 
 def value(text, **row):

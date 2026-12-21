@@ -25,8 +25,6 @@ from off_key_core.db.models import (
     DojoDataset,
     DojoLabel,
     DojoPoint,
-    DojoRun,
-    DojoRunResult,
     DojoSeries,
     Telemetry,
     User,
@@ -65,7 +63,7 @@ from .labels import (
     dataset_series,
     labels_hidden,
 )
-from .owners import made_by, require_no_evidence
+from .owners import made_by
 
 COPY_BATCH = 20_000
 EXPORT_BATCH = 20_000
@@ -258,28 +256,13 @@ class DojoDatasets:
         return await self.get(dataset_id)
 
     async def remove(self, dataset_id: str, caller: User | Agent | None = None) -> None:
-        """Delete a dataset with its runs. A key deletes only a dataset it made,
-        holding only runs it queued, none of them a proposal's or monitor's test.
-        """
+        """Delete a dataset. A key deletes only a dataset it made."""
         await require_application_writes(self.session)
         row = await dataset_row(self.session, dataset_id, lock=True)
         agent = caller if isinstance(caller, Agent) else None
         if agent is not None:
-            await self._require_agent_may_delete(row, agent)
-        runs = select(DojoRun.id).where(DojoRun.dataset_id == row.id)
-        active = await self.session.scalar(
-            select(func.count()).where(
-                DojoRun.dataset_id == row.id,
-                DojoRun.status.in_(("queued", "running")),
-            )
-        )
-        if active:
-            raise ConflictError("Cancel the dataset's runs before deleting it")
-        # Points and results carry no foreign key, so they go first; the
-        # runs themselves cascade with the dataset.
-        await self.session.execute(
-            delete(DojoRunResult).where(DojoRunResult.run_id.in_(runs))
-        )
+            self._require_agent_may_delete(row, agent)
+        # Points carry no foreign key, so they go first.
         await self.session.execute(
             delete(DojoPoint).where(
                 DojoPoint.series_id.in_(
@@ -294,26 +277,10 @@ class DojoDatasets:
                 "dojo_dataset_deleted_by_agent", agent.name, {"dataset_id": dataset_id}
             )
 
-    async def _require_agent_may_delete(self, row: DojoDataset, agent: Agent) -> None:
+    @staticmethod
+    def _require_agent_may_delete(row: DojoDataset, agent: Agent) -> None:
         if row.created_by_agent_id != agent.id:
             raise ForbiddenError("A key deletes only the datasets it made")
-        run_ids = list(
-            await self.session.scalars(
-                select(DojoRun.id).where(DojoRun.dataset_id == row.id)
-            )
-        )
-        others = await self.session.scalar(
-            select(func.count()).where(
-                DojoRun.dataset_id == row.id,
-                DojoRun.created_by_agent_id.is_distinct_from(agent.id),
-            )
-        )
-        if others:
-            raise ForbiddenError(
-                "The dataset holds runs that a member or another key queued, "
-                "so a key cannot delete it"
-            )
-        await require_no_evidence(self.session, run_ids)
 
     async def points(
         self, dataset_id: str, series_id: str, query: DatasetPointsQuery

@@ -19,7 +19,6 @@ import { dojoApi } from "../dojo/api";
 import { useOptionalCatalogue } from "../workspace/catalogue-context";
 import { conversationsApi, conversationsChanged, libraryApi } from "./api";
 import { ConnectAgent } from "./ConnectAgent";
-import { DesignCanvas, TestSummary } from "./DesignCanvas";
 import { MentionPicker } from "./MentionPicker";
 import {
   applyMention,
@@ -34,7 +33,7 @@ import {
 } from "./mentions";
 import { CHAT_READINGS } from "../workspace/application-navigation";
 import { MessageParts, Readings, References } from "./MessageParts";
-import { draftTitle, isAnswering, sameChoice, type Choice, lastId, latestDesign, latestTest, pollDelay, responderName, stateLine, withNewer } from "./model";
+import { draftTitle, isAnswering, sameChoice, type Choice, lastId, pollDelay, responderName, stateLine, withNewer } from "./model";
 import "./conversations.css";
 
 const COMPOSER_HREF = "/designs";
@@ -188,8 +187,6 @@ export function Chat() {
   const [dismissedAt, setDismissedAt] = useState<number>();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
-  const [shown, setShown] = useState<number>();
-  const [pane, setPane] = useState<"chat" | "canvas">("chat");
   const list = useRef<HTMLOListElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   useDocumentTitle(conversation?.title ?? "New chat");
@@ -198,14 +195,6 @@ export function Chat() {
     : agents?.[0] ? { responder: "agent", agentId: agents[0].id } : undefined;
   const choice = conversation ? choiceOf(conversation) : picked ?? fallback;
   const messages = useMemo(() => conversation?.messages ?? [], [conversation?.messages]);
-  const design = useMemo(() => {
-    const chosen = messages.find(message => message.id === shown)?.parts.find(part => part.type === "design");
-    return chosen && shown !== undefined ? { part: chosen, message: shown } : (() => {
-      const found = latestDesign(messages);
-      return found && { part: found.part, message: found.message.id };
-    })();
-  }, [messages, shown]);
-  const test = useMemo(() => latestTest(messages)?.part, [messages]);
   const answering = !!conversation && isAnswering(conversation);
   // On a conversation's own page, nothing is sent until it has been read.
   const canWrite = !!choice && !answering && !sending && (!conversationId || !!conversation);
@@ -316,13 +305,7 @@ export function Chat() {
   const who = conversation ? responderName(conversation)
     : choice?.responder === "assistant" ? "Assistant"
     : agents?.find(agent => choice?.responder === "agent" && agent.id === choice.agentId)?.name;
-  const hasCanvas = !!design || !!test;
-
-  return <main className="chat-page" aria-label="Chat" data-pane={pane} data-canvas={hasCanvas}>
-    {hasCanvas && <div className="chat-panes" role="group" aria-label="Show">
-      <button type="button" aria-pressed={pane === "chat"} onClick={() => setPane("chat")}>Conversation</button>
-      <button type="button" aria-pressed={pane === "canvas"} onClick={() => setPane("canvas")}>Design</button>
-    </div>}
+  return <main className="chat-page" aria-label="Chat">
     <section className="chat-thread" aria-label="Conversation">
       <header className="chat-head">
         <h1>{conversation?.title ?? "New chat"}</h1>
@@ -343,9 +326,8 @@ export function Chat() {
           <p className="chat-muted">Prefer to wire it yourself? <Link className="chat-inline-link" to={COMPOSER_HREF}>Open the composer</Link></p>
         </div>
         : <ol ref={list} className="chat-messages" aria-label="Messages" role="log">
-          {messages.map((message, index) => <Message key={message.id} message={message} designMessage={design?.message}
-            canChoose={canWrite && index === messages.length - 1} onChoose={option => void send(option, false)}
-            onShowDesign={found => { setShown(found.id); setPane("canvas"); }} />)}
+          {messages.map((message, index) => <Message key={message.id} message={message}
+            canChoose={canWrite && index === messages.length - 1} onChoose={option => void send(option, false)} />)}
         </ol>}
       {lost && <div className="chat-status chat-status-failed chat-error-row" role="alert">
         <span>New messages could not be read: {lost}</span>
@@ -383,10 +365,6 @@ export function Chat() {
           <button type="button" className="chat-inline-link" onClick={() => setConnecting(true)}>See how to connect one</button></p>}
       </form>
     </section>
-    {hasCanvas && <aside className="chat-side" aria-label="Design and test">
-      {design && <DesignCanvas part={design.part} />}
-      {test && <TestSummary part={test} />}
-    </aside>}
     <ConnectAgent open={connecting} assistant={assistant} agents={agents} chosen={choice}
       onChoose={next => void choose(next)} onClose={() => setConnecting(false)} />
   </main>;

@@ -1,4 +1,4 @@
-"""The tables Dojo, proposal and agent tests share, created in one call."""
+"""The tables Dojo and agent tests share, created in one call."""
 
 from off_key_core.db.models import (
     Agent,
@@ -6,19 +6,13 @@ from off_key_core.db.models import (
     Base,
     DeploymentMaintenance,
     DojoDataset,
-    DojoExperiment,
-    DojoInvestigation,
-    DojoInvestigationEntry,
     DojoLabel,
     DojoPendingLabel,
     DojoPoint,
-    DojoRun,
-    DojoRunResult,
     DojoSeries,
     HostedAgent,
     MonitorEventRecord,
     MonitoringPipeline,
-    PipelineProposal,
     PipelineRevision,
 )
 
@@ -34,14 +28,8 @@ DOJO_TABLES = (
     DojoPoint,
     DojoLabel,
     DojoPendingLabel,
-    DojoExperiment,
-    DojoRun,
-    DojoRunResult,
-    DojoInvestigation,
-    DojoInvestigationEntry,
     MonitoringPipeline,
     PipelineRevision,
-    PipelineProposal,
     MonitorEventRecord,
 )
 

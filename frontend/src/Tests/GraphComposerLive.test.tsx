@@ -20,7 +20,7 @@ const SNAPSHOT: SystemSnapshot = {
     schema_version: 1,
     format: "aberration-system",
     label: "Oven",
-    default_policy: { mode: "off" },
+    default_policy: { mode: "off", interval_seconds: 1 },
     brokers: [],
     devices: [],
     groups: [],
@@ -36,10 +36,10 @@ const SNAPSHOT: SystemSnapshot = {
     mode: "collection",
     message: "ok",
     bindings: {
-      "r-z1": { policy: { mode: "original" } },
-      "r-z2": { policy: { mode: "original" } },
-      "r-z3": { policy: { mode: "original" } },
-      "r-ex": { policy: { mode: "original" } },
+      "r-z1": { policy: { mode: "original", interval_seconds: 1 } },
+      "r-z2": { policy: { mode: "original", interval_seconds: 1 } },
+      "r-z3": { policy: { mode: "original", interval_seconds: 1 } },
+      "r-ex": { policy: { mode: "original", interval_seconds: 1 } },
     },
   },
 };

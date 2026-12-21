@@ -14,7 +14,6 @@ from off_key_api_gateway.settings import AppSettings, DemoSettings
 from off_key_core.auth.tokens import decode_access_token
 from off_key_core.db.base import get_db_async
 from off_key_core.schemas.dojo import DatasetListPage
-from off_key_core.schemas.pipelines import PipelineProposalList
 from off_key_core.schemas.system import SystemDocument, SystemSnapshot
 from pydantic import ValidationError
 
@@ -27,22 +26,6 @@ SETTINGS = DemoSettings(
     DEMO_MODE=True,
     DEMO_VIEWER_EMAIL="viewer@example.com",
     DEMO_VIEWER_PASSWORD="v" * 40,
-)
-
-
-PROPOSAL = dict(
-    id="p1",
-    name="Tram speed",
-    reason="Flags stops between stations",
-    author="private-admin@example.com",
-    author_kind="member",
-    status="accepted",
-    test_run_id=None,
-    replace_monitor_id=None,
-    decided_by="private-admin@example.com",
-    decided_at="2026-11-13T12:00:00Z",
-    decision_note="Looks right",
-    created_at="2026-11-13T11:00:00Z",
 )
 
 
@@ -59,15 +42,6 @@ class Stores:
         )
         self.datasets = AsyncMock()
         self.datasets.list.return_value = DatasetListPage(items=[])
-        self.proposals = AsyncMock()
-        self.proposals.list.return_value = PipelineProposalList.model_validate(
-            dict(
-                items=[
-                    PROPOSAL,
-                    PROPOSAL | dict(id="p2", author_kind="agent", author="Scout"),
-                ]
-            )
-        )
         self.permissions = ["use_dojo"]
         self.tokens: list[str] = []
         self.refuse = False
@@ -88,7 +62,6 @@ class Stores:
         return [
             *self.system.mock_calls,
             *self.datasets.mock_calls,
-            *self.proposals.mock_calls,
         ]
 
 

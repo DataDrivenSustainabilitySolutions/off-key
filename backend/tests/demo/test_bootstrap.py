@@ -115,26 +115,21 @@ async def test_initial_catalogue_records_exactly_the_selected_readings(monkeypat
     assert request.policy.mode == "sample" and request.policy.interval_seconds == 5
 
 
-def dojo(monkeypatch, *, dataset_id, ran):
-    scalars_side = [dataset_id, 1] if dataset_id is None else [dataset_id, 1, "ser0"]
-    session = Mock(
-        scalar=AsyncMock(side_effect=scalars_side),
-        scalars=AsyncMock(return_value=Mock(all=Mock(return_value=ran))),
-    )
+def dojo(monkeypatch, *, dataset_id):
+    scalars_side = [dataset_id, 1] if dataset_id is None else [dataset_id]
+    session = Mock(scalar=AsyncMock(side_effect=scalars_side))
     datasets = Mock(
         import_values=AsyncMock(
             return_value=SimpleNamespace(id="d1", series=[SimpleNamespace(id="ser1")])
         )
     )
-    runs = Mock(create=AsyncMock())
     monkeypatch.setattr(setup, "DojoDatasets", lambda _: datasets)
-    monkeypatch.setattr(setup, "DojoRuns", lambda _: runs)
-    return session, datasets, runs
+    return session, datasets
 
 
-async def test_the_dojo_gets_a_sample_telemetry_dataset_and_starter_runs(monkeypatch):
-    session, datasets, runs = dojo(monkeypatch, dataset_id=None, ran=[])
-    assert await setup.seed_dojo(session) == "2 runs started"
+async def test_the_dojo_gets_a_sample_telemetry_dataset(monkeypatch):
+    session, datasets = dojo(monkeypatch, dataset_id=None)
+    assert await setup.seed_dojo(session) == "dataset loaded"
     args = datasets.import_values.await_args.args
     kwargs = datasets.import_values.await_args.kwargs
     assert args[0] == setup.DEMO_DATASET
@@ -142,25 +137,9 @@ async def test_the_dojo_gets_a_sample_telemetry_dataset_and_starter_runs(monkeyp
     assert len(args[4]["value"]) == setup.DEMO_POINTS
     assert kwargs["created_by"] == 1
     assert len(kwargs["labels"]) == 1
-    created = [call.args[0] for call in runs.create.await_args_list]
-    assert [run.name for run in created] == ["Static baseline", "Adaptive stream"]
-    assert {run.dataset_id for run in created} == {"d1"}
-    assert [run.bindings for run in created] == [{"value": "ser1"}, {"value": "ser1"}]
 
 
-async def test_a_seeded_dojo_is_kept_and_only_a_missing_run_is_started(
-    monkeypatch,
-):
-    session, datasets, runs = dojo(
-        monkeypatch, dataset_id="d0", ran=["Static baseline"]
-    )
-    assert await setup.seed_dojo(session) == "1 run started"
-    datasets.import_values.assert_not_awaited()
-    [call] = runs.create.await_args_list
-    assert (call.args[0].dataset_id, call.args[0].name) == ("d0", "Adaptive stream")
-    assert call.args[0].bindings == {"value": "ser0"}
-    session, _, runs = dojo(
-        monkeypatch, dataset_id="d0", ran=["Static baseline", "Adaptive stream"]
-    )
+async def test_a_seeded_dojo_dataset_is_kept(monkeypatch):
+    session, datasets = dojo(monkeypatch, dataset_id="d0")
     assert await setup.seed_dojo(session) == "kept"
-    runs.create.assert_not_awaited()
+    datasets.import_values.assert_not_awaited()

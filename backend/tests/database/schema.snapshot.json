@@ -1,5 +1,5 @@
 {
- "migration": "001_component_graph_evidence.sql",
+ "migration": "002_drop_retired_pipeline_and_dojo_tables.sql",
  "tables": {
   "agent_owners": [
    "PrimaryKeyConstraint(agent_id)",
@@ -186,40 +186,6 @@
    "source JSONB NOT NULL",
    "start_at TIMESTAMP WITH TIME ZONE"
   ],
-  "dojo_experiments": [
-   "PrimaryKeyConstraint(id)",
-   "config JSONB NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent_id INTEGER",
-   "description TEXT NOT NULL",
-   "id TEXT NOT NULL",
-   "name TEXT NOT NULL"
-  ],
-  "dojo_investigation_entries": [
-   "PrimaryKeyConstraint(id)",
-   "UniqueConstraint(investigation_id, position)",
-   "author TEXT NOT NULL",
-   "body JSONB NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent_id INTEGER",
-   "id TEXT NOT NULL",
-   "investigation_id TEXT NOT NULL",
-   "kind TEXT NOT NULL",
-   "position INTEGER NOT NULL",
-   "text TEXT NOT NULL"
-  ],
-  "dojo_investigations": [
-   "PrimaryKeyConstraint(id)",
-   "context TEXT NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent TEXT",
-   "created_by_agent_id INTEGER",
-   "id TEXT NOT NULL",
-   "question TEXT NOT NULL"
-  ],
   "dojo_pending_labels": [
    "CheckConstraint(ck_dojo_pending_label_interval)",
    "PrimaryKeyConstraint(id)",
@@ -233,43 +199,6 @@
    "note TEXT NOT NULL",
    "rule TEXT NOT NULL",
    "start_at TIMESTAMP WITH TIME ZONE NOT NULL"
-  ],
-  "dojo_run_results": [
-   "PrimaryKeyConstraint(run_id, sequence)",
-   "alarm BOOLEAN NOT NULL",
-   "method_alarms BIGINT",
-   "phase TEXT NOT NULL",
-   "run_id TEXT NOT NULL",
-   "score FLOAT",
-   "sequence BIGINT NOT NULL",
-   "threshold FLOAT",
-   "timestamp TIMESTAMP WITH TIME ZONE NOT NULL",
-   "withheld BOOLEAN NOT NULL DEFAULT false"
-  ],
-  "dojo_runs": [
-   "CheckConstraint(ck_dojo_run_status)",
-   "PrimaryKeyConstraint(id)",
-   "alarm_count BIGINT NOT NULL",
-   "cancel_requested BOOLEAN NOT NULL",
-   "config JSONB NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "created_by INTEGER",
-   "created_by_agent_id INTEGER",
-   "dataset_id TEXT NOT NULL",
-   "error TEXT",
-   "experiment_id TEXT",
-   "finished_at TIMESTAMP WITH TIME ZONE",
-   "heartbeat_at TIMESTAMP WITH TIME ZONE",
-   "id TEXT NOT NULL",
-   "metrics_cache JSONB NOT NULL DEFAULT '{}'",
-   "name TEXT NOT NULL",
-   "points_read BIGINT NOT NULL",
-   "points_total BIGINT NOT NULL",
-   "result_count BIGINT NOT NULL",
-   "started_at TIMESTAMP WITH TIME ZONE",
-   "stats JSONB NOT NULL",
-   "status TEXT NOT NULL",
-   "worker TEXT"
   ],
   "hosted_agents": [
    "PrimaryKeyConstraint(agent_id)",
@@ -417,42 +346,6 @@
    "run_id TEXT NOT NULL",
    "service_id TEXT NOT NULL",
    "updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()"
-  ],
-  "monitoring_pipeline_blocks": [
-   "PrimaryKeyConstraint(id)",
-   "UniqueConstraint(name)",
-   "agent_id INTEGER",
-   "author TEXT",
-   "author_kind TEXT",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "description TEXT NOT NULL",
-   "evidence TEXT",
-   "id TEXT NOT NULL",
-   "name TEXT NOT NULL",
-   "run_id TEXT",
-   "steps JSONB NOT NULL"
-  ],
-  "monitoring_pipeline_proposals": [
-   "CheckConstraint(ck_pipeline_proposal_author_kind)",
-   "CheckConstraint(ck_pipeline_proposal_status)",
-   "PrimaryKeyConstraint(id)",
-   "agent_id INTEGER",
-   "author TEXT NOT NULL",
-   "author_kind TEXT NOT NULL",
-   "bindings JSONB NOT NULL",
-   "created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()",
-   "decided_at TIMESTAMP WITH TIME ZONE",
-   "decided_by TEXT",
-   "decision_note TEXT",
-   "definition JSONB NOT NULL",
-   "id TEXT NOT NULL",
-   "layout JSONB NOT NULL",
-   "name TEXT NOT NULL",
-   "rationale JSONB",
-   "reason TEXT NOT NULL",
-   "replace_service_id TEXT",
-   "status TEXT NOT NULL DEFAULT open",
-   "test_run_id TEXT"
   ],
   "monitoring_pipeline_revisions": [
    "PrimaryKeyConstraint(id)",

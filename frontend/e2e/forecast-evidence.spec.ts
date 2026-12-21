@@ -40,7 +40,7 @@ async function openForecastMonitor(page: Page, theme: "light" | "dark", bounded 
           category: "Other", value_type: "number", unit: "Hz" }] },
       runtime: { mode: "configured_only", bindings: { frequency: { policy: { mode: "original", interval_seconds: 1 } } } },
     });
-    if (path === "/v1/monitors/overview") return fulfillJson(route, { authoring_enabled: false, monitors: [{
+    if (path === "/v1/monitors/overview") return fulfillJson(route, { monitors: [{
       id: "forecast-monitor", display_name: "Timestral / Frequency", reading_ids: ["frequency"], model_type: "forecast.timestral",
       monitoring_strategy: "adaptive_stream", active: true,
       operational_status: { stage: "operational", is_stale: false, message_count: 240, processed_message_count: 216, updated_at: at(239) },

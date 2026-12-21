@@ -254,12 +254,6 @@ def tool(
     return offer
 
 
-Design = dict[str, Any]
-DESIGN = "The design, as get_design or edit_design returned its `definition`."
-LAYOUT = "Its `layout` from the same answer, so that it opens well on the canvas."
-BINDINGS = "The reading each input monitors: input slot id to reading id."
-
-
 class Nothing(Args):
     pass
 
@@ -1038,19 +1032,10 @@ class Reply(Args):
             "alarms) to show as clickable chips beside the text."
         ),
     )
-    definition: Design | None = Field(
-        default=None, description="A design to show on the member's canvas. " + DESIGN
+    layout: dict[str, Any] | None = Field(
+        default=None, description="Optional composer node positions for `graph`."
     )
-    layout: Design | None = Field(default=None, description=LAYOUT)
-    bindings: dict[str, str] | None = Field(default=None, description=BINDINGS)
     design_name: str | None = Field(default=None, max_length=120)
-    run_id: str | None = Field(
-        default=None, description="A test to show, as test_design answered it."
-    )
-    proposal_id: str | None = Field(
-        default=None,
-        description="A proposal to hand over: the member starts it from here.",
-    )
     component_id: str | None = Field(
         default=None,
         min_length=1,
@@ -1137,20 +1122,6 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
             {"type": "graph", "graph": args.graph}
             | {key: value for key, value in graph_extras.items() if value is not None}
         )
-    if args.definition is not None:
-        extras = {
-            "layout": args.layout,
-            "bindings": args.bindings,
-            "name": args.design_name,
-        }
-        parts.append(
-            {"type": "design", "definition": args.definition}
-            | {key: value for key, value in extras.items() if value is not None}
-        )
-    if args.run_id:
-        parts.append({"type": "test", "run_id": args.run_id})
-    if args.proposal_id:
-        parts.append({"type": "proposal", "proposal_id": args.proposal_id})
     parts += component_parts(
         args.component_id,
         (args.component_id, args.replay_id)
@@ -1164,8 +1135,8 @@ def reply_parts(args: Reply) -> list[dict[str, Any]]:
 
 @tool(Reply, changes=True)
 async def reply_to_conversation(api: Api, args: Reply):
-    """Answer a member in a conversation, with the readings, design, test,
-    proposal, component, replay or question they should see beside your text."""
+    """Answer a member in a conversation, with the readings, references, graph,
+    component, replay or question they should see beside your text."""
     return await api.post(
         f"/v1/conversations/{_segment(args.conversation_id)}/messages",
         {"parts": reply_parts(args)},

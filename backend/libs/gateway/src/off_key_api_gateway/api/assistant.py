@@ -157,13 +157,6 @@ def as_hosted_agent(app: ASGIApp, agent_id: int, member_id: int) -> ASGIApp:
     return signed_in
 
 
-def _design_said(part: Mapping[str, Any]) -> str:
-    shown = {
-        key: part[key] for key in ("definition", "layout", "bindings") if key in part
-    }
-    return f"[Design shown: {json.dumps(shown, separators=(',', ':'))}]"
-
-
 def _references_said(part: Mapping[str, Any]) -> str:
     formatted: list[str] = []
     for item in part.get("references") or ():
@@ -196,10 +189,7 @@ SAID: dict[str, Callable[[Mapping[str, Any]], str]] = {
     "text": lambda part: part["text"],
     "readings": lambda part: f"[Readings shown: {', '.join(part['reading_ids'])}]",
     "references": _references_said,
-    "design": _design_said,
     "graph": _graph_said,
-    "test": lambda part: f"[Test shown: run_id {part['run_id']}]",
-    "proposal": lambda part: f"[Proposal handed over: {part['proposal_id']}]",
     "component": lambda part: f"[Component shown: {part['component_id']}]",
     "replay": lambda part: (
         f"[Replay shown: {part['replay_id']} of {part['component_id']}]"

@@ -6,22 +6,26 @@ child executes is a stand-in.
 
 import asyncio
 import json
+from typing import Literal
 
 import pytest
 import pytest_asyncio
 from off_key_core.db.migrate import apply_migrations
 from off_key_core.db.workloads import RadarWorkload
-from off_key_core.schemas.radar_launch import PreflightLaunch
 from off_key_domain.services.orchestration.radar_workloads import (
     RadarWorkloadManager,
 )
 from off_key_radar.pool.settings import RadarPoolSettings
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from tests.support.form_pipeline import form_monitor_launch, form_pipeline
+from tests.support.form_pipeline import form_monitor_launch
 from tests.support.radar_pool import RUNTIME, eventually, running_pool
+
+
+class _PreflightStub(BaseModel):
+    kind: Literal["preflight"] = "preflight"
 
 
 @pytest_asyncio.fixture
@@ -46,7 +50,7 @@ def quick_controller(monkeypatch):
 
 def launch_of(kind, name):
     if kind == "preflight":
-        return PreflightLaunch(pipeline=form_pipeline())
+        return _PreflightStub()
     return form_monitor_launch(service_id=name)
 
 

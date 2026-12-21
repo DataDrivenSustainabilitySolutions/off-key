@@ -3,7 +3,6 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fulfillJson } from "./helpers/detailsMockApi";
 import { expectDialogFits, expectNoHorizontalScroll } from "./helpers/layout";
 import { installSidebarMockApi } from "./helpers/sidebarMockApi";
-import fixture from "./helpers/conversation-design.json" with { type: "json" };
 
 // Route-mocked: the conversation and everything it shows come from the routes below.
 test.use({ storageState: { cookies: [], origins: [] }, contextOptions: { reducedMotion: "reduce" } });
@@ -14,6 +13,20 @@ const summary = (id: string, title: string, state: string) => ({
 });
 const text = (value: string) => ({ type: "text", text: value });
 
+const SAMPLE_GRAPH = {
+  format: "aberration.graph/1",
+  title: "Boiler flow drift",
+  inputs: [{ id: "flow" }],
+  nodes: [
+    { id: "smooth", component: "rolling-mean@0.1.0", digest: "sha256:smooth", settings: { size: 12 } },
+    { id: "rule", component: "zscore-rule@0.1.0", digest: "sha256:rule", settings: { size: 30, threshold: 3.0 } },
+  ],
+  wires: [
+    { from: "flow", to: "smooth.x" },
+    { from: "smooth.mean", to: "rule.x" },
+  ],
+};
+
 const CONVERSATION = {
   ...summary("c1", "Boiler flow drift", "idle"),
   messages: [
@@ -23,19 +36,19 @@ const CONVERSATION = {
     { id: 2, author: "agent", author_name: "Aberration assistant", created_at: AT, parts: [
       { type: "steps", steps: [
         { tool: "profile_reading", reading_id: "flow", failed: false },
-        { tool: "search_components", failed: false },
-        { tool: "edit_design", failed: false },
-        { tool: "test_design", failed: false },
+        { tool: "read_library", failed: false },
+        { tool: "replay_graph", failed: false },
       ] },
-      text("I read 7 days of the boiler flow and found the nightly dip, from 01:00 to 05:00.\n\nI built a design that learns from the recent lags, so the dip is expected, and tested it on the same week: **2 alarms**, both on the afternoon the pump stopped."),
+      text("I read 7 days of the boiler flow and found the nightly dip, from 01:00 to 05:00.\n\nI built a two-step graph and replayed it on the same week: **2 alarms**, both on the afternoon the pump stopped."),
       { type: "readings", reading_ids: ["flow", "return"] },
-      { type: "design", name: "Boiler flow drift", definition: fixture.design.definition, layout: fixture.design.layout, bindings: { value: "flow" } },
-      { type: "test", run_id: "run-1" },
-    ] },
-    { id: 3, author: "member", author_name: "operator@example.test", created_at: AT, parts: [text("Good. Hand it over.")] },
-    { id: 4, author: "agent", author_name: "Aberration assistant", created_at: AT, parts: [
-      text("It is ready. You start it; I can't."),
-      { type: "proposal", proposal_id: "p1" },
+      {
+        type: "graph",
+        saved_graph_id: "g1",
+        name: "Boiler flow drift",
+        graph: SAMPLE_GRAPH,
+        bindings: { flow: ["flow"] },
+        replay: { ticks: 2016, passed: true, fired_count: 2 },
+      },
       { type: "choices", question: "Anything else?", options: ["Fewer alarms", "Ignore weekends", "Explain the alarms"] },
     ] },
   ],
@@ -137,13 +150,6 @@ async function installConversations(page: Page, theme: "light" | "dark") {
       ? { ...COMPONENT_CHAT, messages: [] } : COMPONENT_CHAT);
     if (path === "/v1/components/sha256%3A8f1c" || path === "/v1/components/sha256:8f1c") return fulfillJson(route, COMPONENT);
     if (/^\/v1\/components\/sha256(%3A|:)8f1c\/replays\/r1$/u.test(path)) return fulfillJson(route, REPLAY);
-    if (path === "/v1/pipeline-components") return fulfillJson(route, fixture.catalog);
-    if (path === "/v1/pipeline-proposals/p1") return fulfillJson(route, {
-      id: "p1", name: "Boiler flow drift", status: "open", definition: fixture.design.definition, layout: fixture.design.layout,
-    });
-    if (path === "/v1/dojo/runs/run-1") return fulfillJson(route, {
-      id: "run-1", dataset_id: "d1", name: "Boiler flow drift on 7 days", status: "succeeded", alarm_count: 2,
-    });
     return route.fallback();
   });
 }
@@ -158,16 +164,16 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`a design conversation shows its parts beside the design, in ${theme}`, async ({ page }, testInfo) => {
+  test(`a graph conversation shows its inline graph card and inspection overlay, in ${theme}`, async ({ page }, testInfo) => {
     await installConversations(page, theme);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/chat/c1");
     const recent = page.getByRole("region", { name: "Chats" });
     await expect(recent.getByRole("link", { name: "Boiler flow drift" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("link", { name: "Boiler flow temperature" })).toHaveAttribute("href", "/sources?reading=flow");
-    await expect(page.getByRole("region", { name: "Design" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Test" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Open Designs/ })).toHaveAttribute("href", "/designs");
+    const card = page.getByRole("region", { name: "Component graph: Boiler flow drift" });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("link", { name: /Open in composer/ })).toHaveAttribute("href", "/designs?saved=g1");
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-${theme}`);
 
@@ -182,29 +188,22 @@ for (const theme of ["light", "dark"] as const) {
     await installConversations(page, theme);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/chat/c4");
-    await expect(page.getByRole("main", { name: "Chat" })).toHaveAttribute("data-canvas", "false");
-    await expect(page.getByRole("complementary", { name: "Design and test" })).toHaveCount(0);
     await page.getByText("3 steps").click();
     await expect(page.getByText("Read the values of Boiler return temperature")).toBeVisible();
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-question-${theme}`);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("group", { name: "Show" })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-question-phone-${theme}`);
   });
 
-  test(`a design conversation reads on a phone, in ${theme}`, async ({ page }, testInfo) => {
+  test(`a graph conversation reads on a phone, in ${theme}`, async ({ page }, testInfo) => {
     await installConversations(page, theme);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/chat/c1");
-    await expect(page.getByRole("region", { name: "Proposal" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Component graph: Boiler flow drift" })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await capture(page, testInfo, `chat-phone-${theme}`);
-    await page.getByRole("button", { name: "Design", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Design" }).getByText("6 steps")).toBeVisible();
-    await expectNoHorizontalScroll(page);
-    await capture(page, testInfo, `chat-phone-canvas-${theme}`);
   });
 }
 

@@ -1,9 +1,5 @@
-import type { InputSlot } from "@/types/pipelines.generated";
-import type { DatasetSeriesView, LabelSuggestion, RunSummary } from "@/types/dojo.generated";
+import type { LabelSuggestion } from "@/types/dojo.generated";
 import { dateTimeFormat, LOCALE } from "@/lib/locale";
-
-const featureName = (label: string) =>
-  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "reading";
 
 export type ChartPoint = [number, number];
 
@@ -20,54 +16,6 @@ export async function readPages<T, C>(fetch: (after: C | undefined) => Promise<P
     if (items.length >= limit) return { items: items.slice(0, limit), truncated: true };
     after = page.next_after;
   }
-}
-
-/** Each input slot of a design, matched to a series of the dataset.
- *
- * A series named like the slot wins, then one with the slot's unit, then the
- * next series not used yet, so a design built on the same readings binds as is.
- */
-export function suggestBindings(slots: InputSlot[], series: DatasetSeriesView[]): Record<string, string> {
-  const used = new Set<string>();
-  const bindings: Record<string, string> = {};
-  const take = (slot: InputSlot, match: (item: DatasetSeriesView) => boolean) => {
-    const found = series.find(item => !used.has(item.id) && match(item));
-    if (!found) return false;
-    used.add(found.id);
-    bindings[slot.id] = found.id;
-    return true;
-  };
-  const name = (value: string) => value.trim().toLocaleLowerCase();
-  const pending = slots.filter(slot => !take(slot, item =>
-    featureName(item.name) === slot.id || name(item.name) === name(slot.label)));
-  const remaining = pending.filter(slot => !(slot.unit && take(slot, item => item.unit === slot.unit)));
-  for (const slot of remaining) take(slot, () => true);
-  return bindings;
-}
-
-export type Tone = "positive" | "warning" | "danger" | "neutral";
-
-export function runState(run: Pick<RunSummary, "status" | "points_read" | "points_total">): { label: string; tone: Tone } {
-  switch (run.status) {
-    case "queued": return { label: "Waiting", tone: "neutral" };
-    case "running": {
-      const share = run.points_total ? Math.floor((run.points_read / run.points_total) * 100) : 0;
-      return { label: `Running ${share}%`, tone: "neutral" };
-    }
-    case "succeeded": return { label: "Finished", tone: "positive" };
-    case "failed": return { label: "Failed", tone: "danger" };
-    case "cancelled": return { label: "Cancelled", tone: "neutral" };
-  }
-}
-
-/** A duration in the largest unit that keeps it readable: 45 s, 12 min, 3.5 h, 2.1 d. */
-export function formatDuration(seconds: number | null | undefined) {
-  if (seconds == null) return "–";
-  const round = (value: number) => (value >= 10 ? Math.round(value) : Math.round(value * 10) / 10).toLocaleString(LOCALE);
-  if (seconds < 60) return `${round(seconds)} s`;
-  if (seconds < 3600) return `${round(seconds / 60)} min`;
-  if (seconds < 86_400) return `${round(seconds / 3600)} h`;
-  return `${round(seconds / 86_400)} d`;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

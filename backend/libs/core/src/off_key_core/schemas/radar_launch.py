@@ -8,14 +8,13 @@ what the pool itself was deployed with (database, secrets, service addresses).
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
 
 from ..models.pipeline_digest import digest
 from .collection_policy import IngestMaxPastSeconds
 from .components import ComponentGraphExecutionConfig
-from .pipelines import PipelineExecutionConfig
 from .radar import PerformanceConfig
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -59,8 +58,7 @@ class MonitorLaunch(BaseModel):
     lifecycle_version: int = Field(ge=1)
     # The collection rules the bound readings had when the launch was made.
     collection_fingerprint: str = ""
-    pipeline: PipelineExecutionConfig | None = None
-    component_graph: ComponentGraphExecutionConfig | None = None
+    component_graph: ComponentGraphExecutionConfig
     performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
     limits: RadarLimits = Field(default_factory=RadarLimits)
     # A shadow run learns and scores as any other and raises no alarm.
@@ -77,14 +75,6 @@ class MonitorLaunch(BaseModel):
     catalogue_revision: int | None = Field(default=None, ge=0)
     collection_revision: int | None = Field(default=None, ge=0)
 
-    @model_validator(mode="after")
-    def require_one_execution_target(self) -> "MonitorLaunch":
-        if (self.pipeline is None) == (self.component_graph is None):
-            raise ValueError(
-                "MonitorLaunch requires exactly one of 'pipeline' or 'component_graph'"
-            )
-        return self
-
     def fingerprint(self) -> str:
         """What defines the monitor's behaviour, not which row or generation."""
         excluded = {
@@ -93,21 +83,7 @@ class MonitorLaunch(BaseModel):
             "catalogue_revision",
             "collection_revision",
         }
-        if self.component_graph is None:
-            excluded.add("component_graph")
-        if self.pipeline is None:
-            excluded.add("pipeline")
         return digest(self.model_dump(mode="json", exclude=excluded))
-
-
-class PreflightLaunch(BaseModel):
-    """A one-off job that builds a pipeline in the target image and reports."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["preflight"] = "preflight"
-    pipeline: PipelineExecutionConfig
-    memory_limit_mb: MemoryLimitMb = DEFAULT_RADAR_MEMORY_MB
 
 
 __all__ = [
@@ -115,6 +91,5 @@ __all__ = [
     "ComponentGraphExecutionConfig",
     "LogLevel",
     "MonitorLaunch",
-    "PreflightLaunch",
     "RadarLimits",
 ]

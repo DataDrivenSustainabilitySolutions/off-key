@@ -73,34 +73,6 @@ class ReferencesPart(_Part):
     )
 
 
-class DesignPart(_Part):
-    type: Literal["design"] = "design"
-    name: str | None = Field(default=None, max_length=120)
-    definition: dict[str, Any] = Field(
-        description=(
-            "The design, as get_design or edit_design returned its `definition`."
-        )
-    )
-    layout: dict[str, Any] | None = Field(
-        default=None, description="Its `layout`, so it opens well on the canvas."
-    )
-    bindings: dict[str, str] | None = Field(
-        default=None, description="The reading each input slot monitors."
-    )
-
-
-class TestPart(_Part):
-    type: Literal["test"] = "test"
-    run_id: Identifier = Field(description="The `run_id` test_design answered with.")
-
-
-class ProposalPart(_Part):
-    type: Literal["proposal"] = "proposal"
-    proposal_id: Identifier = Field(
-        description="The proposal propose_design made, for the member to start."
-    )
-
-
 class ComponentPart(_Part):
     type: Literal["component"] = "component"
     component_id: Identifier = Field(
@@ -168,9 +140,6 @@ Part = Annotated[
     TextPart
     | ReadingsPart
     | ReferencesPart
-    | DesignPart
-    | TestPart
-    | ProposalPart
     | ComponentPart
     | ReplayPart
     | GraphPart

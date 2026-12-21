@@ -7,7 +7,6 @@ import { buildDetectorInputSeries } from "@/features/charts/detector-inputs";
 import { buildForecastEvidence, latestForecast, leadLabel } from "@/features/charts/forecast-evidence";
 import { alarmSpans } from "@/features/charts/anomaly-strip";
 import { futureForecastPoints } from "@/features/charts/forecast-future";
-import type { HistoryPresentation } from "./historyPresentation";
 import { buildSelectedDetectorSeries, collectMonitoringChartDetectors, type SelectedDetectorIds } from "@/features/charts/telemetry-detectors";
 import type { MonitoringInput } from "@/domain/monitoring/serviceModel";
 
@@ -25,7 +24,7 @@ export function serviceHistoryDetectors(
 }
 
 export function buildServiceHistoryModel({
-  serviceId, inputs, allInputs, histories, evidence, dark, selectedDetectorIds, operational = true, presentation,
+  serviceId, inputs, allInputs, histories, evidence, dark, selectedDetectorIds, operational = true,
 }: {
   serviceId: string;
   inputs: MonitoringInput[];
@@ -35,7 +34,6 @@ export function buildServiceHistoryModel({
   dark: boolean;
   selectedDetectorIds?: SelectedDetectorIds;
   operational?: boolean;
-  presentation?: HistoryPresentation;
 }) {
   const rows = evidence.filter(item => item.monitor_id === serviceId);
   const detectors = serviceHistoryDetectors(serviceId, rows, allInputs);
@@ -68,7 +66,7 @@ export function buildServiceHistoryModel({
     if (start !== undefined && (first === undefined || start < first)) first = start;
     if (end !== undefined && (last === undefined || end > last)) last = end;
   }
-  const forecasts = buildForecastEvidence(rows, presentation?.bindings);
+  const forecasts = buildForecastEvidence(rows);
   for (const forecast of forecasts) {
     const reading = readings.find(reading => reading.inputKey === forecast.readingId);
     const observedThrough = Math.max(reading?.data[reading.data.length - 1]?.[0] ?? -Infinity,
@@ -81,7 +79,7 @@ export function buildServiceHistoryModel({
         ? ` · ${forecast.detectorId}` : "");
   }
   const visible = new Set(readings.map(reading => reading.inputKey));
-  const rawInputs = { ...presentation?.rawInputs };
+  const rawInputs: Record<string, string> = {};
   for (const forecast of forecasts) if (forecast.readingId) rawInputs[forecast.inputId] = forecast.readingId;
   const detectorInputs = buildDetectorInputSeries(rows, row => epochMilliseconds(row.timestamp))
     .filter(line => !rawInputs[line.id])

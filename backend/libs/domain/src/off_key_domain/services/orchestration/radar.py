@@ -139,8 +139,8 @@ class RadarOrchestrationService:
                 existing_service=existing_service,
                 service_name=service_name,
                 topics=topics,
-                strategy=config.monitoring.strategy,
-                model_type=config.monitoring.model_type,
+                strategy="component_graph",
+                model_type="component_graph",
                 config_fingerprint=config_fingerprint,
                 deployment_revision=deployment_revision,
             )

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from off_key_core.db.migrate import BASELINE, migration_files
 from off_key_core.db.models import CollectionState, PipelineActivation, Telemetry
-from off_key_core.schemas.radar import FormMonitorConfig
+from off_key_core.schemas import radar as radar_schemas
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -15,7 +15,9 @@ def test_v1_starts_from_clean_baseline():
 
 
 def test_removed_pre_1_0_shims_stay_gone():
-    assert "launch_version" not in FormMonitorConfig.model_fields
+    assert not hasattr(radar_schemas, "FormMonitorConfig")
+    assert not hasattr(radar_schemas, "AdaptiveStreamConfig")
+    assert not hasattr(radar_schemas, "StaticBaselineConfig")
     assert not Telemetry.__table__.c["received_at"].nullable
     assert not CollectionState.__table__.c["event_time"].nullable
     assert "claim_reading_ids" in PipelineActivation.__table__.c

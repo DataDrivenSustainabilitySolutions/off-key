@@ -35,15 +35,6 @@ class AccessToken(TypedDict):
     session_expires_in: NotRequired[int | None]
 
 
-class AdaptiveLearningState(TypedDict):
-    state: str
-    model_updates: int
-    warmup_updates: int
-    warmup_required: int
-    ready: bool
-    reason: str | None
-
-
 class AgentCreate(TypedDict):
     name: str
     # What the key may start without a member: `nothing`, services in `shadow`, which
@@ -259,13 +250,6 @@ class Autocorrelation(TypedDict):
     # Cycles, strongest first. One cycle suits a seasonal forecaster's season length, a
     # matrix profile's subsequence length and a lag.
     seasons: list[Season]
-
-
-class BatchTrainingState(TypedDict):
-    state: str
-    training_samples: int
-    calibration_samples: int
-    frozen: bool
 
 
 class BrokerReconnect(TypedDict):
@@ -655,20 +639,9 @@ class DatasetWithFaults(TypedDict):
 
 
 class DeletionRefusal(TypedDict):
-    kind: Literal["experiment", "dataset"]
+    kind: Literal["dataset"]
     id: str
     reason: str
-
-
-class DesignPart(TypedDict):
-    type: NotRequired[Literal["design"]]
-    name: NotRequired[str | None]
-    # The design, as get_design or edit_design returned its `definition`.
-    definition: dict[str, Any]
-    # Its `layout`, so it opens well on the canvas.
-    layout: NotRequired[dict[str, Any] | None]
-    # The reading each input slot monitors.
-    bindings: NotRequired[dict[str, str] | None]
 
 
 class DetectorInputs(TypedDict):
@@ -725,13 +698,12 @@ class DiscoveryPathError(TypedDict):
 
 
 class DojoDeletion(TypedDict):
-    """Experiments and datasets deleted in one request, which counts as one write.
+    """Datasets deleted in one request, which counts as one write.
 
-    Experiments go first, then datasets. Each item is deleted on its own: one
-    refused item leaves the others deleted and is named in the answer.
+    Each dataset is deleted on its own: one refused item leaves the others
+    deleted and is named in the answer.
     """
 
-    experiment_ids: NotRequired[list[str]]
     dataset_ids: NotRequired[list[str]]
 
 
@@ -1300,9 +1272,6 @@ class MessageCreate(TypedDict):
         TextPart
         | ReadingsPart
         | ReferencesPart
-        | DesignPart
-        | TestPart
-        | ProposalPart
         | ComponentPart
         | ReplayPart
         | GraphPart
@@ -1319,9 +1288,6 @@ class MessageView(TypedDict):
         TextPart
         | ReadingsPart
         | ReferencesPart
-        | DesignPart
-        | TestPart
-        | ProposalPart
         | ComponentPart
         | ReplayPart
         | GraphPart
@@ -1400,7 +1366,7 @@ class MonitorRecord(TypedDict):
     rationale: NotRequired[MonitorRationale | None]
     # Why it was stopped, where the author said.
     note: NotRequired[str | None]
-    # The Dojo run that supported the start.
+    # The replay or run that supported the start.
     test_run_id: NotRequired[str | None]
     shadow: bool
     at: str
@@ -1448,14 +1414,6 @@ class Notice(TypedDict):
     """What an action did, in words for the member."""
 
     message: str
-
-
-class ObservedDetector(TypedDict):
-    """One detector's part in a sampled observation of combined detectors."""
-
-    detector_id: str
-    score: float | None
-    surprise: float | None
 
 
 class PasswordReset(TypedDict):
@@ -1534,70 +1492,9 @@ class PermissionInfo(TypedDict):
     description: str
 
 
-class PipelineNodePreview(TypedDict):
-    """One node's bounded inputs and output from a sampled observation pass."""
-
-    input: dict[str, float] | None
-    output: dict[str, float] | float | None
-    state: str
-    reason: NotRequired[str | None]
-
-
-class PipelineNodeRuntime(TypedDict):
-    state: str
-    learn_count: int
-    score_count: int
-    learn_time_ns: int
-    score_time_ns: int
-    ready: bool
-    learned_updates: int | None
-    readiness_observed: int | None
-    readiness_required: int | None
-    readiness_reason: str | None
-    blocked_by: list[str]
-    error: NotRequired[str | None]
-    rejections: dict[str, int]
-
-
-class PipelineObservation(TypedDict):
-    sequence_number: int
-    timestamp: str
-    phase: str
-    input_timestamps: dict[str, str]
-    passes: PipelineObservationPasses
-    detectors: NotRequired[list[ObservedDetector] | None]
-
-
-class PipelineObservationPasses(TypedDict):
-    score: dict[str, PipelineNodePreview]
-    learn: dict[str, PipelineNodePreview]
-
-
-class PipelineRuntimeState(TypedDict):
-    """What RADAR reports about a running pipeline, as the workspace and the
-    browser read it.
-    """
-
-    run_id: str
-    revision_id: str
-    fingerprint: str
-    captured_at: str
-    phase: str
-    sequence_number: int
-    nodes: dict[str, PipelineNodeRuntime]
-    observation: PipelineObservation | None
-    truncated: bool
-    diagnostic_errors: int
-    adaptive_learning: NotRequired[AdaptiveLearningState | None]
-    batch_training: NotRequired[BatchTrainingState | None]
-    preparation: NotRequired[PreparationState | None]
-
-
 class PipelineWorkspace(TypedDict):
     monitors: list[MonitorSummary]
-    authoring_enabled: bool
     selected_monitor_id: NotRequired[str | None]
-    pipeline_state: NotRequired[PipelineRuntimeState | None]
 
 
 class PolicyOrigin(TypedDict):
@@ -1627,17 +1524,6 @@ class PolicyView(TypedDict):
     rules: list[PolicyRule]
 
 
-class PreparationState(TypedDict):
-    """Progress of the Prepare stage, which runs before anything learns."""
-
-    ready: bool
-    observed: int
-    required: int
-    rejected: int
-    held_back: int
-    muted: int
-
-
 class PromotionView(TypedDict):
     id: int
     component_id: str
@@ -1654,12 +1540,6 @@ class PromotionView(TypedDict):
     stub: NotRequired[str | None]
     created_at: str
     decided_at: str | None
-
-
-class ProposalPart(TypedDict):
-    type: NotRequired[Literal["proposal"]]
-    # The proposal propose_design made, for the member to start.
-    proposal_id: str
 
 
 class PushIngestResponse(TypedDict):
@@ -2270,12 +2150,6 @@ class SystemStream(TypedDict):
     category: NotRequired[str]
     policy: NotRequired[CollectionPolicy | None]
     max_silence_seconds: NotRequired[int | None]
-
-
-class TestPart(TypedDict):
-    type: NotRequired[Literal["test"]]
-    # The `run_id` test_design answered with.
-    run_id: str
 
 
 class TextPart(TypedDict):

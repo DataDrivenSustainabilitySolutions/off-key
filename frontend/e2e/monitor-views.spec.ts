@@ -34,7 +34,7 @@ async function openReading(page: Page, theme: "light" | "dark", monitors = MONIT
           category: "Other", value_type: "number", unit: "Hz" }] },
       runtime: { mode: "collection", message: "", bindings: { frequency: { broker_id: "broker", policy: { mode: "original", interval_seconds: 1 } } } },
     });
-    if (path === "/v1/monitors/overview") return fulfillJson(route, { authoring_enabled: false, monitors: monitors.map(monitor => ({
+    if (path === "/v1/monitors/overview") return fulfillJson(route, { monitors: monitors.map(monitor => ({
       id: monitor.id, display_name: monitor.name, reading_ids: ["frequency"], model_type: "half_space_trees",
       monitoring_strategy: "adaptive_stream", active: true,
       operational_status: { stage: "operational", is_stale: false, message_count: COUNT, processed_message_count: COUNT - 24, updated_at: at(COUNT - 1) },

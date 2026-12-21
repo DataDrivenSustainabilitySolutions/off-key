@@ -50,9 +50,7 @@ beforeEach(() => {
   removeMember.mockResolvedValue(undefined);
   post.mockResolvedValue({ message: "Accepted" });
   // What each agent did, beside its key.
-  get.mockImplementation(async (url: string) => url === "/v1/pipeline-proposals"
-    ? { items: [{ author: "Night shift agent", author_kind: "agent", status: "open" }] }
-    : [{ id: "s1", active: true, shadow: true, origin: { author: "Night shift agent", author_kind: "agent" } }]);
+  get.mockResolvedValue([{ id: "s1", active: true, shadow: true, origin: { author: "Night shift agent", author_kind: "agent" } }]);
   getAgents.mockReset().mockResolvedValue([night]);
   createAgent.mockReset().mockImplementation(async (name: string, starts: string) =>
     ({ ...night, id: 8, name, key_hint: "Zr4t", starts, key: "offkey_secretZr4t" }));

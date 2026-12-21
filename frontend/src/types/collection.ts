@@ -1,6 +1,5 @@
 import type { CollectionDiagnosis } from "./api.generated";
-export type { CollectionDiagnosis, StorageStatus } from "./api.generated";
-export type { CollectionPolicy } from "./pipelines.generated";
+export type { CollectionDiagnosis, CollectionPolicy, StorageStatus } from "./api.generated";
 
 export type CollectionDiagnostics = {
   window_seconds: number;

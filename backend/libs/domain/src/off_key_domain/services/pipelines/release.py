@@ -78,5 +78,5 @@ async def relaunch_release_monitor(session, service_id: str, config) -> None:
         select(PipelineRun).where(PipelineRun.service_id == service.id)
     )
     if run is not None:
-        run.execution = config.pipeline.model_dump(mode="json")
+        run.execution = config.component_graph.model_dump(mode="json")
         run.launch_config = config.model_dump(mode="json")

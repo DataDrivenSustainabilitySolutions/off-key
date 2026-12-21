@@ -46,10 +46,3 @@ export function originLabel(runtime: SystemRuntime | undefined, id: string, docu
   const source = origin.scope.kind === "broker" ? document.brokers.find(item => item.id === origin.scope?.broker_id)?.label : origin.scope.topic_prefix;
   return `inherited from ${source ?? "parent"}`;
 }
-
-export function safeServiceReturn(value: string | null) {
-  if (!value?.startsWith("/?")) return "/";
-  const url = new URL(value, "https://local.invalid");
-  const setup = url.searchParams.get("create") === "monitoring" || !!url.searchParams.get("pipeline");
-  return url.origin === "https://local.invalid" && url.pathname === "/" && setup ? value : "/";
-}

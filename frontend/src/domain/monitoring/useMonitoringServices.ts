@@ -4,7 +4,7 @@ import { apiUtils } from "@/lib/api-client";
 import { API_CONFIG } from "@/lib/api-config";
 import { getErrorMessage } from "@/lib/errors";
 import type { ActiveService } from "@/types/monitoring";
-import type { PipelineRuntimeState, PipelineWorkspace } from "@/types/pipelines.generated";
+import type { PipelineWorkspace } from "@/types/pipelines.generated";
 
 export type Registration = { intervalMs: number; selectedServiceId?: string };
 
@@ -13,20 +13,19 @@ export function useWorkspacePoll(enabled: boolean, refreshInterval: number, sele
   const [services, setServices] = useState<ActiveService[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  const [workspace, setWorkspace] = useState<PipelineWorkspace>();
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const query = selectedServiceId ? `?selected_monitor_id=${encodeURIComponent(selectedServiceId)}` : "";
       const next = await apiUtils.get<PipelineWorkspace>(`${API_CONFIG.ENDPOINTS.MONITORING.OVERVIEW}${query}`,
         { signal });
       if (!Array.isArray(next.monitors)) throw new Error("The monitor list could not be read.");
-      if (!signal.aborted) { setServices(next.monitors as unknown as ActiveService[]); setWorkspace(next); setReady(true); setError(""); }
+      if (!signal.aborted) { setServices(next.monitors as unknown as ActiveService[]); setReady(true); setError(""); }
     } catch (reason) {
       if (!signal.aborted) setError(getErrorMessage(reason));
     }
   }, [selectedServiceId]);
   const { reload, abort } = usePollingLoop(load, { enabled, intervalMs: refreshInterval, pauseWhenHidden: true, resumeOnVisible: true });
-  return { services, setServices, ready, error, workspace, reload, abort };
+  return { services, setServices, ready, error, reload, abort };
 }
 
 export type Feed = ReturnType<typeof useWorkspacePoll> & { register: (id: string, registration: Registration) => () => void };
@@ -42,7 +41,7 @@ export function useMonitoringServices(enabled: boolean, refreshInterval = 20_000
   useEffect(() => {
     if (register && enabled) return register(id, { intervalMs: refreshInterval, selectedServiceId });
   }, [register, enabled, id, refreshInterval, selectedServiceId]);
-  const { setServices, abort, reload, workspace } = source;
+  const { setServices, abort, reload } = source;
   const rename = useCallback(async (serviceId: string, display_name: string) => {
     await apiUtils.patch(API_CONFIG.ENDPOINTS.MONITORING.ITEM(serviceId), { display_name });
     abort();
@@ -53,9 +52,5 @@ export function useMonitoringServices(enabled: boolean, refreshInterval = 20_000
     abort();
     setServices(previous => previous.filter(service => service.id !== serviceId));
   }, [abort, setServices]);
-  return { services: source.services, ready: source.ready, error: source.error, reload, rename, remove,
-    authoringEnabled: workspace?.authoring_enabled ?? false,
-    pipelineState: workspace?.selected_monitor_id === selectedServiceId
-      // The workspace serves stored status JSON, so it stays untyped on the wire.
-      ? workspace?.pipeline_state as PipelineRuntimeState | null | undefined : undefined };
+  return { services: source.services, ready: source.ready, error: source.error, reload, rename, remove };
 }

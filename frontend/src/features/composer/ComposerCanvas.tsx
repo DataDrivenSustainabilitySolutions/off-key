@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
-  Controls, MarkerType, ReactFlow, type NodeChange, type OnConnectStartParams,
+  Controls, MarkerType, ReactFlow, type OnConnectStartParams, type OnNodesChange,
 } from "@xyflow/react";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -119,7 +119,7 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
     };
   }, [start, issueFor]);
 
-  const onNodesChange = (changes: NodeChange<ComposerFlowNode>[]) => {
+  const onNodesChange: OnNodesChange<ComposerFlowNode> = changes => {
     const moved: Positions = {};
     const measured: typeof sizes = {};
     for (const change of changes) {
@@ -135,7 +135,7 @@ export function ComposerCanvas({ graph, library, issues, positions, selected, va
     <div className="cp-canvas" aria-label="Graph">
       <ReactFlow<ComposerFlowNode, ComposerFlowEdge>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-        colorMode={resolvedTheme} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.2} maxZoom={2}
+        forceColorMode={resolvedTheme} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.2} maxZoom={2}
         onNodesChange={onNodesChange}
         onNodeClick={(_event, node) => { setChosenWire(undefined); onSelect(node.id); }}
         onPaneClick={() => { setChosenWire(undefined); onSelect(undefined); }}

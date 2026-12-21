@@ -950,7 +950,7 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
                 (
                     await session.scalars(
                         select(DojoPoint.timestamp)
-                        .where(DojoPoint.dataset_id == dataset_id)
+                        .where(DojoPoint.series_id.in_(series_by_name.values()))
                         .distinct()
                         .order_by(DojoPoint.timestamp)
                     )

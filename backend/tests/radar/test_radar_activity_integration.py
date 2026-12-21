@@ -69,7 +69,7 @@ class _StubDetector:
 
     def get_health_info(self) -> dict:
         return {
-            "state": "operational",
+            "state": "healthy",
             "primary_service_stats": {
                 "phase": "operational",
                 "processed_count": self.processed_count,

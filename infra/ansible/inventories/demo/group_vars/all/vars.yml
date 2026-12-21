@@ -18,9 +18,6 @@ radar_pool_preflight_capacity: "1"
 radar_pool_replicas: "1"
 radar_pool_memory_limit: 2G
 radar_pool_memory_reservation: 256M
-dojo_worker_replicas: "1"
-dojo_worker_memory_limit: 1G
-dojo_worker_memory_reservation: 128M
 postgres_memory_limit: 1G
 postgres_memory_reservation: 256M
 core_memory_limit: 512M

@@ -213,24 +213,6 @@ def verify_queries(directory, stack, request):
                 "extra": {"service_id": "monitor-a"},
             },
         ),
-        (
-            "dojo-worker",
-            "fresh",
-            10,
-            {
-                "level": "INFO",
-                "message": "event=dojo.run_finished run_id=replay-a points=30 results=30",
-            },
-        ),
-        (
-            "dojo-worker",
-            "fresh",
-            11,
-            {
-                "level": "INFO",
-                "message": "event=dojo.run_failed run_id=replay-b error=fixture",
-            },
-        ),
         # Same service suffix in another stack must never bleed into this scope.
         (
             "foreign-core",
@@ -302,9 +284,6 @@ def verify_queries(directory, stack, request):
         "Runtime starts": 1,
         "To operational": 1,
         "Coverage reports": 1,
-        "Replay failures": 1,
-        "Replay completions": 1,
-        "Replay requeues": 0,
         "Reported processing throughput": 12,
         "Detector process memory": 128,
     }.items():

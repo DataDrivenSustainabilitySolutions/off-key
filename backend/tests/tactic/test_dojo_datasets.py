@@ -44,8 +44,6 @@ from off_key_domain.services.dojo.csv_import import (
     read_points,
 )
 from off_key_domain.services.dojo.datasets import DojoDatasets
-from off_key_radar.dojo.local import replay_csv
-from off_key_radar.dojo.worker import DojoWorker, WorkerOptions
 from pydantic import ValidationError as SchemaError
 from sqlalchemy import MetaData, func, select, text
 
@@ -54,7 +52,7 @@ from tests.support.env import set_auth_env
 from tests.support.gateway import gateway_app
 from tests.support.http import asgi_client
 from tests.support.membership import PASSWORD, bootstrap
-from tests.support.pipelines import chained, quick
+from tests.support.pipelines import chained
 from tests.support.system_document import document
 from tests.support.tokens import access_token
 
@@ -756,9 +754,6 @@ async def test_csv_export_streams_wide_csv_round_trips_and_replays_locally(
         "current",
         "temperature",
     ]
-    local_run = replay_csv(quick(), io.StringIO(labelled_csv))
-    assert local_run.points == created.point_count
-    assert local_run.results > 0
 
     # Avoid column collision when series are already named "label" or "anomaly".
     async with dojo_database() as session:
@@ -947,10 +942,48 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         assert exp_resp.status_code == 201, exp_resp.text
         exp_id = exp_resp.json()["id"]
 
-        # Replay all queued runs with the real DojoWorker.
-        worker = DojoWorker(engine, WorkerOptions(worker_id="holdout-worker"))
-        while await worker.run_once():
-            pass
+        # Seed synthetic run results directly (legacy Python DojoWorker removed).
+        from off_key_core.db.models import DojoPoint, DojoRun, DojoRunResult
+
+        async with sessions() as session:
+            timestamps = list(
+                (
+                    await session.scalars(
+                        select(DojoPoint.timestamp)
+                        .where(DojoPoint.series_id.in_(series_by_name.values()))
+                        .distinct()
+                        .order_by(DojoPoint.timestamp)
+                    )
+                ).all()
+            )
+            queued_runs = list(
+                (
+                    await session.scalars(
+                        select(DojoRun).where(DojoRun.status == "queued")
+                    )
+                ).all()
+            )
+            for run_row in queued_runs:
+                for seq, ts in enumerate(timestamps, start=1):
+                    alarm = seq == len(timestamps)
+                    session.add(
+                        DojoRunResult(
+                            run_id=run_row.id,
+                            sequence=seq,
+                            timestamp=ts,
+                            phase="operational",
+                            score=10.0 if alarm else 0.1,
+                            threshold=3.0,
+                            alarm=alarm,
+                            method_alarms=1 if alarm else 0,
+                            withheld=False,
+                        )
+                    )
+                run_row.status = "succeeded"
+                run_row.points_read = len(timestamps)
+                run_row.result_count = len(timestamps)
+                run_row.alarm_count = 1
+            await session.commit()
 
         # --- Member sees full ground-truth labels and scored metrics ---
         assert (

@@ -379,12 +379,29 @@ class HealthMonitor:
         detector_stats = (components.get("anomaly_detector") or {}).get(
             "primary_service_stats", {}
         ) or {}
+        processed_count = int(
+            processor_metrics.get(
+                "processed_message_count", processor_metrics.get("message_count", 0)
+            )
+            or 0
+        )
         inference_expected = (
-            detector_stats.get("strategy") == "static_baseline"
-            and detector_stats.get("state") == "ready"
-        ) or (
-            detector_stats.get("strategy") == "adaptive_stream"
-            and detector_stats.get("state") == "operational"
+            (
+                detector_stats.get("strategy") == "static_baseline"
+                and detector_stats.get("state") == "ready"
+            )
+            or (
+                detector_stats.get("strategy") == "adaptive_stream"
+                and detector_stats.get("state") == "operational"
+            )
+            or (
+                detector_stats.get("strategy") == "component_graph"
+                and processed_count > 0
+                and (
+                    detector_stats.get("state") == "operational"
+                    or detector_stats.get("phase") == "operational"
+                )
+            )
         )
         self._activity_snapshot = processor_metrics.get("activity")
         activity = evaluate_activity(

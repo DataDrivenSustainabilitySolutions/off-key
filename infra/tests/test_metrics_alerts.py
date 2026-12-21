@@ -108,7 +108,6 @@ class RenderedMetricsTests(unittest.TestCase):
             self.assertEqual(
                 environment[service]["environment"]["METRICS_PORT"], str(port)
             )
-        self.assertNotIn("METRICS_PORT", environment["dojo-worker"]["environment"])
 
     def check_alertmanager_mails_operators_without_its_password(self):
         rendered = (self.stack / "alertmanager.yml").read_text()

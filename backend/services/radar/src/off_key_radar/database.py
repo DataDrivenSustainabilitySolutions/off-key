@@ -267,7 +267,7 @@ class DatabaseWriter:
         The checkpoint ownership lock prevents an old worker from failing a
         successor. History has no service foreign key and survives later purge.
         """
-        execution = self.config.pipeline
+        execution = getattr(self.config, "pipeline", None)
         if execution is None:
             return
         status = {
@@ -489,7 +489,7 @@ class DatabaseWriter:
         return False
 
     def _run_event_rows(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        execution = self.config.pipeline
+        execution = getattr(self.config, "pipeline", None)
         if execution is None:
             return []
         return [
@@ -509,7 +509,7 @@ class DatabaseWriter:
         self, session: AsyncSession, events: list[dict[str, Any]]
     ) -> bool:
         """Store lifecycle events without risking the status they ride with."""
-        if self.config.pipeline is None or not self.service_id:
+        if getattr(self.config, "pipeline", None) is None or not self.service_id:
             return True
         try:
             async with session.begin_nested():

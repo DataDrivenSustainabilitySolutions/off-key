@@ -35,12 +35,7 @@ async def main():
     )
     cfg = get_radar_config()
     use_launch_log_level(cfg.log_level)
-    # Every later line names its run, so one filter finds a run's whole log.
-    bind_log_context(
-        service_id=cfg.service_id,
-        run_id=cfg.pipeline.run_id if cfg.pipeline is not None else None,
-        revision_id=cfg.pipeline.revision_id if cfg.pipeline is not None else None,
-    )
+    bind_log_context(service_id=cfg.service_id)
     logger.info("event=radar.service_bootstrap_start")
     logger.info(
         "event=radar.configuration_summary",

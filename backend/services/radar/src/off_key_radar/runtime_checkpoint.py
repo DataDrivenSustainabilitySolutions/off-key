@@ -16,16 +16,13 @@ from .config.config import AnomalyDetectionConfig
 _DOMAIN = b"OFFKEY-RADAR-RUNTIME-CHECKPOINT-V2\x00"
 
 
-# Packages whose own classes are pickled into a checkpoint: any change to them,
-# even an unreleased commit, can change what the pickle means.
-EXACT_PACKAGES = ("nonconform", "aberrant")
-# Scientific dependencies whose patch releases keep the layout of what they pickle.
-MINOR_PACKAGES = ("numpy", "scipy", "scikit-learn", "pyod")
+# Component-graph checkpoints serialize host state rather than pickled Python ML models.
+EXACT_PACKAGES: tuple[str, ...] = ()
+MINOR_PACKAGES: tuple[str, ...] = ()
 
 
 def _installed(package: str) -> str:
-    """A package's version, with its commit when it is installed from git, as
-    unreleased commits share one version but not one pickle layout."""
+    """A package's version, with its commit when it is installed from git."""
     distribution = metadata.distribution(package)
     origin = distribution.read_text("direct_url.json")
     commit = json.loads(origin).get("vcs_info", {}).get("commit_id") if origin else None
@@ -37,11 +34,7 @@ def _minor(version: str) -> str:
 
 
 def model_runtime() -> dict[str, str]:
-    """What a checkpoint's model state depends on.
-
-    A release that keeps all of it restores what monitors learned; one that
-    changes any of it makes them calibrate again.
-    """
+    """What a checkpoint's model state depends on."""
     return {
         "checkpoint_format": "2",
         "python": _minor(platform.python_version()),
@@ -114,26 +107,14 @@ class RuntimeCheckpointCodec:
             raise ValueError("Database checkpoints require an authentication secret")
         self.service_id = service_id
         self.secret = secret
-        if config.component_graph is not None:
-            configuration = {
-                "engine": "component_graph",
-                "subscription_topics": sorted(config.subscription_topics),
-                "sensor_key_strategy": config.sensor_key_strategy,
-                "timing": config.timing().model_dump(mode="json"),
-                "component_graph_fingerprint": config.component_graph.fingerprint,
-            }
-            runtime_info = {"checkpoint_format": "2", "engine": "component_graph"}
-        else:
-            assert config.monitoring is not None and config.pipeline is not None
-            configuration = {
-                "monitoring": config.monitoring.model_dump(mode="json"),
-                "subscription_topics": sorted(config.subscription_topics),
-                "sensor_key_strategy": config.sensor_key_strategy,
-                "timing": config.timing().model_dump(mode="json"),
-                # Presentation metadata is deliberately absent from compatibility.
-                "pipeline_fingerprint": config.pipeline.fingerprint,
-            }
-            runtime_info = model_runtime()
+        configuration = {
+            "engine": "component_graph",
+            "subscription_topics": sorted(config.subscription_topics),
+            "sensor_key_strategy": config.sensor_key_strategy,
+            "timing": config.timing().model_dump(mode="json"),
+            "component_graph_fingerprint": config.component_graph.fingerprint,
+        }
+        runtime_info = {"checkpoint_format": "2", "engine": "component_graph"}
         self.configuration_fingerprint = self._fingerprint(configuration)
         self.runtime_fingerprint = self._fingerprint(runtime_info)
 

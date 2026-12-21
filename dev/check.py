@@ -39,16 +39,6 @@ BACKEND = [
         "--check",
     ],
     [
-        "uv",
-        "run",
-        "--project",
-        "backend",
-        "python",
-        "-m",
-        "off_key_radar.catalog",
-        "--check",
-    ],
-    [
         *("uv", "run", "--project", "backend", "python", "-m", "pytest"),
         *("-q", "-x", "-n", "auto"),
     ],

@@ -3,90 +3,42 @@
 from copy import deepcopy
 
 from off_key_core.db.models import MonitoringService, PipelineRun
-from off_key_core.models import ABERRANT_VERSION
-from off_key_core.models.pipelines import (
-    compile_pipeline,
-    derive_monitoring_config,
-    execution_fingerprint,
-)
-from off_key_core.schemas.pipelines import PipelineExecutionConfig
 from off_key_core.schemas.radar import RadarOperationalStatus, RadarStartConfig
 from sqlalchemy import select
 
+from ...config.config import get_tactic_settings
 from ..orchestration.monitor_intent import next_lifecycle_version
 from ..orchestration.radar_launch import build_monitor_launch
-from .preflight import PipelinePreflight
-
-# Aberrant versions whose saved launches this release restarts. A release that
-# changes the pin adds the version it replaces once its settings are reviewed.
-REVIEWED_ABERRANT_VERSIONS = frozenset({ABERRANT_VERSION})
-
-
-def _reviewed_saved_launch(value: dict) -> dict:
-    """A copy whose adaptive model version this release can run."""
-    value = deepcopy(value)
-    monitoring = value.get("monitoring", {})
-    if monitoring.get("strategy") == "adaptive_stream":
-        previous = monitoring.get("aberrant_version", ABERRANT_VERSION)
-        if previous not in REVIEWED_ABERRANT_VERSIONS:
-            raise ValueError(
-                f"No reviewed release normalization for Aberrant {previous}"
-            )
-        monitoring["aberrant_version"] = ABERRANT_VERSION
-    return value
 
 
 def normalize_saved_launch(value: dict) -> RadarStartConfig:
-    """A saved launch compiled by this release, for the image it resolves."""
-    if value.get("component_graph"):
-        copied = deepcopy(value)
-        copied["runtime_image"] = None
-        return RadarStartConfig.model_validate(copied)
-    if not value.get("pipeline"):
-        raise ValueError("An active monitor's saved launch has no pipeline")
-    value = _reviewed_saved_launch(value)
-    execution = PipelineExecutionConfig.model_validate(value["pipeline"])
-    definition = compile_pipeline(execution.definition).definition
-    execution = execution.model_copy(
-        update={
-            "definition": definition,
-            "fingerprint": execution_fingerprint(definition, execution.bindings),
-        }
-    )
-    value["pipeline"] = execution.model_dump(mode="json")
-    value["monitoring"] = derive_monitoring_config(definition).model_dump(mode="json")
+    """A saved launch normalized for the target release image."""
+    if not value.get("component_graph"):
+        raise ValueError("An active monitor's saved launch has no component_graph")
+    copied = deepcopy(value)
     # The target release image must be resolved again, never the predecessor image.
-    value["runtime_image"] = None
-    return RadarStartConfig.model_validate(value)
+    copied["runtime_image"] = None
+    return RadarStartConfig.model_validate(copied)
 
 
 async def prepare_release_monitors(session, operation, workloads):
-    """Pin each restarting monitor to the target image and preflight it there."""
+    """Pin each restarting monitor to the target release image."""
+    del workloads
     snapshots = list(operation.monitors)
-    preflight = PipelinePreflight(workloads)
+    target_image = get_tactic_settings().config.radar_image
     for index, monitor in enumerate(snapshots):
         if monitor["config"] is None or monitor.get("preflight"):
             continue
         config = RadarStartConfig.model_validate(monitor["config"])
-        image = config.runtime_image
-        if image is None:
-            image = await preflight.resolve_image()
-            config = config.model_copy(update={"runtime_image": image})
+        if config.runtime_image is None:
+            config = config.model_copy(update={"runtime_image": target_image})
             monitor = monitor | {"config": config.model_dump(mode="json")}
             snapshots[index] = monitor
             operation.monitors = list(snapshots)
             await session.commit()
-        if config.pipeline is None:
-            snapshots[index] = monitor | {
-                "preflight": {"status": "skipped_component_graph"}
-            }
-            operation.monitors = list(snapshots)
-            await session.commit()
-            continue
-        report = await preflight.run(
-            f"release-{config.pipeline.run_id}", config.pipeline, image
-        )
-        snapshots[index] = monitor | {"preflight": report}
+        snapshots[index] = monitor | {
+            "preflight": {"status": "skipped_component_graph"}
+        }
         operation.monitors = list(snapshots)
         await session.commit()
 

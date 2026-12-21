@@ -118,11 +118,6 @@ service_environment:
     FORECAST_API_URL: "{{ forecast_api_url }}"
     # Only the pool process serves metrics; its children inherit but never bind.
     METRICS_PORT: "{{ metrics_port }}"
-  dojo-worker:
-    <<: [*common, *radar_login, *database]
-    ENVIRONMENT: "{{ app_environment }}"
-    DOJO_MEMORY_LIMIT_MB: "{{ dojo_memory_limit_mb | default(1024) }}"
-    FORECAST_API_URL: "{{ forecast_api_url }}"
   forecast:
     <<: *common
     ENVIRONMENT: "{{ app_environment }}"
@@ -169,9 +164,6 @@ stack_interpolation_environment:
   CORE_MEMORY_RESERVATION: "{{ core_memory_reservation }}"
   FRONTEND_MEMORY_LIMIT: "{{ frontend_memory_limit }}"
   FRONTEND_MEMORY_RESERVATION: "{{ frontend_memory_reservation }}"
-  DOJO_WORKER_REPLICAS: "{{ dojo_worker_replicas }}"
-  DOJO_WORKER_MEMORY_LIMIT: "{{ dojo_worker_memory_limit }}"
-  DOJO_WORKER_MEMORY_RESERVATION: "{{ dojo_worker_memory_reservation }}"
   TRAEFIK_MEMORY_LIMIT: "{{ traefik_memory_limit }}"
   TRAEFIK_MEMORY_RESERVATION: "{{ traefik_memory_reservation }}"
   OAUTH2_MEMORY_LIMIT: "{{ oauth2_memory_limit }}"

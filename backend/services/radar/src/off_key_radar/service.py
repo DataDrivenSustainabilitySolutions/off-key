@@ -90,17 +90,13 @@ class RadarService:
             max_string_length=self.config.max_string_length,
         )
 
-        active_target = (
-            getattr(self.config, "component_graph", None) or self.config.pipeline
-        )
-        assert active_target is not None
         # Extracted components
         self.health_monitor = HealthMonitor(
             health_check_interval=self.config.health_check_interval,
             silence_after_seconds=self.config.silence_after_seconds,
             reading_ids={
                 binding.input_key: binding.reading_id
-                for binding in active_target.bindings
+                for binding in self.config.bindings
             },
         )
         self.message_processor: MessageProcessor | None = None

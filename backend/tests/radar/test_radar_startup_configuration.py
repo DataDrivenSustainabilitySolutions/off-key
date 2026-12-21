@@ -48,7 +48,7 @@ async def test_the_service_runs_the_launch_read_from_standard_input(
     assert config.shadow is True
     assert config.silence_after_seconds == {"sine": 60}
     assert (config.checkpoint_interval, config.db_batch_size) == (500, 7)
-    assert config.pipeline == launch.pipeline
+    assert config.component_graph == launch.component_graph
 
 
 @pytest.mark.asyncio

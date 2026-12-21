@@ -199,3 +199,80 @@ def test_uptime_follows_the_monotonic_clock_and_reports_utc(monkeypatch):
     assert status.uptime_seconds == 30.0
     assert status.metrics["uptime_seconds"] == 30.0
     assert status.timestamp.utcoffset() == timedelta(0)
+
+
+def test_component_graph_monitor_reports_inference_stalled_when_silent():
+    clock = [100.0]
+    tracker = ActivityTracker({"a"}, clock=lambda: clock[0])
+    _input(tracker, "a", clock[0])
+    tracker.record_result(
+        AnomalyResult(
+            anomaly_score=0.1,
+            is_anomaly=False,
+            severity="normal",
+            timestamp=datetime.now(UTC),
+            model_info={"strategy": "component_graph", "model_type": "component_graph"},
+            raw_data={"a": 1.0},
+            context={"component_graph": {"phase": "operational"}},
+        )
+    )
+    monitor = HealthMonitor()
+    monitor.started_monotonic = time.monotonic()
+    monitor.set_components(
+        detector=SimpleNamespace(
+            get_health_info=lambda: {
+                "state": "healthy",
+                "primary_service_stats": {
+                    "strategy": "component_graph",
+                    "state": "operational",
+                    "phase": "operational",
+                },
+            }
+        ),
+        message_processor=SimpleNamespace(
+            get_metrics=lambda: {
+                "message_count": 1,
+                "processed_message_count": 1,
+                "activity": tracker.snapshot(),
+            },
+            stale_after_seconds=lambda: {"a": 5.0},
+        ),
+    )
+    assert monitor.get_health_status().status == "healthy"
+    clock[0] = 106.0
+    status = monitor.get_health_status()
+    assert status.status == "degraded"
+    assert status.metrics["operational_status"]["activity"]["inference_stalled"]
+
+
+def test_component_graph_monitor_waits_for_first_reading_without_degrading():
+    clock = [100.0]
+    tracker = ActivityTracker({"a"}, clock=lambda: clock[0])
+    monitor = HealthMonitor()
+    monitor.started_monotonic = time.monotonic()
+    monitor.set_components(
+        detector=SimpleNamespace(
+            get_health_info=lambda: {
+                "state": "healthy",
+                "primary_service_stats": {
+                    "strategy": "component_graph",
+                    "state": "operational",
+                    "phase": "operational",
+                },
+            }
+        ),
+        message_processor=SimpleNamespace(
+            get_metrics=lambda: {
+                "message_count": 0,
+                "processed_message_count": 0,
+                "activity": tracker.snapshot(),
+            },
+            stale_after_seconds=lambda: {"a": 5.0},
+        ),
+    )
+    clock[0] = 200.0
+    status = monitor.get_health_status()
+    assert status.status == "healthy"
+    assert status.metrics["operational_status"]["stage"] == "waiting_for_data"
+    assert not status.metrics["operational_status"]["activity"]["inference_stalled"]
+    assert not status.metrics["operational_status"]["activity"]["inputs_stalled"]

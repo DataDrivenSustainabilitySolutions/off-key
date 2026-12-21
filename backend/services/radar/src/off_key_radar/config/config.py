@@ -5,16 +5,12 @@ Configuration for the RADAR monitor runtime
 from typing import TextIO
 
 from off_key_core.config.resource_budget import DEFAULT_RADAR_MEMORY_MB
-from off_key_core.models.pipelines import derive_monitoring_config
 from off_key_core.schemas.collection_policy import (
     DEFAULT_INGEST_MAX_PAST_SECONDS,
     IngestMaxPastSeconds,
 )
-from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
-from off_key_core.schemas.radar import (
-    MonitoringConfig,
-    PerformanceConfig,
-)
+from off_key_core.schemas.pipelines import BoundInput
+from off_key_core.schemas.radar import PerformanceConfig
 from off_key_core.schemas.radar_launch import (
     ComponentGraphExecutionConfig,
     MonitorLaunch,
@@ -22,20 +18,16 @@ from off_key_core.schemas.radar_launch import (
 from off_key_core.utils.mqtt_topics import normalize_static_monitoring_topics
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-# Pipeline workers report at least this often; TACTIC's activation heartbeat
-# window must stay above it.
+# Monitor workers report at least this often; TACTIC's heartbeat window stays above it.
 PIPELINE_HEARTBEAT_INTERVAL_CAP = 5.0
 
 
 class AnomalyDetectionConfig(PerformanceConfig):
-    """Configuration for anomaly detection models"""
+    """Configuration for a component-graph monitor."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    # Derived from the pipeline for legacy runs; None for component graphs.
-    monitoring: MonitoringConfig | None = None
-    pipeline: PipelineExecutionConfig | None = None
-    component_graph: ComponentGraphExecutionConfig | None = None
+    component_graph: ComponentGraphExecutionConfig
     # A shadow run learns and scores as any other and raises no alarm.
     shadow: bool = False
     subscription_topics: list[str] = Field(default_factory=list)
@@ -44,96 +36,38 @@ class AnomalyDetectionConfig(PerformanceConfig):
 
     @property
     def bindings(self) -> list[BoundInput]:
-        if self.component_graph is not None:
-            return self.component_graph.bindings
-        assert self.pipeline is not None
-        return self.pipeline.bindings
+        return self.component_graph.bindings
 
     @property
     def held_seconds(self) -> dict[str, float]:
-        if self.component_graph is not None:
-            return self.component_graph.held_seconds
-        assert self.pipeline is not None
-        return self.pipeline.held_seconds
+        return self.component_graph.held_seconds
 
     @property
     def model_label(self) -> str:
-        if self.component_graph is not None:
-            return "component_graph"
-        assert self.monitoring is not None
-        return self.monitoring.model_type
+        return "component_graph"
 
     @property
     def strategy_label(self) -> str:
-        if self.component_graph is not None:
-            return "component_graph"
-        assert self.monitoring is not None
-        return self.monitoring.strategy
-
-    @model_validator(mode="after")
-    def validate_pipeline_resources(self):
-        if (self.pipeline is None) == (self.component_graph is None):
-            raise ValueError(
-                "AnomalyDetectionConfig requires exactly one of "
-                "'pipeline' or 'component_graph'"
-            )
-        if self.pipeline is not None:
-            from ..pipelines.plan import ExecutionPlan
-            from ..pipelines.resources import estimate_resources
-
-            estimate_resources(ExecutionPlan(self.pipeline), self.memory_limit_mb)
-        return self
+        return "component_graph"
 
     @model_validator(mode="before")
     @classmethod
-    def normalize_pipeline_monitoring(cls, value):
+    def normalize_component_graph(cls, value):
         if not isinstance(value, dict):
             return value
-        if value.get("component_graph") is not None:
-            result = dict(value)
-            graph_cfg = ComponentGraphExecutionConfig.model_validate(
-                result["component_graph"]
-            )
-            expected_topics = sorted(item.accepted_topic for item in graph_cfg.bindings)
-            supplied_topics = result.get("subscription_topics")
-            if (
-                supplied_topics is not None
-                and sorted(supplied_topics) != expected_topics
-            ):
-                raise ValueError(
-                    "Subscription topics conflict with component graph bindings"
-                )
-            result["subscription_topics"] = expected_topics
-            if "health_check_interval" in cls.model_fields:
-                result["health_check_interval"] = min(
-                    result.get(
-                        "health_check_interval", PIPELINE_HEARTBEAT_INTERVAL_CAP
-                    ),
-                    PIPELINE_HEARTBEAT_INTERVAL_CAP,
-                )
-            return result
-        if value.get("pipeline") is None:
+        if value.get("component_graph") is None:
             return value
         result = dict(value)
-        pipeline = PipelineExecutionConfig.model_validate(result["pipeline"])
-        derived = derive_monitoring_config(pipeline.definition)
-        supplied = result.get("monitoring")
-        if supplied is not None:
-            supplied = (
-                supplied.model_dump(mode="json")
-                if hasattr(supplied, "model_dump")
-                else supplied
-            )
-            if supplied != derived.model_dump(mode="json"):
-                raise ValueError("Monitoring configuration conflicts with pipeline")
-        result["monitoring"] = derived
-        expected_topics = sorted(item.accepted_topic for item in pipeline.bindings)
+        graph_cfg = ComponentGraphExecutionConfig.model_validate(
+            result["component_graph"]
+        )
+        expected_topics = sorted(item.accepted_topic for item in graph_cfg.bindings)
         supplied_topics = result.get("subscription_topics")
         if supplied_topics is not None and sorted(supplied_topics) != expected_topics:
-            raise ValueError("Subscription topics conflict with pipeline bindings")
+            raise ValueError(
+                "Subscription topics conflict with component graph bindings"
+            )
         result["subscription_topics"] = expected_topics
-        # Bound graph inspection uses the existing ownership-fenced heartbeat.
-        # A single publication serves workspace summaries and selected previews.
         if "health_check_interval" in cls.model_fields:
             result["health_check_interval"] = min(
                 result.get("health_check_interval", PIPELINE_HEARTBEAT_INTERVAL_CAP),
@@ -189,10 +123,11 @@ class RadarConfig(AnomalyDetectionConfig):
 
 def radar_config(launch: MonitorLaunch) -> RadarConfig:
     """The runtime configuration of one monitor launch."""
+    if launch.component_graph is None:
+        raise ValueError("MonitorLaunch requires a component_graph configuration")
     return RadarConfig(
         service_id=launch.service_id,
         lifecycle_version=launch.lifecycle_version,
-        pipeline=launch.pipeline,
         component_graph=launch.component_graph,
         shadow=launch.shadow,
         silence_after_seconds=launch.silence_after_seconds,

@@ -265,12 +265,14 @@ class ComponentGraphDetectionService:
         )
 
     def get_model_info(self) -> dict[str, Any]:
+        phase = self.checkpoint_phase()
         return {
             "model_type": "component_graph",
             "strategy": "component_graph",
             "processed_count": self.processed_count,
             "anomaly_count": self.anomaly_count,
-            "phase": self.checkpoint_phase(),
+            "state": phase,
+            "phase": phase,
             "graph_title": self._graph_config.graph.get("title"),
         }
 

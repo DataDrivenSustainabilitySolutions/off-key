@@ -380,11 +380,21 @@ class HealthMonitor:
             "primary_service_stats", {}
         ) or {}
         inference_expected = (
-            detector_stats.get("strategy") == "static_baseline"
-            and detector_stats.get("state") == "ready"
-        ) or (
-            detector_stats.get("strategy") == "adaptive_stream"
-            and detector_stats.get("state") == "operational"
+            (
+                detector_stats.get("strategy") == "static_baseline"
+                and detector_stats.get("state") == "ready"
+            )
+            or (
+                detector_stats.get("strategy") == "adaptive_stream"
+                and detector_stats.get("state") == "operational"
+            )
+            or (
+                detector_stats.get("strategy") == "component_graph"
+                and (
+                    detector_stats.get("state") == "operational"
+                    or detector_stats.get("phase") == "operational"
+                )
+            )
         )
         self._activity_snapshot = processor_metrics.get("activity")
         activity = evaluate_activity(

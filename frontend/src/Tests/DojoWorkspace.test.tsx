@@ -95,10 +95,10 @@ describe("Designs workspace", () => {
   it("names a directly opened dataset and the list on return", async () => {
     mount("/designs?dataset=d1");
     await screen.findByRole("heading", { name: "Pump trips", level: 1 });
-    expect(document.title).toBe("Pump trips – Designs – Aberration");
+    await waitFor(() => expect(document.title).toBe("Pump trips – Designs – Aberration"));
     fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("button", { name: "Datasets" }));
     await screen.findByRole("link", { name: "Pump trips" });
-    expect(document.title).toBe("Datasets – Designs – Aberration");
+    await waitFor(() => expect(document.title).toBe("Datasets – Designs – Aberration"));
   });
 
   it("names denied dataset links without leaving an unrelated page title", () => {

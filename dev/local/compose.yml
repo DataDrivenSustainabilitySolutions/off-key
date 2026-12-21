@@ -97,6 +97,9 @@ services:
   broker-fixture-publisher:
     build:
       context: ./backend/
+      target: core
+      additional_contexts:
+        components: ./components
       args:
         SERVICE_NAME: aberration-core
         SERVICE_ROOT: services/core

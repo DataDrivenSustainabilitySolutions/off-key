@@ -121,10 +121,15 @@ impl ZscoreRule {
             if x == mean {
                 0.0
             } else {
-                (x - mean).signum() * f64::MAX
+                (if x > mean { 1.0 } else { -1.0 }) * f64::MAX
             }
         } else {
-            (x - mean) / deviation
+            let raw = (x - mean) / deviation;
+            if raw.is_finite() {
+                raw
+            } else {
+                (if x >= mean { 1.0 } else { -1.0 }) * f64::MAX
+            }
         };
         let beyond = match self.direction {
             Direction::Both => z.abs() > self.threshold,
@@ -155,9 +160,32 @@ impl ZscoreRule {
 /// values that differ little keep their spread.
 fn mean_and_deviation(values: &VecDeque<f64>) -> (f64, f64) {
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
+    let raw_mean = values.iter().sum::<f64>() / n;
+    let mean = if raw_mean.is_finite() {
+        raw_mean
+    } else {
+        values.iter().map(|&v| v / n).sum()
+    };
     let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
-    (mean, (squares / (n - 1.0)).sqrt())
+    if squares.is_finite() {
+        return (mean, (squares / (n - 1.0)).sqrt());
+    }
+    let scale = values
+        .iter()
+        .map(|v| (v / 2.0 - mean / 2.0).abs())
+        .fold(0.0f64, f64::max);
+    if scale == 0.0 {
+        return (mean, 0.0);
+    }
+    let scaled: f64 = values
+        .iter()
+        .map(|v| {
+            let d = (v / 2.0 - mean / 2.0) / scale;
+            d * d
+        })
+        .sum();
+    let dev = 2.0 * scale * (scaled / (n - 1.0)).sqrt();
+    (mean, if dev.is_finite() { dev } else { f64::MAX })
 }
 
 component!(ZscoreRule);
@@ -234,5 +262,18 @@ mod tests {
             error.message,
             "direction is \"sideways\"; it must be one of both, above, below"
         );
+    }
+
+    #[test]
+    fn extreme_finite_values_produce_finite_strength() {
+        let mut r = rule(vec![("size", SettingValue::Integer(3))]);
+        let strengths = fired(&mut r, &[-1e308, 1e308, -1e308, 1e308]);
+        for s in strengths.into_iter().flatten() {
+            assert!(s.is_finite(), "expected finite strength, got {s}");
+        }
+        let mut tiny_dev = rule(vec![("size", SettingValue::Integer(3))]);
+        let extreme = fired(&mut tiny_dev, &[0.0, 0.0, 1e-300, 1e308]);
+        let last = extreme[3].unwrap();
+        assert!(last.is_finite(), "expected finite strength, got {last}");
     }
 }

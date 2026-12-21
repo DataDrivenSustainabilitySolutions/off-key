@@ -148,7 +148,7 @@ async def test_a_key_reaches_only_what_is_open_to_it(keys):
         token = access_token(admin)
     reached = []
 
-    async def starter(change):
+    async def starter(change, caller=None):
         reached.append((change.display_name, change.shadow))
         raise ValidationError("Reached the component-graph starter")
 

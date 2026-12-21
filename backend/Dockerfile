@@ -161,11 +161,15 @@ USER app
 
 WORKDIR /app
 
+FROM runtime AS core
+COPY --from=components-host /usr/local/share/aberration/components /usr/local/share/aberration/components
+ENV COMPONENT_LIBRARY_DIR=/usr/local/share/aberration/components
+
 FROM runtime AS radar
 COPY --from=components-host /usr/local/bin/aberration-host /usr/local/bin/aberration-host
 COPY --from=components-host /usr/local/share/aberration/components /usr/local/share/aberration/components
 ENV COMPONENT_HOST=/usr/local/bin/aberration-host \
     COMPONENT_LIBRARY_DIR=/usr/local/share/aberration/components
 
-# Keep the default target free of the components build context for core and forecast.
+# Keep the default target free of the components build context for forecast.
 FROM runtime AS default

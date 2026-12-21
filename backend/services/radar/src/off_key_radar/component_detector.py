@@ -47,6 +47,17 @@ class _AsyncLoopThread:
             self._loop.close()
 
 
+def _wired_sources(graph: dict[str, Any]) -> frozenset[str]:
+    wires = graph.get("wires")
+    if not isinstance(wires, list):
+        return frozenset()
+    return frozenset(
+        wire["from"]
+        for wire in wires
+        if isinstance(wire, dict) and isinstance(wire.get("from"), str)
+    )
+
+
 def _is_event(value: Any) -> bool:
     return (
         isinstance(value, dict)
@@ -56,38 +67,47 @@ def _is_event(value: Any) -> bool:
     )
 
 
-def _extract_events(ports: dict[str, Any]) -> list[dict[str, Any]]:
+def _event_record(port: str, lane: int, value: dict[str, Any]) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "port": port,
+        "lane": lane,
+        "reason": value["reason"],
+        "strength": float(value["strength"]),
+    }
+    evidence_from = value.get("evidence_from")
+    evidence_to = value.get("evidence_to")
+    if isinstance(evidence_from, int) and not isinstance(evidence_from, bool):
+        record["evidence_from"] = evidence_from
+    if isinstance(evidence_to, int) and not isinstance(evidence_to, bool):
+        record["evidence_to"] = evidence_to
+    return record
+
+
+def _extract_events(
+    ports: dict[str, Any], *, wired_sources: frozenset[str] = frozenset()
+) -> list[dict[str, Any]]:
     fired: list[dict[str, Any]] = []
     for port, value in ports.items():
-        if "." not in port or value is None:
+        if "." not in port or value is None or port in wired_sources:
             continue
         if _is_event(value):
-            fired.append(
-                {
-                    "port": port,
-                    "lane": 0,
-                    "reason": value["reason"],
-                    "strength": float(value["strength"]),
-                }
-            )
+            fired.append(_event_record(port, 0, value))
         elif isinstance(value, list):
             for lane, item in enumerate(value):
                 if _is_event(item):
-                    fired.append(
-                        {
-                            "port": port,
-                            "lane": lane,
-                            "reason": item["reason"],
-                            "strength": float(item["strength"]),
-                        }
-                    )
+                    fired.append(_event_record(port, lane, item))
     return fired
 
 
-def _extract_score(ports: dict[str, Any], events: list[dict[str, Any]]) -> float:
+def _extract_score(
+    ports: dict[str, Any],
+    events: list[dict[str, Any]],
+    *,
+    wired_sources: frozenset[str] = frozenset(),
+) -> float:
     if events:
         strengths = [
-            float(ev["strength"])
+            abs(float(ev["strength"]))
             for ev in events
             if math.isfinite(float(ev["strength"]))
         ]
@@ -95,7 +115,7 @@ def _extract_score(ports: dict[str, Any], events: list[dict[str, Any]]) -> float
             return max(strengths)
     numeric: list[float] = []
     for port, value in ports.items():
-        if "." not in port or value is None:
+        if "." not in port or value is None or port in wired_sources:
             continue
         items = value if isinstance(value, list) else [value]
         numeric.extend(
@@ -135,6 +155,7 @@ class ComponentGraphDetectionService:
             )
         self.config = config
         self._graph_config = config.component_graph
+        self._wired_sources = _wired_sources(self._graph_config.graph)
         self.processed_count = 0
         self.last_checkpoint = 0
         self.anomaly_count = 0
@@ -219,11 +240,11 @@ class ComponentGraphDetectionService:
         ports = response.get("ports")
         if not isinstance(ports, dict):
             ports = {}
-        events = _extract_events(ports)
-        score = _extract_score(ports, events)
+        events = _extract_events(ports, wired_sources=self._wired_sources)
+        score = _extract_score(ports, events, wired_sources=self._wired_sources)
         is_anomaly = bool(events) and not self.config.shadow
         severity = (
-            "normal" if not is_anomaly else ("high" if score >= 10.0 else "medium")
+            "normal" if not is_anomaly else ("high" if abs(score) >= 10.0 else "medium")
         )
 
         self.processed_count += 1

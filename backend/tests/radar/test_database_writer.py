@@ -911,3 +911,36 @@ def test_evidence_keeps_what_each_forecaster_step_expected():
     )
     assert _normalize_forecasts(None) == []
     assert _normalize_forecasts({"timestral": whole}) == []
+
+
+@pytest.mark.asyncio
+async def test_fail_pipeline_run_persists_failed_status_for_component_graph():
+    from off_key_radar.admission import MONITOR_INTENT
+    from off_key_radar.database_status import FAIL_SERVICE_STATUS
+
+    session = AsyncMock()
+    session_cm = AsyncMock()
+    session_cm.__aenter__.return_value = session
+    config = MagicMock(
+        db_batch_size=100,
+        db_batch_timeout=1.0,
+        db_write_enabled=True,
+        pipeline=None,
+        component_graph=MagicMock(),
+    )
+    writer = DatabaseWriter(
+        config,
+        session_factory=MagicMock(return_value=session_cm),
+        service_id="mon-cg-fail",
+        managed_checkpoints=True,
+    )
+    writer._checkpoint_service_id = "mon-cg-fail"
+    writer._checkpoint_signature = "sig-1"
+    session.scalar = AsyncMock(return_value="sig-1")
+
+    await writer.fail_pipeline_run("Wasm component trapped")
+
+    executed_statements = [call.args[0] for call in session.execute.await_args_list]
+    assert FAIL_SERVICE_STATUS in executed_statements
+    session.commit.assert_awaited_once()
+    assert "operational_stage = 'failed'" in str(MONITOR_INTENT)

@@ -35,8 +35,8 @@ jobs:
             build_args: |
               SERVICE_NAME=aberration-core
               SERVICE_ROOT=services/core
-            build_contexts: ""
-            target: ""
+            build_contexts: components=./components
+            target: core
           - service: mqtt-radar
             image_name: off-key-mqtt-radar
             context: ./backend

@@ -100,7 +100,14 @@ def build_arguments(service, source, revision, project):
     if source is None:
         return args + ["--target", "production", str(Path(project) / "frontend")]
     extra = []
-    if service == "off-key-mqtt-radar":
+    if service == "off-key-core":
+        extra = [
+            "--target",
+            "core",
+            "--build-context",
+            f"components={Path(project) / 'components'}",
+        ]
+    elif service == "off-key-mqtt-radar":
         extra = [
             "--target",
             "radar",

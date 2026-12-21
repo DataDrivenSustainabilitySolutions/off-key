@@ -27,13 +27,22 @@ def _current_process() -> psutil.Process:
 
 
 def process_rss_mb(*, fresh: bool = False) -> float:
-    """Resident memory of this process, cached briefly to avoid per-reading syscalls."""
+    """Resident memory of this process and its children, cached briefly."""
     global _rss_cached_mb, _rss_cached_at
     now = time.monotonic()
     if not fresh and now - _rss_cached_at < RSS_CACHE_SECONDS:
         return _rss_cached_mb
     try:
-        value = _current_process().memory_info().rss / 1024 / 1024
+        proc = _current_process()
+        total = proc.memory_info().rss
+        children_fn = getattr(proc, "children", None)
+        children = children_fn(recursive=True) if callable(children_fn) else ()
+        for child in children:
+            try:
+                total += child.memory_info().rss
+            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+                continue
+        value = total / 1024 / 1024
     except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
         value = 0.0
     _rss_cached_mb = value

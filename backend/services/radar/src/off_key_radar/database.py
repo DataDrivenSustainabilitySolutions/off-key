@@ -268,7 +268,8 @@ class DatabaseWriter:
         successor. History has no service foreign key and survives later purge.
         """
         execution = getattr(self.config, "pipeline", None)
-        if execution is None:
+        component_graph = getattr(self.config, "component_graph", None)
+        if execution is None and component_graph is None:
             return
         status = {
             "stage": "failed",
@@ -283,36 +284,40 @@ class DatabaseWriter:
             payload = json.dumps({"stage": "failed", "error": error[:4000]})
         async with self._flush_lock, self._session() as session:
             await self._assert_checkpoint_ownership(session)
-            updated = cast(
-                CursorResult[Any],
+            service_id = self._checkpoint_service_id or self.service_id
+            if execution is not None:
+                updated = cast(
+                    CursorResult[Any],
+                    await session.execute(
+                        FAIL_PIPELINE_RUN,
+                        {
+                            "error": error[:4000],
+                            "run_id": execution.run_id,
+                            "service_id": service_id,
+                            "status": payload,
+                        },
+                    ),
+                )
+                if updated.rowcount != 1:
+                    raise self._lose_checkpoint_ownership()
+            if service_id:
                 await session.execute(
-                    FAIL_PIPELINE_RUN,
-                    {
-                        "error": error[:4000],
-                        "run_id": execution.run_id,
-                        "service_id": self._checkpoint_service_id,
-                        "status": payload,
-                    },
-                ),
-            )
-            if updated.rowcount != 1:
-                raise self._lose_checkpoint_ownership()
-            await session.execute(
-                FAIL_SERVICE_STATUS,
-                {"status": payload, "service_id": self._checkpoint_service_id},
-            )
-            # The worker's unsent timeline, then the failure that ends it.
-            await self._insert_run_events(
-                session,
-                [
-                    *(events or []),
-                    {
-                        "kind": "run_failed",
-                        "stage": "failed",
-                        "detail": {"error": error},
-                    },
-                ],
-            )
+                    FAIL_SERVICE_STATUS,
+                    {"status": payload, "service_id": service_id},
+                )
+            if execution is not None:
+                # The worker's unsent timeline, then the failure that ends it.
+                await self._insert_run_events(
+                    session,
+                    [
+                        *(events or []),
+                        {
+                            "kind": "run_failed",
+                            "stage": "failed",
+                            "detail": {"error": error},
+                        },
+                    ],
+                )
             await session.commit()
 
     def raise_if_fenced(self) -> None:

@@ -425,10 +425,11 @@ def test_local_compose_builds_current_artifacts_and_isolates_services(launcher):
     assert [(mount["source"], mount["target"]) for mount in forecast["volumes"]] == [
         ("forecast_models", "/models")
     ]
+    assert "dojo-worker" not in services
     # The address reaches workers only when the launcher starts the service.
     for service, key in (
         ("core", "TACTIC_FORECAST_API_URL"),
-        ("dojo-worker", "FORECAST_API_URL"),
+        ("mqtt-radar", "FORECAST_API_URL"),
     ):
         assert services[service]["environment"][key] == ""
 

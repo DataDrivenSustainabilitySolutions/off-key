@@ -7,8 +7,8 @@ from .database_status import TERMINAL_RUN
 
 MONITOR_INTENT = text(
     "SELECT desired_state, lifecycle_version, stop_requested_at, "
-    "EXISTS (SELECT 1 FROM monitoring_pipeline_runs "
-    f"WHERE monitoring_pipeline_runs.service_id = services.id AND {TERMINAL_RUN}) "
+    "(operational_stage = 'failed' OR EXISTS (SELECT 1 FROM monitoring_pipeline_runs "
+    f"WHERE monitoring_pipeline_runs.service_id = services.id AND {TERMINAL_RUN})) "
     "AS execution_failed FROM services WHERE id = :service_id"
 )
 

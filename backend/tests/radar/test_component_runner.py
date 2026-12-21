@@ -97,6 +97,63 @@ async def test_runner_raises_component_step_error_on_failure_line(tmp_path):
             await runner.step(-1, {"a": [1.0]})
         assert exc_info.value.node == "rule"
         assert exc_info.value.tick == 1
+        assert runner._process is None
+    finally:
+        await runner.close()
+
+
+async def test_runner_handles_snapshots_exceeding_64kib_stdout_line(tmp_path):
+    large_host = r"""
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("command") == "quit":
+        break
+    if msg.get("command") == "snapshot":
+        blob = "A" * (128 * 1024)
+        payload = {"snapshot": {"tick": 1, "nodes": {"big": [blob]}}}
+        print(json.dumps(payload), flush=True)
+        continue
+    print(json.dumps({"time": msg["time"], "ports": msg["inputs"]}), flush=True)
+"""
+    script = tmp_path / "large_host.py"
+    script.write_text(large_host, encoding="utf-8")
+    runner = ComponentGraphRunner(
+        command=[sys.executable, str(script)],
+        graph_path=tmp_path / "graph.json",
+        library_dir=tmp_path / "dist",
+    )
+    await runner.start()
+    try:
+        snap = await runner.snapshot()
+        assert len(snap["nodes"]["big"][0]) == 128 * 1024
+    finally:
+        await runner.close()
+
+
+async def test_runner_drains_large_stderr_without_deadlocking(tmp_path):
+    noisy_host = r"""
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("command") == "quit":
+        break
+    sys.stderr.write("W" * (128 * 1024) + "\n")
+    sys.stderr.flush()
+    print(json.dumps({"time": msg["time"], "ports": msg["inputs"]}), flush=True)
+"""
+    script = tmp_path / "noisy_host.py"
+    script.write_text(noisy_host, encoding="utf-8")
+    runner = ComponentGraphRunner(
+        command=[sys.executable, str(script)],
+        graph_path=tmp_path / "graph.json",
+        library_dir=tmp_path / "dist",
+        timeout_seconds=2.0,
+    )
+    await runner.start()
+    try:
+        res = await runner.step(1000, {"a": [1.0]})
+        assert res["ports"] == {"a": [1.0]}
     finally:
         await runner.close()
 

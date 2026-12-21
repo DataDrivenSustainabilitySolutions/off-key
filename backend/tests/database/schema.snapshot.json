@@ -1,5 +1,5 @@
 {
- "migration": "000_baseline.sql",
+ "migration": "001_component_graph_evidence.sql",
  "tables": {
   "agent_owners": [
    "PrimaryKeyConstraint(agent_id)",

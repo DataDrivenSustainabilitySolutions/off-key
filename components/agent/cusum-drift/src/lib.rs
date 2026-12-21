@@ -105,9 +105,24 @@ impl Component for CusumDrift {
             }
             return Ok(vec![None]);
         };
-        let z = (x - mean) / deviation;
-        self.high = (self.high + z - self.k).max(0.0);
-        self.low = (self.low - z - self.k).max(0.0);
+        let raw_z = (x - mean) / deviation;
+        let z = if raw_z.is_finite() {
+            raw_z
+        } else {
+            (if x >= mean { 1.0 } else { -1.0 }) * f64::MAX
+        };
+        let next_high = (self.high + z - self.k).max(0.0);
+        let next_low = (self.low - z - self.k).max(0.0);
+        self.high = if next_high.is_finite() {
+            next_high
+        } else {
+            f64::MAX
+        };
+        self.low = if next_low.is_finite() {
+            next_low
+        } else {
+            f64::MAX
+        };
         let event = if self.high > self.h {
             Some(Event {
                 reason: format!(
@@ -140,9 +155,34 @@ impl Component for CusumDrift {
 /// The mean and sample standard deviation; a deviation of 0 becomes 1.
 fn mean_and_deviation(values: &[f64]) -> (f64, f64) {
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
+    let raw_mean = values.iter().sum::<f64>() / n;
+    let mean = if raw_mean.is_finite() {
+        raw_mean
+    } else {
+        values.iter().map(|&v| v / n).sum()
+    };
     let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
-    let deviation = (squares / (n - 1.0)).sqrt();
+    let deviation = if squares.is_finite() {
+        (squares / (n - 1.0)).sqrt()
+    } else {
+        let scale = values
+            .iter()
+            .map(|v| (v / 2.0 - mean / 2.0).abs())
+            .fold(0.0f64, f64::max);
+        if scale == 0.0 {
+            0.0
+        } else {
+            let scaled: f64 = values
+                .iter()
+                .map(|v| {
+                    let d = (v / 2.0 - mean / 2.0) / scale;
+                    d * d
+                })
+                .sum();
+            let dev = 2.0 * scale * (scaled / (n - 1.0)).sqrt();
+            if dev.is_finite() { dev } else { f64::MAX }
+        }
+    };
     (mean, if deviation == 0.0 { 1.0 } else { deviation })
 }
 

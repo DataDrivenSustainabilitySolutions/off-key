@@ -945,7 +945,7 @@ async def test_holdout_dataset_hides_labels_and_metrics_from_agents_everywhere(
         # Seed synthetic run results directly (legacy Python DojoWorker removed).
         from off_key_core.db.models import DojoPoint, DojoRun, DojoRunResult
 
-        async with dojo_database() as session:
+        async with sessions() as session:
             timestamps = list(
                 (
                     await session.scalars(

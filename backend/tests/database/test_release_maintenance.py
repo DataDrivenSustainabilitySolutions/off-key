@@ -50,7 +50,7 @@ from tests.support.form_pipeline import (
 TARGET_IMAGE = f"registry/radar@sha256:{'c' * 64}"
 
 
-def _target_settings():
+def _radar_settings():
     return SimpleNamespace(config=SimpleNamespace(radar_image=TARGET_IMAGE))
 
 
@@ -198,7 +198,7 @@ async def test_a_release_restarts_the_same_monitors_and_resumes_once(
     disposable_database, monkeypatch
 ):
     set_environment(monkeypatch, DATABASE_ENVIRONMENT)
-    monkeypatch.setattr(release, "get_tactic_settings", _target_settings)
+    monkeypatch.setattr(release, "get_tactic_settings", _radar_settings)
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(
@@ -377,7 +377,7 @@ async def test_fresh_release_reservation_precedes_schema_bootstrap(disposable_da
 async def test_release_keeps_a_pending_monitor_until_its_unknown_worker_is_removed(
     disposable_database, monkeypatch
 ):
-    monkeypatch.setattr(release, "get_tactic_settings", _target_settings)
+    monkeypatch.setattr(release, "get_tactic_settings", _radar_settings)
     with disposable_database.begin() as connection:
         apply_migrations(connection)
     engine = create_async_engine(

@@ -34,7 +34,6 @@ class _StubDetector:
     def process_data_point(
         self,
         features,
-        *,
         timestamp=None,
         topic=None,
         charger_id=None,
@@ -61,6 +60,12 @@ class _StubDetector:
             },
             readings=readings or {},
         )
+
+    def refresh_background_state(self) -> None:
+        pass
+
+    def get_pipeline_state(self) -> dict:
+        return {}
 
     def get_health_info(self) -> dict:
         return {

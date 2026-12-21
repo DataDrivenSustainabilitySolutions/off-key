@@ -28,7 +28,7 @@ const ALLOWED = {
   'features/catalogue': [...SHARED, 'domain', 'features/charts', 'features/readings', 'features/workspace'],
   'features/composer': [...SHARED, 'domain'],
   'features/dojo': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines', 'features/composer'],
-  'features/conversations': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines', 'features/dojo'],
+  'features/conversations': [...SHARED, 'domain', 'features/charts', 'features/workspace', 'features/pipelines', 'features/dojo', 'features/composer'],
 }
 const SCREENS = Object.keys(ALLOWED).filter(layer => layer.startsWith('features/'))
 ALLOWED['features/explorer'] = [...SHARED, 'domain', ...SCREENS]

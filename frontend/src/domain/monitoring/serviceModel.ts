@@ -42,7 +42,13 @@ export function serviceProblem(service: ActiveService, inputs: MonitoringInput[]
 }
 
 export function strategyName(service: Pick<ActiveService, "monitoring_strategy">): string {
-  return service.monitoring_strategy === "adaptive_stream" ? "Adaptive" : service.monitoring_strategy === "static_baseline" ? "Static" : "Monitoring";
+  return service.monitoring_strategy === "component_graph"
+    ? "Component graph"
+    : service.monitoring_strategy === "adaptive_stream"
+      ? "Adaptive"
+      : service.monitoring_strategy === "static_baseline"
+        ? "Static"
+        : "Monitoring";
 }
 
 export function serviceName(service: ActiveService, inputs: MonitoringInput[]): string {

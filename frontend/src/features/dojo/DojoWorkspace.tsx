@@ -5,19 +5,22 @@ import { GraphComposer } from "../composer/GraphComposer";
 import { useCatalogue } from "../workspace/catalogue-context";
 import { DatasetDetail } from "./DatasetDetail";
 import { DatasetList, type DojoView } from "./DatasetList";
-import { useDojoAccess } from "./access";
+import { useDesignsAccess, useDojoAccess } from "./access";
 import "./dojo.css";
 
 /** The Designs workspace: component graphs and recorded Dojo datasets with labels. */
 export function DojoWorkspace() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const allowed = useDojoAccess();
+  const allowed = useDesignsAccess();
+  const datasetsAllowed = useDojoAccess();
   const { document } = useCatalogue();
   const datasetId = params.get("dataset");
-  const view: DojoView = params.get("view") === "datasets" ? "datasets" : "graphs";
+  const requestedView: DojoView = params.get("view") === "datasets" ? "datasets" : "graphs";
+  const view: DojoView = requestedView === "datasets" && datasetsAllowed ? "datasets" : "graphs";
+  const blocked = !allowed || (Boolean(datasetId) && !datasetsAllowed);
   const listTitle = view === "graphs" ? "Graphs" : "Datasets";
-  useDocumentTitle(!allowed ? "Access denied" : datasetId ? "Dataset" : listTitle, "Designs");
+  useDocumentTitle(blocked ? "Access denied" : datasetId ? "Dataset" : listTitle, "Designs");
   const href = (next: Record<string, string | null>) => {
     const url = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
@@ -30,12 +33,13 @@ export function DojoWorkspace() {
   const datasetHref = (id: string) => href({ view: null, dataset: id });
 
   return <main className="ex-main-content" aria-label="Designs workspace">
-    {!allowed ? <div className="dj-empty"><h2>Designs are not open to you</h2>
-      <p>Ask a member who manages members for a role with the “Use Designs” permission.</p></div>
+    {blocked ? <div className="dj-empty"><h2>Designs are not open to you</h2>
+      <p>Ask a member who manages members for a role with the “Manage monitors” or “Use Designs” permission.</p></div>
       : datasetId ? <DatasetDetail key={datasetId} id={datasetId}
         listHref={href({ view: "datasets", dataset: null })}
         onDeleted={() => navigate(href({ view: "datasets", dataset: null }), { replace: true })} />
-      : <DatasetList view={view} viewHref={next => href({ view: next === "graphs" ? null : next })} datasetHref={datasetHref}
+      : <DatasetList view={view} canViewDatasets={datasetsAllowed}
+        viewHref={next => href({ view: next === "graphs" ? null : next })} datasetHref={datasetHref}
         onCreated={open} document={document} graphs={<GraphComposer />} />}
   </main>;
 }

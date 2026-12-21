@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "@/auth/AuthContext";
 import { getErrorMessage } from "@/lib/errors";
 import type { SavedGraphSummary } from "@/types/api.generated";
 import { CardView } from "./CardView";
@@ -7,7 +9,7 @@ import { ComposerCanvas } from "./ComposerCanvas";
 import { NodePanel } from "./NodePanel";
 import { ReplayScrubber } from "./ReplayScrubber";
 import { StartMonitorPanel } from "./StartMonitorPanel";
-import { composerApi, mergeLibraryEntries } from "./api";
+import { composerApi, mergeLibraryEntries, toLibraryEntry } from "./api";
 import { readingsOf, type ReadingTicks } from "./browserReplay";
 import type { ReplayReply, ReplayRequest } from "./replayWorker";
 import { anyFirings, parseRecording, type Recording } from "./recording";
@@ -20,12 +22,46 @@ import "./composer.css";
 const ENTRIES = JSON.parse(libraryText) as LibraryEntry[];
 /** A replay in the browser has no fuel budget, so one that runs longer than this is stopped. */
 const BROWSER_LIMIT_MS = 30_000;
+const READING_NAME_ISSUE = "Name the source, entity and field of every reading.";
 const loadExample = () => import("./fixtures/oven.recording.jsonl?raw").then(module => parseRecording(module.default));
 const EXAMPLE = parseGraph(exampleText);
 const EXAMPLE_INPUTS = EXAMPLE.inputs
   .map(input => "readings" in input ? `${input.id} (${input.readings.length} readings)` : input.id).join(" and ");
 const sameInputs = (a: Graph["inputs"], b: Graph["inputs"]) => JSON.stringify(a) === JSON.stringify(b);
 type Readings = { inputs: Graph["inputs"]; ticks: ReadingTicks };
+type StartPrefill = {
+  displayName?: string;
+  shadow?: boolean;
+  maxStaleMs?: number | null;
+  bindings?: Record<string, string[]>;
+};
+
+type MonitorComponentGraph = {
+  graph?: unknown;
+  bindings?: Array<{ input_key?: unknown; reading_id?: unknown }>;
+  input_lanes?: Record<string, unknown>;
+  max_stale_ms?: number | null;
+};
+
+function extractMonitorBindings(cg: MonitorComponentGraph): Record<string, string[]> {
+  const byKey = new Map<string, string>();
+  if (Array.isArray(cg.bindings)) {
+    for (const item of cg.bindings) {
+      if (typeof item?.input_key === "string" && typeof item?.reading_id === "string") {
+        byKey.set(item.input_key, item.reading_id);
+      }
+    }
+  }
+  const result: Record<string, string[]> = {};
+  if (cg.input_lanes && typeof cg.input_lanes === "object") {
+    for (const [inputId, keys] of Object.entries(cg.input_lanes)) {
+      if (Array.isArray(keys)) {
+        result[inputId] = keys.map(key => (typeof key === "string" ? byKey.get(key) ?? "" : ""));
+      }
+    }
+  }
+  return result;
+}
 
 const emptyGraph = (): Graph => ({
   format: GRAPH_FORMAT, title: "New graph",
@@ -46,6 +82,14 @@ function download(graph: Graph) {
  * It edits a graph in the `aberration.graph/1` format, replays it in the browser, and starts live or shadow monitors.
  */
 export function GraphComposer() {
+  const { can } = useAuth();
+  const canManageMonitors = can("manage_monitors");
+  const [searchParams] = useSearchParams();
+  const componentParam = searchParams.get("component") ?? undefined;
+  const savedParam = searchParams.get("saved") ?? undefined;
+  const monitorParam = searchParams.get("monitor") ?? undefined;
+  const liveParam = searchParams.get("live") === "1";
+  const readingParam = searchParams.get("reading") ?? undefined;
   const [liveEntries, setLiveEntries] = useState<LibraryEntry[]>([]);
   const entries = useMemo(() => mergeLibraryEntries(ENTRIES, liveEntries), [liveEntries]);
   const library = useMemo(() => libraryOf(entries), [entries]);
@@ -57,6 +101,7 @@ export function GraphComposer() {
   const [chosen, setSelected] = useState<string>();
   const [preview, setPreview] = useState<string>();
   const [startingMonitor, setStartingMonitor] = useState(false);
+  const [startPrefill, setStartPrefill] = useState<StartPrefill>();
   const [error, setError] = useState("");
   const [canvasKey, setCanvasKey] = useState(0);
   const [recording, setRecording] = useState<Recording>();
@@ -69,7 +114,9 @@ export function GraphComposer() {
   const worker = useRef<Worker>(undefined);
   const readings = useRef<Readings>(undefined);
   const recordingFile = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
+    if (!canManageMonitors) return;
     const controller = new AbortController();
     void composerApi.loadLiveLibraryEntries({ signal: controller.signal })
       .then(loaded => { if (!controller.signal.aborted) setLiveEntries(loaded); })
@@ -78,7 +125,18 @@ export function GraphComposer() {
       .then(loaded => { if (!controller.signal.aborted) setSavedGraphs(loaded); })
       .catch(() => { /* Saved graphs require an authenticated backend session. */ });
     return () => controller.abort();
+  }, [canManageMonitors]);
+
+  const refreshComponent = useCallback(async (componentId: string) => {
+    const view = await composerApi.getComponent(componentId);
+    const updated = toLibraryEntry(view);
+    if (!updated) return;
+    setLiveEntries(previous => {
+      const rest = previous.filter(item => item.id !== componentId && item.component !== updated.component);
+      return [...rest, updated];
+    });
   }, []);
+
   useEffect(() => {
     let current = true;
     void graphDigest(graph).then(value => { if (current) setDigest(value); });
@@ -95,6 +153,10 @@ export function GraphComposer() {
   const notice = recording && digest && recording.header.graph !== digest
     ? "This recording was made for another version of this graph. Ports it does not know show no value." : undefined;
   const issues = useMemo(() => graphIssues(graph, library), [graph, library]);
+  const startIssues = useMemo(
+    () => issues.filter(issue => issue.message !== READING_NAME_ISSUE),
+    [issues],
+  );
   const selected = chosen && [...graph.inputs, ...graph.nodes].some(item => item.id === chosen) ? chosen : undefined;
 
   const stopReplay = useCallback(() => {
@@ -110,15 +172,79 @@ export function GraphComposer() {
     readings.current = ticks && !next.failure ? { inputs, ticks } : undefined;
     showRecording(next);
   };
-  const open = (next: Graph, customPositions?: Positions, loadedId?: string) => {
+  const open = useCallback((next: Graph, customPositions?: Positions, loadedId?: string) => {
     stopReplay();
     readings.current = undefined;
     setGraph(next);
     setPositions(customPositions && Object.keys(customPositions).length > 0 ? customPositions : placeAll(next));
     setSavedId(loadedId);
     setSelected(undefined); setPreview(undefined); setError(""); setRecording(undefined);
+    setStartPrefill(undefined); setStartingMonitor(false);
     setCanvasKey(key => key + 1);
-  };
+  }, [stopReplay]);
+
+  useEffect(() => {
+    if (!componentParam || !canManageMonitors) return;
+    const controller = new AbortController();
+    void composerApi.getComponent(componentParam, { signal: controller.signal })
+      .then(view => {
+        if (controller.signal.aborted) return;
+        const entry = toLibraryEntry(view);
+        if (!entry) return;
+        setLiveEntries(previous => [...previous.filter(item => item.id !== entry.id && item.component !== entry.component), entry]);
+        setPreview(entry.component);
+        setSelected(undefined);
+        setStartingMonitor(false);
+      })
+      .catch(reason => { if (!controller.signal.aborted) setError(getErrorMessage(reason)); });
+    return () => controller.abort();
+  }, [componentParam, canManageMonitors]);
+
+  useEffect(() => {
+    if (!savedParam || !canManageMonitors) return;
+    const controller = new AbortController();
+    void composerApi.getSavedGraph(savedParam, { signal: controller.signal })
+      .then(loaded => {
+        if (controller.signal.aborted) return;
+        const parsed = parseGraph(JSON.stringify(loaded.graph));
+        open(parsed, loaded.layout as Positions | undefined, loaded.id);
+      })
+      .catch(reason => { if (!controller.signal.aborted) setError(getErrorMessage(reason)); });
+    return () => controller.abort();
+  }, [savedParam, canManageMonitors, open]);
+
+  useEffect(() => {
+    if (!monitorParam || !canManageMonitors) return;
+    const controller = new AbortController();
+    void composerApi.getMonitor(monitorParam, { signal: controller.signal })
+      .then(detail => {
+        if (controller.signal.aborted) return;
+        const cg = (detail.configuration as { component_graph?: MonitorComponentGraph } | undefined)?.component_graph;
+        if (!cg?.graph) {
+          setError("This monitor does not carry a component graph.");
+          return;
+        }
+        const parsed = parseGraph(JSON.stringify(cg.graph));
+        open(parsed);
+        const prefill: StartPrefill = {
+          displayName: detail.display_name ?? parsed.title,
+          shadow: liveParam ? false : Boolean(detail.shadow),
+          maxStaleMs: cg.max_stale_ms ?? null,
+          bindings: extractMonitorBindings(cg),
+        };
+        setStartPrefill(prefill);
+        if (liveParam) setStartingMonitor(true);
+      })
+      .catch(reason => { if (!controller.signal.aborted) setError(getErrorMessage(reason)); });
+    return () => controller.abort();
+  }, [monitorParam, liveParam, canManageMonitors, open]);
+
+  const effectiveStartBindings = useMemo(() => {
+    if (startPrefill?.bindings) return startPrefill.bindings;
+    if (readingParam && graph.inputs[0]) return { [graph.inputs[0].id]: [readingParam] };
+    return undefined;
+  }, [startPrefill?.bindings, readingParam, graph.inputs]);
+
   const saveToServer = async () => {
     setSaving(true);
     setError("");
@@ -230,14 +356,14 @@ export function GraphComposer() {
       <label className="cp-title">Graph title
         <input value={graph.title} onChange={event => setGraph({ ...graph, title: event.target.value })} /></label>
       <div className="cp-toolbar-actions">
-        {savedGraphs.length > 0 && <select aria-label="Saved graphs" value={savedId ?? ""}
+        {canManageMonitors && savedGraphs.length > 0 && <select aria-label="Saved graphs" value={savedId ?? ""}
           onChange={event => void openSaved(event.target.value)}>
           <option value="">Saved graphs ({savedGraphs.length})</option>
           {savedGraphs.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>}
-        <button type="button" disabled={saving} onClick={() => void saveToServer()}>
-          {saving ? "Saving…" : savedId ? "Save" : "Save graph"}</button>
-        {savedId && <button type="button" onClick={() => void deleteSaved()}>Delete saved</button>}
+        {canManageMonitors && <button type="button" disabled={saving} onClick={() => void saveToServer()}>
+          {saving ? "Saving…" : savedId ? "Save" : "Save graph"}</button>}
+        {canManageMonitors && savedId && <button type="button" onClick={() => void deleteSaved()}>Delete saved</button>}
         <button type="button" onClick={() => open(emptyGraph())}>New graph</button>
         <button type="button" onClick={() => open(EXAMPLE)}>Open example</button>
         <button type="button" onClick={() => file.current?.click()}>Open file</button>
@@ -255,10 +381,10 @@ export function GraphComposer() {
           {running ? "Replaying…" : "Replay in the browser"}</button>
         <button type="button" onClick={() => recordingFile.current?.click()}>Open recording</button>
         {recording && <button type="button" onClick={() => { stopReplay(); setRecording(undefined); }}>Close replay</button>}
-        <button type="button" className="is-primary" disabled={issues.length > 0}
-          title={issues.length ? "Fix what keeps this graph from running first." : undefined}
-          onClick={() => { setStartingMonitor(open => !open); setPreview(undefined); setSelected(undefined); }}>
-          Start monitor</button>
+        {canManageMonitors && <button type="button" className="is-primary" disabled={startIssues.length > 0}
+          title={startIssues.length ? "Fix what keeps this graph from running first." : undefined}
+          onClick={() => { setStartingMonitor(openPanel => !openPanel); setPreview(undefined); setSelected(undefined); }}>
+          Start monitor</button>}
         <input ref={recordingFile} type="file" accept=".jsonl,.json" hidden aria-label="Recording file"
           onChange={event => {
             const chosen = event.target.files?.[0];
@@ -292,9 +418,18 @@ export function GraphComposer() {
       <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected} values={values}
         onChange={setGraph} onMove={setPositions} onSelect={id => { setSelected(id); if (id) { setPreview(undefined); setStartingMonitor(false); } }} />
       {hasPanel && <aside className="cp-panel" aria-label="Details">
-        {startingMonitor ? <StartMonitorPanel key={canvasKey} graph={graph} disabled={issues.length > 0} onClose={() => setStartingMonitor(false)} />
+        {startingMonitor ? <StartMonitorPanel
+          key={`${canvasKey}:${startPrefill?.shadow ?? "default"}:${readingParam ?? ""}`}
+          graph={graph}
+          disabled={startIssues.length > 0}
+          initialDisplayName={startPrefill?.displayName}
+          initialShadow={startPrefill?.shadow}
+          initialMaxStaleMs={startPrefill?.maxStaleMs}
+          initialBindings={effectiveStartBindings}
+          onClose={() => setStartingMonitor(false)}
+        />
           : previewed ? <section className="cp-panel-section" aria-label="Library card">
-            <CardView entry={previewed} />
+            <CardView entry={previewed} canCurate={canManageMonitors} onRefresh={refreshComponent} />
             <div className="cp-panel-actions">
               <button type="button" className="is-primary" onClick={() => add(previewed)}>Add to graph</button>
             </div>

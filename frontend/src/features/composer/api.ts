@@ -4,16 +4,21 @@ import type {
   ComponentGraphMonitorStarted,
   LibraryComponentSummary,
   LibraryComponentView,
+  PromotionView,
+  ReviewDecision,
+  ReviewRequest,
   SavedGraphCreate,
   SavedGraphSummary,
   SavedGraphUpdate,
   SavedGraphView,
 } from "@/types/api.generated";
+import type { MonitorDetail } from "@/types/pipelines.generated";
 import type { LibraryEntry } from "./graph";
 
 const COMPONENTS_ENDPOINT = "/v1/components";
 const GRAPHS_ENDPOINT = "/v1/components/graphs";
 const MONITORS_ENDPOINT = "/v1/monitors/component-graph";
+const MONITOR_DETAIL_ENDPOINT = "/v1/monitors";
 
 type RawCard = LibraryEntry["card"];
 
@@ -46,6 +51,10 @@ export function toLibraryEntry(view: LibraryComponentView): LibraryEntry | null 
     author: { kind: view.written_by, name: view.author_name },
     builtIn: false,
     source: { path: `components/${view.name}/src/lib.rs`, text: view.source },
+    id: view.id,
+    stage: view.stage,
+    reviewedFor: view.reviewed_for,
+    promotions: view.promotions,
   };
 }
 
@@ -64,6 +73,16 @@ export const composerApi = {
   getComponent: (id: string, options?: ApiRequestOptions) =>
     apiUtils.get<LibraryComponentView>(`${COMPONENTS_ENDPOINT}/${encodeURIComponent(id)}`, options),
 
+  requestReview: (id: string, payload: ReviewRequest, options?: ApiRequestOptions) =>
+    apiUtils.post<PromotionView>(`${COMPONENTS_ENDPOINT}/${encodeURIComponent(id)}/reviews`, payload, options),
+
+  decideReview: (id: string, promotionId: number, payload: ReviewDecision, options?: ApiRequestOptions) =>
+    apiUtils.post<PromotionView>(
+      `${COMPONENTS_ENDPOINT}/${encodeURIComponent(id)}/reviews/${promotionId}`,
+      payload,
+      options,
+    ),
+
   /** Load all built components from the backend library, skipping any that lack a card or digest. */
   async loadLiveLibraryEntries(options?: ApiRequestOptions): Promise<LibraryEntry[]> {
     const summaries = await composerApi.listComponents(options);
@@ -80,6 +99,9 @@ export const composerApi = {
     }
     return entries;
   },
+
+  getMonitor: (id: string, options?: ApiRequestOptions) =>
+    apiUtils.get<MonitorDetail>(`${MONITOR_DETAIL_ENDPOINT}/${encodeURIComponent(id)}`, options),
 
   startMonitor: (payload: ComponentGraphMonitorCreate, options?: ApiRequestOptions) =>
     apiUtils.post<ComponentGraphMonitorStarted>(MONITORS_ENDPOINT, payload, options),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { systemApi } from "@/domain/system/systemApi";
 import { getErrorMessage } from "@/lib/errors";
 import { LOCALE } from "@/lib/locale";
@@ -27,15 +28,23 @@ export function StartMonitorPanel({
   graph,
   disabled,
   onClose,
+  initialDisplayName,
+  initialShadow = true,
+  initialMaxStaleMs,
+  initialBindings,
 }: {
   graph: Graph;
   disabled: boolean;
   onClose: () => void;
+  initialDisplayName?: string;
+  initialShadow?: boolean;
+  initialMaxStaleMs?: number | null;
+  initialBindings?: Record<string, string[]>;
 }) {
-  const [displayName, setDisplayName] = useState(() => graph.title.trim() || "Component monitor");
-  const [shadow, setShadow] = useState(true);
-  const [maxStaleMs, setMaxStaleMs] = useState("");
-  const [rawBindings, setRawBindings] = useState<Record<string, string[]>>(() => normalizeBindings(graph, {}));
+  const [displayName, setDisplayName] = useState(() => initialDisplayName?.trim() || graph.title.trim() || "Component monitor");
+  const [shadow, setShadow] = useState(initialShadow);
+  const [maxStaleMs, setMaxStaleMs] = useState(() => initialMaxStaleMs != null ? String(initialMaxStaleMs) : "");
+  const [rawBindings, setRawBindings] = useState<Record<string, string[]>>(() => normalizeBindings(graph, initialBindings ?? {}));
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [loadingCatalogue, setLoadingCatalogue] = useState(true);
   const [catalogueError, setCatalogueError] = useState("");
@@ -199,7 +208,7 @@ export function StartMonitorPanel({
         {started && (
           <div className="cp-success" role="status">
             <strong>{started.shadow ? "Shadow" : "Live"} monitor started:</strong> {started.display_name} (<code>{started.monitor_id}</code>).{" "}
-            <a href="/monitors">Open monitors</a>
+            <Link to={`/?service=${encodeURIComponent(started.monitor_id)}`}>Open monitor</Link>
           </div>
         )}
 

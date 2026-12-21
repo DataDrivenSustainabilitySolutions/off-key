@@ -42,8 +42,9 @@ const DATASET_COLUMNS: ListColumn<DatasetSummary>[] = [
 ];
 const NEWEST = { column: "created", descending: true };
 
-export function DatasetList({ view, viewHref, datasetHref, onCreated, document, graphs }: {
+export function DatasetList({ view, canViewDatasets = true, viewHref, datasetHref, onCreated, document, graphs }: {
   view: DojoView;
+  canViewDatasets?: boolean;
   viewHref: (view: DojoView) => string;
   datasetHref: (id: string) => string;
   onCreated: (dataset: DatasetView) => void;
@@ -57,6 +58,7 @@ export function DatasetList({ view, viewHref, datasetHref, onCreated, document, 
   const [importing, setImporting] = useState<"csv" | "history" | null>(null);
   const [confirm, confirmation] = useConfirm();
   const load = useCallback(async (signal: AbortSignal) => {
+    if (!canViewDatasets || view !== "datasets") return;
     try {
       const page = await dojoApi.datasets({ limit: 100 }, signal);
       if (!signal.aborted) {
@@ -66,7 +68,7 @@ export function DatasetList({ view, viewHref, datasetHref, onCreated, document, 
     } catch (reason) {
       if (!signal.aborted) setError(getErrorMessage(reason));
     }
-  }, []);
+  }, [canViewDatasets, view]);
   const { reload } = usePollingLoop(load, { startImmediately: true });
   const removal = useBulkDelete(reload);
   const datasets = loaded && removal.kept(loaded);
@@ -86,6 +88,8 @@ export function DatasetList({ view, viewHref, datasetHref, onCreated, document, 
       () => dojoApi.deleteItems({ dataset_ids: chosenDatasets.map(item => item.id) }));
   };
 
+  const modes = canViewDatasets ? MODES : MODES.filter(item => item.id !== "datasets");
+
   return <section className="dj-page" aria-label="Designs datasets">
     <header className="dj-header">
       <div><h1>Designs</h1>
@@ -95,10 +99,10 @@ export function DatasetList({ view, viewHref, datasetHref, onCreated, document, 
         <button type="button" className="dj-action" onClick={() => setImporting("history")}>Copy recorded readings</button>
       </div>}
     </header>
-    <nav className="dj-mode" aria-label="Designs view">
-      {MODES.map(item => <Link key={item.id} to={viewHref(item.id)} aria-current={view === item.id ? "page" : undefined}>
+    {modes.length > 1 && <nav className="dj-mode" aria-label="Designs view">
+      {modes.map(item => <Link key={item.id} to={viewHref(item.id)} aria-current={view === item.id ? "page" : undefined}>
         {item.label}<span>{item.id === "datasets" ? datasets?.length ?? "" : ""}</span></Link>)}
-    </nav>
+    </nav>}
     {error && view !== "graphs" && <p className="ex-banner ex-error" role="alert">{error}<button onClick={() => void reload()}>Retry</button></p>}
     {removal.error && <p className="dj-error" role="alert">{removal.error}</p>}
     {chosenDatasets.length > 0 && <div className="dj-selection" role="region" aria-label="Selection">

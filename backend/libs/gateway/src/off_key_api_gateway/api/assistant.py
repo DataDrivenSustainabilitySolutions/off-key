@@ -101,7 +101,10 @@ Reply in a few short plain sentences, in their words, not tool names. \
 attach_to_reply shows readings beside your reply, or offers choices to tap. \
 When they want something watched, ask before you guess at what, check \
 read_library or write a component, replay it on history with replay_component \
-or replay_graph, and request review when ready."""
+or replay_graph, and request review when ready. When a member writes @name, \
+treat it as a direct reference to a library component, saved graph, or \
+reading and look it up with read_library, list_saved_graphs, or list_readings \
+before answering."""
 )
 
 

@@ -95,16 +95,23 @@ def service_summary(
     )
     # Large graph snapshots are returned only for the selected service.
     operational_status.pop("pipeline_state", None)
+    has_component_graph = bool(configuration.get("component_graph"))
     summary = {
         "id": service.id,
         "workload_id": service.workload_id,
         "service_name": service.service_name,
         "display_name": configuration.get("display_name"),
         "monitoring_strategy": (
-            labels.get("monitoring_strategy") if labels else monitoring.get("strategy")
+            labels.get("monitoring_strategy")
+            if labels
+            else monitoring.get("strategy")
+            or ("component_graph" if has_component_graph else None)
         ),
         "model_type": (
-            labels.get("radar_model_type") if labels else monitoring.get("model_type")
+            labels.get("radar_model_type")
+            if labels
+            else monitoring.get("model_type")
+            or ("component_graph" if has_component_graph else None)
         ),
         # Catalogue readings the monitor watches; its topics stay inside.
         "stream_ids": _watched_reading_ids(service, catalogue),
@@ -180,17 +187,21 @@ class RadarServiceQueries:
 
         configuration = getattr(service, "launch_config", None) or {}
         monitoring = configuration.get("monitoring") or {}
+        component_graph = configuration.get("component_graph")
         alarms = (await alarm_activity(self.session, [service.id])).get(service.id)
+        config_payload: dict[str, Any] = {
+            "monitoring": monitoring,
+            "performance_config": configuration.get("performance_config") or {},
+        }
+        if isinstance(component_graph, dict):
+            config_payload["component_graph"] = component_graph
 
         return {
             "id": service.id,
             "workload_id": service.workload_id,
             "service_name": service.service_name,
             "display_name": configuration.get("display_name"),
-            "configuration": {
-                "monitoring": monitoring,
-                "performance_config": configuration.get("performance_config") or {},
-            },
+            "configuration": config_payload,
             "stream_ids": _watched_reading_ids(service, catalogue),
             "status": service.active,
             "workload_status": workload_status,
@@ -199,8 +210,10 @@ class RadarServiceQueries:
                 configuration,
             ),
             "monitoring_strategy": monitoring.get("strategy")
+            or ("component_graph" if component_graph else None)
             or labels.get("monitoring_strategy"),
             "model_type": monitoring.get("model_type")
+            or ("component_graph" if component_graph else None)
             or labels.get("radar_model_type"),
             "shadow": _shadow(configuration),
             "created_at": _created_at(service),

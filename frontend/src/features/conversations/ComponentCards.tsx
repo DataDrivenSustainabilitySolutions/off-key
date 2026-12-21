@@ -1,5 +1,7 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { Bot, Cpu, Puzzle, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, Bot, Cpu, Puzzle, TriangleAlert } from "lucide-react";
+import { useAuth } from "@/auth/AuthContext";
 import { getErrorMessage } from "@/lib/errors";
 import { epochMilliseconds } from "@/lib/timestamps";
 import { getLocalTimeZone } from "@/lib/locale";
@@ -7,6 +9,7 @@ import type { LibraryComponentView, ReplayView } from "@/types/api.generated";
 import { ChartKey } from "../charts/ChartKey";
 import { EChart } from "../charts/EChart";
 import { useChartColors } from "../charts/use-chart-colors";
+import { ComponentCuration, ExportSourceButton } from "../composer/ComponentCuration";
 import { datasetChartOption } from "../dojo/dojo-chart";
 import { formatInstant } from "../dojo/model";
 import { libraryApi } from "./api";
@@ -52,15 +55,25 @@ function Standing({ component }: { component: LibraryComponentView }) {
 
 /** A component an agent wrote, as its card describes it, with the source and the compiler's messages one tap away. */
 export function ComponentCard({ id }: { id: string }) {
+  const { can } = useAuth();
   const [found, setFound] = useState<Found<LibraryComponentView>>();
   useEffect(() => {
     const controller = new AbortController();
     return settle(id, libraryApi.read(id, controller.signal), controller, setFound);
   }, [id]);
+  const reload = useCallback(async () => {
+    try {
+      const value = await libraryApi.read(id);
+      setFound({ key: id, value });
+    } catch (reason) {
+      setFound({ key: id, error: getErrorMessage(reason) });
+    }
+  }, [id]);
   const shown = found?.key === id ? found : undefined;
   const component = shown?.value;
   const card = component ? readCard(component.card) : null;
   const heading = useId();
+  const canCurate = can("manage_monitors");
   return <section className="chat-component" aria-labelledby={heading} aria-busy={!shown}>
     <header>
       <Puzzle size={16} aria-hidden="true" />
@@ -78,6 +91,26 @@ export function ComponentCard({ id }: { id: string }) {
       {card?.description && <p className="chat-component-description">{card.description}</p>}
       {card && <><Lines label="Inputs" lines={card.inputs} /><Lines label="Outputs" lines={card.outputs} />
         <Lines label="Settings" lines={card.settings} /></>}
+      {component.build_state === "built" && <ComponentCuration
+        componentId={component.id}
+        stage={component.stage}
+        reviewedFor={component.reviewed_for}
+        promotions={component.promotions}
+        canCurate={canCurate}
+        requestReview={(componentId, payload) => libraryApi.requestReview(componentId, payload)}
+        decideReview={(componentId, promotionId, decision) => libraryApi.decideReview(componentId, promotionId, decision)}
+        onChanged={reload}
+      />}
+      <div className="chat-component-actions">
+        {component.build_state === "built" && <Link
+          className="chat-component-action"
+          to={`/designs?component=${encodeURIComponent(component.id)}`}
+        >
+          <span>Open in composer</span>
+          <ArrowUpRight size={13} aria-hidden="true" />
+        </Link>}
+        <ExportSourceButton name={component.name} source={component.source} className="chat-component-action" />
+      </div>
       <details className="chat-component-source">
         <summary>Source (src/lib.rs)</summary>
         <pre>{component.source}</pre>

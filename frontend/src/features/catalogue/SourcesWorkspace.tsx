@@ -155,11 +155,12 @@ export function SourcesWorkspace({
     const inputs = streamIds ?? [];
     const chosen = new Set(inputs);
     const targets = [...new Set(document.readings.filter(stream => chosen.has(stream.id)).map(readingTargetId))];
-    const query = new URLSearchParams({ create: "monitoring" });
+    const query = new URLSearchParams();
     if (selected?.entityKind === "stream" && selected.objectId) query.set("reading", selected.objectId);
     else if (inputs.length === 1 && inputs[0]) query.set("reading", inputs[0]);
     else if (targets.length === 1 && targets[0]) query.set("target", targets[0]);
-    navigate(`/?${query}`);
+    const suffix = query.toString();
+    navigate(`/designs${suffix ? `?${suffix}` : ""}`);
   };
 
   const rename = async (kind: Parameters<typeof system.rename>[0], id: string, label: string) => {

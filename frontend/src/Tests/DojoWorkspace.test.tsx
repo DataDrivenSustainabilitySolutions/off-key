@@ -8,7 +8,9 @@ import { fromLocalInput, toLocalInput } from "@/features/dojo/model";
 
 const access = vi.hoisted(() => ({ allowed: true, monitors: false, guest: false }));
 vi.mock("@/auth/AuthContext", () => ({ useAuth: () => ({ userId: 1, isAuthenticated: !access.guest, isGuest: access.guest,
-  can: (permission: string) => !access.guest && access.allowed && (permission === "use_dojo" || access.monitors && permission === "manage_monitors") }) }));
+  can: (permission: string) => !access.guest && (
+    (access.allowed && permission === "use_dojo") || (access.monitors && permission === "manage_monitors")
+  ) }) }));
 vi.mock("@/components/theme-provider", () => ({ useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }) }));
 vi.mock("@/features/charts/EChart", () => ({
   EChart: ({ accessibleDescription, rangeSelect, onRangeSelect }: { accessibleDescription: string; rangeSelect?: boolean;
@@ -35,6 +37,9 @@ vi.mock("@/features/workspace/catalogue-context", () => ({
       groups: [],
     },
   }),
+}));
+vi.mock("@/features/composer/GraphComposer", () => ({
+  GraphComposer: () => <section aria-label="Graph composer">Graph composer</section>,
 }));
 vi.mock("@/features/dojo/api", () => ({ dojoApi: {
   datasets: vi.fn(), dataset: vi.fn(), exportDatasetCsv: vi.fn(), importCsv: vi.fn(), importHistory: vi.fn(), changeDataset: vi.fn(), deleteDataset: vi.fn(),
@@ -338,5 +343,19 @@ describe("Designs workspace", () => {
     mount("/designs?view=datasets");
     await screen.findByRole("heading", { name: "Designs are not open to you" });
     expect(dojoApi.datasets).not.toHaveBeenCalled();
+  });
+
+  it("lets manage_monitors members open Graphs without use_dojo and hides Datasets", async () => {
+    access.allowed = false;
+    access.monitors = true;
+    mount("/designs?view=datasets");
+    expect(await screen.findByRole("region", { name: "Graph composer" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Datasets" })).toBeNull();
+    expect(dojoApi.datasets).not.toHaveBeenCalled();
+
+    cleanup();
+    mount("/designs?dataset=d1");
+    await screen.findByRole("heading", { name: "Designs are not open to you" });
+    expect(dojoApi.dataset).not.toHaveBeenCalled();
   });
 });

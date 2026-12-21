@@ -14,7 +14,7 @@ export type {
 
 import type { MonitorOrigin } from "./pipelines.generated";
 
-type MonitoringStrategy = 'static_baseline' | 'adaptive_stream';
+type MonitoringStrategy = 'static_baseline' | 'adaptive_stream' | 'component_graph';
 
 type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };

@@ -325,7 +325,7 @@ const SourceDetails: React.FC<{ source: ReadingSource; sourceKey: string }> = ({
                 hasTelemetry={latestTelemetryTimestamp !== undefined}
               />
               <Button asChild>
-                <Link to={`/?create=monitoring&target=${encodeURIComponent(monitoringTarget)}`}>
+                <Link to={`/designs?target=${encodeURIComponent(monitoringTarget)}`}>
                   Set up monitoring
                 </Link>
               </Button>

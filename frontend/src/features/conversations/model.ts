@@ -122,7 +122,13 @@ const STEP_WORDS: Record<string, string> = {
   get_component_template: "Read the component template",
   write_component: "Wrote and built a component",
   replay_component: "Replayed a component on recorded values",
+  replay_graph: "Replayed a component graph on recorded values",
   request_component_review: "Asked for a component review",
+  start_component_graph_monitor: "Started a component-graph monitor",
+  save_graph: "Saved a component graph",
+  list_saved_graphs: "Listed saved graphs",
+  get_saved_graph: "Read a saved graph",
+  delete_saved_graph: "Deleted a saved graph",
 };
 
 /** One step of an agent's work in plain words, with the reading it was about. */

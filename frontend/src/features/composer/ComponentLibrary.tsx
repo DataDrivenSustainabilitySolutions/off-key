@@ -1,4 +1,5 @@
 import { Bot } from "lucide-react";
+import { hasWaitingReview, stageLabel } from "./curation";
 import type { LibraryEntry, Role } from "./graph";
 
 const ROLES: { role: Role; label: string }[] = [
@@ -24,6 +25,9 @@ export function ComponentLibrary({ entries, open, onOpen }: {
             aria-current={open === entry.component ? "true" : undefined} onClick={() => onOpen(entry.component)}>
             <span className="cp-library-title">{entry.card.title}
               {entry.author.kind === "agent" && <span className="cp-agent-mark" title="Written by an agent"><Bot size={12} aria-hidden />Agent</span>}
+              {!entry.builtIn && entry.stage && <span className={`cp-stage-mark${hasWaitingReview(entry.promotions) ? " is-waiting" : ""}`}>
+                {stageLabel(entry.stage, entry.reviewedFor, entry.promotions)}
+              </span>}
             </span>
             <small>{entry.card.description}</small>
           </button>

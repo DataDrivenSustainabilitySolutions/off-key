@@ -118,10 +118,8 @@ jobs:
         # ty checks against Python 3.12 ([tool.ty.environment]) whichever interpreter runs it.
         run: uv run --project backend ty check --project backend
 
-      - name: Check generated monitoring contracts and catalog
-        run: |
-          uv run --project backend python backend/scripts/generate_pipeline_types.py --check
-          uv run --project backend python -m off_key_radar.catalog --check
+      - name: Check generated monitoring contracts
+        run: uv run --project backend python backend/scripts/generate_pipeline_types.py --check
 
       - name: Check toolchain and platform image pins
         working-directory: infra

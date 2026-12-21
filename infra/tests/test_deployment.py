@@ -159,7 +159,6 @@ class DeploymentTests(unittest.TestCase):
         for service, role in (
             ("core", "aberration_core"),
             ("mqtt-radar", "aberration_radar"),
-            ("dojo-worker", "aberration_radar"),
         ):
             environment = services[service]["environment"]
             self.assertEqual(environment["POSTGRES_USER"], role)
@@ -189,10 +188,6 @@ class DeploymentTests(unittest.TestCase):
             for service in ("postgres", "core", "mqtt-radar")
         }
         self.assertEqual(len(passwords), 3)
-        self.assertEqual(
-            services["mqtt-radar"]["environment"]["POSTGRES_PASSWORD"],
-            services["dojo-worker"]["environment"]["POSTGRES_PASSWORD"],
-        )
         self.assertNotIn("core_database_password", inputs)
 
     def test_route_node_settings_reach_compose_and_swarm(self):
@@ -321,7 +316,6 @@ class DeploymentTests(unittest.TestCase):
                 "postgres",
                 "core",
                 "mqtt-radar",
-                "dojo-worker",
             },
             "EMAIL_PASSWORD": {"core"},
             "OAUTH2_PROXY_CLIENT_SECRET": {"oauth2-proxy"},
@@ -730,7 +724,6 @@ class DeploymentTests(unittest.TestCase):
                 "radar_checkpoint_secret": "RADAR_CHECKPOINT_SECRET",
                 "forecast_api_token": "FORECAST_API_TOKEN",
             },
-            "dojo-worker": {"forecast_api_token": "FORECAST_API_TOKEN"},
             "forecast": {"forecast_api_token": "FORECAST_API_TOKEN"},
         }
         # Core serves live views, broker checks, direct collection, and RADAR control.
@@ -827,10 +820,6 @@ class DeploymentTests(unittest.TestCase):
                 # Core hands the address to RADAR workers and preflight jobs.
                 self.assertEqual(
                     services["core"]["environment"]["TACTIC_FORECAST_API_URL"],
-                    "http://forecast:8020",
-                )
-                self.assertEqual(
-                    services["dojo-worker"]["environment"]["FORECAST_API_URL"],
                     "http://forecast:8020",
                 )
                 # The token is only ever a mounted secret.
@@ -1136,7 +1125,6 @@ class DeploymentTests(unittest.TestCase):
                 backend / "libs/domain/src",
                 ROOT / "scripts/check_application.py",
             ],
-            "dojo-worker": [backend / "services/radar/src"],
             "forecast": [backend / "services/forecast/service/src"],
         }
         shared = [backend / "libs/core/src"]

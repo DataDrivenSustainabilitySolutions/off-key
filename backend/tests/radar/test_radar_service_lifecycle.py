@@ -42,7 +42,7 @@ def _radar_service(monkeypatch) -> RadarService:
         max_string_length=1000,
         health_check_interval=30.0,
         silence_after_seconds={},
-        pipeline=SimpleNamespace(bindings=[]),
+        bindings=[],
         sensor_freshness_seconds=30.0,
         observation_max_age_seconds=30.0,
         observation_future_tolerance_seconds=5.0,
@@ -520,47 +520,3 @@ def test_process_rss_mb_caches_within_ttl_and_fresh_bypasses(monkeypatch):
     expired = memory_module.process_rss_mb()
     assert expired == 13.0
     assert reads == 3
-
-
-@pytest.mark.parametrize("strategy", ["adaptive_stream", "static_baseline"])
-def test_process_data_point_uses_lightweight_model_info(strategy, monkeypatch):
-    from off_key_core.schemas.radar import AdaptiveStreamConfig, StaticBaselineConfig
-    from off_key_radar.adaptive_detector import AdaptiveStreamDetectionService
-    from off_key_radar.config.config import RadarConfig
-    from off_key_radar.detector import StaticConformalDetectionService
-
-    from tests.support.form_pipeline import form_radar_config
-
-    monitoring = (
-        AdaptiveStreamConfig(
-            model_type="aberrant_knn",
-            model_params={"k": 1, "window_size": 8},
-            training_window_size=2,
-            calibration_window_size=2,
-        )
-        if strategy == "adaptive_stream"
-        else StaticBaselineConfig(
-            model_params={"n_estimators": 8},
-            training_window_size=20,
-            calibration_window_size=8,
-        )
-    )
-    config = form_radar_config(monitoring, ["telemetry/entity/x"], RadarConfig)
-    service = (
-        AdaptiveStreamDetectionService(config)
-        if strategy == "adaptive_stream"
-        else StaticConformalDetectionService(config)
-    )
-    try:
-        monkeypatch.setattr(
-            service,
-            "get_model_info",
-            lambda: pytest.fail("get_model_info must not run per observation"),
-        )
-        result = service.process_data_point(
-            {"x": 1.0}, topic="telemetry/entity/x", charger_id="entity"
-        )
-        assert result.model_info["strategy"] == strategy
-        assert result.model_info["model_type"] == config.monitoring.model_type
-    finally:
-        service.shutdown()

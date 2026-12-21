@@ -32,7 +32,6 @@ def _install_lifecycle_fakes(monkeypatch):
     reconciliation.start = AsyncMock()
     reconciliation.stop = AsyncMock()
     teardown = AsyncMock()
-    supervisor = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
     collector = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
 
     monkeypatch.setattr(
@@ -49,11 +48,6 @@ def _install_lifecycle_fakes(monkeypatch):
         core_roles,
         "_teardown_ephemeral_radar_workloads",
         teardown,
-    )
-    monkeypatch.setattr(
-        core_roles,
-        "PipelineActivationSupervisor",
-        lambda _workloads: supervisor,
     )
     monkeypatch.setattr(core_roles, "SystemCollector", lambda **_kwargs: collector)
     monkeypatch.setattr(core_roles, "BrokerRouteAccess", lambda _settings: object())
@@ -116,9 +110,6 @@ def _record_lifecycle(monkeypatch):
     reconciliation.stop = recorder("reconciliation.stop")
     teardown.side_effect = lambda phase: calls.append(f"teardown.{phase}")
 
-    supervisor = SimpleNamespace(
-        start=recorder("supervisor.start"), stop=recorder("supervisor.stop")
-    )
     collector = SimpleNamespace(
         start=recorder("collector.start"), stop=recorder("collector.stop")
     )
@@ -126,9 +117,6 @@ def _record_lifecycle(monkeypatch):
         start=recorder("notifier.start"), stop=recorder("notifier.stop")
     )
     monkeypatch.setattr(core_roles, "AlarmNotifier", lambda **kwargs: notifier)
-    monkeypatch.setattr(
-        core_roles, "PipelineActivationSupervisor", lambda workloads: supervisor
-    )
     monkeypatch.setattr(core_roles, "SystemCollector", lambda **kwargs: collector)
     monkeypatch.setattr(core_roles, "BrokerRouteAccess", lambda settings: object())
     monkeypatch.setattr(core_roles, "get_system_live_settings", lambda: None)
@@ -149,13 +137,11 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
 
     assert calls == [
         "teardown.startup",
-        "supervisor.start",
         "notifier.start",
         "collector.start",
         "serving",
         "collector.stop",
         "notifier.stop",
-        "supervisor.stop",
         "reconciliation.stop",
         "teardown.shutdown",
     ]
@@ -163,7 +149,6 @@ async def test_lifespan_stops_services_in_a_fixed_order(monkeypatch):
     for attribute in (
         "alarm_notifier",
         "reconciliation_service",
-        "pipeline_activation_supervisor",
         "system_collector",
     ):
         assert getattr(app.state, attribute) is None

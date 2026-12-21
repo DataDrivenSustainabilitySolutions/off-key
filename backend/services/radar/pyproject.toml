@@ -22,9 +22,6 @@ classifiers = [
 dependencies = [
     "off-key-core",
     "psutil>=5.9.0",
-    "numpy>=1.24.0",
-    "aberrant==2.0.0",
-    "nonconform[pyod]>=1.0.0,<3",
     "sqlalchemy[asyncio]>=2.0.38",
     "pydantic-settings>=2.7.1",
     "python-dotenv>=1.0.0",
@@ -36,4 +33,3 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 off-key-core = { workspace = true }
-aberrant = { git = "https://github.com/OliverHennhoefer/aberrant.git", rev = "1afc99dd0728f8353cc51f914af5e9fb0517e534" }

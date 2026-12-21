@@ -117,25 +117,6 @@ services:
       update_config:
         order: stop-first
 
-  # Replays Dojo runs from the RADAR image. Each replica runs one run at a
-  # time, so the replica count is the number of runs that execute at once.
-  dojo-worker:
-    image: "${MQTT_RADAR_IMAGE:-off-key-mqtt-radar:latest}"
-    command: [ "/app/bin/python", "-m", "off_key_radar.dojo" ]
-    networks:
-      - app-network
-    deploy:
-      replicas: ${DOJO_WORKER_REPLICAS:-2}
-      placement:
-        constraints: ["${BACKEND_CONSTRAINT:-node.labels.backend == true}"]
-      resources:
-        limits:
-          memory: ${DOJO_WORKER_MEMORY_LIMIT:-1536M}
-        reservations:
-          memory: ${DOJO_WORKER_MEMORY_RESERVATION:-256M}
-      restart_policy:
-        condition: any
-
   # The RADAR worker pool. Each replica leases rows of radar_workloads that are
   # pinned to its own image and runs each monitor or preflight job as a child.
   # Monitors inherit this service's database login and secrets; preflight jobs

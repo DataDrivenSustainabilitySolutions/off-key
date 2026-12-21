@@ -9,7 +9,11 @@ from off_key_core.models.pipelines import (
 from off_key_core.schemas.collection_policy import DEFAULT_INGEST_MAX_PAST_SECONDS
 from off_key_core.schemas.pipelines import BoundInput, PipelineExecutionConfig
 from off_key_core.schemas.radar import FormMonitorConfig, RadarStartConfig
-from off_key_core.schemas.radar_launch import MonitorLaunch
+from off_key_core.schemas.radar_launch import (
+    ComponentGraphExecutionConfig,
+    MonitorLaunch,
+)
+from off_key_core.utils.mqtt_topics import derive_monitoring_sensor_keys
 
 
 def form_pipeline(
@@ -55,21 +59,68 @@ def form_pipeline(
     )
 
 
+def minimal_component_graph(
+    topics=("telemetry/entity/a",),
+    *,
+    sensor_key_strategy: str = "leaf",
+) -> ComponentGraphExecutionConfig:
+    """A minimal valid component-graph execution config bound to these topics."""
+    topic_list = list(topics)
+    keys = derive_monitoring_sensor_keys(
+        topic_list, sensor_key_strategy=sensor_key_strategy
+    )
+    bindings = [
+        BoundInput(
+            slot_id=f"input_{index + 1}",
+            reading_id=topic,
+            entity_id=topic.split("/")[1] if "/" in topic else "entity",
+            accepted_topic=topic,
+            input_key=key,
+        )
+        for index, (topic, key) in enumerate(zip(topic_list, keys, strict=True))
+    ]
+    graph = {
+        "format": "aberration.graph/1",
+        "title": "Test graph",
+        "inputs": [
+            {
+                "id": "x",
+                "reading": {
+                    "source": "test",
+                    "entity": bindings[0].entity_id,
+                    "field": bindings[0].input_key,
+                },
+            }
+        ],
+        "nodes": [
+            {
+                "id": "rule",
+                "component": "zscore-rule@0.1.0",
+                "digest": "sha256:" + "0" * 64,
+                "settings": {"size": 5, "threshold": 3.0, "direction": "both"},
+            }
+        ],
+        "wires": [{"from": "x", "to": "rule.x"}],
+    }
+    return ComponentGraphExecutionConfig(
+        graph=graph,
+        bindings=bindings,
+        input_lanes={"x": [binding.input_key for binding in bindings]},
+    )
+
+
 def form_radar_config(
     monitoring=None, topics=("telemetry/entity/a",), config_class=None, **fields
 ):
-    """A RADAR configuration running the form-equivalent pipeline."""
+    """A RADAR configuration running a minimal component graph on these topics."""
+    del monitoring
     if config_class is None:
         from off_key_radar.config.config import AnomalyDetectionConfig
 
         config_class = AnomalyDetectionConfig
-    performance = {
-        name: fields[name] for name in ("sensor_key_strategy",) if name in fields
-    }
+    strategy = fields.get("sensor_key_strategy", "leaf")
     return config_class(
-        pipeline=form_pipeline(
-            monitoring, topics, performance_config=performance or None
-        ),
+        component_graph=minimal_component_graph(topics, sensor_key_strategy=strategy),
         **fields,
     )
 
@@ -126,10 +177,13 @@ def stored_run(launch: RadarStartConfig, service_id: str):
 def form_monitor_launch(
     monitoring=None, topics=None, *, service_id="monitor", **fields
 ) -> MonitorLaunch:
-    """The launch the pool would hand a monitor running this form pipeline."""
+    """The launch the pool would hand a monitor running a component graph."""
+    del monitoring
     return MonitorLaunch(
         service_id=service_id,
         lifecycle_version=1,
-        pipeline=form_pipeline(monitoring, topics or ["telemetry/charger-sim-1/sine"]),
+        component_graph=minimal_component_graph(
+            topics or ["telemetry/charger-sim-1/sine"]
+        ),
         **({"log_max_lateness_seconds": DEFAULT_INGEST_MAX_PAST_SECONDS} | fields),
     )

@@ -32,7 +32,6 @@ from off_key_domain.errors import (
 )
 from off_key_domain.services.dojo.datasets import DojoDatasets
 from off_key_domain.services.dojo.runs import DojoRuns
-from off_key_radar.dojo.worker import DojoWorker, WorkerOptions
 from sqlalchemy import func, select
 
 from tests.support.dojo import create_dojo_tables
@@ -94,9 +93,12 @@ async def queued(factory, view, *, member=None, agent=None) -> str:
 
 
 async def replayed(engine) -> None:
-    worker = DojoWorker(engine, WorkerOptions(worker_id="w"))
-    while await worker.run_once():
-        pass
+    from sqlalchemy import text
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE dojo_runs SET status = 'succeeded' WHERE status = 'queued'")
+        )
 
 
 async def count(factory, table) -> int:

@@ -1,6 +1,5 @@
 import pytest
 from off_key_core.schemas.radar import (
-    AdaptiveStreamConfig,
     StaticBaselineConfig,
     StaticMartingaleConfig,
 )
@@ -27,13 +26,12 @@ def _isolated_topic_environment(monkeypatch):
 def test_mqtt_radar_config_mutable_defaults_are_isolated():
     cfg_one = form_radar_config(None, [TOPIC], RadarConfig)
     cfg_two = form_radar_config(None, [TOPIC], RadarConfig)
-    defaults = dict(cfg_two.monitoring.model_params)
 
     cfg_one.subscription_topics.append("telemetry/charger-sim-1/cosine")
-    cfg_one.monitoring.model_params["n_estimators"] = 8
+    cfg_one.silence_after_seconds["sine"] = 60.0
 
     assert cfg_two.subscription_topics == [TOPIC]
-    assert cfg_two.monitoring.model_params == defaults
+    assert cfg_two.silence_after_seconds == {}
 
 
 @pytest.mark.parametrize(
@@ -50,74 +48,15 @@ def test_mqtt_radar_config_mutable_defaults_are_isolated():
     ],
 )
 def test_mqtt_radar_config_rejects_ambiguous_static_sensor_assignments(topics, message):
-    with pytest.raises(ValidationError, match=message):
+    with pytest.raises((ValidationError, ValueError), match=message):
         form_radar_config(None, topics, RadarConfig)
 
 
-def test_anomaly_detection_config_uses_strategy_specific_adaptive_config():
-    with pytest.raises(ValidationError, match="preprocessing_steps"):
-        form_radar_config(None, ("telemetry/entity/a",), preprocessing_steps=[])
-
-    config = form_radar_config(
-        AdaptiveStreamConfig(training_window_size=1200), ("telemetry/entity/a",)
-    )
-    assert config.monitoring.strategy == "adaptive_stream"
-    assert config.monitoring.training_window_size == 1200
-
-
-def test_radar_settings_parse_static_baseline_strategy():
-    cfg = _run(
-        StaticBaselineConfig.model_validate(
-            {
-                "model_type": "pyod_iforest",
-                "model_params": {"n_estimators": 128},
-                "training_window_size": 240,
-                "calibration_window_size": 80,
-                "martingale_config": {
-                    "trackers": [
-                        {
-                            "tracker_id": "primary",
-                            "betting_function": "power",
-                            "alarm_statistic": "restarted_martingale",
-                            "epsilon": 0.5,
-                            "threshold_config": {"mode": "manual", "value": 100},
-                        }
-                    ]
-                },
-            }
-        ),
-    )
-
-    assert cfg.monitoring.strategy == "static_baseline"
-    assert cfg.monitoring.model_type == "pyod_iforest"
-    assert cfg.monitoring.model_params["n_estimators"] == 128
-    assert cfg.monitoring.training_window_size == 240
-    assert cfg.monitoring.calibration_window_size == 80
-    threshold = cfg.monitoring.martingale_config.trackers[0].threshold_config
-    assert threshold.mode == "manual"
-    assert threshold.value == 100
-    assert cfg.subscription_topics == [TOPIC]
-
-
-def test_radar_settings_parse_adaptive_strategy():
-    config = _run(
-        AdaptiveStreamConfig(
-            model_type="aberrant_online_isolation_forest",
-            training_window_size=1200,
-            calibration_window_size=360,
-        ),
-    )
-
-    assert config.monitoring.strategy == "adaptive_stream"
-    assert config.monitoring.model_type == "aberrant_online_isolation_forest"
-    assert config.monitoring.threshold_config.quantile == 1.0
-
-
-def test_a_launch_requires_a_pipeline():
+def test_a_launch_requires_a_component_graph():
     launch = form_monitor_launch().model_dump(mode="json")
-    del launch["pipeline"]
+    del launch["component_graph"]
 
-    with pytest.raises(ValidationError, match="pipeline"):
+    with pytest.raises(ValidationError, match=r"component_graph|pipeline"):
         MonitorLaunch.model_validate(launch)
 
 

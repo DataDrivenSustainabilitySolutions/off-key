@@ -1,4 +1,4 @@
-"""Live detector lifecycle and offline replay are related but distinct signals."""
+"""Live detector lifecycle, coverage and healthy runtime samples."""
 
 from .common import (
     DETECTORS,
@@ -10,7 +10,6 @@ from .common import (
     fields,
     literal_filter,
     series,
-    services,
     textbox,
 )
 
@@ -19,12 +18,11 @@ def build():
     scope = literal_filter("reference")
     radar = RADAR + scope
     detectors = DETECTORS + scope
-    dojo = services("dojo-worker") + scope
     failures = events(radar, RADAR_FAILURES)
     gaps = events(detectors, "radar[.]coverage_gap")
     d = Dashboard(
         "radar",
-        "RADAR lifecycle, coverage and healthy runtime samples, followed by Dojo replay outcomes.",
+        "RADAR lifecycle, coverage and healthy runtime samples.",
         [
             textbox(
                 "reference",
@@ -127,54 +125,6 @@ def build():
             detectors,
             "radar[.](runtime_started|stage_changed|adaptive_warmup_complete|adaptive_calibration_complete|service_bootstrap_start|service_bootstrap_stopped)",
         ),
-    )
-    d.collapse_since(row_id)
-    d.row("Dojo · expand for offline replay outcomes")
-    row_id = d.panels[-1]["id"]
-    for i, (title, pattern, description) in enumerate(
-        (
-            (
-                "Replay completions",
-                "dojo[.]run_finished",
-                "Completion records for replay attempts; not a count of saved datasets.",
-            ),
-            (
-                "Replay failures",
-                "dojo[.]run_(failed|crashed)",
-                "Includes domain failures logged at INFO and unexpected crashes. Retries may produce several outcomes for one run.",
-            ),
-            (
-                "Replay requeues",
-                "dojo[.]run_requeued",
-                "Observed requeue records. This does not measure queue depth or queue wait time.",
-            ),
-        )
-    ):
-        d.metric(
-            title,
-            description,
-            count(events(dojo, pattern), dojo),
-            x=i * 8,
-            w=8,
-            kind="stat",
-            alert=i == 1,
-        )
-    d.y += 4
-    outcomes = events(
-        dojo, "dojo[.]run_(started|finished|failed|crashed|requeued|stopped_elsewhere)"
-    )
-    d.metric(
-        "Replay lifecycle by outcome",
-        "Dojo events per bucket. Start, requeue and terminal records are not independent jobs.",
-        series(fields(outcomes, "event"), "event"),
-        w=24,
-        legend="{{event}}",
-    )
-    d.y += 8
-    d.logs(
-        "Replay event context",
-        "Expand a record for its run ID and outcome; the reference filter applies here too.",
-        outcomes,
     )
     d.collapse_since(row_id)
     return d.document

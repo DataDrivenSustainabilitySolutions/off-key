@@ -24,12 +24,9 @@ from off_key_core.db.models import MonitoringService
 from off_key_core.db.workloads import RadarWorkload
 from off_key_core.schemas.components import ComponentGraphExecutionConfig
 from off_key_core.schemas.pipelines import BoundInput
-from off_key_core.schemas.radar import StaticBaselineConfig
 from off_key_core.schemas.radar_launch import MonitorLaunch, RadarLimits
 from sqlalchemy import create_engine, insert, select, text
 from sqlalchemy.exc import OperationalError
-
-from tests.support.form_pipeline import form_pipeline
 
 pytestmark = [
     pytest.mark.radar_integration,
@@ -272,15 +269,53 @@ def test_current_image_pool_restores_a_killed_monitor(pool_runtime):
                 lifecycle_version=1,
             )
         )
-    monitoring = StaticBaselineConfig(
-        model_params={"n_estimators": 8},
-        training_window_size=20,
-        calibration_window_size=8,
-    )
+    digest = _builtin_component_digest(image, "zscore-rule")
+    graph = {
+        "format": "aberration.graph/1",
+        "title": "Pool crash restore graph",
+        "inputs": [
+            {
+                "id": "x",
+                "reading": {"source": "pool", "entity": "pool-test", "field": "a"},
+            },
+            {
+                "id": "y",
+                "reading": {"source": "pool", "entity": "pool-test", "field": "b"},
+            },
+        ],
+        "nodes": [
+            {
+                "id": "spike",
+                "component": "zscore-rule@0.1.0",
+                "digest": digest,
+                "settings": {"size": 5, "threshold": 3.0, "direction": "both"},
+            }
+        ],
+        "wires": [{"from": "x", "to": "spike.x"}],
+    }
     launch = MonitorLaunch(
         service_id=service_id,
         lifecycle_version=1,
-        pipeline=form_pipeline(monitoring, topics),
+        component_graph=ComponentGraphExecutionConfig(
+            graph=graph,
+            bindings=[
+                BoundInput(
+                    slot_id="x",
+                    reading_id=topics[0],
+                    entity_id="pool-test",
+                    accepted_topic=topics[0],
+                    input_key="a",
+                ),
+                BoundInput(
+                    slot_id="y",
+                    reading_id=topics[1],
+                    entity_id="pool-test",
+                    accepted_topic=topics[1],
+                    input_key="b",
+                ),
+            ],
+            input_lanes={"x": ["a"], "y": ["b"]},
+        ),
         log_max_lateness_seconds=3600.0,
         limits=RadarLimits(
             checkpoint_interval=5,

@@ -127,7 +127,6 @@ class ResourceBudgetTests(unittest.TestCase):
 
         radar_env = default_services["radar"]["environment"]
         core_env = default_services["core"]["environment"]
-        self.assertEqual(radar_env["RADAR_POOL_DOJO_WORKERS"], "1")
         self._assert_radar_pool_headroom(
             label="appliance",
             container_limit_bytes=_service_memory_bytes(
@@ -136,8 +135,6 @@ class ResourceBudgetTests(unittest.TestCase):
             monitor_capacity=int(radar_env["RADAR_POOL_CAPACITY"]),
             preflight_capacity=int(radar_env["RADAR_POOL_PREFLIGHT_CAPACITY"]),
             child_limit_bytes=_parse_memory_bytes(core_env["TACTIC_POOL_MEMORY_LIMIT"]),
-            dojo_workers=int(radar_env["RADAR_POOL_DOJO_WORKERS"]),
-            dojo_limit_bytes=int(radar_env["DOJO_MEMORY_LIMIT_MB"]) * MIB,
         )
         # An upgrade changes the images' version, never the name that monitor
         # workloads are pinned to, or no pool would claim them again.
@@ -217,7 +214,6 @@ class ResourceBudgetTests(unittest.TestCase):
 
         services = model["services"]
         self.assertEqual(_service_replicas(services["mqtt-radar"]), 1)
-        self.assertEqual(_service_replicas(services["dojo-worker"]), 1)
         radar_env = services["mqtt-radar"]["environment"]
         core_env = services["core"]["environment"]
         self._assert_radar_pool_headroom(

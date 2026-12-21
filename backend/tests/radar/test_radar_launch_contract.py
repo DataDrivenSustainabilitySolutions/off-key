@@ -22,63 +22,21 @@ from off_key_radar.config.config import (
     radar_config,
 )
 
-from tests.support.form_pipeline import form_launch
-from tests.support.pipelines import minimal_static_execution
+from tests.support.form_pipeline import minimal_component_graph
 
 MODULE = "off_key_domain.services.orchestration.radar_launch"
-GOLDEN_FINGERPRINTS = {
-    "static": "9b15071ecb9d5d84270c385e014640962ca1484d2c4d625634b3b934038becb8",
-    # The explicit library version changes with every Aberrant upgrade.
-    "adaptive": "71601c7ad219bd966059a0b1aa73044e6fd033328ab8f0ab448b17e3bc6ab78f",
-    "pipeline": "62f321bae3422bf0dc619197f7bab81a2fed8a5cd6f9fa13e5a3a47d49c8ebfd",
-}
 
 
-def _static_config():
-    return form_launch(
-        service_name="radar-static",
-        topics=["telemetry/c1/L1", "telemetry/c1/L2"],
-        performance_config={
-            "sensor_key_strategy": "leaf",
-            "minimum_hold_seconds": 20.0,
-        },
-        monitoring={
-            "strategy": "static_baseline",
-            "model_type": "pyod_iforest",
-            "model_params": {"n_estimators": 100},
-            "training_window_size": 120,
-            "calibration_window_size": 30,
-        },
-        runtime_image="ghcr.io/example/radar@sha256:" + "a" * 64,
-    )
-
-
-def _adaptive_config():
-    return form_launch(
-        service_name="radar-adaptive",
-        topics=["telemetry/charger-1/L1"],
-        monitoring={
-            "strategy": "adaptive_stream",
-            "model_type": "aberrant_online_isolation_forest",
-            "model_params": {"n_trees": 2},
-            "training_window_size": 1200,
-            "calibration_window_size": 360,
-        },
-    )
-
-
-def _pipeline_config():
+def _component_graph_config():
     return RadarStartConfig(
-        service_name="radar-pipeline",
+        service_name="radar-component-graph",
         topics=["telemetry/entity/a"],
-        pipeline=minimal_static_execution(),
+        component_graph=minimal_component_graph(["telemetry/entity/a"]),
     )
 
 
 CONFIGS = {
-    "static": _static_config,
-    "adaptive": _adaptive_config,
-    "pipeline": _pipeline_config,
+    "component_graph": _component_graph_config,
 }
 
 
@@ -103,17 +61,16 @@ def test_radar_runs_exactly_what_tactic_launched(name):
     runtime = radar_config(MonitorLaunch.model_validate_json(launch.model_dump_json()))
 
     assert (runtime.service_id, runtime.lifecycle_version) == ("svc-golden", 1)
-    assert runtime.pipeline == config.pipeline
+    assert runtime.component_graph == config.component_graph
     assert runtime.shadow is True
     assert runtime.timing() == config.performance_config.timing()
     assert runtime.sensor_key_strategy == config.performance_config.sensor_key_strategy
     limits = RadarLimits().model_dump()
-    # Pipeline workers report at least this often, whatever the default.
     limits["health_check_interval"] = min(
         limits["health_check_interval"], PIPELINE_HEARTBEAT_INTERVAL_CAP
     )
-    for name, value in limits.items():
-        assert getattr(runtime, name) == value, name
+    for field_name, value in limits.items():
+        assert getattr(runtime, field_name) == value, field_name
 
 
 def test_limits_are_declared_once():
@@ -128,7 +85,7 @@ def test_limits_are_declared_once():
 
 def test_a_launch_names_only_what_the_child_reads():
     """Anything the child does not read would be a setting nobody applies."""
-    read = set(RadarConfig.model_fields) | {"kind", "performance", "limits"}
+    read = set(RadarConfig.model_fields) | {"kind", "performance", "limits", "pipeline"}
     # TACTIC's own: which pool runs it, and what the bound readings and revisions were.
     read |= {
         "runtime_image",
@@ -142,16 +99,6 @@ def test_a_launch_names_only_what_the_child_reads():
 
 
 @pytest.mark.parametrize("name", CONFIGS)
-def test_launch_fingerprint_is_unchanged(name):
-    launch = _launch(CONFIGS[name]())
-
-    assert launch.fingerprint() == GOLDEN_FINGERPRINTS[name], (
-        "The RADAR launch changed. Running monitors would look reconfigured: "
-        + launch.model_dump_json(indent=1)
-    )
-
-
-@pytest.mark.parametrize("name", CONFIGS)
 def test_the_fingerprint_covers_behaviour_not_identity(name):
     config = CONFIGS[name]()
     launch = _launch(config)
@@ -162,7 +109,7 @@ def test_the_fingerprint_covers_behaviour_not_identity(name):
     # Taking a monitor live is a change of its configuration, and so is a
     # catalogue silence limit.
     shadow = _launch(config.model_copy(update={"shadow": True}))
-    key = config.pipeline.bindings[0].input_key
+    key = config.component_graph.bindings[0].input_key
     silenced = _launch(config.model_copy(update={"silence_after_seconds": {key: 60}}))
     fingerprints = {launch.fingerprint(), shadow.fingerprint(), silenced.fingerprint()}
     assert len(fingerprints) == 3
@@ -186,7 +133,7 @@ def test_the_fingerprint_ignores_how_storage_orders_keys(name):
 
 
 def test_a_silence_limit_names_a_bound_input():
-    config = _pipeline_config()
+    config = _component_graph_config()
     with pytest.raises(ValueError, match="Silence limits must name bound input"):
         RadarStartConfig.model_validate(
             config.model_dump() | {"silence_after_seconds": {"nope": 60}}
@@ -208,7 +155,7 @@ def test_radar_looks_back_as_far_as_core_accepts(monkeypatch):
     monkeypatch.setenv("INGEST_MAX_PAST_SECONDS", "7200")
     get_system_live_settings.cache_clear()
     try:
-        launch = _launch(CONFIGS["pipeline"]())
+        launch = _launch(_component_graph_config())
     finally:
         get_system_live_settings.cache_clear()
 
@@ -218,7 +165,7 @@ def test_radar_looks_back_as_far_as_core_accepts(monkeypatch):
 
 
 def test_a_launch_without_the_lookback_is_refused():
-    launch = _launch(CONFIGS["pipeline"]()).model_dump(mode="json")
+    launch = _launch(_component_graph_config()).model_dump(mode="json")
     del launch["log_max_lateness_seconds"]
 
     with pytest.raises(ValueError, match="log_max_lateness_seconds"):

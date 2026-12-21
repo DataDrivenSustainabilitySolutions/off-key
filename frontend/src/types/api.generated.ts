@@ -874,6 +874,42 @@ export type RoleUpdate = {
   permissions?: Array<Permission> | null;
 };
 
+export type SavedGraphCreate = {
+  name: string;
+  description?: string;
+  graph: Record<string, unknown>;
+  layout?: Record<string, unknown>;
+};
+
+export type SavedGraphSummary = {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+  node_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SavedGraphUpdate = {
+  name?: string | null;
+  description?: string | null;
+  graph?: Record<string, unknown> | null;
+  layout?: Record<string, unknown> | null;
+};
+
+export type SavedGraphView = {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+  node_count: number;
+  created_at: string;
+  updated_at: string;
+  graph: Record<string, unknown>;
+  layout: Record<string, unknown>;
+};
+
 export type SourceCredentialMetadata = {
   id: string;
   protocol: "mqtt" | "http";

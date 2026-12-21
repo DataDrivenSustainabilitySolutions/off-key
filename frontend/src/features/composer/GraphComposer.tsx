@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getErrorMessage } from "@/lib/errors";
+import type { SavedGraphSummary } from "@/types/api.generated";
 import { CardView } from "./CardView";
 import { ComponentLibrary } from "./ComponentLibrary";
 import { ComposerCanvas } from "./ComposerCanvas";
@@ -50,6 +51,9 @@ export function GraphComposer() {
   const library = useMemo(() => libraryOf(entries), [entries]);
   const [graph, setGraph] = useState<Graph>(EXAMPLE);
   const [positions, setPositions] = useState<Positions>(() => placeAll(EXAMPLE));
+  const [savedGraphs, setSavedGraphs] = useState<SavedGraphSummary[]>([]);
+  const [savedId, setSavedId] = useState<string>();
+  const [saving, setSaving] = useState(false);
   const [chosen, setSelected] = useState<string>();
   const [preview, setPreview] = useState<string>();
   const [startingMonitor, setStartingMonitor] = useState(false);
@@ -70,6 +74,9 @@ export function GraphComposer() {
     void composerApi.loadLiveLibraryEntries({ signal: controller.signal })
       .then(loaded => { if (!controller.signal.aborted) setLiveEntries(loaded); })
       .catch(() => { /* Fall back to the built-in component library when the API is unavailable. */ });
+    void composerApi.listSavedGraphs({ signal: controller.signal })
+      .then(loaded => { if (!controller.signal.aborted) setSavedGraphs(loaded); })
+      .catch(() => { /* Saved graphs require an authenticated backend session. */ });
     return () => controller.abort();
   }, []);
   useEffect(() => {
@@ -103,11 +110,64 @@ export function GraphComposer() {
     readings.current = ticks && !next.failure ? { inputs, ticks } : undefined;
     showRecording(next);
   };
-  const open = (next: Graph) => {
+  const open = (next: Graph, customPositions?: Positions, loadedId?: string) => {
     stopReplay();
     readings.current = undefined;
-    setGraph(next); setPositions(placeAll(next)); setSelected(undefined); setPreview(undefined); setError(""); setRecording(undefined);
+    setGraph(next);
+    setPositions(customPositions && Object.keys(customPositions).length > 0 ? customPositions : placeAll(next));
+    setSavedId(loadedId);
+    setSelected(undefined); setPreview(undefined); setError(""); setRecording(undefined);
     setCanvasKey(key => key + 1);
+  };
+  const saveToServer = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const name = graph.title.trim() || "Untitled graph";
+      const saved = savedId
+        ? await composerApi.updateSavedGraph(savedId, {
+          name,
+          graph: graph as unknown as Record<string, unknown>,
+          layout: positions as unknown as Record<string, unknown>,
+        })
+        : await composerApi.createSavedGraph({
+          name,
+          graph: graph as unknown as Record<string, unknown>,
+          layout: positions as unknown as Record<string, unknown>,
+        });
+      setSavedId(saved.id);
+      setSavedGraphs(previous => [
+        saved,
+        ...previous.filter(item => item.id !== saved.id),
+      ]);
+    } catch (reason) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const openSaved = async (id: string) => {
+    if (!id) return;
+    setError("");
+    try {
+      const loaded = await composerApi.getSavedGraph(id);
+      const parsed = parseGraph(JSON.stringify(loaded.graph));
+      open(parsed, loaded.layout as Positions | undefined, loaded.id);
+    } catch (reason) {
+      setError(getErrorMessage(reason));
+    }
+  };
+  const deleteSaved = async () => {
+    if (!savedId) return;
+    setError("");
+    try {
+      const target = savedId;
+      await composerApi.deleteSavedGraph(target);
+      setSavedGraphs(previous => previous.filter(item => item.id !== target));
+      setSavedId(undefined);
+    } catch (reason) {
+      setError(getErrorMessage(reason));
+    }
   };
   /** Runs this graph on the readings of the open recording, or of the example, in a worker in this browser. */
   const replayHere = async () => {
@@ -170,6 +230,14 @@ export function GraphComposer() {
       <label className="cp-title">Graph title
         <input value={graph.title} onChange={event => setGraph({ ...graph, title: event.target.value })} /></label>
       <div className="cp-toolbar-actions">
+        {savedGraphs.length > 0 && <select aria-label="Saved graphs" value={savedId ?? ""}
+          onChange={event => void openSaved(event.target.value)}>
+          <option value="">Saved graphs ({savedGraphs.length})</option>
+          {savedGraphs.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>}
+        <button type="button" disabled={saving} onClick={() => void saveToServer()}>
+          {saving ? "Saving…" : savedId ? "Save" : "Save graph"}</button>
+        {savedId && <button type="button" onClick={() => void deleteSaved()}>Delete saved</button>}
         <button type="button" onClick={() => open(emptyGraph())}>New graph</button>
         <button type="button" onClick={() => open(EXAMPLE)}>Open example</button>
         <button type="button" onClick={() => file.current?.click()}>Open file</button>

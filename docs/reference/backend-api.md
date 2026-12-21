@@ -665,6 +665,11 @@ and answers 503 without them.
 | `GET` | `/components` | Library components, newest first | Optional query: `name`, `stage` |
 | `GET` | `/components/template` | A `src/lib.rs` to start from, the WIT contract and how to write one | — |
 | `POST` | `/components/replay-graph` | Replay a pinned `aberration.graph/1` component graph over recorded telemetry or a Dojo dataset (including fault-injected copies and label scoring) | Body: `graph`, `bindings`, optional `dataset_id`, `days` (1 to 14), `max_stale_ms` |
+| `GET` | `/components/graphs` | Saved component graphs in the workspace, newest updated first | — |
+| `POST` | `/components/graphs` | Save a component graph (`aberration.graph/1`) and optional canvas layout | Body: `name`, optional `description`, `graph`, optional `layout` |
+| `GET` | `/components/graphs/{graph_id}` | Read one saved component graph and its canvas layout | — |
+| `PUT` | `/components/graphs/{graph_id}` | Update a saved component graph, its metadata, or its canvas layout | Body: optional `name`, `description`, `graph`, `layout` |
+| `DELETE` | `/components/graphs/{graph_id}` | Delete a saved component graph (members only) | — |
 | `POST` | `/components` | Write a draft; the same name and source again answers 200 with it, a name that exists needs its latest version as `parent_id` (409 otherwise) | Body: `name`, `source`, optional `parent_id`, `conversation_id` |
 | `GET` | `/components/{component_id}` | One version: card, source, diff to the version before, every version of its name, its replays and promotions | — |
 | `POST` | `/components/{component_id}/build` | Compile it in the sandbox; a failed build answers 200 with `build_log` | — |

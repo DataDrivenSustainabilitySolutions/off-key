@@ -4,10 +4,15 @@ import type {
   ComponentGraphMonitorStarted,
   LibraryComponentSummary,
   LibraryComponentView,
+  SavedGraphCreate,
+  SavedGraphSummary,
+  SavedGraphUpdate,
+  SavedGraphView,
 } from "@/types/api.generated";
 import type { LibraryEntry } from "./graph";
 
 const COMPONENTS_ENDPOINT = "/v1/components";
+const GRAPHS_ENDPOINT = "/v1/components/graphs";
 const MONITORS_ENDPOINT = "/v1/monitors/component-graph";
 
 type RawCard = LibraryEntry["card"];
@@ -78,4 +83,19 @@ export const composerApi = {
 
   startMonitor: (payload: ComponentGraphMonitorCreate, options?: ApiRequestOptions) =>
     apiUtils.post<ComponentGraphMonitorStarted>(MONITORS_ENDPOINT, payload, options),
+
+  listSavedGraphs: (options?: ApiRequestOptions) =>
+    apiUtils.get<SavedGraphSummary[]>(GRAPHS_ENDPOINT, options),
+
+  getSavedGraph: (id: string, options?: ApiRequestOptions) =>
+    apiUtils.get<SavedGraphView>(`${GRAPHS_ENDPOINT}/${encodeURIComponent(id)}`, options),
+
+  createSavedGraph: (payload: SavedGraphCreate, options?: ApiRequestOptions) =>
+    apiUtils.post<SavedGraphView>(GRAPHS_ENDPOINT, payload, options),
+
+  updateSavedGraph: (id: string, payload: SavedGraphUpdate, options?: ApiRequestOptions) =>
+    apiUtils.put<SavedGraphView>(`${GRAPHS_ENDPOINT}/${encodeURIComponent(id)}`, payload, options),
+
+  deleteSavedGraph: (id: string, options?: ApiRequestOptions) =>
+    apiUtils.delete<void>(`${GRAPHS_ENDPOINT}/${encodeURIComponent(id)}`, options),
 };

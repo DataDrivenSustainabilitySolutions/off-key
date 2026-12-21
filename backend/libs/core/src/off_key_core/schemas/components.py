@@ -311,6 +311,40 @@ class GraphReplayView(BaseModel):
     )
 
 
+class SavedGraphCreate(_Body):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    graph: dict[str, Any] = Field(
+        description="Component graph document in aberration.graph/1 format."
+    )
+    layout: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Optional canvas node positions keyed by node or input id.",
+    )
+
+
+class SavedGraphUpdate(_Body):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    graph: dict[str, Any] | None = None
+    layout: dict[str, Any] | None = None
+
+
+class SavedGraphSummary(BaseModel):
+    id: str
+    name: str
+    description: str
+    version: int
+    node_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SavedGraphView(SavedGraphSummary):
+    graph: dict[str, Any]
+    layout: dict[str, Any]
+
+
 class ReviewRequest(_Body):
     target: Target = Field(
         description="`shadow` for monitors that alert nobody, `live` for those that do."

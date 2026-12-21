@@ -26,10 +26,15 @@ from off_key_core.schemas.components import (
     ReplayView,
     ReviewDecision,
     ReviewRequest,
+    SavedGraphCreate,
+    SavedGraphSummary,
+    SavedGraphUpdate,
+    SavedGraphView,
 )
+from off_key_domain.services.components.graphs import SavedGraphLibrary
 from off_key_domain.services.components.library import ComponentLibrary
 
-from ...providers import get_component_library
+from ...providers import get_component_library, get_saved_graph_library
 from ..access import current_member, require_permission
 from ..errors import DomainErrorRoute
 
@@ -74,6 +79,65 @@ async def replay_component_graph(
     """Replay a pinned `aberration.graph/1` component graph over recorded
     telemetry or a Dojo dataset (including fault-injected copies and label scoring)."""
     return await library.replay_graph(caller, request)
+
+
+@router.get(
+    "/graphs", response_model=list[SavedGraphSummary], openapi_extra=OPEN_TO_AGENTS
+)
+async def list_saved_graphs(
+    graphs: SavedGraphLibrary = Depends(get_saved_graph_library),
+):
+    """Saved component graphs in the workspace, newest updated first."""
+    return await graphs.list_graphs()
+
+
+@router.post(
+    "/graphs",
+    response_model=SavedGraphView,
+    status_code=201,
+    openapi_extra=OPEN_TO_AGENTS,
+)
+async def create_saved_graph(
+    body: SavedGraphCreate,
+    graphs: SavedGraphLibrary = Depends(get_saved_graph_library),
+):
+    """Save a component graph (`aberration.graph/1`) and optional canvas layout."""
+    return await graphs.create_graph(body)
+
+
+@router.get(
+    "/graphs/{graph_id}", response_model=SavedGraphView, openapi_extra=OPEN_TO_AGENTS
+)
+async def get_saved_graph(
+    graph_id: str,
+    graphs: SavedGraphLibrary = Depends(get_saved_graph_library),
+):
+    """Read one saved component graph and its canvas layout."""
+    return await graphs.get_graph(graph_id)
+
+
+@router.put(
+    "/graphs/{graph_id}", response_model=SavedGraphView, openapi_extra=OPEN_TO_AGENTS
+)
+async def update_saved_graph(
+    graph_id: str,
+    body: SavedGraphUpdate,
+    graphs: SavedGraphLibrary = Depends(get_saved_graph_library),
+):
+    """Update a saved component graph, its name/description, or its layout."""
+    return await graphs.update_graph(graph_id, body)
+
+
+@router.delete("/graphs/{graph_id}", status_code=204)
+async def delete_saved_graph(
+    graph_id: str,
+    member: User = Depends(current_member),
+    graphs: SavedGraphLibrary = Depends(get_saved_graph_library),
+):
+    """Delete a saved component graph (members only)."""
+    _ = member
+    await graphs.delete_graph(graph_id)
+    return Response(status_code=204)
 
 
 @router.post(

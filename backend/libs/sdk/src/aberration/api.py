@@ -1872,6 +1872,44 @@ class RoleUpdate(TypedDict):
     permissions: NotRequired[list[Permission] | None]
 
 
+class SavedGraphCreate(TypedDict):
+    name: str
+    description: NotRequired[str]
+    # Component graph document in aberration.graph/1 format.
+    graph: dict[str, Any]
+    # Optional canvas node positions keyed by node or input id.
+    layout: NotRequired[dict[str, Any]]
+
+
+class SavedGraphSummary(TypedDict):
+    id: str
+    name: str
+    description: str
+    version: int
+    node_count: int
+    created_at: str
+    updated_at: str
+
+
+class SavedGraphUpdate(TypedDict):
+    name: NotRequired[str | None]
+    description: NotRequired[str | None]
+    graph: NotRequired[dict[str, Any] | None]
+    layout: NotRequired[dict[str, Any] | None]
+
+
+class SavedGraphView(TypedDict):
+    id: str
+    name: str
+    description: str
+    version: int
+    node_count: int
+    created_at: str
+    updated_at: str
+    graph: dict[str, Any]
+    layout: dict[str, Any]
+
+
 class Season(TypedDict):
     """A repeating cycle: a peak of the autocorrelation."""
 
@@ -2630,6 +2668,45 @@ class Operations:
         `POST /v1/components/replay-graph` · agent keys: any
         """
         return self._call("POST", "/v1/components/replay-graph", body=body)
+
+    def list_saved_graphs(self) -> list[SavedGraphSummary]:
+        """Saved component graphs in the workspace, newest updated first.
+
+        `GET /v1/components/graphs` · agent keys: any
+        """
+        return self._call("GET", "/v1/components/graphs")
+
+    def create_saved_graph(self, body: SavedGraphCreate) -> SavedGraphView:
+        """Save a component graph (`aberration.graph/1`) and optional canvas layout.
+
+        `POST /v1/components/graphs` · agent keys: any
+        """
+        return self._call("POST", "/v1/components/graphs", body=body)
+
+    def get_saved_graph(self, graph_id: str) -> SavedGraphView:
+        """Read one saved component graph and its canvas layout.
+
+        `GET /v1/components/graphs/{graph_id}` · agent keys: any
+        """
+        return self._call("GET", f"/v1/components/graphs/{_segment(graph_id)}")
+
+    def update_saved_graph(
+        self, graph_id: str, body: SavedGraphUpdate
+    ) -> SavedGraphView:
+        """Update a saved component graph, its name/description, or its layout.
+
+        `PUT /v1/components/graphs/{graph_id}` · agent keys: any
+        """
+        return self._call(
+            "PUT", f"/v1/components/graphs/{_segment(graph_id)}", body=body
+        )
+
+    def delete_saved_graph(self, graph_id: str) -> None:
+        """Delete a saved component graph (members only).
+
+        `DELETE /v1/components/graphs/{graph_id}` · members only, not agent keys
+        """
+        return self._call("DELETE", f"/v1/components/graphs/{_segment(graph_id)}")
 
     def get_component(self, component_id: str) -> LibraryComponentView:
         """One version: its card, source, diff to the version before, every

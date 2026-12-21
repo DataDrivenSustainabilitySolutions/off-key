@@ -1309,6 +1309,42 @@ export type RoleUpdate = {
   permissions?: Array<Permission> | null;
 };
 
+export type SavedGraphCreate = {
+  name: string;
+  description?: string;
+  graph: Record<string, unknown>;
+  layout?: Record<string, unknown>;
+};
+
+export type SavedGraphSummary = {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+  node_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SavedGraphUpdate = {
+  name?: string | null;
+  description?: string | null;
+  graph?: Record<string, unknown> | null;
+  layout?: Record<string, unknown> | null;
+};
+
+export type SavedGraphView = {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+  node_count: number;
+  created_at: string;
+  updated_at: string;
+  graph: Record<string, unknown>;
+  layout: Record<string, unknown>;
+};
+
 export type Season = {
   observations: number;
   seconds: number;
@@ -2044,6 +2080,51 @@ export class Client {
    */
   replay_component_graph(body: GraphReplayCreate): Promise<GraphReplayView> {
     return this.call("POST", `/v1/components/replay-graph`, { body });
+  }
+
+  /**
+   * Saved component graphs in the workspace, newest updated first.
+   *
+   * `GET /v1/components/graphs` · agent keys: any
+   */
+  list_saved_graphs(): Promise<Array<SavedGraphSummary>> {
+    return this.call("GET", `/v1/components/graphs`);
+  }
+
+  /**
+   * Save a component graph (`aberration.graph/1`) and optional canvas layout.
+   *
+   * `POST /v1/components/graphs` · agent keys: any
+   */
+  create_saved_graph(body: SavedGraphCreate): Promise<SavedGraphView> {
+    return this.call("POST", `/v1/components/graphs`, { body });
+  }
+
+  /**
+   * Read one saved component graph and its canvas layout.
+   *
+   * `GET /v1/components/graphs/{graph_id}` · agent keys: any
+   */
+  get_saved_graph(graph_id: string): Promise<SavedGraphView> {
+    return this.call("GET", `/v1/components/graphs/${segment(graph_id)}`);
+  }
+
+  /**
+   * Update a saved component graph, its name/description, or its layout.
+   *
+   * `PUT /v1/components/graphs/{graph_id}` · agent keys: any
+   */
+  update_saved_graph(graph_id: string, body: SavedGraphUpdate): Promise<SavedGraphView> {
+    return this.call("PUT", `/v1/components/graphs/${segment(graph_id)}`, { body });
+  }
+
+  /**
+   * Delete a saved component graph (members only).
+   *
+   * `DELETE /v1/components/graphs/{graph_id}` · members only, not agent keys
+   */
+  delete_saved_graph(graph_id: string): Promise<void> {
+    return this.call("DELETE", `/v1/components/graphs/${segment(graph_id)}`);
   }
 
   /**

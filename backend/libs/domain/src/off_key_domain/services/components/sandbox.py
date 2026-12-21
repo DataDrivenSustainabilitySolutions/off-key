@@ -554,6 +554,63 @@ class Sandbox:
             ran.failure = said[-1] if said else "The replay stopped without a reason."
         return ran
 
+    async def replay_graph(
+        self,
+        graph: dict[str, Any],
+        artifacts: dict[str, bytes],
+        csv: str,
+        fuel: int,
+    ) -> Ran:
+        """Replay readings through a pinned multi-node component graph."""
+        await self.ready()
+        assert self.settings.COMPONENT_BUILD_DIR and self.settings.COMPONENT_HOST
+        work = self.settings.COMPONENT_BUILD_DIR / "replays" / uuid4().hex
+        library_dir = work / "library"
+        library_dir.mkdir(parents=True)
+        try:
+            for name, wasm in artifacts.items():
+                (library_dir / f"{name}.wasm").write_bytes(wasm)
+            (work / "graph.json").write_text(json.dumps(graph))
+            (work / "readings.csv").write_text(csv)
+            finished = await self._sealed(
+                [
+                    str(self.settings.COMPONENT_HOST.resolve()),
+                    "record",
+                    str(work / "graph.json"),
+                    str(work / "readings.csv"),
+                    "--library",
+                    str(library_dir),
+                    "--fuel",
+                    str(fuel),
+                ],
+                work,
+                self.settings.COMPONENT_REPLAY_SECONDS,
+            )
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        ran = Ran(seconds=finished.seconds)
+        for raw in finished.stdout.splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(line, dict):
+                ran.lines.append(line)
+        if finished.overflowed:
+            ran.failure = (
+                f"The replay wrote more than {MAX_OUTPUT >> 20} MiB and was stopped: "
+                "replay a shorter window or keep event reasons short."
+            )
+        elif finished.timed_out:
+            ran.failure = (
+                "The replay took longer than "
+                f"{self.settings.COMPONENT_REPLAY_SECONDS:.0f} s and was stopped."
+            )
+        elif finished.code != 0:
+            said = _log(finished.stderr).splitlines()
+            ran.failure = said[-1] if said else "The replay stopped without a reason."
+        return ran
+
 
 @contextlib.asynccontextmanager
 async def _locked(path: Path):

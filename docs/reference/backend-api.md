@@ -690,6 +690,7 @@ and answers 503 without them.
 | --- | --- | --- | --- |
 | `GET` | `/components` | Library components, newest first | Optional query: `name`, `stage` |
 | `GET` | `/components/template` | A `src/lib.rs` to start from, the WIT contract and how to write one | — |
+| `POST` | `/components/replay-graph` | Replay a pinned `aberration.graph/1` component graph over recorded telemetry or a Dojo dataset (including fault-injected copies and label scoring) | Body: `graph`, `bindings`, optional `dataset_id`, `days` (1 to 14), `max_stale_ms` |
 | `POST` | `/components` | Write a draft; the same name and source again answers 200 with it, a name that exists needs its latest version as `parent_id` (409 otherwise) | Body: `name`, `source`, optional `parent_id`, `conversation_id` |
 | `GET` | `/components/{component_id}` | One version: card, source, diff to the version before, every version of its name, its replays and promotions | — |
 | `POST` | `/components/{component_id}/build` | Compile it in the sandbox; a failed build answers 200 with `build_log` | — |
@@ -704,8 +705,7 @@ The most specific rule decides a review: one for the agent key that wrote the
 version counts more than one for a role. The role is the card's, and a build
 refuses a card whose outputs do not fit its role. A member does not decide a
 review they asked for. `reviewed_for` lists the targets a review approved. A
-reviewer agent does not run yet, so a member decides such a request too. A reviewed version cannot run in a monitor until
-the graph host lands, so no version reaches `live`.
+reviewer agent does not run yet, so a member decides such a request too.
 
 ### MCP server for agents
 
@@ -721,27 +721,20 @@ hold open and any replica answers any request.
 
 | Tool | What the agent does with it | Operation behind it |
 | --- | --- | --- |
-| `get_access` | Learns what its key may do, how many monitor places are free and how many proposals wait | `GET /agents/me`, `GET /pipeline-proposals` |
+| `get_access` | Learns what its key may do and how many monitor places are free | `GET /agents/me` |
 | `list_devices`, `list_readings` | Finds what can be monitored | `GET /devices`, `GET /devices/{device_id}/readings` |
-| `profile_reading` | Learns what a reading looks like before it chooses steps | `GET /readings/{reading_id}/profile` |
-| `search_components`, `get_component` | Finds steps by purpose and reads one with its settings | `GET /pipeline-components/search`, `GET /pipeline-components/{component_id}` |
-| `list_designs`, `get_design` | Reads a design to start from: a starter, a saved template, the design of a running monitor or a proposal | `GET /pipeline-components`, `/pipelines`, `/monitors`, `/monitors/{monitor_id}/pipeline`, `/pipeline-proposals/{proposal_id}` |
-| `edit_design`, `validate_design` | Changes a design in small edits and checks it | `POST /pipelines/edit`, `POST /pipelines/validate` |
-| `test_design`, `get_test` | Replays a design over the last days of its readings and reads how many alarms it would have raised, and when; with `faults`, over a copy with labelled faults written in, and how many it caught and how late. Given a `dataset_id`, it binds a series by reading or by name, so uploaded CSV series can be tested too | `POST /dojo/datasets/history`, `POST /dojo/datasets/{dataset_id}/faults`, `POST /dojo/runs`, `GET /dojo/runs/{run_id}` and its `/metrics` and `/results` |
-| `propose_design`, `list_proposals`, `withdraw_proposal` | Hands a design to a member and learns what they decided | `/pipeline-proposals` |
-| `list_my_tests`, `delete_mine` | Cleans up after itself: lists the datasets and tests its key made, and deletes one of them, cancelling a test or experiment that still runs; a dataset holding only its own runs; an investigation nobody reviewed; a block it saved; or a proposal of its own once withdrawn or declined. Nothing a member or another key made can be deleted, nor a monitor, alarm or reading, nor a test a monitor, investigation, or open or accepted proposal names as evidence | `GET /dojo/datasets` and `GET /dojo/runs` with `mine`, `POST /dojo/runs/{run_id}/cancel`, `DELETE /dojo/runs/{run_id}`, `DELETE /dojo/datasets/{dataset_id}`, `GET`, `POST /cancel`, and `DELETE /dojo/experiments/{experiment_id}`, `DELETE /dojo/investigations/{investigation_id}`, `DELETE /pipeline-proposals/{proposal_id}`, `DELETE /pipeline-blocks/{block_id}` |
-| `get_dataset`, `get_dataset_values`, `profile_series`, `propose_labels` | Labels a Dojo dataset on request: reads its series, labels and waiting labels, pages through a series' values, profiles the whole dataset or how one series relates to its own past, and proposes labels where a condition holds or as intervals it chose, which wait for a member to add or dismiss | `GET /dojo/datasets`, `GET /dojo/datasets/{dataset_id}` and its `/labels`, `/pending-labels`, `/profile`, `/series/{series_id}/points` and `/series/{series_id}/profile`, `POST /dojo/datasets/{dataset_id}/pending-labels` and `/by-rule` |
-| `run_experiment`, `get_experiment` | Runs designs × setting values × datasets as one run per cell, with repeats such as seeds folded into a spread, and reads the table on any metric by path, each arm against a baseline with a Wilcoxon p-value, waiting while runs are left; with `objectives` (and optional `constraints`) also the Pareto front and a line per arm on what it trades | `POST /dojo/experiments`, `GET /dojo/experiments/{experiment_id}/table`, `GET /dojo/experiments/{experiment_id}/front` |
-| `find_alarms` | Reads the newest 50 alarms of the installation, optionally since a time or about some readings, and how many match in all | `POST /alarms/query` |
-| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists them, reads the newest messages and replies with text, readings, a design, a test, a proposal, a component or its replay, or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
+| `profile_reading`, `get_values` | Profiles a reading's cadence, gaps, range, seasonality and autocorrelation, or reads its recorded values | `GET /readings/{reading_id}/profile`, `GET /readings/{reading_id}/measurements` |
+| `read_library` | Reads the component library: its own drafts and every version past draft, or one version with card, source, diff, replays and promotions | `GET /components`, `GET /components/{component_id}` |
 | `get_component_template`, `write_component`, `replay_component`, `request_component_review` | Writes a Rust component from the template and compiles it in the sandbox, replays it on recorded values of a reading, and hands a tested version to the promotion policy | `GET /components/template`, `POST /components` and `/components/{component_id}/build`, `POST /components/{component_id}/replays`, `POST /components/{component_id}/reviews` |
-| `read_library` | Reads the library: its own drafts and every version past draft, or one version with card, source, diff, replays and promotions | `GET /components`, `GET /components/{component_id}` |
-| `start_monitor`, `get_start` | Starts a monitor without a member's decision, in shadow with `shadow` set | `POST /pipelines/apply`, `GET /pipeline-activations/{activation_id}` |
+| `replay_graph` | Replays a pinned multi-node `aberration.graph/1` component graph over recorded telemetry or a Dojo dataset; with `faults`, injects labelled synthetic faults first and returns precision, recall and detection delay | `POST /dojo/datasets/history`, `POST /dojo/datasets/{dataset_id}/faults`, `POST /components/replay-graph` |
+| `get_dataset`, `get_dataset_values`, `profile_series`, `propose_labels`, `delete_mine` | Inspects and labels Dojo datasets and deletes datasets created by the agent's key | `GET /dojo/datasets`, `GET /dojo/datasets/{dataset_id}` and its `/labels`, `/pending-labels`, `/profile`, `/series/{series_id}/points` and `/series/{series_id}/profile`, `POST /dojo/datasets/{dataset_id}/pending-labels` and `/by-rule`, `DELETE /dojo/datasets/{dataset_id}` |
+| `list_monitors`, `get_monitor`, `get_monitor_alarms`, `find_alarms` | Inspects running monitors and their alarms across live and shadow monitors | `GET /monitors`, `GET /monitors/{monitor_id}`, `POST /alarms/query` |
+| `list_conversations`, `read_conversation`, `reply_to_conversation` | Answers a member who named the key in a chat: lists conversations, reads messages and replies with text, readings, component/replay cards, or choices | `GET /conversations`, `GET /conversations/{conversation_id}`, `POST /conversations/{conversation_id}/messages` |
+| `start_component_graph_monitor`, `stop_monitor` | Starts a live or shadow RADAR monitor from a pinned `aberration.graph/1` graph, or stops a shadow monitor the key started | `POST /monitors/component-graph`, `POST /monitors/{monitor_id}/stop` |
 
-`start_monitor` and `get_start` exist only for a key whose `starts` is `shadow`
-or `live`; another key does not see them, and a call to one is refused with
-the advice to propose the design instead. A key with `shadow`
-passes `shadow` to `start_monitor`, and a start without it is refused in the
+`start_component_graph_monitor` and `stop_monitor` exist only for a key whose `starts` is `shadow`
+or `live`; another key does not see them. A key with `shadow`
+passes `shadow: true`, and a live start without permission is refused in the
 route's words. The grant is read with every request, so
 it holds from the next one.
 

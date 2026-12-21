@@ -248,6 +248,69 @@ class ReplayRef(BaseModel):
     created_at: datetime
 
 
+class GraphReplayCreate(_Body):
+    graph: dict[str, Any] = Field(
+        description="Pinned aberration.graph/1 component graph definition."
+    )
+    bindings: dict[str, list[str]] = Field(
+        min_length=1,
+        max_length=32,
+        description=(
+            "Map each graph input id to reading id(s) (or Dojo series names/ids "
+            "when dataset_id is set)."
+        ),
+    )
+    dataset_id: Identifier | None = Field(
+        default=None,
+        description=(
+            "Optional Dojo dataset id to replay against instead of live telemetry "
+            "history; enables fault-injected replay and label scoring."
+        ),
+    )
+    days: int = Field(
+        default=7,
+        ge=1,
+        le=14,
+        description="Days of recorded telemetry to replay when dataset_id is omitted.",
+    )
+    max_stale_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=86_400_000,
+        description=(
+            "Hold each input's latest fresh value across ticks until older than "
+            "this many milliseconds."
+        ),
+    )
+
+
+class GraphReplayLabels(BaseModel):
+    total_labels: int
+    caught: int
+    missed: int
+    false_firings: int
+    detection_delays_seconds: list[float]
+    precision: float | None
+    recall: float | None
+
+
+class GraphReplayView(BaseModel):
+    ticks: int
+    passed: bool = Field(description="Whether every tick ran without a failure.")
+    failure: ReplayFailure | None
+    fired_count: int
+    fired_per_day: float | None
+    fired: list[FiredAt] = Field(description="The first events and alarms.")
+    dataset_id: str | None
+    start: datetime
+    end: datetime
+    seconds: float
+    label_evaluation: GraphReplayLabels | None = Field(
+        default=None,
+        description="Detection metrics against the Dojo dataset's visible labels.",
+    )
+
+
 class ReviewRequest(_Body):
     target: Target = Field(
         description="`shadow` for monitors that alert nobody, `live` for those that do."

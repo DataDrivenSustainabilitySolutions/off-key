@@ -24,6 +24,8 @@ import httpx
 from aberration.api import (
     DatasetView,
     ExperimentView,
+    GraphReplayCreate,
+    GraphReplayView,
     Measurement,
     Operations,
     PipelineDefinition,
@@ -184,6 +186,29 @@ class Client(Operations):
                 break
             before = _time(cursor["timestamp"])
         return found[::-1]
+
+    def replay_graph(
+        self,
+        graph: dict[str, Any],
+        bindings: Mapping[str, list[str]],
+        *,
+        days: int = 7,
+        dataset_id: str | None = None,
+        max_stale_ms: int | None = None,
+    ) -> GraphReplayView:
+        """Replay a pinned `aberration.graph/1` component graph over recorded
+        telemetry or a Dojo dataset (including fault-injected copies and label
+        evaluation)."""
+        payload: GraphReplayCreate = {
+            "graph": graph,
+            "bindings": {key: list(refs) for key, refs in bindings.items()},
+            "days": days,
+        }
+        if dataset_id is not None:
+            payload["dataset_id"] = dataset_id
+        if max_stale_ms is not None:
+            payload["max_stale_ms"] = max_stale_ms
+        return self.replay_component_graph(payload)
 
     def test_design(
         self,

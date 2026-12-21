@@ -359,3 +359,31 @@ def test_a_client_without_an_address_or_key_says_what_to_set(monkeypatch):
 
     with pytest.raises(ValueError, match="ABERRATION_URL"):
         Client()
+
+
+def test_replay_graph_posts_to_component_graph_replay():
+    client, transport = recorded(
+        {
+            "POST /v1/components/replay-graph": [
+                {"ticks": 50, "passed": True, "fired_count": 1}
+            ]
+        }
+    )
+    graph = {"format": "aberration.graph/1", "title": "T", "inputs": [], "nodes": []}
+    result = client.replay_graph(
+        graph, {"x": ["r-power"]}, days=5, dataset_id="d1", max_stale_ms=60_000
+    )
+    assert result["passed"] is True
+    assert transport.sent == [
+        (
+            "POST",
+            "/v1/components/replay-graph",
+            {
+                "graph": graph,
+                "bindings": {"x": ["r-power"]},
+                "days": 5,
+                "dataset_id": "d1",
+                "max_stale_ms": 60_000,
+            },
+        )
+    ]

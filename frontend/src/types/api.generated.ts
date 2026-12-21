@@ -429,6 +429,38 @@ export type Fuel = {
   series: Array<[number, number]>;
 };
 
+export type GraphReplayCreate = {
+  graph: Record<string, unknown>;
+  bindings: Record<string, Array<string>>;
+  dataset_id?: string | null;
+  days?: number;
+  max_stale_ms?: number | null;
+};
+
+export type GraphReplayLabels = {
+  total_labels: number;
+  caught: number;
+  missed: number;
+  false_firings: number;
+  detection_delays_seconds: Array<number>;
+  precision: number | null;
+  recall: number | null;
+};
+
+export type GraphReplayView = {
+  ticks: number;
+  passed: boolean;
+  failure: ReplayFailure | null;
+  fired_count: number;
+  fired_per_day: number | null;
+  fired: Array<FiredAt>;
+  dataset_id: string | null;
+  start: string;
+  end: string;
+  seconds: number;
+  label_evaluation?: GraphReplayLabels | null;
+};
+
 export type HTTPValidationError = {
   detail?: Array<ValidationError>;
 };

@@ -782,6 +782,38 @@ export type Fuel = {
   series: Array<[number, number]>;
 };
 
+export type GraphReplayCreate = {
+  graph: Record<string, unknown>;
+  bindings: Record<string, Array<string>>;
+  dataset_id?: string | null;
+  days?: number;
+  max_stale_ms?: number | null;
+};
+
+export type GraphReplayLabels = {
+  total_labels: number;
+  caught: number;
+  missed: number;
+  false_firings: number;
+  detection_delays_seconds: Array<number>;
+  precision: number | null;
+  recall: number | null;
+};
+
+export type GraphReplayView = {
+  ticks: number;
+  passed: boolean;
+  failure: ReplayFailure | null;
+  fired_count: number;
+  fired_per_day: number | null;
+  fired: Array<FiredAt>;
+  dataset_id: string | null;
+  start: string;
+  end: string;
+  seconds: number;
+  label_evaluation?: GraphReplayLabels | null;
+};
+
 export type HTTPValidationError = {
   detail?: Array<ValidationError>;
 };
@@ -2573,6 +2605,16 @@ export class Client {
    */
   component_template(): Promise<ComponentTemplate> {
     return this.call("GET", `/v1/components/template`);
+  }
+
+  /**
+   * Replay a pinned `aberration.graph/1` component graph over recorded
+   * telemetry or a Dojo dataset (including fault-injected copies and label scoring).
+   *
+   * `POST /v1/components/replay-graph` · agent keys: any
+   */
+  replay_component_graph(body: GraphReplayCreate): Promise<GraphReplayView> {
+    return this.call("POST", `/v1/components/replay-graph`, { body });
   }
 
   /**

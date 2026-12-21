@@ -1176,6 +1176,49 @@ class Fuel(TypedDict):
     series: list[tuple[int, int]]
 
 
+class GraphReplayCreate(TypedDict):
+    # Pinned aberration.graph/1 component graph definition.
+    graph: dict[str, Any]
+    # Map each graph input id to reading id(s) (or Dojo series names/ids when dataset_id
+    # is set).
+    bindings: dict[str, list[str]]
+    # Optional Dojo dataset id to replay against instead of live telemetry history;
+    # enables fault-injected replay and label scoring.
+    dataset_id: NotRequired[str | None]
+    # Days of recorded telemetry to replay when dataset_id is omitted.
+    days: NotRequired[int]
+    # Hold each input's latest fresh value across ticks until older than this many
+    # milliseconds.
+    max_stale_ms: NotRequired[int | None]
+
+
+class GraphReplayLabels(TypedDict):
+    total_labels: int
+    caught: int
+    missed: int
+    false_firings: int
+    detection_delays_seconds: list[float]
+    precision: float | None
+    recall: float | None
+
+
+class GraphReplayView(TypedDict):
+    ticks: int
+    # Whether every tick ran without a failure.
+    passed: bool
+    failure: ReplayFailure | None
+    fired_count: int
+    fired_per_day: float | None
+    # The first events and alarms.
+    fired: list[FiredAt]
+    dataset_id: str | None
+    start: str
+    end: str
+    seconds: float
+    # Detection metrics against the Dojo dataset's visible labels.
+    label_evaluation: NotRequired[GraphReplayLabels | None]
+
+
 class HTTPValidationError(TypedDict):
     detail: NotRequired[list[ValidationError]]
 
@@ -3503,6 +3546,15 @@ class Operations:
         `GET /v1/components/template` · agent keys: any
         """
         return self._call("GET", "/v1/components/template")
+
+    def replay_component_graph(self, body: GraphReplayCreate) -> GraphReplayView:
+        """Replay a pinned `aberration.graph/1` component graph over recorded
+        telemetry or a Dojo dataset (including fault-injected copies and label
+        scoring).
+
+        `POST /v1/components/replay-graph` · agent keys: any
+        """
+        return self._call("POST", "/v1/components/replay-graph", body=body)
 
     def get_component(self, component_id: str) -> LibraryComponentView:
         """One version: its card, source, diff to the version before, every

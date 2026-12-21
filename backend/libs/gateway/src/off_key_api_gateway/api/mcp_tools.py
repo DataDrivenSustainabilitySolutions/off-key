@@ -25,130 +25,67 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 INSTRUCTIONS = """\
 You help members understand and watch the readings of this installation: \
-answer what they ask about readings and alarms, and design anomaly monitors \
-when they want something watched. A monitor runs a design: a graph of steps \
-that leads from the input readings through \
-preparation and a detector to calibration, a detection rule and the output.
+answer what they ask about readings and alarms, write or compose WebAssembly \
+detection components, replay them on recorded history, and start live or \
+shadow monitors.
+
+A monitor runs a pinned `aberration.graph/1` component graph: inputs bound to \
+recorded readings, wired through compiled WebAssembly components to alarm or \
+event outputs.
 
 A usual session:
 0. get_access says what your key may do and whether a monitor has room to \
 start now.
 1. list_devices and list_readings show what can be monitored. profile_reading \
-says what a reading looks like, which decides the steps it needs, and \
-get_values shows its values over a time range. A reading \
-belongs to one monitor at a time: list_readings names the monitor that \
-holds a reading, and a design bound to it cannot start.
-2. list_designs and get_design give a design to start from: a starter, a saved \
-template or the design a running monitor uses.
-3. search_components finds steps by purpose and get_component explains one \
-with its settings. edit_design makes small changes and checks the result. Fix \
-what its report lists before you go on.
-4. test_design replays the design over recorded values of the readings, and \
-get_test says how many alarms it would have raised, with the scores around \
-the first ones. Compare variants on the same `dataset_id`, so they replay the \
-same values; profile_series on it shows every series at once. To show that \
-a design catches a specific problem the history lacks, pass `faults` to \
-test_design: written into a copy, which get_test scores as caught or missed, \
-with the delay. Without labels, `metrics.diagnostics` in get_test still \
-judges the run: alarms right after gaps, scores that trend over time or \
-follow an input's level, in `findings`.
-To compare candidates or sweep settings across one or more datasets, use \
-run_experiment with `dataset_ids`, then read get_experiment for the per-dataset \
-table, paired Wilcoxon comparison against the baseline, and Pareto front.
-5. propose_design hands the design to a member with your reason and the test. \
-A member decides, and list_proposals shows the decision with their note. A key \
-that may start monitors also has start_monitor. In shadow, a monitor records \
-the alarms it would raise and alerts nobody.
-6. list_monitors shows every monitor, with `mine` on those your key started, \
-and get_monitor one with who started it and why. get_monitor_alarms lists \
-the alarms it raised, or in shadow would have raised. Stop a shadow monitor of \
-yours that is noisy or blind with stop_monitor, which frees its place, or \
-propose it to run live with what it showed. Live monitors stay with members.
-7. Clean up after yourself: list_my_tests shows the datasets and tests your \
-key made, and delete_mine deletes those that have served, and your proposals \
-once withdrawn or declined. Nothing else can be deleted with a key: not what \
-members or other keys made, and no monitor, alarm or reading.
+says what a reading looks like (cadence, gaps, range, seasonality, \
+autocorrelation), and get_values shows its values over a time range. Only \
+live monitors hold a reading exclusively; shadow monitors share readings with \
+live monitors and with each other.
+2. read_library lists compiled components and their stage (draft, tested, \
+reviewed, live), cards, ports, and settings. Pass `component_id` to read one \
+version's source, card, replays, and promotions.
+3. Writing a component: read get_component_template first for the Rust \
+template, WIT contract, and host rules. write_component adds a draft and \
+compiles it in a sealed sandbox in about a second; versions are immutable, so \
+fix what `build_log` says in the next version with the latest id as \
+`parent_id`.
+4. Testing a component or graph:
+   - replay_component replays recorded values of a reading through a single \
+component; a passing replay moves a draft to `tested`.
+   - replay_graph replays a full multi-node `aberration.graph/1` graph over \
+live history (`days`) or a Dojo dataset (`dataset_id`). Pass `faults` to \
+inject synthetic faults into a labelled dataset copy and get precision, \
+recall, and detection delay in `label_evaluation`.
+5. Promoting and starting a monitor:
+   - request_component_review hands a `tested` component to the promotion \
+policy for `shadow` or `live` monitors.
+   - start_component_graph_monitor starts a pinned `aberration.graph/1` \
+monitor in `shadow` (accepts `tested` components, records alarms without \
+alerting members, shares readings) or `live` (requires `reviewed`/`live` \
+components).
+6. Inspecting and stopping monitors: list_monitors shows every monitor (with \
+`mine` on those your key started), get_monitor shows details, \
+get_monitor_alarms lists the alarms it raised (or in shadow would have \
+raised), and find_alarms searches across monitors. Stop a noisy or blind \
+shadow monitor your key started with stop_monitor. Live monitors stay with \
+members.
+7. Datasets and labelling: get_dataset lists or inspects Dojo datasets, \
+get_dataset_values reads their points, profile_series profiles every series \
+at once, propose_labels suggests anomaly intervals for member review, and \
+delete_mine deletes Dojo datasets your key created once they are no longer \
+needed.
 
-Each start carries a rationale for the members who read it next to the \
-monitor: a summary, one plain line without numbers, then what it watches, why \
-this design, the evidence and its limits, one or two sentences each with \
-numbers. Leave the device out of the name. Note each fault you inject on its \
-label: members read those notes as the faults caught or missed.
-
-Warm-up: a design scores nothing until it has seen training_window_size plus \
-calibration_window_size observations. These count observations, not time, so \
-read the real cadence in profile_reading first: the starters assume a value \
-every few seconds, and on a reading that reports every few minutes their \
-windows outlast the recorded history. Shrink them to fit, or a test scores \
-nothing.
-
-A rule (a 0/1 flag from prepare.condition, scored by rule.score) alarms on \
-policy.threshold: connect the detector straight to it, with no calibration \
-step, and set value 1, so every 1 alarms from the first observation. A rule \
-learns nothing, so the design has no warm-up. A design has one policy, so \
-rules next to a learning detector share its calibration: use \
-calibrate.fixed_split with policy.quantile at quantile 1.0, which keeps a \
-lasting rule flag alarming. A rolling calibration such as \
-calibrate.split, with policy.exceedance and several in a row, goes quiet on a \
-fault that lasts. A rolling calibration needs a window that keeps a few \
-scores above the boundary, about 2 / alpha or more: with fewer, one spike \
-becomes the boundary for the whole window, so the design does not run.
-
-Your own steps: when no component scores what the reading needs, write the \
-score yourself from formula, rolling, accumulate and hold steps and end it in \
-rule.score, which takes a feature as the score; calibrate it like any \
-detector. list_blocks first: members and agents keep steps that worked as \
-blocks, and edit_design's add_block copies one in. run_experiment varies a \
-feature's settings across datasets and arms in one go. A step of yours that a \
-test shows catching something is worth keeping: save_block with the `run_id` \
-that tested it puts it in every member's palette.
-
-Writing a component: when no step or block can say what a reading needs, \
-write one in Rust from get_component_template. write_component adds it as a \
-draft and compiles it in a sealed sandbox in about a second; a version never \
-changes, so fix what `build_log` says in the next one, with the latest as \
-`parent_id`. replay_component runs it on recorded values of a reading; one \
-that runs every tick is tested, and request_component_review hands it to the \
-promotion policy. A component does not run in a monitor yet. read_library \
-shows what members and other agents wrote.
-
-Pairing readings: an observation takes the latest value of every input, and \
-a value is used for 3 of its reading's usual intervals and at least 30 s. A \
-reading sent only when it changes, such as a setpoint or a state, goes quiet \
-for hours while it holds, so get_test counts most observations as \
-`stale_reading`. Name such inputs in the source step's `hold`, with how long \
-their last value stays usable, so the design pairs the others with it.
-
-A sensor that stops needs no step: a running monitor raises a `silence` \
-alarm on its own once a bound reading stays quiet past its usual pauses, and \
-get_monitor_alarms lists it. A test replays no silence alarm.
-
-A warning that observations "are skipped" means nothing is scored for them, \
-such as a division by 0. When that case is the incident (zero messages from a \
-broker), score it: write the case with if, or add a rule branch for it.
-
-Labelling: a label marks a known problem on a Dojo dataset as a time \
-interval, and runs on the dataset are scored against the labels. Asked to \
-label where some conditions hold, find the dataset and its series with \
-get_dataset and pass the conditions to propose_labels. When they cannot be \
-written as one condition, read get_dataset_values, work the intervals out and \
-propose those, saying in `rule` how. A member adds or dismisses each; \
-get_dataset shows which still wait.
-
-Pass a design between tools as you received it: keep `definition` and `layout` \
-together, and let edit_design make a change instead of rewriting them by hand.
+Silence detection: a running monitor raises a `silence` alarm automatically \
+when a bound reading stays quiet past its usual cadence, and \
+get_monitor_alarms lists it.
 
 Chats: a member may ask you anything about their data in the web app, or talk \
 a new monitor through with you. Look before you answer: read the readings, \
-values and alarms (find_alarms) the question is about, and say what you saw, \
-with times and numbers. list_conversations shows the ones you answer, with \
-`waiting` on \
-those where the member wrote last; read_conversation reads one, and \
-reply_to_conversation answers it. Reply in short plain sentences, and attach \
-what the member should see: the readings you mean, the design as it stands, \
-the test that backs it and, once proposed, the proposal, which the member \
-starts in shadow or live from your reply. Ask with `choices` when the member \
-has to decide something.\
+values, and alarms (find_alarms) the question is about, and report what you \
+saw with times and numbers. list_conversations shows the ones you answer \
+(`waiting` where the member wrote last); read_conversation reads one, and \
+reply_to_conversation answers it in short plain sentences, attaching readings, \
+component/replay cards, or `choices` when the member has to decide.\
 """
 
 
@@ -493,111 +430,93 @@ class InjectedFault(Args):
     value: float | None = Field(default=None, description="Freeze, out_of_range.")
 
 
-class Test(Args):
-    definition: Design = Field(description=DESIGN)
-    bindings: dict[str, str] = Field(
+class GraphReplayArgs(Args):
+    graph: dict[str, Any] = Field(description="Pinned aberration.graph/1 document.")
+    bindings: dict[str, list[str]] = Field(
         min_length=1,
-        description=BINDINGS + " With `dataset_id`, a series name works too.",
-    )
-    days: int = Field(
-        default=7,
-        ge=1,
-        le=30,
-        description="How many days of recorded values to replay, up to now.",
+        description=(
+            "Map each graph input id to reading id(s) (or Dojo series names/ids "
+            "when dataset_id is set)."
+        ),
     )
     dataset_id: str | None = Field(
         default=None,
         description=(
-            "A Dojo dataset to replay, such as an earlier test's, so results "
-            "compare. `days` is then not used."
+            "Optional Dojo dataset id to replay against instead of live telemetry "
+            "history; `days` is then not used."
+        ),
+    )
+    days: int = Field(
+        default=7,
+        ge=1,
+        le=14,
+        description="Days of recorded values to replay when dataset_id is omitted.",
+    )
+    max_stale_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=86_400_000,
+        description=(
+            "Hold each input's latest fresh value across ticks up to this many ms."
         ),
     )
     name: str = Field(
-        default="Test by an agent",
+        default="Graph replay by an agent",
         min_length=1,
         max_length=100,
-        description="Its name in Designs, where members see it.",
+        description="Dataset name used when `faults` creates a labelled copy.",
     )
     faults: list[InjectedFault] = Field(
         default_factory=list,
         max_length=20,
-        description=("Written into a labelled copy after warm-up, not overlapping."),
+        description=(
+            "Inject synthetic faults into a labelled Dojo dataset copy before "
+            "replaying, so `label_evaluation` scores precision, recall and delay."
+        ),
     )
 
 
-@tool(Test, changes=True)
-async def test_design(api: Api, args: Test):
-    """Replay a design over recorded values of its readings, as a monitor would
-    have seen them, in the Dojo; follow it with get_test. `notes` say how much
-    of the replay the warm-up takes and whether a running monitor holds a bound
-    reading. Test before you propose or start, and test a changed design on
-    the same `dataset_id`, which with `faults` is the copy holding them."""
-    if args.dataset_id:
-        dataset = await api.get(f"/v1/dojo/datasets/{_segment(args.dataset_id)}")
-    else:
-        now = datetime.now(UTC)
-        dataset = await api.post(
-            "/v1/dojo/datasets/history",
-            {
-                "name": f"{args.name} · last {args.days} days",
-                "reading_ids": sorted(set(args.bindings.values())),
-                "start": (now - timedelta(days=args.days)).isoformat(),
-                "end": now.isoformat(),
-            },
-        )
-    series = _bound(dataset)
-    missing = sorted(set(args.bindings.values()) - series.keys())
-    if missing:
-        raise ApiRefusal(422, f"The dataset holds no values of {', '.join(missing)}")
+@tool(GraphReplayArgs, changes=True)
+async def replay_graph(api: Api, args: GraphReplayArgs):
+    """Replay a pinned multi-node `aberration.graph/1` component graph over
+    recorded telemetry or a Dojo dataset. Pass `faults` to inject synthetic
+    faults into a labelled dataset copy and score precision, recall, and
+    detection delay in `label_evaluation`."""
+    dataset_id = args.dataset_id
     if args.faults:
-        dataset = await _with_faults(api, dataset, series, args)
+        if dataset_id:
+            dataset = await api.get(f"/v1/dojo/datasets/{_segment(dataset_id)}")
+        else:
+            now = datetime.now(UTC)
+            reading_ids = sorted(
+                {ref for refs in args.bindings.values() for ref in refs}
+            )
+            dataset = await api.post(
+                "/v1/dojo/datasets/history",
+                {
+                    "name": f"{args.name} · last {args.days} days",
+                    "reading_ids": reading_ids,
+                    "start": (now - timedelta(days=args.days)).isoformat(),
+                    "end": now.isoformat(),
+                },
+            )
         series = _bound(dataset)
-    run = await api.post(
-        "/v1/dojo/runs",
-        {
-            "dataset_id": dataset["id"],
-            "name": args.name,
-            "definition": args.definition,
-            "bindings": {
-                slot: series[reading] for slot, reading in args.bindings.items()
-            },
-        },
-    )
-    answer = {
-        "run_id": run["id"],
-        "dataset_id": dataset["id"],
-        "status": run["status"],
-        "points_total": run["points_total"],
-        "start_at": dataset["start_at"],
-        "end_at": dataset["end_at"],
+        dataset = await _with_faults(api, dataset, series, args)
+        dataset_id = dataset["id"]
+    payload: dict[str, Any] = {
+        "graph": args.graph,
+        "bindings": args.bindings,
+        "days": args.days,
     }
-    notes = [
-        _warm_up(args.definition, dataset, run["points_total"], len(args.bindings))
-    ]
-    try:
-        held = await _holders(api)
-    except ApiRefusal:
-        held = {}
-    taken = sorted(
-        f"{reading} (monitor {held[reading]['id']})"
-        for reading in set(args.bindings.values())
-        if reading in held
-    )
-    if taken:
-        notes.append(
-            "A running monitor already holds "
-            + ", ".join(taken)
-            + ", so this design cannot start on it. Test it all the same, then "
-            "bind other readings or propose it to replace that monitor."
-        )
-    if notes := [note for note in notes if note]:
-        answer["notes"] = notes
-    return answer
+    if dataset_id is not None:
+        payload["dataset_id"] = dataset_id
+    if args.max_stale_ms is not None:
+        payload["max_stale_ms"] = args.max_stale_ms
+    return await api.post("/v1/components/replay-graph", payload)
 
 
 def _bound(dataset: Mapping[str, Any]) -> dict[str, str]:
-    """A dataset's series by the reading they were copied from and by name, so
-    a test binds an uploaded CSV series too."""
+    """A dataset's series by the reading they were copied from and by name."""
     named = {item["name"]: item["id"] for item in dataset["series"]}
     return named | {
         item["reading_id"]: item["id"]
@@ -606,13 +525,15 @@ def _bound(dataset: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-async def _with_faults(api: Api, dataset: dict, series: dict, args: Test) -> dict:
+async def _with_faults(
+    api: Api, dataset: dict, series: dict, args: GraphReplayArgs
+) -> dict:
     """A copy of the dataset with the faults written in and labelled."""
     named = {name for item in args.faults for name in (item.reading, *item.also)}
     unknown = sorted(named - series.keys())
     if unknown:
         raise ApiRefusal(
-            422, f"Faults name readings the test does not bind: {', '.join(unknown)}"
+            422, f"Faults name readings the replay does not bind: {', '.join(unknown)}"
         )
     return await api.post(
         f"/v1/dojo/datasets/{_segment(dataset['id'])}/faults",
@@ -637,329 +558,15 @@ def _fault(item: InjectedFault, series: dict) -> dict[str, Any]:
     }
 
 
-WARM_UP_WINDOWS = ("training_window_size", "calibration_window_size")
-
-
-def _windows(settings: Mapping[str, Any], keys: tuple[str, ...]) -> int:
-    """The observations the named windows of a design's settings take."""
-    return sum(settings.get(key) or 0 for key in keys)
-
-
-def _warm_up(definition: Design, dataset: dict, points: int, inputs: int) -> str:
-    """How much of a replay the warm-up takes, said before the test runs."""
-    settings = definition.get("settings") or {}
-    detectors = [
-        node.get("component")
-        for node in definition.get("nodes") or []
-        if node.get("kind") == "detector"
-    ]
-    # Rules learn nothing, so a design of rules alone only calibrates, and
-    # on a fixed threshold, with no calibration step, it does not warm up.
-    rules_only = bool(detectors) and all(item == "rule.score" for item in detectors)
-    calibrates = any(
-        node.get("kind") == "calibration" for node in definition.get("nodes") or []
-    )
-    if rules_only and not calibrates:
-        return (
-            "No warm-up: rules on a fixed threshold score from the first "
-            "observation, whatever training_window_size and "
-            "calibration_window_size say."
-        )
-    windows = ("calibration_window_size",) if rules_only else WARM_UP_WINDOWS
-    warm_up = _windows(settings, windows)
-    observations = points // max(inputs, 1)
-    if not warm_up or not observations:
-        return ""
-    if warm_up >= observations:
-        return (
-            f"The replay holds about {observations} observations, fewer than "
-            f"the warm-up of {warm_up}, so nothing will be scored. Test more "
-            "days or shrink training_window_size and calibration_window_size."
-        )
-    try:
-        start = datetime.fromisoformat(dataset["start_at"])
-        end = datetime.fromisoformat(dataset["end_at"])
-    except (KeyError, TypeError, ValueError):
-        return ""
-    share = warm_up / observations
-    scored_from = (start + (end - start) * share).isoformat()
-    return (
-        f"Warm-up takes {warm_up} of about {observations} observations "
-        f"({share:.0%}), so scoring starts near {scored_from}."
-    )
-
-
-async def _settled(read: Callable[[], Awaitable[dict]], done, wait: int) -> dict:
-    """Read until ``done`` says so or the wait is over, so an agent asks seldom."""
-    last = anyio.current_time() + wait - PAUSE
-    # What is read lives in another service, which offers no event to wait on.
-    while not done(state := await read()) and anyio.current_time() <= last:  # noqa: ASYNC110
-        await anyio.sleep(PAUSE)
-    return state
-
-
-PAUSE = 3.0
-WAIT = Field(
-    default=20,
-    ge=0,
-    le=45,
-    description="How many seconds to wait for it to finish before answering.",
-)
-
-
-class TestRef(Args):
-    run_id: str = Field(description="The `run_id` test_design answered with.")
-    wait_seconds: int = WAIT
-
-
-@tool(TestRef)
-async def get_test(api: Api, args: TestRef):
-    """How a test stands and, once it has `succeeded`, what it found: how many
-    results alarmed, how many separate alarms per day, and against the
-    dataset's labels (injected faults among them) how many it caught and how
-    late, false alarms listed first. `alarms.excerpts` holds the score and
-    threshold around the first alarms; read the input values then with
-    get_values. `stats` says why
-    observations gave no result. Call it again while `queued` or `running`."""
-    path = f"/v1/dojo/runs/{_segment(args.run_id)}"
-    run = await _settled(
-        lambda: api.get(path),
-        _run_ended,
-        args.wait_seconds,
-    )
-    # The agent holds the design; the compiled copy of it is long.
-    answer = _results_are(_renamed(run, {"id": "run_id", "alarm_count": ALARMING}))
-    del answer["definition"]
-    # A key is no member: the run names the agent instead.
-    if agent := answer.pop("created_by_agent", None):
-        answer["created_by"] = f"Agent · {agent}"
-    if meanings := {
-        key: STATS[key] for key in answer.get("stats") or {} if key in STATS
-    }:
-        answer["stats_meaning"] = meanings
-    if run["status"] == "succeeded":
-        report = await api.get(f"{path}/report")
-        if report["labels_hidden"]:
-            answer["note_on_labels"] = (
-                "Labels of this dataset are hidden from agent keys, so its "
-                "labels and which alarms were false are left out."
-            )
-        metrics = answer["metrics"] = _results_are(
-            _renamed(report["metrics"], {"alarm_count": ALARMING})
-        )
-        answer["alarms"] = {"count": 0, "listed": [], "complete": True}
-        if metrics.get("scored_from") is None:
-            answer["note"] = _unscored(run)
-        elif run.get("alarm_count"):
-            answer["alarms"] = _alarms(report["alarms"])
-            if not metrics.get("labels_total") and not report["labels_hidden"]:
-                answer["note"] = (
-                    "The dataset has no labels, so false_alarms counts every "
-                    "separate alarm. alarming_results counts the results above "
-                    "the boundary, several to one alarm. `alarms` lists when "
-                    "they were."
-                )
-    return answer
-
-
-ALARMS_LISTED = 20
-# Several results in a row make one alarm, so the count of results says so.
-ALARMING = "alarming_results"
-# What each reason a replayed value gave no result stands for.
-STATS = {
-    "missing_reading": "no value of another bound reading had arrived yet",
-    "waiting_for_reading": (
-        "held until the other readings' next values arrived; usual with "
-        "several readings, as each observation takes one value of each"
-    ),
-    "stale_reading": (
-        "another reading's latest value was too old to pair with; hold an "
-        "input sent only when it changes in the source step's `hold`"
-    ),
-    "pipeline_observation_rejected": (
-        "a step skipped it, such as a division by 0 or a gate that held it back"
-    ),
-}
-
-
-def _renamed(item: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
-    return {names.get(key, key): value for key, value in item.items()}
-
-
-# A run's `strategy` names what its results are, not the starter it came from.
-RESULTS_ARE = {
-    "adaptive_stream": "scores against a threshold",
-    "static_baseline": "p-values of a conformal martingale",
-}
-
-
-def _results_are(item: dict[str, Any]) -> dict[str, Any]:
-    if "strategy" not in item:
-        return item
-    strategy = item.pop("strategy")
-    return item | {"results_are": RESULTS_ARE.get(strategy, strategy)}
-
-
-def _runs(results: list[dict], sequence: str, timestamp: str) -> list[dict]:
-    """Alarmed results in a row make one alarm: when it began and ended, and
-    the sequences it spans."""
-    episodes: list[dict[str, Any]] = []
-    for item in results:
-        if episodes and item[sequence] == episodes[-1]["last"] + 1:
-            episodes[-1] |= {"end": item[timestamp], "last": item[sequence]}
-            episodes[-1]["results"] += 1
-        else:
-            episodes.append(
-                {
-                    "start": item[timestamp],
-                    "end": item[timestamp],
-                    "results": 1,
-                    "first": item[sequence],
-                    "last": item[sequence],
-                }
-            )
-    return episodes
-
-
-def _public(episode: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in episode.items() if key not in SEQUENCES}
-
-
-SEQUENCES = {"first", "last"}
-
-
-def _alarms(report: dict[str, Any]) -> dict[str, Any]:
-    """The report's alarms as an agent reads them."""
-    listed = report["listed"]
-    answer: dict[str, Any] = {
-        "count": report["count"],
-        "listed": [
-            {key: item[key] for key in ("start", "end", "results")}
-            | (
-                {}
-                if item["false_alarm"] is None
-                else {"false_alarm": item["false_alarm"]}
-            )
-            for item in listed
-        ],
-        "complete": report["complete"],
-        "excerpts": {
-            "columns": ["time", "score", "threshold", "alarm"],
-            "around": [
-                {
-                    "start": item["start"],
-                    "rows": [
-                        [row["timestamp"], row["score"], row["threshold"], row["alarm"]]
-                        for row in item["results"]
-                    ],
-                }
-                for item in report["excerpts"]
-            ],
-        },
-    }
-    if report["per_day"] is not None:
-        answer["per_day"] = report["per_day"]
-    if report["count"] > len(listed):
-        answer["note"] = f"The first {len(listed)} of {report['count']} are listed."
-    if not report["complete"]:
-        answer["note"] = (
-            f"Over {report['count']} separate alarms; only those are counted, "
-            "so there are more."
-        )
-    return answer
-
-
-def _unscored(run: dict) -> str:
-    """Zero alarms reads as a good design; say when it only means no scores."""
-    settings = (run.get("definition") or {}).get("settings") or {}
-    warm_up = _windows(settings, WARM_UP_WINDOWS)
-    needed = f" its warm-up of {warm_up} observations" if warm_up else " its warm-up"
-    return (
-        f"Nothing was scored: the replay gave {run.get('result_count', 0)} "
-        f"observations, which{needed} used up. The alarm count says nothing "
-        "about the design yet. Test more days once they are recorded, or "
-        "shorten training_window_size and calibration_window_size to try it."
-    )
-
-
 class Mine(Args):
-    run_id: str | None = None
-    dataset_id: str | None = None
-    experiment_id: str | None = None
-    investigation_id: str | None = None
-
-
-@tool(Nothing)
-async def list_my_tests(api: Api, args: Nothing):
-    """The datasets and tests your key made, the newest first."""
-    datasets = await api.get("/v1/dojo/datasets", {"mine": "true", "limit": 100})
-    runs = await api.get("/v1/dojo/runs", {"mine": "true", "limit": 100})
-    return {
-        "datasets": [
-            {key: item[key] for key in ("id", "name", "created_at")}
-            for item in datasets["items"]
-        ],
-        "tests": [
-            {
-                "run_id": item["id"],
-                "dataset_id": item["dataset_id"],
-                "name": item["name"],
-                "status": item["status"],
-                "created_at": item["created_at"],
-            }
-            for item in runs["items"]
-        ],
-        "more": bool(datasets.get("next_offset") or runs.get("next_offset")),
-    }
+    dataset_id: str = Field(description="Id of a Dojo dataset your key created.")
 
 
 @tool(Mine, deletes=True)
 async def delete_mine(api: Api, args: Mine):
-    """Delete one thing your key made: a test or experiment, cancelled
-    first if it runs; a dataset with only your tests on it; or an investigation
-    nobody reviewed."""
-    named = _sent(args)
-    if len(named) != 1:
-        raise ApiRefusal(
-            422,
-            "Name one of run_id, dataset_id, experiment_id or investigation_id",
-        )
-    direct = {
-        "investigation_id": "/v1/dojo/investigations",
-    }
-    [(name, identifier)] = named.items()
-    if name in direct:
-        await api.delete(f"{direct[name]}/{_segment(identifier)}")
-    elif args.experiment_id is not None:
-        await _delete_experiment(api, args.experiment_id)
-    elif args.dataset_id is not None:
-        runs = await api.get(
-            "/v1/dojo/runs",
-            {"dataset_id": args.dataset_id, "mine": "true", "limit": 100},
-        )
-        for item in runs["items"]:
-            await _ended(api, item)
-        await api.delete(f"/v1/dojo/datasets/{_segment(args.dataset_id)}")
-    elif args.run_id is not None:
-        path = f"/v1/dojo/runs/{_segment(args.run_id)}"
-        await _ended(api, await api.get(path))
-        await api.delete(path)
-    return {"deleted": named}
-
-
-async def _delete_experiment(api: Api, experiment_id: str) -> None:
-    path = f"/v1/dojo/experiments/{_segment(experiment_id)}"
-    experiment = await api.get(path)
-    if not _runs_ended(experiment):
-        await api.post(f"{path}/cancel")
-        settled = await _settled(lambda: api.get(path), _runs_ended, CANCEL_WAIT)
-        if not _runs_ended(settled):
-            raise ApiRefusal(
-                409,
-                f"Experiment {experiment_id} is cancelled and still ending; "
-                "call delete_mine again in a few seconds.",
-            )
-    await api.delete(path)
+    """Delete a Dojo dataset your key made once it is no longer needed."""
+    await api.delete(f"/v1/dojo/datasets/{_segment(args.dataset_id)}")
+    return {"deleted": {"dataset_id": args.dataset_id}}
 
 
 class DatasetRef(Args):
@@ -1098,266 +705,6 @@ async def propose_labels(api: Api, args: LabelProposal):
     return await api.post(
         path, {"labels": labels, "rule": args.rule, "replace": args.replace}
     )
-
-
-class ExperimentDesign(Args):
-    name: str = Field(min_length=1, max_length=120)
-    definition: Design = Field(description=DESIGN)
-    bindings: dict[str, str] = Field(default_factory=dict)
-
-
-class ExperimentMade(Args):
-    name: str = Field(min_length=1, max_length=120)
-    designs: list[ExperimentDesign] = Field(min_length=1, max_length=20)
-    dataset_ids: list[str] = Field(min_length=1, max_length=100)
-    grid: dict[str, list[Any]] = Field(
-        default_factory=dict,
-        description="Setting path (settings.<name> or nodes.<step id>.params."
-        "<name>) to the values to try, applied to every design.",
-    )
-    repeat_over: list[str] = Field(
-        default_factory=list,
-        description="Grid keys that are repeats, such as a seed: folded into "
-        "a mean and spread instead of making arms.",
-    )
-
-
-@tool(ExperimentMade, changes=True)
-async def run_experiment(api: Api, args: ExperimentMade):
-    """Run designs × grid values × datasets as one run per cell; then
-    get_experiment. Every combination of the grid's other keys makes an arm
-    of each design."""
-    experiment = await api.post("/v1/dojo/experiments", _sent(args))
-    return {
-        "experiment_id": experiment["id"],
-        "arms": [item["name"] for item in experiment["arm_list"]],
-        "runs": len(experiment["cells"]),
-    }
-
-
-class ExperimentRef(Args):
-    experiment_id: str
-    metric: str = Field(
-        default="scores.vus_pr",
-        description="Any number of a run's metrics by path; `metrics` lists them.",
-    )
-    baseline: str | None = Field(default=None, description="An arm; the first.")
-    objectives: list[str] = Field(
-        default_factory=list,
-        max_length=6,
-        description="For trade-offs, 2 or more of <metric>:max or :min.",
-    )
-    constraints: list[str] = Field(
-        default_factory=list,
-        max_length=6,
-        description="Limits such as false_alarms_per_day<=1.",
-    )
-    wait_seconds: int = WAIT
-
-
-@tool(ExperimentRef)
-async def get_experiment(api: Api, args: ExperimentRef):
-    """An experiment's table on `metric`: per arm and dataset the mean, spread
-    and repeats, and each arm against the baseline paired by dataset and
-    repeat with a Wilcoxon p-value. With `objectives`, also the Pareto front
-    within `constraints`. Call it again while not `complete`."""
-    experiment = f"/v1/dojo/experiments/{_segment(args.experiment_id)}"
-    path = f"{experiment}/table"
-    query = {"metric": args.metric}
-    if args.baseline is not None:
-        query["baseline"] = args.baseline
-    table = await _settled(
-        lambda: api.get(path, query), lambda item: item["complete"], args.wait_seconds
-    )
-    view = await api.get(experiment)
-    columns = [item["name"] for item in table["datasets"]]
-
-    def cell(item: Mapping[str, Any]) -> list[Any]:
-        value = item["value"]
-        return [value["mean"], value["sd"], value["repeats"], item["pending"]]
-
-    return {
-        "metric": table["metric"],
-        "complete": table["complete"],
-        "baseline": table["baseline"],
-        "columns": [*columns, "overall"],
-        "rows": {
-            arm: [
-                *(cell(item) for item in table["cells"] if item["arm"] == arm),
-                *(cell(item) for item in table["overall"] if item["arm"] == arm),
-            ]
-            for arm in table["arms"]
-        },
-        "against_baseline": table["comparisons"],
-        "metrics": table["metrics"],
-        "runs": {
-            arm["name"]: [
-                cell["run_id"]
-                for cell in view["cells"]
-                if cell["arm"] == arm["name"] and cell["run_id"]
-            ]
-            for arm in view["arm_list"]
-        },
-        "note": "Each cell is [mean, sd, repeats, runs pending]. `runs` names "
-        "each arm's runs, which get_test reads and a case cites. The export "
-        "route gives every run with its dataset, fingerprint and code version.",
-        **(await _front(api, experiment, args) if args.objectives else {}),
-    }
-
-
-async def _front(api: Api, experiment: str, args: ExperimentRef) -> dict[str, Any]:
-    front = await api.get(
-        f"{experiment}/front",
-        {"objective": args.objectives, "constraint": args.constraints},
-    )
-    return {
-        "front": front["front"],
-        "trade_offs": [
-            {
-                "arm": item["arm"],
-                "rank": item["rank"],
-                "values": [value["mean"] for value in item["values"]],
-                **({"breaks": item["violations"]} if item["violations"] else {}),
-            }
-            for item in front["points"]
-        ],
-    }
-
-
-class Entry(Args):
-    kind: Literal["protocol", "note", "evidence", "case", "conclusion"]
-    text: str = Field(min_length=1, max_length=8000)
-    cites: str = Field(
-        default="",
-        pattern=r"^((experiment|run|proposal):.+)?$",
-        description="experiment:<id> or run:<id>; a conclusion's proposal:<id>.",
-    )
-    objectives: list[str] = Field(default_factory=list, description="Its front.")
-    metric: str = Field(default="", description="Its table.")
-    window: list[datetime] = Field(
-        default_factory=list, max_length=2, description="A case: start, end."
-    )
-    reading: Literal["supports", "contradicts", "unclear"] | None = Field(
-        default=None, description="Only on a case: what its window shows."
-    )
-
-    def sent(self) -> dict[str, Any]:
-        kind, _, cited = self.cites.partition(":")
-        body: dict[str, Any] = {"kind": self.kind, "text": self.text}
-        if cited:
-            body[f"{kind}_id"] = cited
-        if self.objectives:
-            body["objectives"] = self.objectives
-        if self.metric:
-            body["metric"] = self.metric
-        if len(self.window) == 1:
-            raise ApiRefusal(422, "A window is a start and an end")
-        if self.window:
-            body["start_at"], body["end_at"] = (
-                item.isoformat() for item in self.window
-            )
-        if self.reading:
-            body["reading"] = self.reading
-        return body
-
-
-class Investigate(Args):
-    investigation_id: str | None = Field(default=None, description="Out: open one.")
-    question: str | None = Field(default=None, max_length=300)
-    context: str = Field(default="", max_length=4000)
-    entries: list[Entry] = Field(default_factory=list, max_length=20)
-
-
-@tool(Investigate, changes=True)
-async def investigate(api: Api, args: Investigate):
-    """Open an investigation (a question) or add to one; members review it in
-    the web app. Write a protocol before the evidence; evidence cites one
-    experiment or run; a case is a run window you judged; a conclusion,
-    only in your own, may name the proposal that changes the method. Entries
-    are never edited."""
-    if args.investigation_id is None:
-        if not args.question:
-            raise ApiRefusal(422, "Give a question or an investigation_id")
-        opened = await api.post(
-            "/v1/dojo/investigations",
-            {"question": args.question, "context": args.context},
-        )
-        investigation_id = opened["id"]
-    else:
-        investigation_id = args.investigation_id
-    path = f"/v1/dojo/investigations/{_segment(investigation_id)}"
-    for item in args.entries:
-        await api.post(f"{path}/entries", item.sent())
-    view = await api.get(path)
-    return {
-        "investigation_id": investigation_id,
-        "status": view["status"],
-        "entries": view["entries"],
-    }
-
-
-class InvestigationRef(Args):
-    investigation_id: str | None = Field(default=None, description="Out: list.")
-    status: str | None = Field(
-        default=None, description="Listing: concluded waits for review."
-    )
-
-
-@tool(InvestigationRef)
-async def get_investigation(api: Api, args: InvestigationRef):
-    """An investigation's record in order, with each member's review, or the
-    list of investigations."""
-    if args.investigation_id is None:
-        query = {"limit": 100, **({"status": args.status} if args.status else {})}
-        listing = await api.get("/v1/dojo/investigations", query)
-        keys = ("id", "question", "status", "created_by_agent", "updated_at")
-        return [{key: item[key] for key in keys} for item in listing["items"]]
-    view = await api.get(f"/v1/dojo/investigations/{_segment(args.investigation_id)}")
-    shown = ("created_at", "dataset_id", "id")
-    return {
-        "question": view["question"],
-        "context": view["context"],
-        "status": view["status"],
-        "record": [
-            {
-                key: value
-                for key, value in item.items()
-                if key not in shown and value not in (None, [], False)
-            }
-            for item in view["record"]
-        ],
-    }
-
-
-async def _ended(api: Api, run: dict[str, Any]) -> None:
-    """Cancel a run that still waits or runs, and wait for its end."""
-    if _run_ended(run):
-        return
-    path = f"/v1/dojo/runs/{_segment(run['id'])}"
-    await api.post(f"{path}/cancel")
-    run = await _settled(lambda: api.get(path), _run_ended, CANCEL_WAIT)
-    if not _run_ended(run):
-        raise ApiRefusal(
-            409,
-            f"Test {run['id']} is cancelled and still ending; call delete_mine "
-            "again in a few seconds.",
-        )
-
-
-ACTIVE_RUN = {"queued", "running"}
-
-
-def _run_ended(run: Mapping[str, Any]) -> bool:
-    return run["status"] not in ACTIVE_RUN
-
-
-def _runs_ended(experiment: Mapping[str, Any]) -> bool:
-    """Whether none of an experiment's runs waits or runs."""
-    return not any(experiment["runs"].get(key) for key in ACTIVE_RUN)
-
-
-# A running replay ends at the worker's next beat, within seconds.
-CANCEL_WAIT = 30
 
 
 def _started_by(monitor: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1509,6 +856,35 @@ class MonitorAlarms(Args):
         le=2000,
         description="How many of the newest alarmed observations to read.",
     )
+
+
+ALARMS_LISTED = 20
+SEQUENCES = {"first", "last"}
+
+
+def _runs(results: list[dict], sequence: str, timestamp: str) -> list[dict]:
+    """Alarmed results in a row make one alarm: when it began and ended, and
+    the sequences it spans."""
+    episodes: list[dict[str, Any]] = []
+    for item in results:
+        if episodes and item[sequence] == episodes[-1]["last"] + 1:
+            episodes[-1] |= {"end": item[timestamp], "last": item[sequence]}
+            episodes[-1]["results"] += 1
+        else:
+            episodes.append(
+                {
+                    "start": item[timestamp],
+                    "end": item[timestamp],
+                    "results": 1,
+                    "first": item[sequence],
+                    "last": item[sequence],
+                }
+            )
+    return episodes
+
+
+def _public(episode: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in episode.items() if key not in SEQUENCES}
 
 
 @tool(MonitorAlarms)

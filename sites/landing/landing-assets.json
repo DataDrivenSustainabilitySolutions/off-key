@@ -49,14 +49,20 @@
   },
   {
     "name": "product_composer",
-    "file": "product-composer-v3.webp",
+    "file": "product-composer-v4.webp",
     "type": "image/webp",
-    "sha256": "4adb0ebd9320379a48efa8d69b25e75e3c334d13eedb90afd56001ec694f89b5"
+    "sha256": "398e4487017cdda2a965e3b0c7a2eb2429227b64578138bdb726a0f0c82b77aa"
+  },
+  {
+    "name": "product_chat",
+    "file": "product-chat-v1.webp",
+    "type": "image/webp",
+    "sha256": "97c307ba5c49c146195ada2bdc75b81eab492f4dd026371a3d46ea914a402fbe"
   },
   {
     "name": "product_evidence",
-    "file": "product-evidence-v4.webp",
+    "file": "product-evidence-v5.webp",
     "type": "image/webp",
-    "sha256": "a63de59156653af3e78fdfdb993f63202e89773dca5444843b4d862f8ea3c5e6"
+    "sha256": "3ef7a30d366f01a62e37beda903119fa096f01fdd56b2bcae5082c7cdf2bb0cf"
   }
 ]

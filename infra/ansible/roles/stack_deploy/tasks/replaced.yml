@@ -10,7 +10,7 @@
     stack_removed_services: >-
       {{ (stack_replaced_services | default([]))
          + ['mailpit', 'tailscale-dev-proxy', 'api', 'tactic', 'db-sync',
-            'emqx-main', 'mqtt-proxy', 'landing', 'docs'] }}
+            'emqx-main', 'mqtt-proxy', 'landing', 'docs', 'dojo-worker'] }}
 
 - name: List production stack services before replacing any
   command:

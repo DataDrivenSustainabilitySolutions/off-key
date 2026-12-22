@@ -383,6 +383,7 @@ class DeploymentTests(unittest.TestCase):
                 "off-key_mqtt-proxy",
                 "off-key_landing",
                 "off-key_docs",
+                "off-key_dojo-worker",
             }
             original = [
                 "off-key_core",
@@ -393,6 +394,7 @@ class DeploymentTests(unittest.TestCase):
                 "off-key_mqtt-proxy",
                 "off-key_landing",
                 "off-key_docs",
+                "off-key_dojo-worker",
                 "off-key_mailpit",
                 "off-key_mailpit-other",
                 "off-key_tailscale-dev-proxy",

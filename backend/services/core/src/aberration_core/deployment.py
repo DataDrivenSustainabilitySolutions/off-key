@@ -217,6 +217,27 @@ async def verify_restarted(session, revision: str, *, lock: bool = False) -> dic
     return {"verified": len(operation.monitors)}
 
 
+_QUIET_INPUT_DETAILS = frozenset(
+    {"Monitored inputs are stale", "Monitored inputs are missing"}
+)
+
+
+def _degraded_only_by_quiet_inputs(service: MonitoringService) -> bool:
+    """True when a monitor is degraded solely because its upstream sensors are quiet."""
+    status = getattr(service, "operational_status", None)
+    if not isinstance(status, dict) or status.get("error"):
+        return False
+    coverage = status.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("has_gaps"):
+        return False
+    activity = status.get("activity")
+    if not isinstance(activity, dict):
+        return False
+    if not activity.get("inputs_stalled") or activity.get("persistence_stalled"):
+        return False
+    return status.get("detail") in _QUIET_INPUT_DETAILS
+
+
 async def verify_monitor(session, service_id, *, lock: bool = False):
     statement = (
         select(PipelineRun)
@@ -235,6 +256,13 @@ async def verify_monitor(session, service_id, *, lock: bool = False):
     is_component_graph = bool(
         (getattr(service, "launch_config", None) or {}).get("component_graph")
     )
+    unhealthy_stage = service is not None and (
+        service.operational_stage in {"failed", "stopped"}
+        or (
+            service.operational_stage == "degraded"
+            and not _degraded_only_by_quiet_inputs(service)
+        )
+    )
     if (
         service is None
         or (run is None and not is_component_graph)
@@ -243,7 +271,7 @@ async def verify_monitor(session, service_id, *, lock: bool = False):
         or service.operational_updated_at is None
         or heartbeat_age_seconds(service.operational_updated_at)
         > RUNTIME_STATUS_STALE_AFTER_SECONDS
-        or service.operational_stage in {"failed", "stopped", "degraded"}
+        or unhealthy_stage
     ):
         raise ValueError("A restarted monitor is not reporting healthy runtime status")
 

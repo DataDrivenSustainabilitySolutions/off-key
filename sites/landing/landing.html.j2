@@ -201,7 +201,7 @@
       background-color: var(--rule);
     }
     .spread { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2.25em; font-size: clamp(16px, 1.17vw, 20px) }
-    #dojo { margin-top: 2.25em }
+    #agent-chat, #dojo { margin-top: 2.25em }
     .text {
       color: var(--copy);
       grid-column: 2;
@@ -233,26 +233,39 @@
     .action:hover { background-color: var(--teal); color: white }
     .action .icon { width: 1.1em; height: 1.1em }
     .product { grid-column: 1; grid-row: 1 / 3; margin: 0 calc(.7 * var(--inset)); align-self: stretch }
-    .product + .text ~ .product { grid-row: 3 / 5 }
+    .product-chat { grid-row: 3 / 4 }
+    .product-composer { grid-row: 4 / 6 }
     .plate { position: sticky; top: clamp(24px, 18svh, 196px) }
-    @property --swapped { syntax: '<integer>'; inherits: true; initial-value: 0 }
-    @keyframes swap { to { --swapped: 1 } }
+    @property --stage-chat { syntax: '<integer>'; inherits: true; initial-value: 0 }
+    @property --stage-composer { syntax: '<integer>'; inherits: true; initial-value: 0 }
+    @keyframes swap-chat { to { --stage-chat: 1 } }
+    @keyframes swap-composer { to { --stage-composer: 1 } }
     @media (min-width: 821px) {
-      @supports (animation-timeline: view()) and (timeline-scope: --swap) {
-        .story { timeline-scope: --swap; animation: swap linear both; animation-timeline: --swap; animation-range: cover 30svh cover 46svh }
-        #dojo { view-timeline: --swap block }
-        .product, .product + .text ~ .product { grid-row: 1 / 5 }
+      @supports (animation-timeline: view()) and (timeline-scope: --swap-chat) {
+        .story {
+          timeline-scope: --swap-chat, --swap-composer;
+          animation: swap-chat linear both, swap-composer linear both;
+          animation-timeline: --swap-chat, --swap-composer;
+          animation-range: cover 30svh cover 46svh, cover 30svh cover 46svh;
+        }
+        #agent-chat { view-timeline: --swap-chat block }
+        #dojo { view-timeline: --swap-composer block }
+        .product, .product-chat, .product-composer { grid-row: 1 / 6 }
         .plate { transition: opacity .7s ease-in-out, filter .7s ease-in-out, visibility .7s }
-        .product + .text ~ .product .plate { opacity: 0; filter: blur(10px); visibility: hidden }
-        @container style(--swapped: 1) {
-          .plate { opacity: 0; filter: blur(10px); visibility: hidden }
-          .product + .text ~ .product .plate { opacity: 1; filter: blur(0); visibility: visible }
+        .product-chat .plate, .product-composer .plate { opacity: 0; filter: blur(10px); visibility: hidden }
+        @container style(--stage-chat: 1) and style(--stage-composer: 0) {
+          .product-evidence .plate, .product-composer .plate { opacity: 0; filter: blur(10px); visibility: hidden }
+          .product-chat .plate { opacity: 1; filter: blur(0); visibility: visible }
+        }
+        @container style(--stage-composer: 1) {
+          .product-evidence .plate, .product-chat .plate { opacity: 0; filter: blur(10px); visibility: hidden }
+          .product-composer .plate { opacity: 1; filter: blur(0); visibility: visible }
         }
         @media (prefers-reduced-motion: reduce) {
           .story {
-            animation: swap linear both !important;
-            animation-timeline: --swap !important;
-            animation-range: cover 30svh cover 46svh !important;
+            animation: swap-chat linear both, swap-composer linear both !important;
+            animation-timeline: --swap-chat, --swap-composer !important;
+            animation-range: cover 30svh cover 46svh, cover 30svh cover 46svh !important;
           }
         }
       }
@@ -482,7 +495,7 @@
   {%- endif -%}
 {%- endmacro %}
 {% macro product(id, name, image, alt, caption) -%}
-<div class="product">
+<div class="product product-{{ id }}">
   <figure class="plate">
     <img class="screen" src="/assets/{{ image }}" width="1280" height="720" alt="{{ alt | e }}" loading="lazy">
     <figcaption>{{ caption | e }}
@@ -544,30 +557,36 @@
     <section class="spread">
       <div class="opening text">
         <h2 id="platform-title">Aberration gives AI agents the tools to build, test and run anomaly detectors.</h2>
-        <p>Connect your agent to Aberration through {{ guide('MCP', '/reference/backend-api/#mcp-server-for-agents') }}. Tell it what to watch for, from rising API response times to a drop in coolant flow.</p>
+        <p>Chat inside Aberration, connect your own agent over {{ guide('MCP', '/reference/backend-api/#mcp-server-for-agents') }}, or script it with the {{ guide('SDK', '/user-guide/agents/#script-it-with-the-sdk') }}. Say what to watch for — the agent does the rest.</p>
       </div>
-      {{ product('evidence', 'Reporting', 'product-evidence-v4.webp',
-          'Three hours of an example outlet pressure trace that rises and falls with pump speed and demand. Below it, the evidence builds over several minutes and crosses the alarm threshold once, at a moment when the pressure itself looks normal.',
+      {{ product('evidence', 'Reporting', 'product-evidence-v5.webp',
+          'Three hours of an example cooling-circuit outlet pressure trace that rises and falls with pump speed and demand. Below it, the evidence builds over several minutes and crosses the alarm threshold once, at a moment when the pressure itself looks normal.',
           'Cooling circuit · Outlet pressure') }}
       <div class="text" id="monitoring">
         <h3>A blockage the trace hides</h3>
         <p>In this example, outlet pressure swings with pump speed and demand all evening. Shortly after 20:00, a strainer starts to clog. Flow falls slightly while pressure holds steady, so the pressure trace alone looks normal.</p>
-        <p>Your agent can study how these readings normally move together, then build a monitor that detects when that relationship changes.</p>
+        <p>Your agent studies how these readings normally move together, builds a monitor to catch when that relationship shifts, and traces each alarm back to the readings that drove it.</p>
+      </div>
+      {{ product('chat', 'Chat', 'product-chat-v1.webp',
+          'A conversation in Aberration Chat where an engineer asks for a cooling-circuit monitor. The agent inspects the readings, combines a pretrained forecaster with a custom component, replays the graph against history, and replies with an inline DAG preview and replay summary.',
+          'Chat · Agent design and replay') }}
+      <div class="text" id="agent-chat">
+        <h3>From a question to a working design</h3>
+        <p>Ask in Chat, or hand the task to your own agent. It inspects your readings, combines pretrained models with custom components it writes itself, and replies with a live graph you can inspect right in the thread.</p>
       </div>
       <div class="text" id="dojo">
         <h3>Testing against past readings</h3>
-        <p>In the {{ guide('Dojo', '/user-guide/dojo/') }}, your agent can replay the same readings through different designs. How early would each one have caught the blockage? How many false alarms would it have raised?</p>
-        <p>Your agent can also simulate faults on a copy of your data to test for events you’ve never seen.</p>
+        <p>In the {{ guide('Dojo', '/user-guide/dojo/') }}, your agent replays candidate designs against recorded history — or injects simulated faults — to compare detection delay and false alarms before anything touches live data.</p>
       </div>
-      {{ product('composer', 'Visual composer', 'product-composer-v3.webp',
-          'A cooling circuit design. A pump-running gate feeds four parallel branches: hydraulic and thermal features, pressure–flow coupling, pressure with its daily cycle removed, and pump and flow steps. Each branch has its own detector, and all four feed one calibration and alarm policy.',
-          'Visual composer · Four detectors in parallel') }}
+      {{ product('composer', 'Visual composer', 'product-composer-v4.webp',
+          'The component-graph visual composer showing a cooling-circuit monitor. Readings feed a pretrained Timestral forecaster and a multivariate window scorer alongside custom components, with replay diagnostics and sensor attributions inspected directly in the graph.',
+          'Visual composer · Component graph and replay') }}
       <div class="text">
         <h3>You decide what goes live</h3>
-        <p>Review your agent’s proposal and test results. You can edit any step in the visual composer or let your agent run the monitor on live data with alerts turned off.</p>
-        <p>Once the monitor goes live, Aberration checks incoming readings continuously and keeps the evidence behind every alarm.</p>
+        <p>Review the design and replay results, edit any node in the visual composer, or start it in shadow mode on live data with alerts muted. Scoped keys control whether an agent can only propose, run in shadow, or go live.</p>
+        <p>Once live, Aberration scores incoming readings continuously and keeps the evidence behind every alarm.</p>
         {% if docs_base_url | default('') %}
-        <a class="action" href="{{ docs_base_url | e }}/reference/backend-api/#mcp-server-for-agents">Connect your agent {{ icon('out') }}</a>
+        <a class="action" href="{{ docs_base_url | e }}/user-guide/agents/">Work with agents {{ icon('out') }}</a>
         {% endif %}
       </div>
     </section>

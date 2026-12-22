@@ -2,12 +2,12 @@
 
 Real-time anomaly detection and decision support.
 
-Aberration gives AI agents the tools to build, test and run anomaly detectors for physical and digital systems. Agents connect through the Model Context Protocol (MCP) or the HTTP API.
+Aberration gives AI agents the tools to build, test and run anomaly detectors for physical and digital systems. Chat inside Aberration, connect your own agent over the Model Context Protocol (MCP), or script it with the typed Python and TypeScript SDKs. Say what to watch for — the agent does the rest.
 
 - [Dashboard]({{ frontend_base_url }}/)
 - [Source code on GitHub](https://github.com/DataDrivenSustainabilitySolutions/off-key)
 {% if docs_base_url | default('') %}
-- [Connect your agent]({{ docs_base_url }}/reference/backend-api/#mcp-server-for-agents)
+- [Work with agents]({{ docs_base_url }}/user-guide/agents/)
 - [Documentation]({{ docs_base_url }}/)
 {% endif %}
 
@@ -15,23 +15,29 @@ Aberration gives AI agents the tools to build, test and run anomaly detectors fo
 
 In the cooling circuit example, outlet pressure swings with pump speed and demand all evening. Shortly after 20:00, a strainer starts to clog. Flow falls slightly while pressure holds steady, so the pressure trace alone looks normal.
 
-An agent can study how these readings normally move together, then build a monitor that detects when that relationship changes.
+Your agent studies how these readings normally move together, builds a monitor to catch when that relationship shifts, and traces each alarm back to the readings that drove it.
+
+## From a question to a working design
+
+Ask in Chat, or hand the task to your own agent. It inspects your readings, combines pretrained models with custom components it writes itself, and replies with a live graph you can inspect right in the thread.
 
 ## Testing against past readings
 
-In the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %}, an agent can replay different designs on the same recorded readings. Compare time to detection and false alarms. An agent can also simulate faults on a copy of the readings.
+In the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %}, your agent replays candidate designs against recorded history — or injects simulated faults — to compare detection delay and false alarms before anything touches live data.
 
 ## You decide what goes live
 
-Review a proposed monitor and its test results. Edit any step in the visual composer. You can also allow an agent to start monitors in shadow mode or give it permission to start live monitors. Once the monitor goes live, Aberration checks incoming readings continuously and keeps the evidence behind every alarm.
+Review the design and replay results, edit any node in the visual composer, or start it in shadow mode on live data with alerts muted. Scoped keys control whether an agent can only propose, run in shadow, or go live.
+
+Once live, Aberration scores incoming readings continuously and keeps the evidence behind every alarm.
 
 ## About the examples
 
-The rotating photographs are generated illustrations of connected infrastructure. The screenshots show the actual Reporting and visual composer interfaces. The cooling circuit readings and detection design are separate examples using illustrative data.
+The rotating photographs are generated illustrations of connected infrastructure. The screenshots show the actual Reporting, Chat and visual composer interfaces. The cooling circuit readings, chat thread and detection graph are illustrative examples.
 
 ## Connect an agent
 
-Use the MCP endpoint at `{{ frontend_base_url }}/api/v1/mcp` with an agent key. The HTTP API publishes its [OpenAPI schema]({{ frontend_base_url }}/api/openapi.json).{% if docs_base_url | default('') %} See [agent keys and permissions]({{ docs_base_url }}/single-organization/#agents) and the [MCP reference]({{ docs_base_url }}/reference/backend-api/#mcp-server-for-agents).{% endif %}
+Chat inside the dashboard, connect over MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key, or script the typed SDKs against the HTTP API ([OpenAPI schema]({{ frontend_base_url }}/api/openapi.json)).{% if docs_base_url | default('') %} See [Agents]({{ docs_base_url }}/user-guide/agents/) and the [MCP reference]({{ docs_base_url }}/reference/backend-api/#mcp-server-for-agents).{% endif %}
 
 ## Company, contact and legal information
 

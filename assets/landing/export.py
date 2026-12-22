@@ -23,11 +23,15 @@ SOURCES = {
     ),
     "product_composer": (
         "image/webp",
-        ROOT / "assets/landing/product-composer-v3.webp",
+        ROOT / "assets/landing/product-composer-v4.webp",
+    ),
+    "product_chat": (
+        "image/webp",
+        ROOT / "assets/landing/product-chat-v1.webp",
     ),
     "product_evidence": (
         "image/webp",
-        ROOT / "assets/landing/product-evidence-v4.webp",
+        ROOT / "assets/landing/product-evidence-v5.webp",
     ),
 }
 DESTINATION = ROOT / "sites/landing/landing-assets.json"

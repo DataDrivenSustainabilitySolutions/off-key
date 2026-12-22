@@ -1,46 +1,46 @@
-Product screenshots captured 2026-12-18.
+Product screenshots captured 2026-12-22.
 
-Source: the real frontend at main (14bebfd), served by Vite.
+Source: the real frontend at main (a18fcdc), served by Vite.
 Captured at a 1280 x 720 viewport with device scale factor 2 (2560 x 1440),
 dark theme. No UI markup, application styles or screenshot pixels were
-altered. Browser captures were converted to WebP (composer quality 92,
-evidence quality 88) to stay under the 150 KB per-image budget.
+altered. Browser captures were converted to WebP (quality 92) to stay under
+the 150 KB per-image budget.
 
 The backend was not running. The browser answered the frontend's API reads
-from local fixtures; the component catalogue and design validation came from
-the repository's own pipeline_catalog(True) and validate_pipeline, so the
-composer shows what the real backend would return for this design.
+from local fixtures matching the current component-graph, host-model, chat
+and evidence schemas.
 
-product-composer-v3.webp:
-The actual Monitoring visual composer, opened on a saved "Cooling circuit"
-template with all five readings bound and the sidebar collapsed. Aligned
-inputs pass a "Pump running" gate (pump > 900 rpm) and split into four
-parallel branches: hydraulic readings (despike, pressure above the pump
-curve) and thermal readings (temperature lift, its rolling spread) merged
-into an Isolation Forest; pressure-flow rolling correlation with lags into
-PyOD PCA; deseasoned pressure with lags into k-nearest neighbours; and pump
-and flow steps into HBOS. All four feed fixed-split calibration, the
-conformal alarm policy (restarted power-betting e-process, threshold 100)
-and evidence. validate_pipeline accepts the design with no issues
-("Complete"). The view is fitted to the graph.
-
-product-evidence-v4.webp:
+product-evidence-v5.webp:
 The actual Reporting reading-detail view for the cooling circuit, filtered
 to the Pressure chart, with automatic averaging switched off and scrolled to
-the chart. Illustrative cooling-circuit readings: three hours at 10-second
-intervals after a separate 90-minute reference window. Pump speed steps
-between five levels, demand varies in two overlapping cycles with a slow
-random component, and pressure follows the pump and system curves with
-measurement noise. From about 20:10 to 20:30 a restriction develops and
-clears: flow falls by about 1 % while pressure holds, so the pressure trace
-shows nothing unusual. No live systems or customer telemetry were accessed.
-The evidence is computed, not drawn: the squared standardised residual of
-pressure given flow squared and pump speed squared, fitted on the reference
-window, ranked against the reference window as conformal p-values, with a
-power-betting e-process (epsilon 0.5) that restarts after each alarm at
-threshold 100. It crosses the threshold once, at about 20:24; nothing else
-does. It is not a runtime benchmark or a claim about detection accuracy.
-The composer configuration and Reporting telemetry are separate examples.
+the chart, alongside the updated workspace sidebar (New chat, Monitoring,
+Sources, Reporting, Designs, and recent Chats). Illustrative cooling-circuit
+readings: three hours at 10-second intervals after a separate 90-minute
+reference window. Pump speed steps between five levels, demand varies in two
+overlapping cycles, and pressure follows the pump and system curves with
+measurement noise. Around 20:13 to 20:25 a strainer restriction develops and
+clears: flow falls slightly while pressure holds, so the pressure trace
+shows nothing unusual. The sequential evidence is computed via conformal
+p-values and a restarted power-betting e-process (epsilon 0.5, threshold
+100), crossing the threshold once around 20:20. No live systems or customer
+telemetry were accessed.
+
+product-chat-v1.webp:
+The actual Chat view for the "Cooling circuit · Strainer clog" thread. Shows
+the member's prompt, the Aberration assistant's 4-step trace and reply,
+reading chips (Outlet pressure, Flow rate, Pump speed), the inline SVG DAG
+card combining a custom agent-authored "Hydraulic residual" component with
+the host-backed "Timestral forecaster" and "Z-score rule" (with shadow
+readiness and Inspect button), and the reply box with @-mention hint and
+Assistant responder selector.
+
+product-composer-v4.webp:
+The actual GraphComposer view opened on the "Cooling circuit · Strainer clog"
+saved graph with the sidebar collapsed and a server replay loaded. Shows the
+sensor attribution bars at the active tick (cooling · flow 64%, pressure 24%,
+speed 12%), the component library (including agent-authored and host-backed
+components), and the wired component graph with live tick values and the
+fired Z-score rule.
 
 Current landing page counts verified 2026-12-12
 Catalogue ID: d3b676b3faff3dbdc924a1122ecaab30b9667440eb7e809325e491095a9db58a

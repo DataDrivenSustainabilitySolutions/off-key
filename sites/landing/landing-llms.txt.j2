@@ -1,8 +1,8 @@
 # Aberration
 
-> Aberration is an agent-first monitoring platform. AI agents can build anomaly detectors for physical and digital systems, test them on recorded data and propose them for review or run them with permission.
+> Aberration is an agent-first monitoring platform. AI agents inspect readings, combine pretrained models with custom components they write themselves, replay designs against recorded data or injected faults, and propose monitors for review or run them with permission.
 
-One installation serves one organization. Members sign in by invitation at [the dashboard]({{ frontend_base_url }}/).
+One installation serves one organization. Members sign in by invitation at [the dashboard]({{ frontend_base_url }}/) and can chat directly with the built-in assistant or their own connected agent.
 
 ## Agent access
 
@@ -10,6 +10,7 @@ Connect through MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key. Y
 
 If you can run code, script work of many steps with the typed client instead, with the same key: `pip install "aberration-sdk @ git+https://github.com/DataDrivenSustainabilitySolutions/off-key#subdirectory=backend/libs/sdk"`, then `aberration.Client("{{ frontend_base_url }}/api", key)`. Only what your script prints comes back to you.
 {% if docs_base_url | default('') %}
+- [Agents, Chat, MCP and SDK]({{ docs_base_url }}/user-guide/agents.md)
 - [MCP tools and authentication]({{ docs_base_url }}/reference/backend-api.md#mcp-server-for-agents)
 - [Keys and permissions]({{ docs_base_url }}/single-organization.md#agents)
 - [Typed Python and TypeScript clients]({{ docs_base_url }}/user-guide/agents.md#script-it-with-the-sdk)

@@ -665,6 +665,7 @@ class ReleaseTests(unittest.TestCase):
             "mqtt-proxy",
             "landing",
             "docs",
+            "dojo-worker",
         ):
             with self.subTest(service=service):
                 self.assertIn(f"'{service}'", retired)

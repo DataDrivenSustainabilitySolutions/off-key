@@ -12,7 +12,7 @@ import { StartMonitorPanel } from "./StartMonitorPanel";
 import { composerApi, mergeLibraryEntries, toLibraryEntry } from "./api";
 import { readingsOf, type ReadingTicks } from "./browserReplay";
 import type { ReplayReply, ReplayRequest } from "./replayWorker";
-import { anyFirings, parseRecording, type Recording } from "./recording";
+import { anyFirings, parseRecording, peakAttributedTick, tickAttributions, type Recording } from "./recording";
 import { addNode, GRAPH_FORMAT, graphDigest, graphIssues, inputReadings, libraryOf, parseGraph, removeItem, type Graph, type LibraryEntry } from "./graph";
 import { placeAll, placeNew, type Positions } from "./layout";
 import { BUILT_IN_ENTRIES, downloadGraphJson } from "./graphMeta";
@@ -135,12 +135,13 @@ export function GraphComposer() {
     return () => { current = false; };
   }, [graph]);
   const events = useMemo(() => recording ? anyFirings(recording) : [], [recording]);
-  const values = recording?.ticks[Math.min(tick, recording.ticks.length - 1)]?.ports;
+  const currentTick = recording?.ticks[Math.min(tick, Math.max(recording.ticks.length - 1, 0))];
+  const values = currentTick?.ports;
   const showRecording = useCallback((next: Recording, made?: string) => {
     setRecording(next);
     setCaption(made);
     setError("");
-    setTick(anyFirings(next)[0] ?? 0);
+    setTick(anyFirings(next)[0] ?? peakAttributedTick(next) ?? 0);
   }, []);
   const notice = recording && digest && recording.header.graph !== digest
     ? "This recording was made for another version of this graph. Ports it does not know show no value." : undefined;
@@ -393,6 +394,14 @@ export function GraphComposer() {
     setSelected(id); setPreview(undefined); setStartingMonitor(false);
   };
   const templates = useMemo(() => composerTemplates(library), [library]);
+  const scrubberAttributions = useMemo(
+    () => tickAttributions(currentTick, graph, { bindings: effectiveStartBindings }),
+    [currentTick, graph, effectiveStartBindings],
+  );
+  const selectedAttributions = useMemo(
+    () => selected ? tickAttributions(currentTick, graph, { nodeId: selected, bindings: effectiveStartBindings }) : [],
+    [currentTick, graph, selected, effectiveStartBindings],
+  );
   const previewed = preview ? library.get(preview) : undefined;
   const hasPanel = Boolean(startingMonitor || previewed || selected);
 
@@ -468,7 +477,7 @@ export function GraphComposer() {
         : "This graph is complete: every input has a wire and every setting is in range."}
       {issues.some(issue => !issue.node) && ` ${issues.filter(issue => !issue.node).map(issue => issue.message).join(" ")}`}
     </p>
-    {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} caption={caption} />}
+    {recording && <ReplayScrubber key={`${recording.header.graph}:${recording.header.from}:${canvasKey}`} recording={recording} tick={tick} events={events} onTick={setTick} notice={notice} caption={caption} attributions={scrubberAttributions} />}
     <div className={`cp-workspace${hasPanel ? " has-panel" : ""}`}>
       <ComponentLibrary entries={entries} open={preview} onOpen={component => { setPreview(component); setSelected(undefined); setStartingMonitor(false); }} />
       <ComposerCanvas key={canvasKey} graph={graph} library={library} issues={issues} positions={positions} selected={selected} values={values}
@@ -494,7 +503,7 @@ export function GraphComposer() {
                 Ask in chat</button>}
             </div>
           </section>
-            : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} onChange={setGraph} onRemove={remove} />}
+            : selected && <NodePanel graph={graph} library={library} issues={issues} selected={selected} values={values} attributions={selectedAttributions} onChange={setGraph} onRemove={remove} />}
       </aside>}
     </div>
   </section>;

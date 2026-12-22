@@ -774,3 +774,91 @@ def test_inference_router_splits_cpu_and_gpu_models():
     assert ws.scores == [4.25]
     assert any(hit.endswith("/v1/infer") for hit in gpu_hits)
     assert not any(hit.endswith("/v1/infer") for hit in cpu_hits)
+
+
+def test_summarize_graph_extracts_peak_and_fired_attributions():
+    from off_key_domain.services.components.replays import summarize_graph
+
+    graph = {
+        "format": "aberration.graph/1",
+        "title": "Multivariate check",
+        "inputs": [
+            {
+                "id": "sensors",
+                "readings": [
+                    {"source": "plant", "entity": "oven", "field": "temp"},
+                    {"source": "plant", "entity": "oven", "field": "pressure"},
+                ],
+            }
+        ],
+        "nodes": [
+            {"id": "ws", "component": "window-scorer@0.1.0", "settings": {}},
+            {"id": "rule", "component": "threshold-rule@0.1.0", "settings": {}},
+        ],
+        "wires": [
+            {"from": "sensors", "to": "ws.x"},
+            {"from": "ws.score", "to": "rule.x"},
+        ],
+    }
+    lines = [
+        {
+            "format": "aberration.recording/1",
+            "graph": "sha256:abc",
+            "host": "0.1.0",
+            "from": 1_700_000_000_000,
+            "to": 1_700_000_002_000,
+            "ticks": 3,
+            "every": 0,
+            "ports": [
+                {"id": "sensors", "type": "features"},
+                {"id": "ws.score", "type": "score"},
+                {"id": "rule.alarm", "type": "alarm"},
+            ],
+        },
+        {
+            "time": 1_700_000_000_000,
+            "ports": {"sensors": [10.0, 20.0], "ws.score": 1.0, "rule.alarm": None},
+            "attributions": [
+                {"node": "ws", "score": 1.0, "feature_scores": [0.5, 0.5]}
+            ],
+        },
+        {
+            "time": 1_700_000_001_000,
+            "ports": {
+                "sensors": [10.0, 29.0],
+                "ws.score": 9.0,
+                "rule.alarm": {"reason": "joint spike", "strength": 9.0},
+            },
+            "attributions": [
+                {"node": "ws", "score": 9.0, "feature_scores": [1.8, 7.2]}
+            ],
+        },
+        {
+            "time": 1_700_000_002_000,
+            "ports": {"sensors": [15.0, 20.0], "ws.score": 12.0, "rule.alarm": None},
+            "attributions": [
+                {"node": "ws", "score": 12.0, "feature_scores": [9.0, 3.0]}
+            ],
+        },
+    ]
+
+    bound_summary = summarize_graph(
+        lines,
+        graph=graph,
+        bindings={"sensors": ["r-temp", "r-pressure"]},
+    )
+    assert bound_summary["fired_count"] == 1
+    assert bound_summary["fired"][0]["attributions"] == [
+        {"target": "r-pressure", "score": 7.2, "share": 0.8},
+        {"target": "r-temp", "score": 1.8, "share": 0.2},
+    ]
+    assert bound_summary["peak_attributions"] == [
+        {"target": "r-temp", "score": 9.0, "share": 0.75},
+        {"target": "r-pressure", "score": 3.0, "share": 0.25},
+    ]
+
+    unbound_summary = summarize_graph(lines, graph=graph)
+    assert unbound_summary["peak_attributions"] == [
+        {"target": "plant/oven/temp", "score": 9.0, "share": 0.75},
+        {"target": "plant/oven/pressure", "score": 3.0, "share": 0.25},
+    ]

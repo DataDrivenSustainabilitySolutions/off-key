@@ -18,7 +18,7 @@ const chromiumUse = {
 const SETUP_FILES = /.*\.setup\.ts/;
 const SYSTEM_SPECS = /system-workspace\.spec\.ts/;
 // Route-mocked journeys that need only the frontend.
-const MOCKED_SPECS = /(details-echarts|tandem-charts|forecast-evidence|monitor-views|catalogue-layout|chat|branding|login|graph-composer)\.spec\.ts/;
+const MOCKED_SPECS = /(details-echarts|tandem-charts|forecast-evidence|monitor-views|multivariate-attributions|catalogue-layout|chat|branding|login|graph-composer)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",

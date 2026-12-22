@@ -379,10 +379,10 @@ describe("Host-backed model components in Composer", () => {
 
   it("extracts and renders sorted per-sensor multivariate attributions", async () => {
     const { SensorAttributions } = await import(
-      "../features/workspace/SensorAttributions"
+      "../components/SensorAttributions"
     );
     const { extractSensorAttributions } = await import(
-      "../features/workspace/attributions"
+      "../lib/attributions"
     );
     const items = extractSensorAttributions(
       [{
@@ -461,5 +461,115 @@ describe("Host-backed model components in Composer", () => {
       );
       expect(nonNamingIssues).toEqual([]);
     }
+  });
+
+  it("extracts replay attributions, finds the peak tick, and renders them in ReplayScrubber and NodePanel", async () => {
+    const { parseRecording, peakAttributedTick, tickAttributions } = await import(
+      "../features/composer/recording"
+    );
+    const { ReplayScrubber } = await import("../features/composer/ReplayScrubber");
+    const { NodePanel } = await import("../features/composer/NodePanel");
+    const { GRAPH_FORMAT } = await import("../features/composer/graph");
+
+    const windowScorerEntry: LibraryEntry = {
+      component: "window-scorer@0.1.0",
+      digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      builtIn: true,
+      runtime: "remote-inference",
+      author: { kind: "member", name: "Aberration model service" },
+      source: { path: "components/host/src/builtin_remote.rs", text: "" },
+      card: {
+        title: "Multivariate window scorer",
+        description: "Multivariate scorer",
+        role: "model",
+        category: "window-scorer",
+        version: "0.1.0",
+        learns: false,
+        inputs: [{ name: "x", type: "features", shape: "joint", description: "Window" }],
+        outputs: [{ name: "score", type: "score", shape: "joint", description: "Score" }],
+        settings: [],
+      },
+    };
+    const graph: Graph = {
+      format: GRAPH_FORMAT,
+      title: "Multivariate replay",
+      inputs: [
+        {
+          id: "sensors",
+          readings: [
+            { source: "plant", entity: "oven", field: "temp" },
+            { source: "plant", entity: "oven", field: "pressure" },
+          ],
+        },
+      ],
+      nodes: [
+        {
+          id: "scorer",
+          component: windowScorerEntry.component,
+          digest: windowScorerEntry.digest,
+          settings: {},
+        },
+      ],
+      wires: [{ from: "sensors", to: "scorer.x" }],
+    };
+    const ndjson = [
+      JSON.stringify({
+        format: "aberration.recording/1",
+        graph: "sha256:test",
+        host: "0.1.0",
+        from: 1_700_000_000_000,
+        to: 1_700_000_002_000,
+        ticks: 3,
+        every: 0,
+      }),
+      JSON.stringify({ time: 1_700_000_000_000, ports: { sensors: [10, 20], "scorer.score": null } }),
+      JSON.stringify({
+        time: 1_700_000_001_000,
+        ports: { sensors: [10, 35], "scorer.score": 10.0 },
+        attributions: [{ node: "scorer", score: 10.0, feature_scores: [2.0, 8.0] }],
+      }),
+      JSON.stringify({
+        time: 1_700_000_002_000,
+        ports: { sensors: [10, 21], "scorer.score": 1.0 },
+        attributions: [{ node: "scorer", score: 1.0, feature_scores: [0.5, 0.5] }],
+      }),
+    ].join("\n");
+
+    const recording = parseRecording(ndjson);
+    expect(peakAttributedTick(recording)).toBe(1);
+    const items = tickAttributions(recording.ticks[1], graph);
+    expect(items.map(item => [item.label, item.percent])).toEqual([
+      ["oven · pressure", 80],
+      ["oven · temp", 20],
+    ]);
+
+    render(
+      <>
+        <ReplayScrubber
+          recording={recording}
+          tick={1}
+          events={[]}
+          onTick={() => {}}
+          attributions={items}
+        />
+        <NodePanel
+          graph={graph}
+          library={libraryOf([windowScorerEntry])}
+          issues={[]}
+          selected="scorer"
+          values={recording.ticks[1]?.ports}
+          attributions={items}
+          onChange={() => {}}
+          onRemove={() => {}}
+        />
+      </>,
+    );
+    const scrubberRegion = screen.getByRole("region", { name: "Sensor contributions at this tick" });
+    expect(within(scrubberRegion).getByText("oven · pressure")).toBeTruthy();
+    expect(within(scrubberRegion).getByText("80%")).toBeTruthy();
+
+    const stepRegion = screen.getByRole("region", { name: "Step sensor contributions" });
+    expect(within(stepRegion).getByText("oven · temp")).toBeTruthy();
+    expect(within(stepRegion).getByText("20%")).toBeTruthy();
   });
 });

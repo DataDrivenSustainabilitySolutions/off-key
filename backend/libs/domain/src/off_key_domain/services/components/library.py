@@ -808,7 +808,12 @@ class ComponentLibrary:
             FUEL,
             host_call_handler=host_call_handler,
         )
-        summary = summarize_graph(ran.lines, labels=label_intervals)
+        summary = summarize_graph(
+            ran.lines,
+            labels=label_intervals,
+            graph=request.graph,
+            bindings=request.bindings,
+        )
         failed = summary["stopped"] or failure(ran.failure)
         ticks = summary["ticks"]
         actual_start = datetime.fromtimestamp(times[0] / 1000, UTC) if times else start
@@ -836,6 +841,7 @@ class ComponentLibrary:
                 "end": actual_end,
                 "seconds": round(ran.seconds, 3),
                 "label_evaluation": summary["label_evaluation"],
+                "peak_attributions": summary["peak_attributions"],
                 "recording": recording_ndjson,
             }
         )

@@ -1,4 +1,6 @@
 import { ParameterFields, type FieldDescriptor } from "@/components/parameter-editor/ParameterFields";
+import { SensorAttributions } from "@/components/SensorAttributions";
+import type { SensorAttributionItem } from "@/lib/attributions";
 import type { JsonValue } from "@/types/monitoring";
 import { CardView } from "./CardView";
 import { arriving, fullValue, type PortValue } from "./recording";
@@ -43,19 +45,31 @@ function InputPanel({ input, onChange, onRemove }: { input: GraphInput; onChange
 }
 
 /** What each port of the selected item carried at the replay's current tick. */
-function TickValues({ ports }: { ports: { name: string; value: PortValue | undefined }[] }) {
+function TickValues({ ports, attributions }: {
+  ports: { name: string; value: PortValue | undefined }[];
+  attributions?: readonly SensorAttributionItem[];
+}) {
   return <section className="cp-tick" aria-label="At this tick">
     <h3>At this tick</h3>
     <dl>{ports.map(port => <div key={port.name}><dt><code>{port.name}</code></dt>
       {fullValue(port.value).map((line, index) => <dd key={index}>{line}</dd>)}</div>)}</dl>
+    {attributions && attributions.length > 0 && (
+      <SensorAttributions
+        items={attributions}
+        heading="Step sensor contributions"
+        note="Share of this step's score at this tick."
+      />
+    )}
   </section>;
 }
 
 /** What opens for the selected item: a graph input's readings, or a node's card and settings. */
-export function NodePanel({ graph, library, issues, selected, values, onChange, onRemove }: {
+export function NodePanel({ graph, library, issues, selected, values, attributions, onChange, onRemove }: {
   graph: Graph; library: Library; issues: GraphIssue[]; selected: string;
   /** Every port's value at the replay's current tick, when a replay is open. */
   values?: Record<string, PortValue>;
+  /** Normalized per-sensor attributions for the selected node at the current tick. */
+  attributions?: readonly SensorAttributionItem[];
   onChange: (graph: Graph) => void; onRemove: (id: string) => void;
 }) {
   const input = graph.inputs.find(item => item.id === selected);
@@ -91,7 +105,7 @@ export function NodePanel({ graph, library, issues, selected, values, onChange, 
   return <section className="cp-panel-section" aria-label="Step">
     {own.length > 0 && <ul className="cp-issues" aria-label="Issues">{own.map((issue, index) => <li key={index}>{issue.message}</li>)}</ul>}
     {entry ? <>
-      {values && <TickValues ports={[
+      {values && <TickValues attributions={attributions} ports={[
         ...entry.card.inputs.map(port => ({ name: `${port.name} (in)`,
           value: arriving(port, values[graph.wires.find(wire => wire.to === portRef(node.id, port.name))?.from ?? ""]) })),
         ...entry.card.outputs.map(port => ({ name: `${port.name} (out)`, value: values[portRef(node.id, port.name)] })),

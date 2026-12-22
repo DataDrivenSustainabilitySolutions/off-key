@@ -20,6 +20,7 @@ from pydantic import (
 
 from ..models.pipeline_digest import digest
 from .conversations import Identifier
+from .devices import FeatureAttribution
 from .pipelines import BoundInput
 
 Stage = Literal["draft", "tested", "reviewed", "live"]
@@ -174,6 +175,13 @@ class FiredAt(BaseModel):
     port: str
     reason: str
     strength: float | None
+    attributions: list[FeatureAttribution] = Field(
+        default_factory=list,
+        description=(
+            "Per-sensor attributions at this firing when produced by a "
+            "multivariate model."
+        ),
+    )
 
 
 class Fuel(BaseModel):
@@ -330,6 +338,13 @@ class GraphReplayView(BaseModel):
     label_evaluation: GraphReplayLabels | None = Field(
         default=None,
         description="Detection metrics against the Dojo dataset's visible labels.",
+    )
+    peak_attributions: list[FeatureAttribution] = Field(
+        default_factory=list,
+        description=(
+            "Per-sensor attributions at the highest-scoring attributed tick "
+            "of the replay."
+        ),
     )
     recording: str | None = Field(
         default=None,

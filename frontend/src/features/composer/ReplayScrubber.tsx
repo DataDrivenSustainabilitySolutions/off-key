@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { SensorAttributions } from "@/components/SensorAttributions";
+import type { SensorAttributionItem } from "@/lib/attributions";
 import { dateTimeFormat } from "@/lib/locale";
 import type { Recording } from "./recording";
 
@@ -8,7 +10,7 @@ const TIME = dateTimeFormat({ year: "numeric", month: "short", day: "numeric", h
 const PACE = 20;
 
 /** Steps through a recording's ticks; the canvas shows every port's value at the current one. */
-export function ReplayScrubber({ recording, tick, events, onTick, notice, caption }: {
+export function ReplayScrubber({ recording, tick, events, onTick, notice, caption, attributions }: {
   recording: Recording;
   tick: number;
   /** Ticks at which anything fired, in order. */
@@ -17,6 +19,8 @@ export function ReplayScrubber({ recording, tick, events, onTick, notice, captio
   notice?: string;
   /** Where the recording came from, when it was not opened as a file. */
   caption?: string;
+  /** Normalized per-sensor attributions at the current tick, when present. */
+  attributions?: readonly SensorAttributionItem[];
 }) {
   const last = recording.ticks.length - 1;
   const [play, setPlaying] = useState(false);
@@ -63,5 +67,12 @@ export function ReplayScrubber({ recording, tick, events, onTick, notice, captio
       <button type="button" disabled={next === undefined} onClick={() => next !== undefined && go(next)}>
         Next event<SkipForward size={14} aria-hidden /></button>
     </div></>}
+    {attributions && attributions.length > 0 && (
+      <SensorAttributions
+        items={attributions}
+        heading="Sensor contributions at this tick"
+        note="Share of the joint anomaly score."
+      />
+    )}
   </section>;
 }

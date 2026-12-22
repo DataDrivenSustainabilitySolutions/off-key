@@ -127,3 +127,101 @@ async def test_verify_monitor_accepts_component_graph_without_pipeline_run():
         get=AsyncMock(return_value=service),
     )
     await deployment.verify_monitor(session, "cg-monitor")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "detail", ["Monitored inputs are stale", "Monitored inputs are missing"]
+)
+async def test_verify_monitor_accepts_degraded_when_only_inputs_are_quiet(detail):
+    service = SimpleNamespace(
+        active=True,
+        operational_updated_at=datetime.now(UTC),
+        operational_stage="degraded",
+        operational_status={
+            "stage": "degraded",
+            "detail": detail,
+            "activity": {
+                "inputs_stalled": True,
+                "inference_stalled": True,
+                "persistence_stalled": False,
+            },
+            "coverage": {"has_gaps": False},
+        },
+        launch_config={"component_graph": {"graph": {"schema": "aberration.graph/1"}}},
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=None),
+        get=AsyncMock(return_value=service),
+    )
+    await deployment.verify_monitor(session, "cg-monitor")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operational_status",
+    [
+        None,
+        {
+            "stage": "degraded",
+            "detail": "RADAR runtime is degraded",
+            "activity": {
+                "inputs_stalled": True,
+                "inference_stalled": True,
+                "persistence_stalled": False,
+            },
+        },
+        {
+            "stage": "degraded",
+            "detail": "Monitored inputs are stale",
+            "activity": {
+                "inputs_stalled": True,
+                "inference_stalled": True,
+                "persistence_stalled": True,
+            },
+        },
+        {
+            "stage": "degraded",
+            "detail": "No successful inference while every reading was current",
+            "activity": {
+                "inputs_stalled": False,
+                "inference_stalled": True,
+                "persistence_stalled": False,
+            },
+        },
+        {
+            "stage": "degraded",
+            "detail": "Monitored inputs are stale",
+            "activity": {
+                "inputs_stalled": True,
+                "inference_stalled": True,
+                "persistence_stalled": False,
+            },
+            "coverage": {"has_gaps": True},
+        },
+        {
+            "stage": "degraded",
+            "detail": "Monitored inputs are stale",
+            "error": "detector failed",
+            "activity": {
+                "inputs_stalled": True,
+                "inference_stalled": True,
+                "persistence_stalled": False,
+            },
+        },
+    ],
+)
+async def test_verify_monitor_rejects_runtime_degraded_monitor(operational_status):
+    service = SimpleNamespace(
+        active=True,
+        operational_updated_at=datetime.now(UTC),
+        operational_stage="degraded",
+        operational_status=operational_status,
+        launch_config={"component_graph": {"graph": {"schema": "aberration.graph/1"}}},
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=None),
+        get=AsyncMock(return_value=service),
+    )
+    with pytest.raises(ValueError):
+        await deployment.verify_monitor(session, "cg-monitor")

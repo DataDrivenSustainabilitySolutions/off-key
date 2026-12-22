@@ -276,3 +276,32 @@ def test_component_graph_monitor_waits_for_first_reading_without_degrading():
     assert status.metrics["operational_status"]["stage"] == "waiting_for_data"
     assert not status.metrics["operational_status"]["activity"]["inference_stalled"]
     assert not status.metrics["operational_status"]["activity"]["inputs_stalled"]
+
+
+def test_runtime_and_persistence_degradation_override_stale_input_detail():
+    clock = [100.0]
+    tracker = ActivityTracker({"a"}, clock=lambda: clock[0])
+    _input(tracker, "a", clock[0])
+    tracker.record_result(_result())
+    clock[0] = 106.0
+
+    # Stale inputs + stalled persistence must report the persistence failure.
+    status = _health(
+        tracker,
+        database_health={
+            "status": "healthy",
+            "persistence_timeout_seconds": 5.0,
+            "oldest_pending_age_seconds": 10.0,
+        },
+    )
+    assert status.metrics["operational_status"]["stage"] == "degraded"
+    assert "persisted" in status.metrics["operational_status"]["detail"]
+
+    # Stale inputs + unhealthy database must report runtime degradation, not quiet
+    # inputs.
+    status = _health(
+        tracker,
+        database_health={"status": "unhealthy", "reason": "connection_lost"},
+    )
+    assert status.metrics["operational_status"]["stage"] == "degraded"
+    assert status.metrics["operational_status"]["detail"] == "RADAR runtime is degraded"

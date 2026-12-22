@@ -328,6 +328,7 @@ class HealthMonitor:
         memory_usage: float,
         uptime: float,
         activity: RadarActivityStatus | None = None,
+        active_alerts: list[str] | None = None,
     ) -> dict[str, Any]:
         """Build the health response metrics from one consistent snapshot."""
         message_count = int(processor_metrics.get("message_count", 0) or 0)
@@ -364,6 +365,7 @@ class HealthMonitor:
             processor_metrics=processor_metrics,
             recovery=recovery,
             activity=activity,
+            active_alerts=active_alerts or [],
         )
         return metrics
 
@@ -437,6 +439,7 @@ class HealthMonitor:
             memory_usage=memory_usage,
             uptime=uptime,
             activity=activity,
+            active_alerts=active_alerts,
         )
 
         return HealthStatus(
@@ -456,6 +459,7 @@ class HealthMonitor:
         processor_metrics: dict[str, Any],
         recovery: RadarRecoveryStatus | None = None,
         activity: RadarActivityStatus | None = None,
+        active_alerts: list[str] | None = None,
     ) -> dict[str, Any]:
         detector_health = components.get("anomaly_detector", {}) or {}
         detector_stats = detector_health.get("primary_service_stats", {}) or {}
@@ -503,11 +507,17 @@ class HealthMonitor:
             ):
                 stage = "waiting_for_data"
                 detail = "Waiting for first inference in this runtime"
-            activity_detail = self._activity_degradation_detail(activity)
-            if activity_detail is not None:
+            non_input_alerts = [
+                alert
+                for alert in (active_alerts or ())
+                if alert not in {"stale_monitoring_inputs", "inference_stalled"}
+            ]
+            if activity is not None and activity.persistence_stalled:
                 stage = "degraded"
-                detail = activity_detail
-            elif service_status == "degraded" or detector_state == "degraded":
+                detail = (
+                    "Monitoring evidence has not been persisted within its time budget"
+                )
+            elif non_input_alerts or detector_state == "degraded":
                 stage = "degraded"
                 detail = (
                     "Monitoring coverage has gaps; "
@@ -515,6 +525,14 @@ class HealthMonitor:
                     if coverage.has_gaps
                     else "RADAR runtime is degraded"
                 )
+            else:
+                activity_detail = self._activity_degradation_detail(activity)
+                if activity_detail is not None:
+                    stage = "degraded"
+                    detail = activity_detail
+                elif service_status == "degraded":
+                    stage = "degraded"
+                    detail = "RADAR runtime is degraded"
 
         return RadarOperationalStatus(
             stage=stage,

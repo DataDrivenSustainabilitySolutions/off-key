@@ -46,18 +46,25 @@ def open_issue(title: str, gh=gh) -> str | None:
 
 def failure_report(target: str, lines: list[str], revision: str, run_url: str) -> str:
     report = "\n".join(lines) or "The release job failed before Ansible reported."
+    repository = run_url.partition("/actions/runs/")[0]
+    recovery = f"[recovery guide]({repository}/blob/main/{RECOVERY})"
     if any(REFUSED in line for line in lines):
-        step = (
-            "An earlier release is still interrupted, so this one was refused. "
-            "Retry the interrupted release first; its SHA is in the first report."
-        )
+        step = "This revision was refused because an earlier release is incomplete."
+    elif not lines:
+        step = "Check the first failed step in the workflow before choosing a revision."
     else:
         step = (
-            "To retry, run **Deploy Production** on `main` with revision "
-            f"`{revision}`. If the retry fails the same way, read the "
-            f"release log kept on the manager and follow [{RECOVERY}]({RECOVERY})."
+            "Inspect the private release log on the manager. "
+            f"If the interrupted operation matches revision `{revision}`, "
+            "resolve the cause before retrying it."
         )
-    return f"The {target} release of `{revision}` failed in {run_url}.\n\n```\n{report}\n```\n\n{step}"
+    return (
+        f"The {target} release of `{revision}` failed in {run_url}.\n\n"
+        f"```\n{report}\n```\n\n{step} "
+        "Check the revision in `release-maintenance.json` on the manager and the "
+        f"database's `deployment_maintenance` record. Follow the {recovery} "
+        "for any unfinished release before deploying another revision."
+    )
 
 
 def alert(target, failure, released, revision, run_url, actor="", gh=gh):

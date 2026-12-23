@@ -14,8 +14,8 @@ How a change reaches `main`: branches, pull requests and the automated checks.
 This table is the single inventory of GitHub workflows. `infra/tests/test_docs.py`
 fails when a workflow file is missing here or the release gate is not marked.
 
-Every check that gates a merge or a release is a job in `ci.yml`. Its `ci-gate` job
-needs all other jobs, so it is the one check the branch rule requires. It succeeds
+The branch rule requires `ci-gate` and GitHub's separate `CodeQL` check.
+The `ci-gate` job needs every other job in `ci.yml`. It succeeds
 only when the `changes` job wrote a plan, every job the plan selected succeeded and
 every job it did not select was skipped; a failed, cancelled or unplanned result
 fails it. Job names may carry matrix values such as a Python version; a
@@ -28,11 +28,11 @@ plan.
 | `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `ci-gate` (required) needs every job: `changes` (plans the run); `static` (focused Cloudflare Pages landing and documentation build checks); `lint` (pre-commit, the `ty` type check and generated contracts, once); `contracts` (tests that read documentation or frontend sources, only when the full suites are planned out); `backend (3.14)` (backend tests on the production interpreter) and `backend (3.12)` (the oldest supported interpreter, where the heavy suites run); `frontend` (lint, tests and build); `frontend browser` (route-mocked journeys against that checked build); `infrastructure` (Ansible syntax, rendered stack and `infra/tests`); `collection` (`postgres` lane and live direct collection against TimescaleDB and a Mosquitto source broker); `radar` (`radar_integration` lane on Swarm with this run's RADAR image); `images` on pull requests, the merge queue and manual runs (builds every application image once, checks the frontend's delayed API start and keeps a run-scoped archive) or `publish` on `main` (pushes and attests the 4 application images); `deployment-smoke (rehearsal)` (every deployment test on a production Swarm: the adaptive monitor, then backup restore and redeployment over state the test creates) and `deployment-smoke (browser)` (every browser journey on a second Swarm, visual pipelines last). On `main` RADAR and both smoke lanes test the images `publish` pushed | yes |
 | `docker-images.yml` | Docker Images | Called by CI on `main` | Publishes and attests the 4 application images (`frontend`, `core`, `mqtt-radar`, `forecast`) | no |
 | `deploy-sites.yml` | Deploy Sites | `main` static-site paths, manual | Builds and deploys the static landing page (`aberration.app`) and Zensical documentation (`docs.aberration.app`) to Cloudflare Pages independently of Swarm releases | no |
-| `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest main commit whose CI push run succeeded and kept its `production-release` evidence ([Production releases](../operations/production.md)); then the [public demo](../operations/public-demo.md) when `DEMO_AUTO_DEPLOY_ENABLED` is on; a manual run with *stack* `demo` deploys or initializes the demo alone | no |
+| `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest eligible [production release](../operations/production.md) and [public demo](../operations/public-demo.md) on independent switches. Manual runs target one stack or check Tailscale authentication without deploying. | no |
 | `ghcr-retention.yml` | GHCR Retention | Weekly, manual | Lists application image versions beyond the newest 20 releases per image, keeping `latest`, the committed release pins and the kept images' attestations; deletes them on a manual run with `delete` or weekly once the variable `GHCR_RETENTION_ENABLED` is `true` ([Image retention](../operations/production.md#image-retention)) | no |
 | `version-release.yml` | Version Release | Manual | Tags the application images CI tested for a `main` commit with a semantic version, which retention keeps, and publishes the GitHub release `v<version>` for appliances ([Releases, upgrades and rollbacks](../operations/deployment-modes.md#releases-upgrades-and-rollbacks)) | no |
 | `pr-triage.yml` | PR triage | Pull requests opened, reopened or marked ready | Assigns a human author and requests the maintainer's review; never fails | no |
-| CodeQL default setup | CodeQL | Repository settings | `CodeQL` | no |
+| CodeQL default setup | CodeQL | Repository settings | `CodeQL` (required for merge) | no |
 
 Shared steps live in `.github/actions/setup-backend` (Python, the pinned uv release
 and the locked backend sync). Test lanes select their tests by pytest marker; see

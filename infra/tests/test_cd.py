@@ -20,6 +20,55 @@ secrets = load_script("prepare_ci_secrets")
 
 
 class CDTests(unittest.TestCase):
+    def test_only_the_tailnet_check_can_omit_the_release_revision(self):
+        for inputs in ({}, {"revision": ""}):
+            with (
+                self.subTest(inputs=inputs),
+                self.assertRaisesRegex(ValueError, "revision"),
+            ):
+                readiness.candidate({"inputs": inputs}, "workflow_dispatch")
+        revision = "a" * 40
+        self.assertEqual(
+            readiness.candidate(
+                {"inputs": {"revision": revision}}, "workflow_dispatch"
+            ),
+            revision,
+        )
+
+    def test_the_tailnet_check_cannot_deploy_or_access_stack_configuration(self):
+        workflow = yaml.load(
+            (ROOT.parent / ".github/workflows/deploy-production.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertIn("check-tailscale", inputs["action"]["options"])
+        self.assertEqual(inputs["revision"]["required"], "false")
+        jobs = workflow["jobs"]
+        check = jobs["check-tailscale"]
+        self.assertIn(f"github.repository == '{release.REPOSITORY}'", check["if"])
+        self.assertIn("github.ref == 'refs/heads/main'", check["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch'", check["if"])
+        self.assertIn("inputs.action == 'check-tailscale'", check["if"])
+        self.assertIn("inputs.action != 'check-tailscale'", jobs["eligibility"]["if"])
+        self.assertEqual(jobs["deploy"]["needs"], "eligibility")
+        self.assertEqual(check["permissions"], {"id-token": "write"})
+        self.assertEqual(
+            check["environment"], {"name": "production", "deployment": "false"}
+        )
+        self.assertNotIn("env", check)
+        (connect,) = check["steps"]
+        self.assertNotIn("run", connect)
+        self.assertTrue(connect["uses"].startswith("tailscale/github-action@"))
+        self.assertEqual(
+            set(connect["with"]), {"oauth-client-id", "audience", "tags", "use-cache"}
+        )
+        deploy = next(
+            step
+            for step in jobs["deploy"]["steps"]
+            if step.get("uses") == connect["uses"]
+        )
+        self.assertEqual(connect["with"], deploy["with"])
+
     def test_only_main_pushes_from_this_repository_can_trigger_production(self):
         run = {
             "event": "push",
@@ -347,6 +396,17 @@ class CDTests(unittest.TestCase):
         )
         self.assertIn("release_alert.py", alert["run"])
         self.assertEqual(alert["env"]["JOB_STATUS"], "${{ job.status }}")
+
+    def test_generic_failure_messages_do_not_recommend_a_refused_revision(self):
+        workflow = yaml.load(
+            (ROOT.parent / ".github/workflows/deploy-production.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        for step in workflow["jobs"]["deploy"]["steps"]:
+            if "deploy.yml" in step.get("run", ""):
+                with self.subTest(step=step["name"]):
+                    self.assertNotIn("retry the attempted SHA", step["run"])
+                    self.assertIn("release-maintenance.json", step["run"])
 
     def test_the_demo_releases_from_its_own_inventory_and_confirmation(self):
         workflow = yaml.load(

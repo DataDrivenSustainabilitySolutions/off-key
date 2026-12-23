@@ -285,6 +285,10 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertNotIn("permissions", images)
         build = next(step for step in images["steps"] if step.get("id") == "build")
         self.assertIn("build-ci-images", build["with"]["run"])
+        action = yaml.safe_load(
+            (ROOT.parent / build["uses"] / "action.yml").read_text()
+        )
+        self.assertEqual(set(action.get("outputs", {})), set(images["outputs"]))
         upload = images["steps"][-1]
         self.assertEqual(upload["with"]["name"], "ci-images")
         self.assertEqual(upload["with"]["retention-days"], "1")

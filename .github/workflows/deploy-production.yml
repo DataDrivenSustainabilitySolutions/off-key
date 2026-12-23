@@ -13,20 +13,20 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      action:
+        description: Deploy a revision, initialize the demo, or check Tailscale access without deploying
+        default: deploy
+        type: choice
+        options: [deploy, initialize, check-tailscale]
       revision:
-        description: Full tested main commit SHA (retry or rollback)
-        required: true
+        description: Full tested main commit SHA. Leave empty for check-tailscale.
+        required: false
         type: string
       stack:
         description: prod, or the public demo
         default: prod
         type: choice
         options: [prod, demo]
-      action:
-        description: deploy releases the revision; initialize (demo only) finishes first-run setup after the administrator accepted the invitation
-        default: deploy
-        type: choice
-        options: [deploy, initialize]
       bootstrap:
         description: Controlled first deployment; stop old writers and capture existing monitors
         default: false
@@ -45,6 +45,7 @@ jobs:
     if: >-
       github.repository == 'aberrated-systems/aberration' &&
       github.ref == 'refs/heads/main' &&
+      inputs.action != 'check-tailscale' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -145,8 +146,8 @@ jobs:
         run: python3 infra/scripts/prepare_ci_secrets.py "$STACK"
       - name: Connect the ephemeral runner to the management tailnet
         if: steps.release.outputs.ready == 'true'
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
-        with:
+        uses: &tailscale-action tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with: &tailscale-inputs
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:offkey-ci
@@ -206,7 +207,7 @@ jobs:
             exit 0
           else
             uv run --frozen ansible-playbook deploy.yml "${vault[@]}" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "release_bootstrap=$BOOTSTRAP" -e "release_reset_database=$RESET_DATABASE" > "$log" 2>&1 \
-              || { echo 'Demo release failed; inspect private server records and retry the attempted SHA.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; ssh_targets; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"; exit 1; }
+              || { echo 'Demo release failed. Check release-maintenance.json on the manager before choosing a recovery revision.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; ssh_targets; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"; exit 1; }
           fi
           python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"
       - name: Deploy only runtime changes and verify production
@@ -245,7 +246,7 @@ jobs:
           }
           uv run --frozen ansible-playbook deployment-needed.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "deployment_decision_file=$OFFKEY_DEPLOY_DIRECTORY/deploy-needed" > "$OFFKEY_DEPLOY_DIRECTORY/preflight.log" 2>&1 || { failed "Production preflight failed; check private SSH/configuration and the setup guide." "$OFFKEY_DEPLOY_DIRECTORY/preflight.log"; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(cat "$OFFKEY_DEPLOY_DIRECTORY/deploy-needed")" = yes ]; then
-            uv run --frozen ansible-playbook deploy.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "release_bootstrap=$BOOTSTRAP" -e "release_reset_database=$RESET_DATABASE" -e "readiness_report_file=$readiness" > "$OFFKEY_DEPLOY_DIRECTORY/deploy.log" 2>&1 || { failed "Production release failed; inspect private server records and retry the attempted SHA." "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; exit 1; }
+            uv run --frozen ansible-playbook deploy.yml --vault-password-file "$OFFKEY_DEPLOY_DIRECTORY/vault-password" -e "@$OFFKEY_DEPLOY_DIRECTORY/registry.json" -e "release_bootstrap=$BOOTSTRAP" -e "release_reset_database=$RESET_DATABASE" -e "readiness_report_file=$readiness" > "$OFFKEY_DEPLOY_DIRECTORY/deploy.log" 2>&1 || { failed "Production release failed. Check release-maintenance.json on the manager before choosing a recovery revision." "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"; exit 1; }
             python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
             keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
             touch "$OFFKEY_RELEASE_OUTCOME/production.released"
@@ -263,3 +264,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           JOB_STATUS: ${{ job.status }}
         run: python3 "$OFFKEY_RELEASE_TOOLS/release_alert.py" "$OFFKEY_RELEASE_OUTCOME" --revision "$OFFKEY_RELEASE_REVISION" --job-status "$JOB_STATUS"
+
+  check-tailscale:
+    if: >-
+      github.repository == 'aberrated-systems/aberration' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.action == 'check-tailscale'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      id-token: write
+    steps:
+      - name: Check the deployment identity on the management tailnet
+        uses: *tailscale-action
+        with: *tailscale-inputs

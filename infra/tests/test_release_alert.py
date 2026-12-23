@@ -55,8 +55,29 @@ class ReleaseAlertTests(unittest.TestCase):
         self.assertEqual(note, "Commented on the open production release issue #12.")
         comment = github.calls[-1]
         self.assertEqual(comment[:3], ("issue", "comment", "12"))
-        self.assertIn("Retry the interrupted release first", comment[-1])
+        self.assertIn("release-maintenance.json", comment[-1])
+        self.assertNotIn("first report", comment[-1])
         self.assertNotIn("@OliverHennhoefer", comment[-1])
+
+    def test_the_first_issue_can_already_be_a_refused_release(self):
+        github = FakeGitHub()
+        refused = ["Failed Ansible task: stack_prepare : " + alert.REFUSED]
+        alert.alert("production", refused, False, SHA, RUN, gh=github)
+        body = github.calls[-1][-1]
+        self.assertIn("release-maintenance.json", body)
+        self.assertIn("deployment_maintenance", body)
+        self.assertIn(
+            "https://github.com/example/off-key/blob/main/docs/operations/recovery.md",
+            body,
+        )
+        self.assertNotIn(f"revision `{SHA}`", body)
+        self.assertNotIn("first report", body)
+
+    def test_failure_before_ansible_does_not_recommend_the_latest_sha(self):
+        body = alert.failure_report("production", [], SHA, RUN)
+        self.assertIn("failed step", body)
+        self.assertIn("release-maintenance.json", body)
+        self.assertNotIn(f"revision `{SHA}`", body)
 
     def test_a_completed_release_closes_only_its_own_targets_issue(self):
         github = FakeGitHub(

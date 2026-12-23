@@ -1,9 +1,7 @@
 name: CI
 
-# Every check that gates a merge or a release runs in this one workflow. Branch
-# rules require only `ci-gate`, and Deploy Production requires this workflow's
-# success on a main push plus tested release evidence, so
-# adding, renaming or re-versioning a job never changes a required check.
+# Branch rules require `ci-gate` and the separate CodeQL check. Deploy Production
+# requires this workflow's success on a main push plus tested release evidence.
 #
 # The changes job plans the run (.github/scripts/ci_plan.py): root-Markdown-only
 # static content and frontend-only changes skip suites whose inputs did not change; everything

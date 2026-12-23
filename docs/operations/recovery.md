@@ -10,20 +10,29 @@ just to make a newer release run; complete them as described below.
 
 ## Retry the interrupted release
 
-1. Set `AUTO_DEPLOY_ENABLED=false` while investigating.
-2. Read the attempted SHA through verified SSH. The release issue names the failed
-   task and readiness check; the release's full log is the newest file in
-   `<stack_dir>/release-logs/`. Inspect `docker service ls`, failed task state and
-   service logs privately. Check `recovery-pending.json` too.
-3. Fix the external cause (connectivity, disk space, access or registry availability),
-   rerun failed main checks if needed, and manually dispatch **the same tested SHA**.
+1. In GitHub's `production` environment, pause the affected stack with
+   `AUTO_DEPLOY_ENABLED=false` for production or `DEMO_AUTO_DEPLOY_ENABLED=false`
+   for the demo. Pause both for problems with shared deployment access.
+2. Use verified SSH to inspect the manager. Check `/opt/stacks/off-key` and
+   `/opt/stacks/off-key-demo` separately. Read `revision` in
+   `release-maintenance.json` and compare it with the database's
+   `deployment_maintenance` revision and phase. Check `release-pending.json`,
+   `recovery-pending.json` and `release-logs/` privately. The first issue can
+   already describe a **refused** revision. A later authentication failure can
+   also occur before the runner reaches the manager. Neither identifies the
+   interrupted SHA. Resolve any disagreement between records before retrying.
+3. Check failed tasks and service logs. A retry uses the interrupted commit's
+   own deployment code. After a repository transfer, verify that its original
+   image digests and release evidence are still accessible. If a retired service
+   blocks convergence, check whether that revision can retire it. Resolve the
+   cause and manually dispatch **the same tested SHA** for the affected stack.
    Use the original bootstrap setting. Completed migrations validate their checksums;
    completed monitor stops/restarts are resumed without creating duplicate workers.
    After a [database reset](production.md#schema-baseline-and-database-reset),
    retry without `RESET_DATABASE`: the database is already empty or on the
    baseline, and the reset's backup stays where it was saved.
-4. Verify the public app, catalog and monitors. Reenable automatic deployment only
-   when the release succeeds and its operation is complete.
+4. Verify the public app, catalog and monitors. Reenable that stack's automatic
+   deployment only when the release succeeds and its operation is complete.
 
 Database migration failures roll back their transaction. The pre-upgrade backup is
 `/opt/stacks/off-key/.backup/releases/<SHA>/database.dump` on the database node,

@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 npm ci
 
 FROM dependencies AS development
 
-LABEL org.opencontainers.image.source="https://github.com/DataDrivenSustainabilitySolutions/off-key" \
+LABEL org.opencontainers.image.source="https://github.com/aberrated-systems/aberration" \
       org.opencontainers.image.description="Development server for the Off-Key frontend" \
       org.opencontainers.image.licenses="MIT"
 
@@ -32,7 +32,7 @@ RUN npm run build
 # (njs, xslt, image-filter, geoip, acme) and curl that this config never loads.
 FROM nginx:1.31.11-alpine-slim AS production
 
-LABEL org.opencontainers.image.source="https://github.com/DataDrivenSustainabilitySolutions/off-key" \
+LABEL org.opencontainers.image.source="https://github.com/aberrated-systems/aberration" \
       org.opencontainers.image.description="Production image for the Off-Key frontend" \
       org.opencontainers.image.licenses="MIT"
 

@@ -82,9 +82,9 @@ workflow on **main**, which deploys the demo too. Use GitHub's numeric repositor
 immutable claims where supported. Copy the client ID and audience into step 3.
 
 A GitHub environment changes the default subject to
-`repo:DataDrivenSustainabilitySolutions/off-key:environment:production`.
+`repo:aberrated-systems/aberration:environment:production`.
 Also constrain the repository, `ref` (`refs/heads/main`) and `workflow_ref`
-(`DataDrivenSustainabilitySolutions/off-key/.github/workflows/deploy-production.yml@refs/heads/main`)
+(`aberrated-systems/aberration/.github/workflows/deploy-production.yml@refs/heads/main`)
 claims in the federated identity. Do not configure trust for every repository or PR.
 
 Give that tag ordinary network access to **only** the actual deployment addresses:

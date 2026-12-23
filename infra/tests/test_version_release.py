@@ -7,7 +7,7 @@ from support import load_script
 
 versions = load_script("version_release")
 REVISION = "a" * 40
-OWNER = "ghcr.io/datadrivensustainabilitysolutions"
+OWNER = "ghcr.io/aberrated-systems"
 TESTED = {
     "core": f"{OWNER}/off-key-core:sha-aaaaaaa@sha256:{'1' * 64}",
     "frontend": f"{OWNER}/off-key-frontend:sha-aaaaaaa@sha256:{'2' * 64}",

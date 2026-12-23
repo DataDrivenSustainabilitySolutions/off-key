@@ -5,7 +5,7 @@ One method per operation under `/v1`, named as in the OpenAPI document, and the
 models as `TypedDict`s (Python) or types (TypeScript).
 
 ```bash
-pip install "aberration-sdk @ git+https://github.com/DataDrivenSustainabilitySolutions/off-key#subdirectory=backend/libs/sdk"
+pip install "aberration-sdk @ git+https://github.com/aberrated-systems/aberration#subdirectory=backend/libs/sdk"
 ABERRATION_URL=https://<dashboard>/api ABERRATION_KEY=offkey_... python examples/compare_starters.py <reading_id>
 ```
 

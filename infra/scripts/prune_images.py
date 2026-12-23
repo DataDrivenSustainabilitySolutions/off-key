@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 SOURCE_LABEL = "org.opencontainers.image.source"
-SOURCE = "github.com/datadrivensustainabilitysolutions/off-key"
+SOURCE = "github.com/aberrated-systems/aberration"
 
 
 def docker(*args: str) -> subprocess.CompletedProcess:

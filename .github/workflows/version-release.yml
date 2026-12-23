@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'DataDrivenSustainabilitySolutions/off-key'
+    if: github.repository == 'aberrated-systems/aberration'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -2,7 +2,7 @@
 site_name = "aberration"
 site_description = "Documentation for Aberration: anomaly detection for connected systems."
 site_url = "https://docs.aberration.app/"
-repo_url = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
+repo_url = "https://github.com/aberrated-systems/aberration"
 repo_name = "GitHub"
 docs_dir = "docs"
 exclude_docs = "overrides/**"

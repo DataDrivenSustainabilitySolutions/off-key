@@ -69,7 +69,7 @@ class TacticConfig(BaseModel):
     # The image the RADAR pool runs; a workload is pinned to it and only a pool
     # replica of the same image claims it.
     radar_image: str = Field(
-        default="ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:latest",
+        default="ghcr.io/aberrated-systems/off-key-mqtt-radar:latest",
         min_length=1,
     )
     radar_startup_grace_seconds: float = Field(default=5.0, ge=0.0, le=120.0)

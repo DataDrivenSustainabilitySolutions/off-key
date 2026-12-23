@@ -83,7 +83,7 @@ An agent that can run code can write one script for work of many steps, such as 
 The Python client needs Python 3.12 and `httpx`:
 
 ```bash
-pip install "aberration-sdk @ git+https://github.com/DataDrivenSustainabilitySolutions/off-key#subdirectory=backend/libs/sdk"
+pip install "aberration-sdk @ git+https://github.com/aberrated-systems/aberration#subdirectory=backend/libs/sdk"
 export ABERRATION_URL=https://<dashboard>/api ABERRATION_KEY=offkey_…
 ```
 
@@ -99,9 +99,9 @@ with Client() as client:
 - Every operation of the API is a method named after it in the [OpenAPI schema](../reference/backend-api.md), such as `list_devices`, `profile_reading`, `edit_unsaved_design`, `create_dojo_run` or `list_alarms`. Its docstring says whether a key may call it.
 - Answers are the API's JSON, typed as `TypedDict`s in `aberration.api`, so an editor or type checker knows every field. A refusal raises `ApiError` with the API's words in `detail`.
 - Work of several calls has a helper: `measurements` reads every value of a reading in a time window, `test_design` replays a design in the Dojo as the MCP tool does, and `wait_for_run`, `wait_for_experiment` and `wait_for_start` wait for what runs.
-- [`compare_starters.py`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/backend/libs/sdk/examples/compare_starters.py) tests every starter design on the same week of one reading and prints a table.
+- [`compare_starters.py`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/examples/compare_starters.py) tests every starter design on the same week of one reading and prints a table.
 
-A TypeScript client with the same API methods is a single file without dependencies, [`aberration.ts`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/backend/libs/sdk/typescript/aberration.ts). Node 22.6 or newer runs it as it is: `new Client({ url, key })`.
+A TypeScript client with the same API methods is a single file without dependencies, [`aberration.ts`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/typescript/aberration.ts). Node 22.6 or newer runs it as it is: `new Client({ url, key })`.
 
 Both clients are generated from the API's schema and change with it.
 

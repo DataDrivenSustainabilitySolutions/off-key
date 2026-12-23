@@ -83,7 +83,7 @@ services:
   # Creates the services' database logins and hands them the schema; runs as
   # the superuser before core migrates.
   database-roles:
-    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    image: "${CORE_IMAGE:-ghcr.io/aberrated-systems/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_core.db.roles", "apply"]
     environment:
       <<: *database-env
@@ -157,7 +157,7 @@ services:
           memory: "${BACKUP_MEMORY_RESERVATION:-32M}"
 
   core:
-    image: "${CORE_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    image: "${CORE_IMAGE:-ghcr.io/aberrated-systems/off-key-core:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command:
       - /app/bin/python
       - -m
@@ -249,7 +249,7 @@ services:
           memory: "${CORE_MEMORY_RESERVATION:-256M}"
 
   radar:
-    image: "${MQTT_RADAR_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    image: "${MQTT_RADAR_IMAGE:-ghcr.io/aberrated-systems/off-key-mqtt-radar:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_radar.pool"]
     environment:
       <<: [*radar-login, *database-env]
@@ -289,7 +289,7 @@ services:
           memory: "${RADAR_MEMORY_RESERVATION:-512M}"
 
   frontend:
-    image: "${FRONTEND_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    image: "${FRONTEND_IMAGE:-ghcr.io/aberrated-systems/off-key-frontend:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     environment:
       API_UPSTREAM: core:8000
     ports:
@@ -315,7 +315,7 @@ services:
           memory: "${FRONTEND_MEMORY_RESERVATION:-32M}"
 
   forecast:
-    image: "${FORECAST_IMAGE:-ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
+    image: "${FORECAST_IMAGE:-ghcr.io/aberrated-systems/off-key-forecast:${ABERRATION_TAG:?Set ABERRATION_TAG in .env to a release version, for example 1.0.0}}"
     command: ["/app/bin/python", "-m", "off_key_forecast"]
     environment:
       ENVIRONMENT: production

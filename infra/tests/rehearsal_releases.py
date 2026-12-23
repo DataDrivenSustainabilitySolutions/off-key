@@ -91,7 +91,7 @@ def build_arguments(service, source, revision, project):
         "--label",
         f"org.opencontainers.image.revision={image_revision}",
         "--label",
-        "org.opencontainers.image.source=https://github.com/DataDrivenSustainabilitySolutions/off-key",
+        "org.opencontainers.image.source=https://github.com/aberrated-systems/aberration",
         "--label",
         f"org.opencontainers.image.version=sha-{image_revision}",
         "-t",

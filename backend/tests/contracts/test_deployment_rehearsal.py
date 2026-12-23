@@ -19,7 +19,7 @@ from paho.mqtt import publish
 from paho.mqtt.client import CallbackAPIVersion
 from paho.mqtt.client import Client as MQTTClient
 
-from tests.support.components import composer_digest
+from tests.contracts.composer import composer_digest
 from tests.support.deployment import wait_until_service_accepts_data
 from tests.support.integration_catalogue import (
     add_recorded_entity,

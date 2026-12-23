@@ -16,7 +16,7 @@ from off_key_domain.services.components.monitors import start_component_graph_mo
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from tests.support.components import RELEASE_LIBRARY, composer_digest
+from tests.contracts.composer import RELEASE_LIBRARY, composer_digest
 
 
 def _digest(payload: bytes) -> str:

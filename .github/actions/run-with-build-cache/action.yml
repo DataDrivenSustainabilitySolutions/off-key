@@ -4,6 +4,11 @@ inputs:
   run:
     description: Bash commands to execute with the GitHub cache runtime environment.
     required: true
+outputs:
+  manifest:
+    description: JSON manifest of the revision and the images in the CI archive.
+  archive-sha256:
+    description: SHA-256 digest of the CI image archive.
 runs:
   using: node24
   main: index.js

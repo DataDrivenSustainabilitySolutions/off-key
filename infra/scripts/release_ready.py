@@ -10,7 +10,10 @@ from pin_release import REPOSITORY, github, select_revision
 
 def candidate(event: dict, event_name: str) -> str:
     if event_name == "workflow_dispatch":
-        return event["inputs"]["revision"]
+        revision = event["inputs"].get("revision")
+        if not revision:
+            raise ValueError("Enter the full tested main commit SHA as the revision.")
+        return revision
     run = event.get("workflow_run", {})
     if (
         event_name != "workflow_run"

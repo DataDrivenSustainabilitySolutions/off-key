@@ -17,11 +17,12 @@ private recovery files while completing the cutover.
 
 ## 2. Create the production environment
 
-In **off-key → Settings → Environments**, create **production**.
+In **aberrated-systems/aberration → Settings → Environments**, create **production**.
 Select deployment branches and allow **main only**. Leave required reviewers off
-for the agreed automatic deployment model. Under environment variables add
-`AUTO_DEPLOY_ENABLED` with value `false`. This is the off switch; automatic releases
-stay disabled until the first manual release succeeds.
+for automatic deployment. Set both environment variables `AUTO_DEPLOY_ENABLED`
+and `DEMO_AUTO_DEPLOY_ENABLED` to `false` until each stack has passed its first
+manual release. These switches only pause automatic runs. A manual dispatch
+can still deploy.
 
 ## 3. Give the robot its private toolbox
 
@@ -55,7 +56,7 @@ not a system for downloading secrets back to a new laptop.
 
 The workflow uses its temporary `GITHUB_TOKEN` for GHCR; it does not need a new PAT.
 For existing private packages, check **Package settings → Manage Actions access**
-and grant **off-key** read access. Keep the existing vault registry credential only
+and grant **aberrated-systems/aberration** read access. Keep the existing vault registry credential only
 for direct local recovery until you deliberately replace it.
 
 ## 4. Authorize SSH and verify the locks on the servers
@@ -81,11 +82,36 @@ Restrict trust to this repository's **production** environment and the deploymen
 workflow on **main**, which deploys the demo too. Use GitHub's numeric repository/owner IDs as additional
 immutable claims where supported. Copy the client ID and audience into step 3.
 
-A GitHub environment changes the default subject to
-`repo:aberrated-systems/aberration:environment:production`.
-Also constrain the repository, `ref` (`refs/heads/main`) and `workflow_ref`
-(`aberrated-systems/aberration/.github/workflows/deploy-production.yml@refs/heads/main`)
-claims in the federated identity. Do not configure trust for every repository or PR.
+GitHub uses immutable subjects for this repository. Both stacks use the same
+environment. In the management tailnet's [trust credentials](https://login.tailscale.com/admin/settings/trust-credentials),
+restrict the GitHub identity to these claims.
+
+| Claim | Exact value |
+| --- | --- |
+| `sub` | `repo:aberrated-systems@267597369/aberration@914288466:environment:production` |
+| `repository` | `aberrated-systems/aberration` |
+| `ref` | `refs/heads/main` |
+| `workflow_ref` | `aberrated-systems/aberration/.github/workflows/deploy-production.yml@refs/heads/main` |
+
+After a transfer or rename, check GitHub's subject configuration from the
+repository checkout. This reads settings without requesting an identity token.
+
+```sh
+gh api 'repos/{owner}/{repo}/actions/oidc/customization/sub'
+```
+
+With the default template and immutable subjects enabled, append
+`:environment:production` to the returned `sub_claim_prefix`. Check the
+repository, owner ID and workflow conditions too. Keep trust restricted to
+the deployment workflow on `main`.
+
+To test authentication, open **Actions → Deploy Production → Run workflow** on
+`main`, choose **check-tailscale** and leave the revision empty. The runner joins
+the management tailnet temporarily. This check uses only `TS_OAUTH_CLIENT_ID`
+and `TS_AUDIENCE` from the environment. It does not open SSH connections, read
+inventories or vaults, or deploy a stack. On an HTTP 403, check the exact claims,
+client ID and audience. Once authentication works, check for an
+[interrupted release](recovery.md#retry-the-interrupted-release) before deploying.
 
 Give that tag ordinary network access to **only** the actual deployment addresses:
 manager TCP 22 and worker TCP 2222 (adjust to the real inventory). For example,
@@ -112,12 +138,11 @@ existing allow-all rule.
 
 In **Settings → Rules → Rulesets**, or the existing branch protection rule, require
 the existing review policy and code-owner review for infrastructure/workflows/SQL.
-The new CODEOWNERS file names the existing owner. Preserve the current owner and
-administrator policy. Require exactly one status check, `ci-gate`, bound to GitHub
-Actions; it passes only when every job in CI passed (see
-[Contributing and CI](../development/contributing-ci.md#current-automated-checks)).
-Do not list individual CI jobs: their names carry matrix values and change with
-version bumps, while `ci-gate` never does.
+Preserve the current owner and administrator policy. Require `ci-gate` from
+GitHub Actions and `CodeQL` from GitHub Advanced Security. The
+[CI gate](../development/contributing-ci.md#current-automated-checks) checks
+the jobs selected for the change. Individual job names can change with Python
+versions and belong behind that gate.
 
 On a main push the same CI run also publishes the images, so the release gate covers
 more than the pull-request check. Even an administrator merge cannot bypass the
@@ -161,7 +186,7 @@ After this cutover is verified and your independent recovery material is safe,
 archive the old private **off-key-infra** repository. Its history and private
 university/vendor notes stay private; they are not imported into public Git history.
 
-For another laptop, clone off-key and use `make deploy-prod REVISION=<tested SHA>`
+For another laptop, clone `aberrated-systems/aberration` and use `make deploy-prod REVISION=<tested SHA>`
 to dispatch GitHub. No local production environment files are needed for normal CD.
 Changing live configuration means updating the encrypted vault/inventory environment
 secrets and manually dispatching a tested release; secret edits alone do not trigger CD.

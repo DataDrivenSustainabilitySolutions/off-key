@@ -1,6 +1,6 @@
-# Aberration
+# Aberration — Anomaly detection with AI agents
 
-> Aberration is an agent-first monitoring platform. AI agents inspect readings, combine pretrained models with custom components they write themselves, replay designs against recorded data or injected faults, and propose monitors for review or run them with permission.
+> Say what to watch for. Your agent builds and tests a monitor. Review the design in Chat and see which alarms it would have raised on past readings.
 
 One installation serves one organization. Members sign in by invitation at [the dashboard]({{ frontend_base_url }}/) and can chat directly with the built-in assistant or their own connected agent.
 
@@ -18,6 +18,9 @@ If you can run code, script work of many steps with the typed client instead, wi
 
 ## Product
 
+{% if demo_base_url | default('') -%}
+- [Public demo]({{ demo_base_url }}/sources): Explore public traffic and road weather data. Read-only. No sign-in required.
+{% endif -%}
 - [Landing page as Markdown](https://{{ ingress_base_domain }}/index.md): What Aberration does and how detection works, without markup.
 - [Dashboard]({{ frontend_base_url }}/): The signed-in web application.
 - [Source code](https://github.com/aberrated-systems/aberration): The GitHub repository.
@@ -46,7 +49,3 @@ The API is mounted at `{{ frontend_base_url }}/api`. Member requests use the tok
 ## Optional
 {% endif %}
 - [Source code](https://github.com/aberrated-systems/aberration): Repository for the platform, its documentation and deployment.
-
-{% if demo_base_url | default('') %}
-[Public demo]({{ demo_base_url }}/sources): Explore the real application with public MQTT data. No sign-in needed; visitors have read-only access.
-{% endif %}

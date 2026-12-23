@@ -6,7 +6,7 @@ INVENTORY ?= inventories/prod/hosts.yml
 REVISION ?= latest
 BOOTSTRAP ?= false
 CONFIRM ?= false
-# Erases the database after a backup; set to the stack name to confirm.
+# Set to the stack name to erase its database without a backup.
 RESET_DATABASE ?=
 SERVICES ?= postgres
 export ANSIBLE_CONFIG := $(abspath ansible/ansible.cfg)

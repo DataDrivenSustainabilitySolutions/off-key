@@ -126,11 +126,12 @@ holds the copy a release depends on.
 
 1. Write the inventory from `infra/ansible/inventories/demo/hosts.yml.example`.
    The stack is `off-key-demo` on production's Swarm and shares production's
-   non-secret defaults and image manifest, never its vault. The whole demo runs
-   on one worker (`1× mqtt-radar`, `1× dojo-worker`, with all services
-   memory-capped under `8 GiB` total limits and `2 GiB` reservations, guarded by
-   `infra/tests/test_resource_budgets.py`): list the manager and that worker,
-   with names that match `docker node ls`, and label the worker once from the
+   non-secret defaults and image manifest, never its vault. The demo runs on
+   one worker with a single `mqtt-radar` replica.
+   `infra/tests/test_resource_budgets.py` checks that the combined memory
+   limits stay within `8 GiB` and reservations within `2 GiB`.
+   List the manager and that worker using the
+   names from `docker node ls`. Label the worker once from the
    manager with `docker node update --label-add offkey-demo=true <worker>`.
    Production's labels and nodes are left alone. Store the file as the
    `OFFKEY_DEMO_INVENTORY` secret. The runner reaches the nodes over the tailnet
@@ -156,13 +157,17 @@ holds the copy a release depends on.
    with a single node, node-local volumes stay with the stack.
 5. Run **Deploy Production** with *stack* `demo`, with a full main SHA that passed CI, `action: deploy` and
    `bootstrap` checked. Leave `bootstrap` unchecked on later releases.
-6. Accept the first-administrator invitation at the demo hostname and choose
-   your password. Then run **Deploy Production** with *stack* `demo`, `action: initialize`. This
-   creates the server-only viewer and seeds an empty catalogue with recording
-   enabled. In the Dojo it seeds the synthetic dataset **Pump power sample**
-   with one labelled fault and starts a run of each starter design on it, for
-   show. Subsequent releases also run this idempotent initialization after
-   admin setup, keeping a dataset and runs that exist.
+6. Accept the administrator invitation at the demo hostname and choose your
+   password. Run **Deploy Production** again with the same tested SHA, *stack*
+   `demo` and *action* `initialize`. Leave `bootstrap` unchecked and
+   `reset_database` empty. This creates the read-only viewer and enables
+   recording for the public feeds if the catalogue is empty. Later releases
+   repeat this step and keep existing catalogue edits.
+
+   Open the demo in a private window without signing in. Check that public
+   readings appear and that the Dojo lists **Pump power sample**, a synthetic
+   dataset with one labelled fault. The initializer keeps an existing sample.
+   If a new sample fails to import, the workflow can still succeed.
 7. Sign in and configure the monitors and datasets to showcase. Verify the same
    pages in a signed-out browser, including fresh measurements and unavailable
    feed states. Public visitors cannot create monitors or upload datasets.
@@ -200,10 +205,8 @@ does, so reset it once: run **Deploy Production** with *stack* `demo`, the teste
 `bootstrap` checked and `reset_database: off-key-demo`.
 
 The release starts the database empty, without a backup, and emails a new
-administrator invitation.
-Accept it at the demo hostname, run **Deploy Production** with *stack* `demo`, `action: initialize` to
-recreate the viewer and the empty catalogue, and configure the showcased
-monitors and datasets again.
+administrator invitation. Follow steps 6 and 7 of [Deploy and activate](#deploy-and-activate)
+to accept it, initialize the demo and configure the showcased monitors and datasets again.
 
 ## Local rehearsal
 

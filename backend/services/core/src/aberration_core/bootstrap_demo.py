@@ -1,9 +1,8 @@
-"""Initialize an isolated demo once, after its administrator accepts the invitation.
+"""Initialize an isolated demo after its administrator accepts the invitation.
 
-Uses the normal catalogue/recording services. Later runs keep all admin edits,
-including disabled readings. The viewer account has a dedicated restricted role.
-The Dojo gets a small synthetic telemetry dataset with one labelled fault and a
-run of each starter design on it, for show; what is there already is kept.
+Set up the restricted viewer and enable recording for an empty catalogue.
+Try to import a labelled Dojo sample. Later runs preserve catalogue edits,
+including disabled readings, and keep an existing sample.
 """
 
 import asyncio

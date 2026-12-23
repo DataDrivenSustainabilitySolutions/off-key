@@ -13,14 +13,15 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
    CI holds every release gate, so this one run covers them all.
 2. One GitHub production job connects through an ephemeral management-tailnet runner
    and verified SSH. Superseded automatic candidates stop before deployment.
-3. Runtime files are compared against the manager's last verified release. Root-level Markdown
-   and test-only changes do not deploy; intervening undeployed runtime changes remain visible.
-4. Deployment uses the exact immutable image digests saved by that SHA's successful
-   CI release evidence: a full rehearsal, or verified reuse of tested images after
-   focused static-content checks. OCI revision labels must match each image's proven
-   source revision; a missing or expired artifact blocks deployment, so a root-Markdown-only `main` run, which
-   rehearses nothing, is never selected. The control checkout must be clean and match
-   that same commit.
+3. For automatic releases, each enabled stack compares runtime files with its own
+   last verified release. Changes confined to Cloudflare Pages content and build
+   files, root Markdown or tests skip the Swarm update. An earlier runtime change
+   still deploys if that stack hasn't received it yet.
+4. Deployment uses the exact image digests saved by that SHA's successful CI
+   rehearsal. OCI revision labels must match each image's proven source revision.
+   A missing or expired `production-release` artifact blocks deployment. Runs that
+   only check static content produce no such artifact. The control checkout must
+   be clean and match that same commit.
 5. A durable database operation fences monitor start/stop/delete and catalog writes.
    Normal requests receive HTTP 503 during release maintenance.
 6. Pending schema migrations require every database writer to stop: `core`,

@@ -78,11 +78,13 @@ cannot read them. Run `make check` before pushing; see
 | `frontend/**`, optionally root Markdown, except `frontend/Dockerfile`, `.dockerignore`, `.npmrc`, `package.json` and `package-lock.json` | `lint`, `frontend`, `frontend browser`, `contracts`, `images` or `publish`, both `deployment-smoke` lanes |
 | Backend, dependencies, shared brand assets, other infrastructure/CI changes, mixed frontend/static changes, or unknown paths | every application suite and full release rehearsal |
 
-Static changes skip backend type checking and tests, frontend browser suites,
-broker tests, RADAR, observability, Docker builds and Swarm rehearsals. Because
-both `aberration.app` and `docs.aberration.app` deploy directly to Cloudflare
-Pages through `deploy-sites.yml`, editing static content never touches Docker
-Swarm or triggers `deploy-production.yml`.
+Static checks skip backend type checking and tests, frontend browser suites,
+broker tests, RADAR, observability, Docker builds and Swarm rehearsals.
+`deploy-sites.yml` publishes `aberration.app` and `docs.aberration.app` to
+Cloudflare Pages. When CI finishes on `main`, `deploy-production.yml` checks
+[release eligibility](../operations/production.md). A run with only static checks
+produces no release artifact, so it skips deployment. For eligible commits,
+each enabled stack checks for runtime changes since its own last verified release.
 
 Pull requests compare their merge commit with its base parent, the merge queue
 compares the group with its base, and manual runs always run every job. A `main`
@@ -92,11 +94,9 @@ renames count both paths. An empty or unreadable diff, an unexpected checkout or
 an API failure selects every job. `infra/tests/test_ci_plan.py` covers these
 cases, including a landing push following a cancelled backend run.
 
-A root-Markdown-only `main` run succeeds without publishing or rehearsing images,
-so it keeps no release evidence; [production release selection](../operations/production.md)
-skips it. Cheap checks run first: backend, components, infrastructure, collection,
-observability, image and RADAR jobs wait for `lint`, and the deployment rehearsals
-also wait for `frontend`. The independently required `frontend browser` job verifies
+Backend, components, infrastructure, collection, observability, image and RADAR
+jobs wait for `lint`, and the deployment rehearsals also wait for `frontend`.
+The independently required `frontend browser` job verifies
 and unpacks that run's checked build using its SHA-256 output, then runs mocked
 journeys while the Swarms prepare. Mocked journeys run once with two isolated
 workers; production journeys keep one worker for shared catalogue/member state.

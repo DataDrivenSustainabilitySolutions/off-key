@@ -4,7 +4,7 @@ Only explicitly classified changes run less than everything:
 
 - docs: root-level Markdown that no image, service or deployment reads.
 - landing, published-docs, static: landing content, published documentation,
-  or both. Focused checks run; main releases reuse verified application images.
+  or both. Only static checks run. They produce no Swarm release artifact.
 - frontend: frontend sources other than its Dockerfile and dependency
   manifests. The frontend image, both deployment rehearsals and the tests that
   read frontend sources still run; backend, broker, RADAR and infrastructure

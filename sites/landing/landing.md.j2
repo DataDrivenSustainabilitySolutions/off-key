@@ -25,7 +25,11 @@ In Chat, the agent checks a week of readings and writes a step to compare flow, 
 
 ## How soon would it have caught the blockage?
 
-Replay that evening’s readings in the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %}. Compare how quickly each design spots the blockage and how often it mistakes an ordinary change in load for a fault.
+**About seven minutes in this example.** The strainer starts to clog around 20:13. The monitor raises the alarm at 20:20, while outlet pressure still looks normal.
+
+The replay caught the clog with no false alarms. Flow accounted for 64% of the score.
+
+Replay the same readings in the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %} to see whether another design could catch it sooner without raising more false alarms.
 
 ## You decide what goes live
 

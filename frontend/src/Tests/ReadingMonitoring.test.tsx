@@ -48,6 +48,16 @@ describe("reading monitoring identity and history", () => {
 });
 
 describe("selected-reading monitoring subscription", () => {
+  it("loads stored measurements and monitor evidence for a push source without a host", async () => {
+    const push: SystemConnection = { ...connection, protocol: "push", host: "" };
+    const reading = { ...stream, topic: "dashboard_latency_ms" };
+    const hook = renderHook(() => useReadingMonitoring(push, reading, savedBinding));
+    await act(async () => { await Promise.resolve(); });
+    expect(hook.result.current.binding).toEqual({ readingId: reading.id });
+    expect(hook.result.current.telemetry).toEqual(points);
+    expect(hook.result.current.evidence).toEqual(evidence);
+  });
+
   it("shows recorded values before a slow evidence request finishes", async () => {
     const baseGet = vi.mocked(apiUtils.get).getMockImplementation()!;
     vi.mocked(apiUtils.get).mockImplementation((endpoint, options) => endpoint.includes("/evidence/chart?")

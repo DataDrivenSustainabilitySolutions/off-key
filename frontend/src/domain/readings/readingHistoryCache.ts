@@ -27,14 +27,17 @@ export const READING_HISTORY_POINT_LIMIT = 32_768;
 
 /** The cache key of a reading's history; it changes when the reading is recorded anew. */
 export function readingHistoryKey(
-  connection: Pick<SystemConnection, "host" | "port" | "transport" | "tls"> | undefined,
+  connection: SystemConnection | undefined,
   stream: Pick<SystemStream, "id" | "topic" | "payload_pointer" | "value_type"> | undefined,
   binding?: Pick<SystemReadingBinding, "device_id">,
 ): string | undefined {
-  if (!connection?.host || !connection.port || !connection.transport || connection.tls === undefined || !stream) return;
+  if (!connection || !stream) return;
+  const { protocol, host, port, transport, tls } = connection;
+  if (protocol !== "push" && (!host || !port || !transport || tls === undefined)) return;
+  const source = protocol === "push" ? [protocol, connection.id] : [protocol, host, port, transport, tls];
   // A reading that moves to another device is recorded as a new series.
   return JSON.stringify([stream.id, stream.topic, stream.payload_pointer, stream.value_type,
-    connection.host, connection.port, connection.transport, connection.tls, binding ? { device: binding.device_id ?? null } : null]);
+    source, binding ? { device: binding.device_id ?? null } : null]);
 }
 
 export function useReadingHistorySnapshot(cache: ReadingHistoryCache | undefined, key?: string): ReadingMonitoring {

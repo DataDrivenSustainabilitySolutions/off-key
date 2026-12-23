@@ -65,12 +65,23 @@ describe("monitoring workspace identity and scale", () => {
   it("keys a reading's history anew when it is recorded for another device", () => {
     const { document } = fixture(1);
     const reading = document.readings[0]!;
-    const connection = { host: "broker", port: 1883, transport: "tcp" as const, tls: false };
+    const connection = document.brokers[0]!;
     const recorded = readingHistoryKey(connection, reading, { device_id: "entity-0" });
     expect(readingHistoryKey(connection, reading, { device_id: "entity-0" })).toBe(recorded);
     expect(readingHistoryKey(connection, reading, { device_id: "entity-1" })).not.toBe(recorded);
     expect(readingHistoryKey(connection, reading, { device_id: null })).not.toBe(recorded);
     expect(readingHistoryKey(connection, reading)).not.toBe(readingHistoryKey(connection, reading, { device_id: null }));
+  });
+
+  it("distinguishes push sources by broker id and requires a host for pull sources", () => {
+    const { document } = fixture(1);
+    const reading = document.readings[0]!;
+    const push = { ...document.brokers[0]!, protocol: "push" as const, host: "" };
+    const first = readingHistoryKey(push, reading);
+    expect(first).toBeDefined();
+    expect(readingHistoryKey({ ...push, id: "another" }, reading)).not.toBe(first);
+    expect(readingHistoryKey({ ...push, protocol: "mqtt" }, reading)).toBeUndefined();
+    expect(readingHistoryKey({ ...push, protocol: "http" }, reading)).toBeUndefined();
   });
 
   it("keeps Off readings available to choose without claiming they are being collected", () => {

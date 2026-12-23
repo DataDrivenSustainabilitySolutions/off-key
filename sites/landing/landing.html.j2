@@ -34,6 +34,7 @@
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script src="/legal-panels.js" defer></script>
   <style>
     @font-face {
       font-family: geist;
@@ -351,15 +352,15 @@
     .footer-bottom a { display: flex; align-items: center; min-height: 44px; margin-left: auto }
     .container { width: var(--frame); margin-inline: auto }
     .legal-panel { display: none; padding-block: 56px; border-top: 1px solid var(--rule); overflow-wrap: anywhere }
-    .legal-panel:target { display: block }
-    .legal-heading, .legal-related { display: flex; justify-content: space-between; gap: 12px; align-items: center }
-    .legal-heading h2 { font-weight: 480; font-size: clamp(28px, 3vw, 44px); letter-spacing: -.05em; line-height: 1.15 }
-    .legal-close, .legal-related a { color: var(--teal); padding-block: 12px; flex-shrink: 0 }
+    .legal-panel:target:not([hidden]) { display: block }
+    .legal-panel:focus { outline: none }
+    .legal-panel h2 { font-weight: 480; font-size: clamp(28px, 3vw, 44px); letter-spacing: -.05em; line-height: 1.15 }
+    .legal-related a { color: var(--teal); padding-block: 12px }
     .legal-lead { margin: 18px 0; max-width: 80ch }
     .legal-lead a, .legal-details a { text-decoration: underline; text-underline-offset: .15em }
     .legal-details { display: grid; grid-template-columns: 1fr 3fr; gap: 18px 30px; margin-block: 42px; max-width: 960px }
     .legal-details dt { font-weight: 500 }
-    .legal-related { justify-content: start; flex-wrap: wrap; gap: 8px 20px }
+    .legal-related { display: flex; flex-wrap: wrap; gap: 8px 20px }
     @media (max-width: 1180px) {
       :root { --frame: 91%; --inset: 3.8vw }
     }
@@ -635,7 +636,7 @@
   </div>
   {% endif %}
 </main>
-<footer class="site-footer" id="site-footer" tabindex="-1">
+<footer class="site-footer" id="site-footer">
   <div class="footer-main">
     <a class="brand" href="#main" aria-label="Aberration home">{{ logo() }}aberration</a>
     <nav class="links" aria-label="Resources">
@@ -657,7 +658,7 @@
   </div>
 
   <section class="container legal-panel" id="impressum" aria-labelledby="impressum-heading" tabindex="-1">
-    <div class="legal-heading"><h2 id="impressum-heading">Impressum</h2><a class="legal-close" href="#site-footer">Back to footer</a></div>
+    <h2 id="impressum-heading">Impressum</h2>
     <dl class="legal-details">
       <dt>Information pursuant to</dt><dd>§ 5 DDG (Angaben gemäß § 5 DDG)</dd>
       <dt>Operator</dt><dd>Oliver Hennhöfer</dd>
@@ -667,7 +668,7 @@
   </section>
 
   <section class="container legal-panel" id="privacy" aria-labelledby="privacy-heading" tabindex="-1">
-    <div class="legal-heading"><h2 id="privacy-heading">Privacy &amp; cookies</h2><a class="legal-close" href="#site-footer">Back to footer</a></div>
+    <h2 id="privacy-heading">Privacy &amp; cookies</h2>
     <dl class="legal-details">
       <dt>Visiting this page</dt>
       <dd>Cloudflare Pages hosts this site. Your browser sends Cloudflare your IP address and request details so it can deliver and protect the page. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</dd>
@@ -685,7 +686,7 @@
   </section>
 
   <section class="container legal-panel" id="terms" aria-labelledby="terms-heading" tabindex="-1">
-    <div class="legal-heading"><h2 id="terms-heading">Use &amp; licensing</h2><a class="legal-close" href="#site-footer">Back to footer</a></div>
+    <h2 id="terms-heading">Use &amp; licensing</h2>
     <dl class="legal-details">
       <dt>Software</dt>
       <dd>Aberration is available under the <a href="https://github.com/aberrated-systems/aberration/blob/main/LICENSE">MIT License</a>. Include the copyright and permission notices when distributing copies or substantial portions of the software.</dd>
@@ -701,13 +702,13 @@
   </section>
 
   <section class="container legal-panel" id="contact" aria-labelledby="contact-heading" tabindex="-1">
-    <div class="legal-heading"><h2 id="contact-heading">Contact</h2><a class="legal-close" href="#site-footer">Back to footer</a></div>
+    <h2 id="contact-heading">Contact</h2>
     <p class="legal-lead">For questions about Aberration, access or privacy, email Oliver Hennhöfer at <a href="mailto:{{ operator_email }}">{{ operator_email }}</a>.</p>
     <nav class="legal-related" aria-label="Related contact information"><a href="#impressum">Postal address →</a><a href="#security">Report a security issue →</a></nav>
   </section>
 
   <section class="container legal-panel" id="security" aria-labelledby="security-heading" tabindex="-1">
-    <div class="legal-heading"><h2 id="security-heading">Report a security issue</h2><a class="legal-close" href="#site-footer">Back to footer</a></div>
+    <h2 id="security-heading">Report a security issue</h2>
     <p class="legal-lead">Email <a href="mailto:{{ operator_email }}?subject=Aberration%20security%20report">{{ operator_email }}</a> privately with the affected feature and a brief description of the impact.</p>
     <p class="legal-lead">Leave out passwords, access tokens and personal data. If the details are sensitive, ask how to share them securely before sending them.</p>
   </section>

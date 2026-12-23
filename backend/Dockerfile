@@ -88,17 +88,13 @@ RUN --mount=type=bind,source=scripts/split_runtime_layers.py,target=/tmp/split_r
     python /tmp/split_runtime_layers.py /app /code /application
 
 ########################################################################################################################
-FROM rust:slim-trixie AS components-host
-
-ARG WASM_TOOLS_VERSION=1.264.0
+FROM rust:1.100.1-slim-trixie AS components-host
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         gcc \
         libc6-dev \
-    && rm -rf /var/lib/apt/lists/* \
-    && rustup target add wasm32-unknown-unknown \
-    && cargo install wasm-tools --locked --version "${WASM_TOOLS_VERSION}"
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /components
 COPY --from=components Cargo.toml Cargo.lock ./
@@ -112,15 +108,7 @@ COPY --from=components agent ./agent
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/components/target \
     cargo build --release --locked -p aberration-host \
-    && install -m 0755 target/release/aberration-host /usr/local/bin/aberration-host \
-    && cargo build --release --locked --target wasm32-unknown-unknown \
-        -p half-space-trees -p moving-mad -p rolling-mean -p zscore-rule \
-    && install -d -m 0755 /usr/local/share/aberration/components \
-    && for name in half-space-trees moving-mad rolling-mean zscore-rule; do \
-        crate=$(printf '%s' "$name" | tr '-' '_'); \
-        wasm-tools component new "target/wasm32-unknown-unknown/release/${crate}.wasm" \
-            -o "/usr/local/share/aberration/components/${name}.wasm"; \
-    done
+    && install -m 0755 target/release/aberration-host /usr/local/bin/aberration-host
 
 ########################################################################################################################
 FROM python:3.14-slim-trixie AS runtime
@@ -162,14 +150,12 @@ USER app
 WORKDIR /app
 
 FROM runtime AS core
-COPY --from=components-host /usr/local/share/aberration/components /usr/local/share/aberration/components
+COPY --from=components --chmod=0644 release/*.wasm /usr/local/share/aberration/components/
 ENV COMPONENT_LIBRARY_DIR=/usr/local/share/aberration/components
 
-FROM runtime AS radar
+FROM core AS radar
 COPY --from=components-host /usr/local/bin/aberration-host /usr/local/bin/aberration-host
-COPY --from=components-host /usr/local/share/aberration/components /usr/local/share/aberration/components
-ENV COMPONENT_HOST=/usr/local/bin/aberration-host \
-    COMPONENT_LIBRARY_DIR=/usr/local/share/aberration/components
+ENV COMPONENT_HOST=/usr/local/bin/aberration-host
 
 # Keep the default target free of the components build context for forecast.
 FROM runtime AS default

@@ -144,6 +144,8 @@ COMPONENTS = [
         "--quiet",
     ],
     ["components/component", "check"],
+    ["npm", "--prefix", "components/browser", "ci"],
+    ["python3", "components/fixtures/composer.py", "--check"],
 ]
 
 
@@ -206,7 +208,20 @@ def suites(paths, everything, browser=False):
         and not p.endswith(".md")
         for p in paths
     )
-    components = everything or any(p.startswith("components/") for p in paths)
+    components = (
+        everything
+        or "rust-toolchain.toml" in paths
+        or any(
+            p.startswith(
+                (
+                    "components/",
+                    "frontend/src/features/composer/builds/",
+                    "frontend/src/features/composer/fixtures/",
+                )
+            )
+            for p in paths
+        )
+    )
     steps = [
         SYNC,
         ["uv", "run", "--project", "backend", "pre-commit", "run", "--all-files"],

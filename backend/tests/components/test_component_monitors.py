@@ -16,6 +16,8 @@ from off_key_domain.services.components.monitors import start_component_graph_mo
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from tests.support.components import RELEASE_LIBRARY, composer_digest
+
 
 def _digest(payload: bytes) -> str:
     return f"sha256:{hashlib.sha256(payload).hexdigest()}"
@@ -97,6 +99,70 @@ def _fake_runtime():
     )
     catalog = SimpleNamespace(streams=lambda selected_only=True: [stream])
     return SimpleNamespace(catalog=catalog)
+
+
+@pytest.mark.parametrize("name", ["zscore-rule", "rolling-mean"])
+async def test_composer_builtin_starts_in_shadow_with_an_empty_library(
+    monkeypatch, name
+):
+    request = ComponentGraphMonitorCreate(
+        display_name="Browser check",
+        graph=_graph(name, composer_digest(f"{name}@0.1.0")),
+        bindings={"temp": ["reading-temp-1"]},
+        shadow=True,
+    )
+    monkeypatch.setattr(
+        "off_key_domain.services.components.monitors.read_collection_runtime",
+        AsyncMock(return_value=_fake_runtime()),
+    )
+    start = AsyncMock(
+        return_value=SimpleNamespace(id="mon-cg-1", operational_stage="starting")
+    )
+    engine, _, session_ctx = _sqlite_session()
+    try:
+        async with session_ctx() as session:
+            started = await start_component_graph_monitor(
+                session,
+                request,
+                orchestrator=SimpleNamespace(create_radar_service=start),
+                fallback_dir=RELEASE_LIBRARY,
+            )
+            assert started.shadow
+            assert start.await_args.args[0].component_graph.graph == request.graph
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("name", ["zscore-rule", "cusum-drift", "mad-score"])
+async def test_browser_examples_and_unknown_builds_still_require_promotion(
+    name, tmp_path, monkeypatch
+):
+    if name == "zscore-rule":
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("COMPONENT_LIBRARY_DIR", raising=False)
+        draft = tmp_path / "components/dist/zscore-rule.wasm"
+        draft.parent.mkdir(parents=True)
+        draft.write_bytes(b"unrecognized build")
+        digest = _digest(b"unrecognized build")
+        fallback = None
+    else:
+        digest = composer_digest(f"{name}@0.1.0")
+        fallback = RELEASE_LIBRARY
+    request = ComponentGraphMonitorCreate(
+        display_name="Unapproved build",
+        graph=_graph(name, digest),
+        bindings={"temp": ["reading-temp-1"]},
+        shadow=True,
+    )
+    engine, _, session_ctx = _sqlite_session()
+    try:
+        async with session_ctx() as session:
+            with pytest.raises(ValidationError, match="promoted to tested"):
+                await start_component_graph_monitor(
+                    session, request, fallback_dir=fallback
+                )
+    finally:
+        engine.dispose()
 
 
 async def test_start_component_graph_monitor_enforces_stage_and_starts_shadow(

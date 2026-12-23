@@ -195,10 +195,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node.js for the browser bindings
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: components/browser/package-lock.json
+
       - name: Set up the Rust toolchain for components
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
-          rustup default stable
+          rustup toolchain install --no-self-update
           cargo install wasm-tools --locked --version 1.264.0
 
       - name: Build, lint, test and replay every component

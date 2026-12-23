@@ -1,4 +1,4 @@
-"""The composer's fixtures: a library of real component builds, a graph and its replay recording.
+"""Build the released components, browser library and replay fixtures together.
 
 `python3 fixtures/composer.py` builds the built-in and agent components, describes each one,
 and writes into frontend/src/features/composer/fixtures/:
@@ -11,10 +11,11 @@ and writes into frontend/src/features/composer/fixtures/:
 and into frontend/src/features/composer/builds/ each component transpiled by jco, which is what the
 composer runs to replay a graph in the browser, with manifest.json naming each one's digest.
 
-The graph host is not built yet, so this replays each node with the single-component host,
-one instance per feature, and stitches the outputs into one recording.
+Only the built-in crates go into components/release for the core and RADAR images.
+Use --check to reproduce the files without changing the checkout.
 """
 
+import argparse
 import csv
 import hashlib
 import io
@@ -24,11 +25,11 @@ import random
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 COMPONENTS = HERE.parent
-OUT = COMPONENTS.parent / "frontend" / "src" / "features" / "composer" / "fixtures"
-BROWSER = COMPONENTS.parent / "frontend" / "src" / "features" / "composer" / "builds"
+COMPOSER = COMPONENTS.parent / "frontend/src/features/composer"
 TOOL = COMPONENTS / "component"
 JCO = COMPONENTS / "browser" / "node_modules" / ".bin" / "jco"
 
@@ -49,7 +50,11 @@ START = 1_766_000_000_000
 
 def run(*args, stdin=None):
     return subprocess.run(
-        [str(a) for a in args], check=True, capture_output=True, text=True, input=stdin
+        [str(a) for a in args],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        input=stdin,
     ).stdout
 
 
@@ -57,7 +62,6 @@ def library():
     entries = []
     for crate in CRATES:
         name = crate.split("/")[1]
-        run(TOOL, "build", COMPONENTS / crate)
         wasm = (COMPONENTS / "dist" / f"{name}.wasm").read_bytes()
         card = json.loads(run(TOOL, "describe", name))
         source = f"components/{crate}/src/lib.rs"
@@ -77,17 +81,16 @@ def library():
     return entries
 
 
-def transpile(entries):
+def transpile(entries, browser):
     """Each component as jco transpiles it for the browser: JavaScript glue and its core modules."""
     if not JCO.exists():
         raise SystemExit(
             "Run npm ci in components/browser first: the browser bundles need jco."
         )
-    shutil.rmtree(BROWSER, ignore_errors=True)
     manifest = {}
     for entry in entries:
         name = entry["component"].split("@")[0]
-        out = BROWSER / entry["component"]
+        out = browser / entry["component"]
         run(
             JCO,
             "transpile",
@@ -110,12 +113,14 @@ def transpile(entries):
             "digest": entry["digest"],
             "module": f"{name}.js",
         }
-    (BROWSER / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (browser / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def readings():
     rng = random.Random(11)
-    zones, exhaust = [], []
+    text = io.StringIO()
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(["time", "zones[0]", "zones[1]", "zones[2]", "exhaust"])
     for i in range(TICKS):
         wave = 1.5 * math.sin(i / 90)
         row = []
@@ -126,45 +131,25 @@ def readings():
             if zone == 2 and i >= 820:
                 x += 3
             row.append(None if zone == 0 and 400 <= i < 408 else round(x, 3))
-        zones.append(row)
         drift = 0.006 * (i - 500) if i >= 500 else 0
-        exhaust.append(round(62 + drift + rng.gauss(0, 0.4), 3))
-    return zones, exhaust
+        exhaust = round(62 + drift + rng.gauss(0, 0.4), 3)
+        writer.writerow([START + 1000 * i, *row, exhaust])
+    return text.getvalue()
 
 
-def replay(component, column, settings):
-    """One instance of a component on one column, as a list of output dicts per tick."""
-    text = io.StringIO()
-    writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(["time", "x"])
-    for i, x in enumerate(column):
-        writer.writerow([START + 1000 * i, "" if x is None else repr(x)])
-    out = run(
-        TOOL,
-        "replay",
-        component,
-        "/dev/stdin",
-        "--settings",
-        json.dumps(settings),
-        stdin=text.getvalue(),
-    )
-    return [json.loads(line)["outputs"] for line in out.splitlines()]
-
-
-def number(value):
-    """A port value in the recording's spelling: an integral float as an integer, like JSON.stringify."""
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    if isinstance(value, dict):
-        return {key: number(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [number(item) for item in value]
-    return value
-
-
-def main():
+def generate(release, browser, fixtures):
+    release.mkdir()
+    for crate in sorted((COMPONENTS / "builtin").glob("*/Cargo.toml")):
+        run(TOOL, "build", crate.parent)
+        shutil.copyfile(
+            COMPONENTS / "dist" / f"{crate.parent.name}.wasm",
+            release / f"{crate.parent.name}.wasm",
+        )
+    for crate in CRATES:
+        if crate.startswith("agent/"):
+            run(TOOL, "build", COMPONENTS / crate)
     entries = library()
-    transpile(entries)
+    transpile(entries, browser)
     by_name = {entry["component"].split("@")[0]: entry for entry in entries}
     reading = lambda entity: {
         "source": "oven-1",
@@ -200,52 +185,40 @@ def main():
             {"from": "exhaust", "to": "strange.x"},
         ],
     }
-    zones, exhaust = readings()
-    columns = list(zip(*zones))
-    smooth = [replay("rolling-mean", column, nodes[0][2]) for column in columns]
-    means = [[tick["mean"] for tick in instance] for instance in smooth]
-    spike = [replay("zscore-rule", column, nodes[1][2]) for column in means]
-    drift = replay("cusum-drift", exhaust, nodes[2][2])
-    strange = replay("mad-score", exhaust, nodes[3][2])
-
-    graph = number(graph)
-    canonical = json.dumps(
-        graph, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    header = {
-        "format": "aberration.recording/1",
-        "graph": "sha256:" + hashlib.sha256(canonical.encode()).hexdigest(),
-        "host": "0.1.0",
-        "from": START,
-        "to": START + 1000 * (TICKS - 1),
-        "ticks": TICKS,
-        "every": 250,
-    }
-    lines = [header]
-    for i in range(TICKS):
-        lines.append(
-            {
-                "time": START + 1000 * i,
-                "ports": number(
-                    {
-                        "zones": list(zones[i]),
-                        "exhaust": exhaust[i],
-                        "smooth.mean": [instance[i]["mean"] for instance in smooth],
-                        "spike.fired": [instance[i]["fired"] for instance in spike],
-                        "drift.drift": drift[i]["drift"],
-                        "strange.score": strange[i]["score"],
-                    }
-                ),
-            }
-        )
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "library.json").write_text(
+    fixtures.mkdir()
+    (fixtures / "library.json").write_text(
         json.dumps(entries, indent=2, ensure_ascii=False) + "\n"
     )
-    (OUT / "oven.graph.json").write_text(json.dumps(graph, indent=2) + "\n")
-    (OUT / "oven.recording.jsonl").write_text(
-        "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines)
-    )
+    graph_path = fixtures / "oven.graph.json"
+    graph_path.write_text(json.dumps(graph, indent=2) + "\n")
+    recorded = run(TOOL, "record", graph_path, "/dev/stdin", stdin=readings())
+    (fixtures / "oven.recording.jsonl").write_text(recorded)
+
+
+def files(directory):
+    return {
+        p.relative_to(directory): p.read_bytes()
+        for p in directory.rglob("*")
+        if p.is_file()
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    outputs = [COMPONENTS / "release", COMPOSER / "builds", COMPOSER / "fixtures"]
+    with TemporaryDirectory() as tmp:
+        generate(*(Path(tmp) / path.name for path in outputs))
+        for path in outputs:
+            generated = Path(tmp) / path.name
+            if args.check:
+                if files(path) != files(generated):
+                    raise SystemExit(
+                        f"{path} is out of date. Run python3 components/fixtures/composer.py."
+                    )
+            else:
+                shutil.copytree(generated, path, dirs_exist_ok=True)
 
 
 if __name__ == "__main__":

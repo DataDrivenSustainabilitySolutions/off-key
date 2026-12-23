@@ -106,6 +106,8 @@ class ClassificationTests(unittest.TestCase):
             ("infra/stack/other-assets.json",): "full",
             ("assets/landing/new-build.py",): "full",
             ("frontend/src/App.tsx", "README.md"): "frontend",
+            ("frontend/src/features/composer/builds/manifest.json",): "full",
+            ("frontend/src/features/composer/fixtures/library.json",): "full",
             (
                 "frontend/e2e/journey.spec.ts",
                 "frontend/nginx.conf.template",

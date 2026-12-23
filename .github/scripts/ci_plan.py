@@ -136,6 +136,13 @@ def classify(path):
     # Other build programs, dependencies and shared assets remain full changes.
     if "/" not in path and path.endswith(".md"):
         return "docs"
+    if path.startswith(
+        (
+            "frontend/src/features/composer/builds/",
+            "frontend/src/features/composer/fixtures/",
+        )
+    ):
+        return "full"
     if path.startswith("frontend/") and path not in FRONTEND_BROAD:
         return "frontend"
     return "full"

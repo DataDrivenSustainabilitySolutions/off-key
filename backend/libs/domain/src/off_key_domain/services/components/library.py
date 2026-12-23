@@ -11,10 +11,8 @@ recorded.
 import difflib
 import json
 import math
-import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -562,7 +560,7 @@ class ComponentLibrary:
         self, caller: User | Agent, graph: dict[str, Any]
     ) -> dict[str, bytes]:
         needed = _required_graph_nodes(graph)
-        fallback_dir = Path(os.environ.get("COMPONENT_LIBRARY_DIR", "components/dist"))
+        fallback_dir = get_component_settings().COMPONENT_LIBRARY_DIR
         artifacts: dict[str, bytes] = {}
         for name, digest in needed.items():
             if lookup_host_builtin(name) is not None:

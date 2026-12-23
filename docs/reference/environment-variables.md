@@ -125,6 +125,7 @@ paths it lists and reads the library and refuses to build.
 
 | Variable | Development default | Purpose / validation |
 | --- | --- | --- |
+| `COMPONENT_LIBRARY_DIR` | `components/release` | Trusted built-in Wasm files for monitor startup and replay. The core and RADAR images use `/usr/local/share/aberration/components`. Keep draft builds in a separate directory. |
 | `COMPONENTS_DIR` | Unset | The repository's `components/`: the guest crate, the WIT contract, the template and `Cargo.lock` |
 | `COMPONENT_BUILD_DIR` | Unset | A writable directory kept between builds, so a change to a draft rebuilds in under a second |
 | `COMPONENT_HOST` | Unset | The `aberration-host` binary that describes and replays a component |

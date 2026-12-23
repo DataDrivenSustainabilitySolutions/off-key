@@ -57,7 +57,8 @@ TOML
   build)
     dir="$(cd "${2:?give the component crate directory}" && pwd)"
     name="$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)"
-    cargo build --quiet --release --target wasm32-unknown-unknown --target-dir "$target" --manifest-path "$dir/Cargo.toml"
+    RUSTFLAGS="--remap-path-prefix=$here=/components --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+      cargo build --quiet --release --target wasm32-unknown-unknown --target-dir "$target" --manifest-path "$dir/Cargo.toml"
     mkdir -p "$here/dist"
     wasm-tools component new "$target/wasm32-unknown-unknown/release/${name//-/_}.wasm" -o "$here/dist/$name.wasm"
     echo "$here/dist/$name.wasm"

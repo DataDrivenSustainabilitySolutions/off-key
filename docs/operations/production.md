@@ -14,7 +14,9 @@ released from one tested main commit. See [GitHub setup](github-setup.md) before
 2. One GitHub production job connects through an ephemeral management-tailnet runner
    and verified SSH. Superseded automatic candidates stop before deployment.
 3. For automatic releases, each enabled stack compares runtime files with its own
-   last verified release. Changes confined to Cloudflare Pages content and build
+   last verified release. Changes under `components/` count as runtime changes,
+   including the host and shipped Wasm files.
+   Changes confined to Cloudflare Pages content and build
    files, root Markdown or tests skip the Swarm update. An earlier runtime change
    still deploys if that stack hasn't received it yet.
 4. Deployment uses the exact image digests saved by that SHA's successful CI

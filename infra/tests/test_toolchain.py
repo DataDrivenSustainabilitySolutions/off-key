@@ -9,12 +9,39 @@ import unittest
 from pathlib import Path
 
 import yaml
-from support import ROOT
+from support import ROOT, run
 
 REPOSITORY = ROOT.parent
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_components_reject_a_tampered_tool_before_extraction(self):
+        installer = REPOSITORY / "dev/install-wasm-tools.sh"
+        workflow = yaml.safe_load((REPOSITORY / ".github/workflows/ci.yml").read_text())
+        commands = [s.get("run", "") for s in workflow["jobs"]["components"]["steps"]]
+        self.assertIn("dev/install-wasm-tools.sh", "\n".join(commands))
+        version = re.search(
+            r"ARG WASM_TOOLS_VERSION=(\S+)",
+            (REPOSITORY / "components/Dockerfile").read_text(),
+        )[1]
+        self.assertIn(f"version={version}\n", installer.read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            result = run(
+                "bash",
+                "-c",
+                "uname() { echo x86_64; }; curl() { echo tampered; }; "
+                'tar() { touch extracted; }; source "$1" .',
+                "test",
+                installer,
+                cwd=directory,
+                check=False,
+                timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("FAILED", result.stdout)
+            self.assertFalse((Path(directory) / "extracted").exists())
+            self.assertFalse((Path(directory) / "bin/wasm-tools").exists())
+
     def test_ci_version_selection_consumes_the_full_package_catalogue(self):
         action = yaml.safe_load(
             (REPOSITORY / ".github/actions/setup-docker-engine/action.yml").read_text()

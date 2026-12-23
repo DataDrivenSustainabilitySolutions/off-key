@@ -138,6 +138,8 @@ class CiWorkflowTests(unittest.TestCase):
             "pre-commit run",
             "ty check",
             "generate_pipeline_types.py",
+            "test_ci_plan",
+            "test_ci_workflow",
             "test_toolchain",
             "test_platform_pins",
         ):
@@ -342,6 +344,12 @@ class CiWorkflowTests(unittest.TestCase):
             "check_static.py", steps["Check public content and generated assets"]["run"]
         )
         self.assertIn("sites/docs/build.py", steps["Build documentation bundle"]["run"])
+
+    def test_every_pages_trigger_selects_validation_alongside_app_changes(self):
+        plan = load_plan()
+        for pattern in workflow("deploy-sites.yml")["on"]["push"]["paths"]:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(plan.touches_pages(pattern.replace("**", "file")))
 
     def test_published_and_tested_images_share_their_build_inputs(self):
         matrix = workflow("docker-images.yml")["jobs"]["build-images"]["strategy"][

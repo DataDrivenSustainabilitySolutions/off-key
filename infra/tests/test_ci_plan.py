@@ -13,7 +13,7 @@ import yaml
 from support import ROOT
 
 SCRIPTS = ROOT.parent / ".github/scripts"
-REPOSITORY = "DataDrivenSustainabilitySolutions/off-key"
+REPOSITORY = "aberrated-systems/aberration"
 
 
 def load(name):

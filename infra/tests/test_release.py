@@ -272,12 +272,12 @@ class ReleaseTests(unittest.TestCase):
                 ("revision", "b" * 40),
                 (
                     "frontend",
-                    "ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:latest",
+                    "ghcr.io/aberrated-systems/off-key-frontend:latest",
                 ),
                 ("core", "ghcr.io/attacker/core@sha256:" + "b" * 64),
                 (
                     "core",
-                    "ghcr.io/datadrivensustainabilitysolutions/off-key-core:latest",
+                    "ghcr.io/aberrated-systems/off-key-core:latest",
                 ),
                 (
                     "postgres",

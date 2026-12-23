@@ -33,7 +33,7 @@ the RADAR detection engines that the single graph executor replaces.
 
 ### RADAR production integration
 
-The `radar` job of the [CI workflow](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/.github/workflows/ci.yml)
+The `radar` job of the [CI workflow](https://github.com/aberrated-systems/aberration/blob/main/.github/workflows/ci.yml)
 runs as listed in [Contributing and CI](contributing-ci.md#current-automated-checks). It tests
 this run's production RADAR image (the `images` job's verified build, or the digest
 `publish` pushed on `main`), uses Python 3.14 and frozen dependencies,
@@ -56,7 +56,7 @@ Lanes select their tests by marker, never by file list:
 | `deployment` | Deployment smoke rehearsal | Module `pytestmark` |
 
 Each lane fails on an empty report or a skipped case
-([`require_executed_tests.py`](https://github.com/DataDrivenSustainabilitySolutions/off-key/blob/main/.github/scripts/require_executed_tests.py)).
+([`require_executed_tests.py`](https://github.com/aberrated-systems/aberration/blob/main/.github/scripts/require_executed_tests.py)).
 `test_suite_layout.py` fails when a module reads a lane's environment gate
 without carrying that lane's marker, so a new integration test cannot silently
 skip everywhere.

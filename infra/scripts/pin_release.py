@@ -21,7 +21,7 @@ APPLICATION_IMAGES = {
     "mqtt_radar",
     "forecast",
 }
-REPOSITORY = "DataDrivenSustainabilitySolutions/off-key"
+REPOSITORY = "aberrated-systems/aberration"
 # CI runs the selected release gates and records tested image digests. Static
 # content can inherit unchanged images; main CI success still gates deployment.
 RELEASE_WORKFLOW = "ci.yml"

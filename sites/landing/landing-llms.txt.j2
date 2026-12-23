@@ -8,7 +8,7 @@ One installation serves one organization. Members sign in by invitation at [the 
 
 Connect through MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key. Your key determines whether you can propose a design, run it silently in shadow mode or start live monitoring.
 
-If you can run code, script work of many steps with the typed client instead, with the same key: `pip install "aberration-sdk @ git+https://github.com/DataDrivenSustainabilitySolutions/off-key#subdirectory=backend/libs/sdk"`, then `aberration.Client("{{ frontend_base_url }}/api", key)`. Only what your script prints comes back to you.
+If you can run code, script work of many steps with the typed client instead, with the same key: `pip install "aberration-sdk @ git+https://github.com/aberrated-systems/aberration#subdirectory=backend/libs/sdk"`, then `aberration.Client("{{ frontend_base_url }}/api", key)`. Only what your script prints comes back to you.
 {% if docs_base_url | default('') %}
 - [Agents, Chat, MCP and SDK]({{ docs_base_url }}/user-guide/agents.md)
 - [MCP tools and authentication]({{ docs_base_url }}/reference/backend-api.md#mcp-server-for-agents)
@@ -20,7 +20,7 @@ If you can run code, script work of many steps with the typed client instead, wi
 
 - [Landing page as Markdown](https://{{ ingress_base_domain }}/index.md): What Aberration does and how detection works, without markup.
 - [Dashboard]({{ frontend_base_url }}/): The signed-in web application.
-- [Source code](https://github.com/DataDrivenSustainabilitySolutions/off-key): The GitHub repository.
+- [Source code](https://github.com/aberrated-systems/aberration): The GitHub repository.
 
 ## API
 
@@ -45,7 +45,7 @@ The API is mounted at `{{ frontend_base_url }}/api`. Member requests use the tok
 
 ## Optional
 {% endif %}
-- [Source code](https://github.com/DataDrivenSustainabilitySolutions/off-key): Repository for the platform, its documentation and deployment.
+- [Source code](https://github.com/aberrated-systems/aberration): Repository for the platform, its documentation and deployment.
 
 {% if demo_base_url | default('') %}
 [Public demo]({{ demo_base_url }}/sources): Explore the real application with public MQTT data. No sign-in needed; visitors have read-only access.

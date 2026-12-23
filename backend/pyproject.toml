@@ -55,8 +55,8 @@ members = [
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
-"Bugs" = "https://github.com/DataDrivenSustainabilitySolutions/off-key/issues"
+"Homepage" = "https://github.com/aberrated-systems/aberration"
+"Bugs" = "https://github.com/aberrated-systems/aberration/issues"
 
 [tool.ruff]
 line-length = 88

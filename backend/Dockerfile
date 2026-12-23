@@ -145,7 +145,7 @@ ARG GIT_COMMIT=unknown
 # The Dojo worker names the revision that replayed each run.
 ENV OFF_KEY_REVISION=${GIT_COMMIT}
 
-LABEL org.opencontainers.image.source="https://github.com/DataDrivenSustainabilitySolutions/off-key" \
+LABEL org.opencontainers.image.source="https://github.com/aberrated-systems/aberration" \
       org.opencontainers.image.title="${SERVICE_NAME}" \
       org.opencontainers.image.description="Runtime image for the ${SERVICE_NAME} service in the Off-Key platform" \
       org.opencontainers.image.licenses="MIT" \

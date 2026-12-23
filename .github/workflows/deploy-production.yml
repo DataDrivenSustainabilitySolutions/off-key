@@ -43,7 +43,7 @@ permissions:
 jobs:
   eligibility:
     if: >-
-      github.repository == 'DataDrivenSustainabilitySolutions/off-key' &&
+      github.repository == 'aberrated-systems/aberration' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.event == 'push' &&

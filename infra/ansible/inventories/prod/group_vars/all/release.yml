@@ -2,10 +2,10 @@
   "release": {
     "application_revision": "ed893dff68a7c2d32ebfb09c84a413f84a2d8387",
     "images": {
-      "core": "ghcr.io/datadrivensustainabilitysolutions/off-key-core:latest",
-      "frontend": "ghcr.io/datadrivensustainabilitysolutions/off-key-frontend:sha-ed893df@sha256:dca1a11afaa5c11e1c8e45f629db1bf311e08bafe17a6d944c785e053aa1bd0f",
-      "mqtt_radar": "ghcr.io/datadrivensustainabilitysolutions/off-key-mqtt-radar:sha-ed893df@sha256:51ffe55df165013c4bea3912ce4f05d56de2cdb0e149fb0ab997706c1e436ba4",
-      "forecast": "ghcr.io/datadrivensustainabilitysolutions/off-key-forecast:latest",
+      "core": "ghcr.io/aberrated-systems/off-key-core:latest",
+      "frontend": "ghcr.io/aberrated-systems/off-key-frontend:latest",
+      "mqtt_radar": "ghcr.io/aberrated-systems/off-key-mqtt-radar:latest",
+      "forecast": "ghcr.io/aberrated-systems/off-key-forecast:latest",
       "postgres": "timescale/timescaledb:latest-pg15@sha256:6343bdc87ca132c6b53acb26113a6bad1821d188fa39975a745f32ddd9757634",
       "socket_proxy": "tecnativa/docker-socket-proxy:latest@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459",
       "tailscale": "tailscale/tailscale:latest@sha256:c507f3a2a6ab1cabd8d809b98edeb41edbd5c3fb6ad9632ffd098b4c7d0b4065",

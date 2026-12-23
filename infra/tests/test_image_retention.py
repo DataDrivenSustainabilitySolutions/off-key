@@ -16,7 +16,7 @@ retention = load_script("ghcr_retention")
 prune = load_script("prune_images")
 REPOSITORY = ROOT.parent
 NOW = datetime(2026, 10, 29, 12, tzinfo=UTC)
-OWNER = "ghcr.io/datadrivensustainabilitysolutions"
+OWNER = "ghcr.io/aberrated-systems"
 
 
 def version(number, tags=(), age=timedelta(days=30), digest=None):
@@ -160,7 +160,7 @@ class NodeImagePruneTests(unittest.TestCase):
     def test_unreferenced_images_go_only_when_off_key_built_them(self):
         core = f"{OWNER}/off-key-core"
         application = [f"{core}:sha-0000002@sha256:{'b' * 64}"]
-        repository = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
+        repository = "https://github.com/aberrated-systems/aberration"
         images = [
             image("off-key-orphan", source=repository),
             image("off-key-orphan-git", source=repository.lower() + ".git"),
@@ -175,7 +175,7 @@ class NodeImagePruneTests(unittest.TestCase):
 
     def test_an_image_a_kept_reference_resolves_to_always_stays(self):
         radar = f"{OWNER}/off-key-mqtt-radar"
-        repository = "https://github.com/DataDrivenSustainabilitySolutions/off-key"
+        repository = "https://github.com/aberrated-systems/aberration"
         application = [f"{radar}:sha-0000002@sha256:{'2' * 64}"]
         images = [
             # The seeded RADAR image with no reference left, still the release's.

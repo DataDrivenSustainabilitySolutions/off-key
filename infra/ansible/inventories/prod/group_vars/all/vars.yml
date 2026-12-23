@@ -62,7 +62,7 @@ docs_base_url:                        "https://{{ docs_hostname }}"
 # ANY GitHub account (fail-open). The org placeholder fails CLOSED until you set your real org
 # slug. If your org restricts third-party OAuth Apps, an org owner must approve this app for the
 # membership check to work.
-oauth2_github_org:    "DataDrivenSustainabilitySolutions"
+oauth2_github_org:    "aberrated-systems"
 oauth2_github_users:  ""         # optional extra always-allow usernames (comma-separated)
 oauth2_cookie_secure: "true"     # prod is HTTPS (Cloudflare-terminated)
 oauth2_redirect_url:  "https://auth.aberration.app/oauth2/callback"

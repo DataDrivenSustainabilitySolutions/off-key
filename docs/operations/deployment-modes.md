@@ -57,7 +57,7 @@ docker compose -f compose.appliance.yml up -d
 
 ### Releases, upgrades and rollbacks
 
-Each [GitHub release](https://github.com/DataDrivenSustainabilitySolutions/off-key/releases)
+Each [GitHub release](https://github.com/aberrated-systems/aberration/releases)
 `v1.4.0` publishes the images CI tested for one `main` commit as `1.4.0`. Image
 retention never deletes a version tag, so every release stays available. A
 maintainer cuts one by running the `Version Release` workflow with the version and

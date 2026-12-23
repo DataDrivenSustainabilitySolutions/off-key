@@ -102,7 +102,7 @@
     .access .nav-cta:hover { border-color: #b8d7ce }
     .access .github { justify-content: center; min-width: 44px; margin-inline: -10px }
     .access .github svg { width: 1.4em; height: 1.4em }
-    .frame { width: var(--frame); margin-inline: auto; border-inline: 1px solid var(--rule) }
+    .frame { width: var(--frame); margin-inline: auto }
     .hero {
       --text-blur: .44em;
       position: relative;
@@ -113,15 +113,19 @@
       min-height: 100vh;
       min-height: 100svh;
     }
-    .hero::after {
+    .hero::after, .story::before {
       content: '';
       position: absolute;
-      inset: 14% 0 0;
-      width: var(--frame);
-      margin: auto;
+      inset-inline: 0;
+      height: clamp(120px, 24svh, 220px);
       border-inline: 1px solid var(--rule);
-      mask-image: linear-gradient(transparent 8%, black 70%);
       pointer-events: none;
+    }
+    .hero::after {
+      bottom: 0;
+      width: var(--frame);
+      margin-inline: auto;
+      mask-image: linear-gradient(transparent, black);
     }
     .photos {
       --blur-unit: clamp(0.65px, .075vw, 1.45px);
@@ -196,6 +200,11 @@
       letter-spacing: -.02em;
     }
     .story { position: relative; padding-block: var(--space) calc(var(--space) * 1.2) }
+    .story:focus-visible { outline: none }
+    .story::before {
+      top: 0;
+      mask-image: linear-gradient(black, transparent);
+    }
     .story::after {
       content: '';
       position: absolute;

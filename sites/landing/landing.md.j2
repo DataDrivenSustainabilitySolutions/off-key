@@ -1,54 +1,48 @@
-# Aberration — Agent-first monitoring platform
+# Aberration — Anomaly detection with AI agents
 
-Real-time anomaly detection and decision support.
+> “Alert me if the bridge vibrates more than usual for this load.”
 
-Aberration gives AI agents the tools to build, test and run anomaly detectors for physical and digital systems. Chat inside Aberration, connect your own agent over the Model Context Protocol (MCP), or script it with the typed Python and TypeScript SDKs. Say what to watch for — the agent does the rest.
+Say what to watch for. Your agent builds and tests a monitor.
 
+Review the design in Chat and see which alarms it would have raised on past readings.
+{% if demo_base_url | default('') %}
+- [Public demo]({{ demo_base_url }}/sources) — Explore public traffic and road weather data. Read-only. No sign-in required.
+{%- endif %}
 - [Dashboard]({{ frontend_base_url }}/)
 - [Source code on GitHub](https://github.com/aberrated-systems/aberration)
-{% if docs_base_url | default('') %}
-- [Work with agents]({{ docs_base_url }}/user-guide/agents/)
+{% if docs_base_url | default('') -%}
 - [Documentation]({{ docs_base_url }}/)
 {% endif %}
+## Why the alarm at 20:20?
 
-## A blockage the trace hides
+In this example, a strainer in the cooling circuit starts to clog. Outlet pressure still looks normal. Flow has dropped slightly for the same pump speed.
 
-In the cooling circuit example, outlet pressure swings with pump speed and demand all evening. Shortly after 20:00, a strainer starts to clog. Flow falls slightly while pressure holds steady, so the pressure trace alone looks normal.
+The monitor tracks how all three readings change together. At 20:20, the evidence crosses the alarm threshold.
 
-Your agent studies how these readings normally move together, builds a monitor to catch when that relationship shifts, and traces each alarm back to the readings that drove it.
+## “Alert me if flow drops relative to pump speed. Normal load swings are fine.”
 
-## From a question to a working design
+In Chat, the agent checks a week of readings and writes a step to compare flow, pressure and pump speed. It pairs that step with a forecasting model and shows you the design.
 
-Ask in Chat, or hand the task to your own agent. It inspects your readings, combines pretrained models with custom components it writes itself, and replies with a live graph you can inspect right in the thread.
+## How soon would it have caught the blockage?
 
-## Testing against past readings
-
-In the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %}, your agent replays candidate designs against recorded history — or injects simulated faults — to compare detection delay and false alarms before anything touches live data.
+Replay that evening’s readings in the {% if docs_base_url | default('') %}[Dojo]({{ docs_base_url }}/user-guide/dojo/){% else %}Dojo{% endif %}. Compare how quickly each design spots the blockage and how often it mistakes an ordinary change in load for a fault.
 
 ## You decide what goes live
 
-Review the design and replay results, edit any node in the visual composer, or start it in shadow mode on live data with alerts muted. Scoped keys control whether an agent can only propose, run in shadow, or go live.
+Edit the design in the visual composer or run it in shadow mode. You’ll see which alarms it would raise on live readings without sending notifications.
 
-Once live, Aberration scores incoming readings continuously and keeps the evidence behind every alarm.
-
+Connect your own agent over the Model Context Protocol (MCP) at `{{ frontend_base_url }}/api/v1/mcp` or use the typed Python and TypeScript SDKs ([OpenAPI schema]({{ frontend_base_url }}/api/openapi.json)). You choose whether your agent can only propose a monitor, run it in shadow or start it live.
+{% if docs_base_url | default('') %}
+[Read the agent guide]({{ docs_base_url }}/user-guide/agents/) · [MCP reference]({{ docs_base_url }}/reference/backend-api/#mcp-server-for-agents)
+{% endif %}
 ## About the examples
 
-The rotating photographs are generated illustrations of connected infrastructure. The screenshots show the actual Reporting, Chat and visual composer interfaces. The cooling circuit readings, chat thread and detection graph are illustrative examples.
+The infrastructure images are generated illustrations. The screenshots show the Aberration interface with example readings, a sample conversation and a sample monitor.
 
-## Connect an agent
+## Contact and legal information
 
-Chat inside the dashboard, connect over MCP at `{{ frontend_base_url }}/api/v1/mcp` with an agent key, or script the typed SDKs against the HTTP API ([OpenAPI schema]({{ frontend_base_url }}/api/openapi.json)).{% if docs_base_url | default('') %} See [Agents]({{ docs_base_url }}/user-guide/agents/) and the [MCP reference]({{ docs_base_url }}/reference/backend-api/#mcp-server-for-agents).{% endif %}
-
-## Company, contact and legal information
-
-Company details and legal notices are draft placeholders. Complete the bracketed fields with verified details and adapt the notices to the operator, services and applicable jurisdiction.
-
-- [Impressum](https://{{ ingress_base_domain }}/#impressum): Information pursuant to § 5 DDG: Oliver Hennhöfer, Lachnerstraße 18, 76131 Karlsruhe, Germany. Email: oliver.hennhoefer@mail.de.
-- [Privacy and cookies](https://{{ ingress_base_domain }}/#privacy): Draft fields for the controller, processing purposes and legal bases, providers, retention, browser storage, transfers and individual rights.
-- [Terms of use](https://{{ ingress_base_domain }}/#terms): Draft outline for the offering, accounts, commercial terms, data, availability and termination. These placeholders are not an active service agreement.
-- [Contact](https://{{ ingress_base_domain }}/#contact): [General enquiries email], [product and access contact], [support email and availability], [postal address].
-- [Report a security issue](https://{{ ingress_base_domain }}/#security): [Monitored private reporting channel], [scope], [handling process] and [encryption key URL, if provided].
-
-{% if demo_base_url | default('') %}
-[Public demo]({{ demo_base_url }}/sources): Explore the real application with public MQTT data. No sign-in needed; visitors have read-only access.
-{% endif %}
+- [Contact](https://{{ ingress_base_domain }}/#contact) — Email [Oliver Hennhöfer](mailto:oliver.hennhoefer@mail.de) about Aberration, access or privacy.
+- [Report a security issue](https://{{ ingress_base_domain }}/#security) — Send a brief description privately. Leave out passwords, access tokens and personal data.
+- [Impressum](https://{{ ingress_base_domain }}/#impressum) — Information pursuant to § 5 DDG. Oliver Hennhöfer, Lachnerstraße 18, 76131 Karlsruhe, Germany.
+- [Privacy and cookies](https://{{ ingress_base_domain }}/#privacy)
+- [Use and licensing](https://{{ ingress_base_domain }}/#terms)

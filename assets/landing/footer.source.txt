@@ -1,0 +1,33 @@
+Landing footer sources
+
+The Impressum supplies the operator's name, address and email. Product,
+privacy and initial security enquiries use the same published contact.
+No dedicated security mailbox, response time or encryption key is specified.
+
+The site information describes the current implementation:
+- Cloudflare Pages hosting: docs/operations/production.md
+- Browser verification, public data and read-only access: docs/operations/public-demo.md
+- Membership: docs/single-organization.md
+- Browser storage: frontend/src/auth/session.ts and frontend/src/components/theme-provider.tsx
+- Software license: LICENSE
+- Illustrative examples: assets/landing/product-screenshots.source.txt
+
+The landing page itself is script-free. It serves its own images and fonts
+and includes no analytics, advertising, forms, embeds or browser storage.
+The operator needs to verify processing practices, legal bases, providers,
+retention, transfers and rights for the deployed services. Hosted-service
+agreements and legal compliance cannot be inferred from the source code.
+
+References checked for the Impressum and privacy/storage field structure:
+- German DDG section 5:
+  https://www.gesetze-im-internet.de/ddg/__5.html
+- EU guidance on privacy information:
+  https://europa.eu/youreurope/business/governance-and-sustainability/digital-and-data-compliance/data-protection-gdpr/index_en.htm
+- German TDDDG section 25:
+  https://www.gesetze-im-internet.de/ttdsg/__25.html
+
+The former EU ODR platform is closed; no obsolete ODR link is included:
+https://consumer-redress.ec.europa.eu/site-relocation_en
+Consumer dispute-resolution obligations, if applicable, still need a statement
+appropriate to the operator. Do not treat the absence of an ODR link as an
+assessment of those separate obligations.

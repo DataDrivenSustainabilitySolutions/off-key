@@ -44,11 +44,8 @@ paths to the dashboard. Keep the Markdown in step with the page copy. The
 documentation build publishes the matching `llms.txt`, `llms-full.txt` and
 per-page Markdown at `https://docs.aberration.app` (`dev/docs/llms.py`).
 
-The footer opens self-contained Impressum, Privacy, and Contact sections using
-fragment links. The Impressum carries the operator details from mietkartei.de;
-the bracketed fields in the other sections are intentional templates; replace
-them with verified privacy and contact information before publication.
-The sections and close links work without JavaScript or additional routes.
+The footer uses fragment links to open the legal and contact sections.
+Scrolling back above an open section collapses it when JavaScript is available.
 
 Never commit inventories, vaults, passwords, credentials, tailnet identity or backups.
 The original private infrastructure repository remains the historical archive until

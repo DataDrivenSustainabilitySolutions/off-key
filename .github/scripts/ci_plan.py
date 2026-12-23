@@ -104,6 +104,7 @@ LANDING_PATHS = {
     "sites/landing/landing.md.j2",
     "sites/landing/landing-llms.txt.j2",
     "sites/landing/landing-assets.json",
+    "sites/landing/legal-panels.js",
 }
 PUBLISHED_DOCS_PATHS = {
     "zensical.toml",

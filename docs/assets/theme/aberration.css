@@ -338,6 +338,21 @@ body {
   color: var(--ab-copy);
 }
 
+.md-typeset .ab-back {
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+  min-height: 1.6rem;
+  margin-bottom: 0.65rem;
+  color: var(--ab-muted);
+  font-size: 0.7rem;
+}
+
+.md-typeset .ab-back:hover {
+  color: var(--ab-ink);
+  text-decoration: underline;
+}
+
 .md-typeset h1,
 .md-typeset h2,
 .md-typeset h3,
@@ -618,7 +633,7 @@ body {
 /* Home */
 
 .ab-hero {
-  padding: 2.4rem 0 0.4rem;
+  padding: 0.8rem 0 0.4rem;
 }
 
 .md-typeset .ab-hero h1 {

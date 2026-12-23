@@ -31,7 +31,7 @@ LEGACY_APP_PREFIXES = (
 HEADERS_TEMPLATE = """/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /
   Vary: Accept
@@ -121,6 +121,7 @@ def build_landing(
         source = ASSETS_DIR / asset["file"]
         shutil.copy2(source, output / "assets" / asset["file"])
     shutil.copytree(ASSETS_DIR / "fonts", output / "fonts")
+    shutil.copy2(LANDING_DIR / "legal-panels.js", output / "legal-panels.js")
     shutil.copy2(
         ROOT / "assets/brand/wordmark-white.svg", output / "wordmark-white.svg"
     )

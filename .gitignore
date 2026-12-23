@@ -74,7 +74,9 @@ npm-debug.log*
 
 # Local tool state
 /.agent/execplans/
-/.agents/
+/.agents/*
+!/.agents/environment.json
+!/.agents/setup.sh
 /.claude/
 /.codex/
 /.crush/

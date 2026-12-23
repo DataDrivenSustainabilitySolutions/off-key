@@ -898,9 +898,6 @@ class DeploymentTests(unittest.TestCase):
                     (ROOT.parent / "assets/brand" / icon).read_bytes(),
                 )
             self.assertIn(
-                "<title>Aberration – Agentic Monitoring</title>", landing_html
-            )
-            self.assertIn(
                 'href="https://demo.aberration.app/sources">Demo ',
                 landing_html,
             )
@@ -988,33 +985,6 @@ class DeploymentTests(unittest.TestCase):
                 result["observability_config"]["configs"][item["source"]]["name"],
                 rf"^{item['source']}_[0-9a-f]{{12}}$",
             )
-
-    def test_landing_page_publishes_llms_txt_and_markdown(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "landing_build", ROOT.parent / "sites/landing/build.py"
-        )
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
-        with tempfile.TemporaryDirectory() as directory:
-            built = builder.build_landing(Path(directory) / "landing")
-            llms = (built / "llms.txt").read_text()
-            markdown = (built / "index.md").read_text()
-            html = (built / "index.html").read_text()
-        # llmstxt.org: an H1 name, then a blockquote summary.
-        self.assertTrue(llms.startswith("# Aberration\n\n> "))
-        for text in (llms, markdown):
-            self.assertNotIn("{{", text)
-            self.assertIn("https://dashboard.aberration.app/api/openapi.json", text)
-            self.assertIn("[Public demo](https://demo.aberration.app/sources)", text)
-        self.assertIn("(https://aberration.app/index.md)", llms)
-        self.assertIn(
-            "https://docs.aberration.app/llms.txt",
-            llms,
-        )
-        self.assertIn('href="/llms.txt"', html)
-        self.assertIn('type="text/markdown" href="/index.md"', html)
 
     def test_old_account_links_redirect_to_the_dashboard(self):
         import importlib.util

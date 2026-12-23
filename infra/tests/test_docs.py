@@ -1,9 +1,12 @@
-"""The published docs list every page and every workflow, and stay inside docs/."""
+"""Check the published documentation and the public landing page exports."""
 
 import re
 import subprocess
+import tempfile
 import tomllib
 import unittest
+from html import unescape
+from pathlib import Path
 
 import yaml
 from support import ROOT, load_script
@@ -47,6 +50,33 @@ REPOSITORY_NOTES = {
 
 
 class DocsTests(unittest.TestCase):
+    def test_landing_page_publishes_llms_txt_and_markdown(self):
+        builder = load_script("check_static")._load_landing_builder()
+        with tempfile.TemporaryDirectory() as directory:
+            built = builder.build_landing(Path(directory) / "landing")
+            llms = (built / "llms.txt").read_text()
+            markdown = (built / "index.md").read_text()
+            html = (built / "index.html").read_text()
+
+        title = re.search(r"<title>Aberration – (\S[^<\n]*)</title>", html)
+        self.assertIsNotNone(
+            title, "Expected Aberration and a description in the title"
+        )
+        heading = f"# Aberration — {unescape(title[1])}"
+        self.assertRegex(llms, r"^# [^\n]+\n\n> \S")
+        for name, text in (("llms.txt", llms), ("index.md", markdown)):
+            with self.subTest(file=name):
+                self.assertEqual(text.partition("\n")[0], heading)
+                self.assertNotIn("{{", text)
+                self.assertIn("https://dashboard.aberration.app/api/openapi.json", text)
+                self.assertIn(
+                    "[Public demo](https://demo.aberration.app/sources)", text
+                )
+        self.assertIn("(https://aberration.app/index.md)", llms)
+        self.assertIn("https://docs.aberration.app/llms.txt", llms)
+        self.assertIn('href="/llms.txt"', html)
+        self.assertIn('type="text/markdown" href="/index.md"', html)
+
     def test_no_notes_outside_the_docs(self):
         tracked = subprocess.run(
             ["git", "ls-files", "*.md", "*.patch", "*.diff"],

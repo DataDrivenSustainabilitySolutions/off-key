@@ -150,8 +150,9 @@ USER app
 WORKDIR /app
 
 FROM runtime AS core
-COPY --from=components --chmod=0644 release/*.wasm /usr/local/share/aberration/components/
+COPY --from=components --chmod=u=rwX,go=rX release/*.wasm /usr/local/share/aberration/components/
 ENV COMPONENT_LIBRARY_DIR=/usr/local/share/aberration/components
+RUN sha256sum "$COMPONENT_LIBRARY_DIR"/*.wasm
 
 FROM core AS radar
 COPY --from=components-host /usr/local/bin/aberration-host /usr/local/bin/aberration-host

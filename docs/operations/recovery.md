@@ -28,11 +28,15 @@ just to make a newer release run; complete them as described below.
    cause and manually dispatch **the same tested SHA** for the affected stack.
    Use the original bootstrap setting. Completed migrations validate their checksums;
    completed monitor stops/restarts are resumed without creating duplicate workers.
-   After a [database reset](production.md#schema-baseline-and-database-reset),
-   retry without `RESET_DATABASE`: the database is already empty or on the
-   baseline, and the reset's backup stays where it was saved.
+   If the [database reset](production.md#schema-baseline-and-database-reset)
+   completed, leave `RESET_DATABASE` empty on retry. A second reset erases
+   any data written since the first one.
 4. Verify the public app, catalog and monitors. Reenable that stack's automatic
    deployment only when the release succeeds and its operation is complete.
+
+**A reset erases the database without taking a backup first.** A release dump
+created after the reset cannot restore the old data. If you need that data,
+look for a verified backup from before the reset.
 
 Database migration failures roll back their transaction. The pre-upgrade backup is
 `/opt/stacks/off-key/.backup/releases/<SHA>/database.dump` on the database node,

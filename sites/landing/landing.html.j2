@@ -596,18 +596,19 @@
       </div>
       {{ product('chat', 'Chat', 'product-chat-v1.webp',
           'In Chat, the agent shows the proposed monitor and reports that it caught the clog with no false alarms in a week of example readings.',
-          'Chat · The proposed monitor and its test results') }}
+          'Chat · Replay caught the clog with no false alarms') }}
       <div class="text" id="agent-chat">
         <h3>“Alert me if flow drops relative to pump speed. Normal load swings are fine.”</h3>
         <p>In Chat, the agent checks a week of readings and writes a step to compare flow, pressure and pump speed. It pairs that step with a forecasting model and shows you the design.</p>
       </div>
       <div class="text" id="dojo">
         <h3>How soon would it have caught the blockage?</h3>
-        <p>Replay that evening’s readings in the {{ guide('Dojo', '/user-guide/dojo/') }}. Compare how quickly each design spots the blockage and how often it mistakes an ordinary change in load for a fault.</p>
+        <p><strong>About seven minutes in this example.</strong> The strainer starts to clog around 20:13. The monitor raises the alarm at 20:20, while outlet pressure still looks normal.</p>
+        <p>Replay the same readings in the {{ guide('Dojo', '/user-guide/dojo/') }} to see whether another design could catch it sooner without raising more false alarms.</p>
       </div>
       {{ product('composer', 'Visual composer', 'product-composer-v4.webp',
           'The visual composer shows the monitor’s steps and how much each reading contributed to the score. Flow accounts for 64%, pressure for 24% and pump speed for 12%.',
-          'Replay · Flow contributed most to this score.') }}
+          'Replay · Flow accounted for 64% of the score') }}
       <div class="text">
         <h3>You decide what goes live</h3>
         <p>Edit the design in the visual composer or run it in shadow mode. You’ll see which alarms it would raise on live readings without sending notifications.</p>

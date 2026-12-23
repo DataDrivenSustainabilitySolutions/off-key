@@ -15,6 +15,7 @@ from statistics import median
 from typing import Any, TypeVar
 
 from off_key_core.components import graph_uses_remote_models, handle_host_call
+from off_key_core.config.components import get_component_settings
 from off_key_core.schemas.radar_launch import ComponentGraphExecutionConfig
 from off_key_core.utils.forecast_client import (
     ForecastClientSettings,
@@ -27,7 +28,6 @@ from .execution_errors import FatalExecutionError
 from .models import AnomalyResult
 
 DEFAULT_HOST_BINARY = "aberration-host"
-DEFAULT_LIBRARY_DIR = "components/dist"
 _T = TypeVar("_T")
 
 
@@ -332,7 +332,7 @@ def _resolve_host_command(cfg: ComponentGraphExecutionConfig) -> list[str]:
 def _resolve_library_dir(cfg: ComponentGraphExecutionConfig) -> Path:
     if cfg.library_dir:
         return Path(cfg.library_dir)
-    return Path(os.environ.get("COMPONENT_LIBRARY_DIR", DEFAULT_LIBRARY_DIR))
+    return get_component_settings().COMPONENT_LIBRARY_DIR
 
 
 def _default_host_call_handler(

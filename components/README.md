@@ -27,10 +27,32 @@ records every port at every tick.
 - `browser/`: runs the same component in Chromium and Node through jco and checks every output against Wasmtime.
 - `fixtures/`: recorded-looking readings and outputs from an independent Python version of each built-in.
 
+## Update the released components
+
+The core and RADAR images copy the built-ins in `components/release/`. The
+composer gets its library, graph pins and browser bindings from the same
+builds. The two example agents' components only ship in the browser. Drafts
+in `dist/` still need approval to run as monitors.
+
+Run these commands from the repository root with Node.js 24 and rustup.
+
+```sh
+rustup toolchain install
+cargo install wasm-tools --locked --version 1.264.0
+npm --prefix components/browser ci
+python3 components/fixtures/composer.py
+python3 components/fixtures/composer.py --check
+```
+
+Commit the generated files together with the Rust changes. The check rebuilds
+the files in a temporary directory and compares every byte. Saved graphs keep
+their original digests. To use a changed built-in, add it from the updated
+library and replay the new graph before starting a monitor.
+
 ## Write a component
 
 You need Rust with the `wasm32-unknown-unknown` target and `wasm-tools`
-(`cargo install wasm-tools --locked`).
+(`cargo install wasm-tools --locked --version 1.264.0`).
 
 Run these from `components/`; the script resolves file arguments from there.
 

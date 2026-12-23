@@ -43,7 +43,13 @@ and the locked backend sync). Test lanes select their tests by pytest marker; se
 Every push to a pull request runs only the fast suites of its plan: `lint`,
 `backend (3.14)`, `components`, `frontend`, `frontend browser` and `contracts`.
 `components` builds, lints and tests the Rust components and replays their
-fixtures under Wasmtime (`python3 dev/check.py --components`). The heavy suites
+fixtures under Wasmtime. It also reproduces the built-in Wasm files shipped in
+core and RADAR and the browser builds, catalogue and example recording.
+Run `python3 dev/check.py --components` to check them. After a component change,
+run `npm --prefix components/browser ci` and `python3 components/fixtures/composer.py`
+to update the generated files together.
+
+The heavy suites
 (`images`, both `deployment-smoke` lanes, `radar`, `collection`, `infrastructure`
 and `worker observability`) and `backend (3.12)` run on the `main` push after
 merging; a release deploys only when they pass. `lint` type checks against
@@ -75,7 +81,7 @@ cannot read them. Run `make check` before pushing; see
 | Only root-level `*.md` | `static`: generated asset checks, Cloudflare Pages landing build validation and documentation navigation/link checks |
 | Landing sources under `sites/landing/**`, hero images under `assets/landing/**`, and `assets/landing/export.py` | `static` (and `deploy-sites.yml` deploys to Cloudflare Pages on `main`) |
 | Published content in `docs/**`, `sites/docs/build.py`, `dev/docs/llms.py`, `zensical.toml`, or `requirements-docs.txt`, optionally alongside landing changes and root Markdown | `static`, including a strict Zensical + `llms.txt` Cloudflare Pages bundle build (and `deploy-sites.yml` deploys to Cloudflare Pages on `main`) |
-| `frontend/**`, optionally root Markdown, except `frontend/Dockerfile`, `.dockerignore`, `.npmrc`, `package.json` and `package-lock.json` | `lint`, `frontend`, `frontend browser`, `contracts`, `images` or `publish`, both `deployment-smoke` lanes |
+| `frontend/**`, optionally root Markdown, except `frontend/Dockerfile`, `.dockerignore`, `.npmrc`, `package.json`, `package-lock.json` and the generated `src/features/composer/builds/` and `fixtures/` directories | `lint`, `frontend`, `frontend browser`, `contracts`, `images` or `publish`, both `deployment-smoke` lanes |
 | Backend, dependencies, shared brand assets, other infrastructure/CI changes, mixed frontend/static changes, or unknown paths | every application suite and full release rehearsal |
 
 Static checks skip backend type checking and tests, frontend browser suites,

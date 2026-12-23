@@ -1,18 +1,18 @@
 {
   "rolling-mean@0.1.0": {
-    "digest": "sha256:585b671210a89383d916b5a1f7164c65b7a16e8d96db2c109e1408f956e30c74",
+    "digest": "sha256:7711eb99ee08872d2040d8231101c2b5b72f9c4c9d7cfb68c57554087796bc6a",
     "module": "rolling-mean.js"
   },
   "zscore-rule@0.1.0": {
-    "digest": "sha256:8ed286abd61aa4838f2a9b97dec5d422177a189fb339eeb5250640d178194473",
+    "digest": "sha256:4eeaa3d5940c79b35acdc210f8816f0f5781dc092c35c642a11265370373ae14",
     "module": "zscore-rule.js"
   },
   "cusum-drift@0.1.0": {
-    "digest": "sha256:daf36cf21da15885b3c7bb3a9081e4d319ad4b6bcb588b99bee399aa5b0cf3f4",
+    "digest": "sha256:795bcf6ecab57d47a699c0e65713eec93fac8ae9d38d77a8b04f3b732b9c687d",
     "module": "cusum-drift.js"
   },
   "mad-score@0.1.0": {
-    "digest": "sha256:d725516f9049931385e467ce3cb4f3316851a339d264c1414b5e123f4eb7a1a6",
+    "digest": "sha256:2c176f1082c1f9e5ebde5ee39c0fc4866e8617283744fe9e51a7463e0c43dae1",
     "module": "mad-score.js"
   }
 }

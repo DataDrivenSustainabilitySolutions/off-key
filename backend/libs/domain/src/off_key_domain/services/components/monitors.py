@@ -13,6 +13,7 @@ from off_key_core.components import (
     is_host_builtin,
     lookup_host_builtin,
 )
+from off_key_core.config.components import get_component_settings
 from off_key_core.db.collection_runtime import read_collection_runtime
 from off_key_core.db.components import ComponentPromotion, LibraryComponent
 from off_key_core.db.models import Agent, User
@@ -258,16 +259,11 @@ async def start_component_graph_monitor(
         raise ValidationError(str(exc)) from exc
 
     expected_inputs = _validate_graph_inputs(request.graph, request.bindings)
-    resolved_fallback = (
-        fallback_dir
-        if fallback_dir is not None
-        else Path(os.environ.get("COMPONENT_LIBRARY_DIR", "components/dist"))
-    )
     pending_models = await _verify_graph_components(
         session,
         request.graph,
         shadow=request.shadow,
-        fallback_dir=resolved_fallback,
+        fallback_dir=fallback_dir or get_component_settings().COMPONENT_LIBRARY_DIR,
     )
 
     snapshot = await read_collection_runtime(session)

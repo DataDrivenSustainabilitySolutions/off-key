@@ -19,6 +19,7 @@ from paho.mqtt import publish
 from paho.mqtt.client import CallbackAPIVersion
 from paho.mqtt.client import Client as MQTTClient
 
+from tests.contracts.composer import composer_digest
 from tests.support.deployment import wait_until_service_accepts_data
 from tests.support.integration_catalogue import (
     add_recorded_entity,
@@ -99,10 +100,8 @@ def _running_service_container(
     return containers[0]
 
 
-def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
-    """Copy the compiled built-in zscore-rule.wasm from the RADAR pool into
-    library_components as a live component so POST /v1/monitors/component-graph
-    exercises the full Postgres artifact + backup/restore path."""
+def seed_builtin_zscore_component(member_id: int, digest: str) -> str:
+    """Keep the running monitor's artifact in Postgres for backup and restore."""
     radar = _running_service_container("mqtt-radar", allow_multiple=True)
     wasm_bytes = subprocess.run(
         [
@@ -117,7 +116,7 @@ def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
         timeout=30,
     ).stdout
     assert wasm_bytes, "Built-in zscore-rule.wasm is missing in RADAR image"
-    digest = f"sha256:{hashlib.sha256(wasm_bytes).hexdigest()}"
+    assert f"sha256:{hashlib.sha256(wasm_bytes).hexdigest()}" == digest
     hex_wasm = wasm_bytes.hex()
     component_id = "rehearsal-zscore-rule-v1"
     postgres = _running_service_container("postgres")
@@ -133,7 +132,7 @@ def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
         "wasm = EXCLUDED.wasm, wasm_digest = EXCLUDED.wasm_digest "
         "RETURNING id;"
     )
-    row_id = (
+    return (
         subprocess.run(
             [
                 "docker",
@@ -156,7 +155,6 @@ def seed_builtin_zscore_component(member_id: int) -> tuple[str, str]:
         .stdout.splitlines()[0]
         .strip()
     )
-    return row_id, digest
 
 
 def component_graph_payload(
@@ -374,7 +372,7 @@ def test_redeploy_restores_state_and_resumes_once():
         saved: SavedGraphMonitor | None = None
         completed = False
         try:
-            component_id, digest = seed_builtin_zscore_component(member["id"])
+            digest = composer_digest("zscore-rule@0.1.0")
             display_name = "Saved component graph " + entity.device_id
             started = client.post(
                 "/v1/monitors/component-graph",
@@ -384,6 +382,8 @@ def test_redeploy_restores_state_and_resumes_once():
             )
             started.raise_for_status()
             started_body = started.json()
+            wait_for_rehearsal_monitor(client, started_body["monitor_id"])
+            component_id = seed_builtin_zscore_component(member["id"], digest)
             saved = SavedGraphMonitor(
                 monitor_id=started_body["monitor_id"],
                 display_name=display_name,
@@ -492,8 +492,6 @@ def test_static_updates_preserve_backend_tasks_active_monitors_and_ingestion():
         base_url=os.getenv("E2E_GATEWAY_URL", "http://localhost:8000"), timeout=210
     ) as client:
         refresh_authentication(client)
-        member = get_json(client, "/v1/me")
-        _, digest = seed_builtin_zscore_component(member["id"])
         entity = add_recorded_entity(
             client, label="Static cutover", keys=("temperature",)
         )
@@ -502,7 +500,8 @@ def test_static_updates_preserve_backend_tasks_active_monitors_and_ingestion():
             json=component_graph_payload(
                 "Unchanged static release monitor",
                 entity.readings["temperature"],
-                digest,
+                composer_digest("zscore-rule@0.1.0"),
+                shadow=True,
             ),
         )
         started.raise_for_status()

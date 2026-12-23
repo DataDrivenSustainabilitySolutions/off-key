@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from off_key_core.config.components import get_component_settings
 from off_key_core.config.logs import logger
 
 from .admission import require_monitor_admission
@@ -344,18 +345,13 @@ class RadarService:
         if anomaly_config.component_graph is not None and (
             anomaly_config.component_graph.library_dir is None
         ):
-            import os
             import tempfile
             from pathlib import Path
 
             from .component_artifacts import materialize_graph_components
-            from .component_detector import DEFAULT_LIBRARY_DIR
 
             self._component_library_tmpdir = tempfile.TemporaryDirectory(
                 prefix="radar-component-lib-"
-            )
-            fallback = Path(
-                os.environ.get("COMPONENT_LIBRARY_DIR", DEFAULT_LIBRARY_DIR)
             )
             session_factory = (
                 get_radar_async_session_factory()
@@ -366,7 +362,7 @@ class RadarService:
                 anomaly_config.component_graph.graph,
                 Path(self._component_library_tmpdir.name),
                 session_factory=session_factory,
-                fallback_dir=fallback,
+                fallback_dir=get_component_settings().COMPONENT_LIBRARY_DIR,
                 allow_unreviewed=anomaly_config.shadow,
             )
             anomaly_config = anomaly_config.model_copy(

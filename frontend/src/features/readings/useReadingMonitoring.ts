@@ -89,15 +89,14 @@ const LOOP = { overlap: "skip", schedule: "after-completion", pauseWhenHidden: t
 export function useReadingMonitoring(connection: SystemConnection | undefined, stream: SystemStream, savedBinding?: SystemReadingBinding, sharedCache?: ReadingHistoryCache) {
   const [localCache] = useState(() => new ReadingHistoryCache());
   const cache = sharedCache ?? localCache;
-  const { id, topic, payload_pointer, value_type } = stream;
-  const host = connection?.host, port = connection?.port, transport = connection?.transport, tls = connection?.tls;
-  const recorded = savedBinding !== undefined, recordedDevice = savedBinding?.device_id;
-  const context = useMemo(() => host && port && transport && tls !== undefined ? {
+  const { id } = stream;
+  const recorded = savedBinding !== undefined;
+  const key = readingHistoryKey(connection, stream, savedBinding);
+  const context = useMemo(() => key ? {
     // Only a recorded reading has history to poll.
     binding: recorded ? { readingId: id } : undefined,
-    key: readingHistoryKey({ host, port, transport, tls }, { id, topic, payload_pointer, value_type },
-      recorded ? { device_id: recordedDevice } : undefined)!,
-  } : undefined, [id, topic, payload_pointer, value_type, host, port, transport, tls, recorded, recordedDevice]);
+    key,
+  } : undefined, [id, key, recorded]);
   const state = useReadingHistorySnapshot(cache, context?.key);
 
   const polls = useMemo(() => context?.binding && new ReadingPolls(cache, context.key, context.binding), [cache, context]);

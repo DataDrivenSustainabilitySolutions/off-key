@@ -118,13 +118,13 @@
       content: '';
       position: absolute;
       inset-inline: 0;
-      height: clamp(120px, 24svh, 220px);
       border-inline: 1px solid var(--rule);
       pointer-events: none;
     }
     .hero::after {
       bottom: 0;
       width: var(--frame);
+      height: clamp(120px, 24svh, 220px);
       margin-inline: auto;
       mask-image: linear-gradient(transparent, black);
     }
@@ -202,10 +202,7 @@
     }
     .story { position: relative; padding-block: var(--space) calc(var(--space) * 1.2) }
     .story:focus-visible { outline: none }
-    .story::before {
-      top: 0;
-      mask-image: linear-gradient(black, transparent);
-    }
+    .story::before { inset-block: 0 }
     .story::after {
       content: '';
       position: absolute;
@@ -345,9 +342,10 @@
     .footer-main { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 4px 24px; align-items: center; padding-block: 50px }
     .footer-main .brand { font-size: clamp(32px, 3.3vw, 64px); line-height: 1; font-weight: 490; gap: .24em; letter-spacing: -.057em }
     .footer-main .brand svg { width: 1.21em; height: 1.21em; margin-left: -.19em }
-    .footer-main > .brand { grid-row: 1 / 3 }
-    .links { display: grid; grid-column: 2 / -1; grid-template-columns: subgrid }
-    .links a { display: flex; align-items: center; min-height: 31px; width: max-content }
+    .footer-links { display: grid; gap: inherit }
+    .footer-links a { display: flex; align-items: center; gap: .34em; min-height: 31px; width: max-content }
+    .footer-legal { grid-column: 2 / span 2; grid-template-columns: subgrid }
+    .footer-resources { grid-column: -2 / -1 }
     .footer-bottom { display: flex; flex-wrap: wrap; align-items: center; padding-block: 14px; gap: 8px 26px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted) }
     .footer-bottom a { display: flex; align-items: center; min-height: 44px; margin-left: auto }
     .container { width: var(--frame); margin-inline: auto }
@@ -409,9 +407,10 @@
       .demo { padding-block: clamp(64px, 12vw, 85px) }
       .demo a { font-size: clamp(24px, 7vw, 40px) }
       .footer-main { grid-template-columns: repeat(2, 1fr); gap: 22px 10px; align-items: start; padding-block: 36px }
-      .footer-main > .brand { grid-column: 1 / -1; grid-row: auto }
-      .links { display: block; grid-column: auto }
-      .links a { min-height: 40px; font-size: 13px }
+      .footer-main > .brand { grid-column: 1 / -1 }
+      .footer-links { row-gap: 0 }
+      .footer-links a { min-height: 40px; font-size: 13px }
+      .footer-legal { grid-column: 1; grid-template-columns: 1fr }
       .legal-details { grid-template-columns: 1fr; gap: 6px }
       .legal-details dd + dt { margin-top: 12px }
       .container { width: 100% }
@@ -639,18 +638,18 @@
 <footer class="site-footer" id="site-footer">
   <div class="footer-main">
     <a class="brand" href="#main" aria-label="Aberration home">{{ logo() }}aberration</a>
-    <nav class="links" aria-label="Resources">
-      {% if docs_base_url | default('') %}
-      <a href="{{ docs_base_url | e }}/">Documentation</a>
-      <a href="{{ docs_base_url | e }}/getting-started/">Getting started</a>
-      {% endif %}
+    <nav class="footer-links footer-legal" aria-label="Contact and legal">
       <a href="#contact">Contact</a>
-    </nav>
-    <nav class="links" aria-label="Legal">
       <a href="#impressum">Impressum</a>
       <a href="#privacy">Privacy &amp; cookies</a>
       <a href="#terms">Use &amp; licensing</a>
     </nav>
+    {% if docs_base_url | default('') %}
+    <nav class="footer-links footer-resources" aria-label="Resources">
+      <a href="{{ docs_base_url | e }}/">Documentation {{ icon('out') }}</a>
+      <a href="{{ docs_base_url | e }}/getting-started/">Getting started {{ icon('out') }}</a>
+    </nav>
+    {% endif %}
   </div>
   <div class="footer-bottom">
     <span>© Aberration</span>

@@ -127,9 +127,21 @@ its own, one per processor (`infra/tests/run_suite.py`). A class with a shared
 fixture stays whole, and the run fails unless every discovered test ran. From
 `infra`, `python -m unittest discover -s tests` is the serial equivalent.
 
-Each rehearsal lane ends by reporting where its deployments spent their time:
-Ansible task names and durations only, as the production deployment log prints
-them, and the duration of the readiness checks between them.
+### Deployment rehearsals
+
+CI starts two disposable Swarms in parallel. Each accepts its own operator
+invitation and runs its share of the `deployment` tests. Both lanes reject empty
+or skipped tests and report pytest and Ansible timings.
+
+- `rehearsal` runs every deployment test without the `static_cutover` marker.
+  It restores a backup and redeploys the same release over the restored state.
+  This lane saves `redeployment-evidence` and supplies the release manifest on
+  `main`.
+- `browser` runs deployment tests marked `static_cutover` against the verified
+  stack, before changing any service settings. It switches the frontend image
+  and switches back, checking backend tasks, a live monitor and MQTT ingestion.
+  It saves `static-cutover-evidence` and runs the production browser journeys
+  against the original image with the saved operator session.
 
 ### Image builds
 

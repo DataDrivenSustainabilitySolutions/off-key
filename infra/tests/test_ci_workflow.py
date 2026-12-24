@@ -287,37 +287,65 @@ class CiWorkflowTests(unittest.TestCase):
             "${{ github.event_name != 'push' && 'loaded' || 'published' }}",
         )
 
-    def test_one_lane_rehearses_deployments_and_the_other_runs_the_browser(self):
+    def test_both_swarms_run_disjoint_required_deployment_tests(self):
         smoke = self.jobs["deployment-smoke"]
+        strategy = smoke["strategy"]
+        self.assertEqual(strategy["fail-fast"], "false")
         self.assertEqual(
-            smoke["strategy"]["matrix"], {"lane": ["rehearsal", "browser"]}
+            strategy["matrix"]["include"],
+            [
+                {
+                    "lane": "rehearsal",
+                    "tests": "deployment and not static_cutover",
+                    "evidence": "redeployment-evidence",
+                },
+                {
+                    "lane": "browser",
+                    "tests": "deployment and static_cutover",
+                    "evidence": "static-cutover-evidence",
+                },
+            ],
         )
-        commands = {"rehearsal": "", "browser": ""}
-        for step in smoke["steps"]:
-            condition = step.get("if", "")
-            if "matrix.lane" not in condition:
-                continue
-            # A misspelt lane would skip its step in both lanes without failing.
-            lane = re.search(r"matrix\.lane == '([^']*)'", condition).group(1)
-            self.assertIn(lane, commands, step["name"])
-            commands[lane] += step.get("run", "") + step.get("with", {}).get("run", "")
-        rehearsal, browser = commands["rehearsal"], commands["browser"]
-        # The marker alone selects the deployment tests, and none may be skipped.
-        self.assertIn("pytest -m deployment -q --tb=short --junitxml", rehearsal)
-        self.assertIn("require_executed_tests.py", rehearsal)
-        self.assertNotIn("prepare-rollback", rehearsal)
-        # That lane only signs the operator in; every journey runs in the other.
-        self.assertIn("playwright test --project=auth-setup", rehearsal)
-        self.assertNotIn("npm run test:e2e", rehearsal)
-        self.assertNotIn("pytest", browser)
-        self.assertIn("npm run test:e2e:production\n", browser)
-        # Release evidence comes from the lane that rehearsed the deployments.
+        steps = smoke["steps"]
+        (deployment,) = [s for s in steps if "pytest" in s.get("run", "")]
+        self.assertNotIn("if", deployment)
+        self.assertEqual(deployment["env"]["DEPLOYMENT_TESTS"], "${{ matrix.tests }}")
+        self.assertIn('pytest -m "$DEPLOYMENT_TESTS"', deployment["run"])
+        self.assertIn("require_executed_tests.py", deployment["run"])
+        self.assertIn("--durations=0", deployment["run"])
+        reports = next(
+            s
+            for s in steps
+            if s.get("with", {}).get("name") == "${{ matrix.evidence }}"
+        )
+        self.assertEqual(reports["if"], "always()")
+        for path in (
+            "deployment-results.xml",
+            "static-release-evidence.json",
+            "redeploy-evidence.json",
+        ):
+            self.assertIn(path, reports["with"]["path"])
         evidence = next(
             step
-            for step in smoke["steps"]
+            for step in steps
             if step.get("with", {}).get("name") == "production-release"
         )
         self.assertIn("matrix.lane == 'rehearsal'", evidence["if"])
+
+    def test_cutovers_use_the_verified_stack_before_browser_overrides(self):
+        steps = self.jobs["deployment-smoke"]["steps"]
+        (auth,) = [s for s in steps if "--project=auth-setup" in s.get("run", "")]
+        deployment = next(s for s in steps if "pytest" in s.get("run", ""))
+        (browser,) = [s for s in steps if "npm run test:e2e" in s.get("run", "")]
+        self.assertNotIn("if", auth)
+        self.assertLess(steps.index(auth), steps.index(deployment))
+        self.assertLess(steps.index(deployment), steps.index(browser))
+        for step in steps[: steps.index(deployment)]:
+            if "docker service update" in step.get("run", ""):
+                self.assertEqual(step["if"], "matrix.lane == 'rehearsal'")
+        self.assertEqual(browser["if"], "matrix.lane == 'browser'")
+        self.assertIn("--env PLAYWRIGHT_REUSE_AUTH=1", browser["run"])
+        self.assertIn("npm run test:e2e:production\n", browser["run"])
 
     def test_browser_projects_are_covered_once_without_parallel_shared_mutations(self):
         scripts = json.loads((ROOT.parent / "frontend/package.json").read_text())[

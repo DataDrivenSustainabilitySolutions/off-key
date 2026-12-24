@@ -45,6 +45,20 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def session_headers(client: httpx.Client, session: str) -> dict[str, str]:
+    """Exchange a remembered browser session for a bearer token."""
+    refreshed = _json(
+        client.post(
+            "/v1/auth/refresh",
+            headers={
+                "X-Off-Key-Session": "1",
+                "Cookie": f"{SESSION_COOKIE}={session}",
+            },
+        )
+    )
+    return _bearer(refreshed["access_token"])
+
+
 @dataclass
 class RestorableState:
     """What was created, and how the API showed it before any redeployment.
@@ -71,16 +85,7 @@ class RestorableState:
         """Every created kind as the API shows it now."""
         # A remembered device trades its cookie for a new access token, so a
         # redeployment that lost the session fails here.
-        refreshed = _json(
-            self.guest.post(
-                "/v1/auth/refresh",
-                headers={
-                    "X-Off-Key-Session": "1",
-                    "Cookie": f"{SESSION_COOKIE}={self.session}",
-                },
-            )
-        )
-        colleague = _bearer(refreshed["access_token"])
+        colleague = session_headers(self.guest, self.session)
         return {
             "members": _json(self.operator.get("/v1/members")),
             "roles": _json(self.operator.get("/v1/roles")),

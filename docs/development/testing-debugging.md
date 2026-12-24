@@ -102,19 +102,17 @@ Run the browser journeys against a running Compose stack (with
 
 | Command | Covers | Requires |
 | --- | --- | --- |
-| `npm --prefix frontend run test:e2e` | Core workspace & mocked lanes | `TACTIC_PIPELINE_AUTHORING_ENABLED=true` |
-| `npm --prefix frontend run test:e2e:pipelines` | Visual-pipeline lane | `TACTIC_PIPELINE_AUTHORING_ENABLED=true` and the session `auth-setup` saved |
+| `npm --prefix frontend run test:e2e` | All journeys | Running stack and operator invitation |
+| `npm --prefix frontend run test:e2e:production` | Chromium, then system workspace | Running stack and operator invitation |
+| `npm --prefix frontend run test:e2e:mocked` | Route-mocked journeys | Frontend only |
 
-The browser lane of the deployment smoke runs both, one after the other. A run
-signs in once: the `auth-setup` project accepts the operator invitation, signs in
-and saves the remembered session to `frontend/playwright/.auth/user.json`, and
-every authenticated journey starts from that saved state. The gateway's login
-limit of 10 per account a minute therefore stays the production value. The
-pipeline invocation reuses the file the first one saved, and writes to
-`test-results/pipelines`, because Playwright empties its output folder before a
-run and the first invocation's evidence must stay. The rehearsal lane runs only
-`npx playwright test --project=auth-setup` before its deployment tests, which
-take their access token from the same file.
+On each disposable Swarm, CI first runs `npx playwright test --project=auth-setup`.
+It accepts the operator invitation and saves the remembered session to
+`frontend/playwright/.auth/user.json`. The restore test exchanges its cookie
+for an access token. On the other Swarm, the frontend cutover test signs in
+separately so the browser keeps its session. CI then sets
+`PLAYWRIGHT_REUSE_AUTH=1` for the production journeys to reuse that file.
+Leave it unset for a fresh stack so Playwright runs the sign-in project first.
 
 CI browser journeys retain one retry for diagnostic evidence. Any test that passes
 only on retry is classified as flaky and fails CI.

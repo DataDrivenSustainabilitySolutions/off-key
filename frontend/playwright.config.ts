@@ -56,7 +56,7 @@ export default defineConfig({
         ...chromiumUse,
         storageState: authStateFile,
       },
-      dependencies: ["auth-setup"],
+      dependencies: env.PLAYWRIGHT_REUSE_AUTH === "1" ? [] : ["auth-setup"],
     },
     {
       name: "mocked-ui",

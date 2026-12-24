@@ -1,195 +1,51 @@
 # Three-phase monitoring
 
-A worked example: one monitor for the three phase currents of a charger, L1, L2 and L3. The same design fits phase voltages or any group of readings that should move together.
+A worked engineering pattern for monitoring the three phase currents of an EV charger (`L1`, `L2`, `L3`)—or any group of readings that share large normal load swings while faults appear as subtle relative imbalances.
 
-## Why one monitor for three phases
+## Why monitor co-moving readings together
 
-The three phases of a charger carry the same load. When a car starts charging,
-when load management lowers the current limit or when the battery tapers off at
-the end, all three move together. That shared movement is the *common mode*. It
-is large, frequent and normal, so a monitor that watches each phase on its own
-learns that big jumps are normal, and then misses the faults that matter.
+The three phases of an AC or DC charger carry a shared load. When a vehicle plugs in, when site load management throttles current, or when the battery tapers at high state of charge, all three currents jump or ramp together. That shared movement is the **common mode**: it is large, frequent and completely normal. Watching each phase in isolation forces a univariate detector to treat large swings as ordinary variance, blinding it to subtle faults.
 
-Those faults show up as a phase that moves *differently* from the others: a
-phase that drops out, a step in the imbalance, a sensor whose gain drifts, or a
-reading that sticks while the others go on. That is the *differential mode*. It
-is small next to the load changes, but it is exactly what a healthy charger does
-not do.
+Real hardware and sensor faults break the *relationship* between phases instead: one contactor drops out, a current transformer's gain drifts by a few percent, or one reading freezes while the other two keep moving. That relative departure is the **differential mode**—small compared with a 20 A load step, yet unmistakable once common-mode load changes are factored out.
 
-So the monitor below takes the common mode out first. It divides each phase by
-the mean of the three and subtracts 1, so a phase at the mean reads 0 and one
-that carries 4 % more reads +0.04. Load changes cancel, and what is left is the
-balance between the phases.
+Dividing each phase by the three-phase mean and subtracting `1` (`x / mean - 1`) cancels shared load steps and leaves pure phase balance: a balanced phase sits near `0`, while a phase carrying 4% extra current reads `+0.04` regardless of total load.
 
-![Top: the three phase currents follow a load step, a load-management reduction and the end-of-charge taper, while L3 reads 6 % high for 20 minutes. Bottom: the deviations from the phase mean stay flat through every load change, and L3 stands out for the whole fault.](../assets/phase-monitoring/common-and-differential.svg)
+![Top: the three phase currents follow a normal load step, a load-management reduction and an end-of-charge taper while L3 reads 6% high for 20 minutes. Bottom: deviations from the phase mean stay flat across every load change, making the L3 fault stand out cleanly.](../assets/phase-monitoring/common-and-differential.svg)
 
-The deviations also keep the normal imbalance of a charger, such as L3 always
-sitting a little above the others. A detector learns that standing pattern from
-a training period and reports when the pattern changes. A **Static baseline**
-fits this well: it learns from a fixed reference period, so a fault that
-develops slowly, such as a drifting sensor, does not become the new normal.
+## Two ways to build it in Aberration
 
-## What you build
+Depending on whether you want a zero-code baseline or domain-exact physical gating, you can build this monitor either from the built-in multivariate scorer or with a small custom Rust component.
 
-```text
-Inputs → Rename → Gate → Aggregate → Formula for each → Select → Principal components → alarm policy
-```
+### Option 1: Built-in multivariate window scoring
 
-![The finished design in the composer: Rename features, Gate, Aggregate, Phase deviations, Select features, the Principal components detector and the alarm policy, connected left to right.](../assets/phase-monitoring/graph.png)
+For a fast, no-code setup when the model inference service is enabled:
 
-| Step | What it does here |
-| --- | --- |
-| Rename features | Gives the readings short names, L1, L2 and L3, to write formulas with. |
-| Gate | Monitors only while the charger charges on at least two phases. |
-| Aggregate | Adds the mean of the three phases, `i_mean`. |
-| Formula, for each feature | Adds `L1_dev`, `L2_dev` and `L3_dev`: each phase over the mean, minus 1. |
-| Select features | Hands two of the deviations, `L1_dev` and `L2_dev`, to the detector. |
-| Principal components | Learns how the deviations normally relate, and scores how far an observation strays from that. |
+1. Open **Designs** (`/designs`) and choose the **Multivariate correlation monitor** template from the templates menu (or add `window-scorer@0.1.0` followed by a threshold rule).
+2. Configure the graph input with three reading slots (`L1`, `L2`, `L3`) so it emits a width-3 `features` wire into `window-scorer@0.1.0`.
+3. Select either `multivariate/pca-reconstruction` (captures linear co-movement along the dominant common-mode axis and scores orthogonal imbalance residuals) or `multivariate/mahalanobis-distance` (scores covariance-normalized distance across the sliding `context` window).
+4. Click **Replay on server** against a week of recorded charger telemetry to check the score trace and firing rate, then open **Start monitor** and launch in **Shadow** mode first.
 
-## Step by step
+Because `window-scorer@0.1.0` emits per-sensor attributions automatically, any alarm immediately highlights which phase (`L1`, `L2` or `L3`) contributed the largest share of the anomaly score.
 
-Open **Monitoring**, then **Create**.
+### Option 2: Domain-gated phase-deviation component
 
-### 1. Choose the readings and the template
+Chargers spend long stretches idle near `0 A` between sessions (where relative ratios `x / mean - 1` divide by near-zero noise), and some vehicles legitimately draw power on a single phase only. A purpose-built Rust component handles both physics rules cleanly in ~40 lines of code—either written for you in [Chat](agents.md#chat-with-an-agent) (*"Alert me when three-phase balance on `@device:charger-07` drifts while at least two phases carry more than 3 A"*) or authored directly in `components/`:
 
-At the **Input** step, pick the charger under **Readings from** and check its
-three phase currents. Name the monitor, for example *Charger 07 phase balance*.
-Under **Load template**, choose **Static baseline**. The design starts with the
-inputs, a detector, calibration, a detection rule and the evidence output,
-already connected.
+1. **Gate on active multi-phase charging:** require at least *two* of the three phases to exceed `3 A`:
+   ```text
+   (l1 > 3.0 && l2 > 3.0) || (l2 > 3.0 && l3 > 3.0) || (l1 > 3.0 && l3 > 3.0)
+   ```
+   - Idle periods (`0 A` on all phases) and normal single-phase vehicles emit `None` (no score and no false baseline drift).
+   - Requiring **two** active phases rather than all three ensures that if one phase drops to `0 A` mid-session while the other two stay loaded, the gate remains open and catches the phase dropout immediately.
+2. **Cancel common-mode load:** compute `mean = (l1 + l2 + l3) / 3.0` and the maximum relative phase deviation `max(|l1 / mean - 1|, |l2 / mean - 1|, |l3 / mean - 1|)` (or keep two independent deviation lanes `l1_dev`, `l2_dev`, since `l1_dev + l2_dev + l3_dev = 0` makes the third linearly redundant).
+3. **Score and verify:** wire the component's output into `zscore-rule@0.1.0` or `moving-mad@0.1.0` (or emit a calibrated `event` directly when sustained imbalance exceeds the charger's standing tolerance), replay against historical sessions—including synthetic `gain` and `step` faults via `replay_graph`—promote the tested component, and start the monitor.
 
-### 2. Rename the readings
+## Operational tips
 
-On the wire after the inputs, choose **+** and **Rename features**. Under
-**Mapping**, write `L1`, `L2` and `L3` next to the three readings.
+- **Include diverse normal load levels when evaluating:** replay across several full charging sessions covering plug-in ramps, load-management throttling and end-of-charge taper before choosing a live threshold. Do not calibrate baseline windows over a period when the charger already has a known fault.
+- **Interpreting quiet stretches between sessions:** while a charger sits idle and a gated component emits `None` on each tick, raw telemetry continues arriving without new alarm firings. That is expected behavior, not stalled ingestion.
+- **Applying the same pattern elsewhere:**
+  - **Three-phase voltages:** apply the same relative-deviation calculation to `V1`, `V2`, `V3` with an undervoltage gate such as `min(V1, V2, V3) > 100` to separate phase unbalance from grid outages.
+  - **Pumps, fans and cooling circuits:** bind flow, outlet pressure and pump speed together into `window-scorer@0.1.0` (or a physical affinity-law residual component) so a clogging strainer is caught minutes before outlet pressure leaves its nominal operating band.
 
-![Rename features: the three current readings get the names L1, L2 and L3.](../assets/phase-monitoring/rename.png){ width="320" }
-
-Renaming is optional. Formulas can use the reading names as they are, but short
-names make the next steps easier to write and to read.
-
-### 3. Monitor only while the charger charges
-
-Insert a **Gate** after Rename and give it this condition:
-
-```text
-(L1 > 3 and L2 > 3) or (L2 > 3 and L3 > 3) or (L1 > 3 and L3 > 3)
-```
-
-![Gate: the condition holds while at least two of the three phases carry more than 3 A.](../assets/phase-monitoring/gate.png){ width="320" }
-
-The condition holds while at least two phases carry more than 3 A. Between
-sessions every phase is near 0, and dividing by a mean near 0 makes no sense.
-The Gate also keeps idle time out of what the detector learns. Observations the
-Gate holds back are recorded but neither learned nor scored, and they do not
-count as coverage gaps. Requiring two phases, not three, keeps a monitor running
-when one phase drops out, which is one of the faults you want to see. A car that
-charges on one phase only is not monitored; that is normal and not a fault.
-
-### 4. Add the mean of the phases
-
-Insert an **Aggregate** after the Gate. Leave **Function** at **Mean** and
-**Applies to** at every feature, set **Name** to `i_mean` and choose **Keep
-features**, so L1, L2 and L3 stay and `i_mean` is added.
-
-![Aggregate: applies to L1, L2 and L3, keeps the features and adds i_mean.](../assets/phase-monitoring/aggregate.png){ width="320" }
-
-### 5. One formula for all three deviations
-
-Insert a **Formula** after the Aggregate and choose **For each feature**. The
-composer checks the readings that arrive, here L1, L2 and L3, and leaves
-`i_mean` unchecked. Write:
-
-```text
-x / i_mean - 1
-```
-
-`x` stands for each checked feature in turn. Choose **Add new features** and
-set **Suffix** to `dev`. The step now adds `L1_dev`, `L2_dev` and `L3_dev`, and
-the sentence below **Result** names them. A step title such as *Phase
-deviations* makes the card easy to find.
-
-![Formula for each feature: x / i_mean - 1 for L1, L2 and L3, adding L1_dev, L2_dev and L3_dev.](../assets/phase-monitoring/formula-for-each.png){ width="320" }
-
-The card shows one warning: *Division by i_mean: observations where it is 0 are
-skipped.* The check cannot tell that the Gate already rules this out, so the
-warning stays. It does not block the monitor.
-
-A single Formula for each feature replaces three separate ones, such as
-`L1 / i_mean - 1` named `d1` and so on. Both compute the same values; the
-single step is shorter to set up and keeps the three in step when you change
-the formula.
-
-### 6. Hand the deviations to the detector
-
-Insert **Select features** after the Formula and check `L1_dev` and `L2_dev`.
-The detector then sees only the balance between the phases, not the load.
-
-Two are enough. The three deviations always add up to 0, so `L3_dev` is minus
-the sum of the other two and carries nothing new. Handing all three to a
-detector also makes it numerically unstable: their spread is exactly 0 in one
-direction, and PCA divides by that spread. A change in L3 still shows, because
-it moves the mean and with it `L1_dev` and `L2_dev`.
-
-![Select features: L1_dev and L2_dev are checked, in that order.](../assets/phase-monitoring/select.png){ width="320" }
-
-If the list stays empty and says the features *aren't known yet*, an earlier
-step has a problem, such as a Rename with nothing filled in. The message names
-that step, and **Go to** opens it. Once it is fixed, the list fills.
-
-![Select features while Rename has an empty mapping: the panel names Rename features and its problem, with Go to Rename features.](../assets/phase-monitoring/select-blocked.png){ width="320" }
-
-### 7. Choose the detector
-
-Select the detector card and set **Detector model** to **Principal components**,
-listed under Fitted once. It learns the directions in which the deviations
-normally vary together during training, and scores an observation by how far it
-lies outside them. A phase that drifts,
-drops or sticks breaks that pattern even when every single value is in a normal
-range. Leave the alarm policy as it is to start with.
-
-### 8. Check what the detector receives
-
-Switch from **Graph** to **Features**. Each row is one feature the detector
-receives, with the reading it follows and the steps that change it. The Gate's
-condition sits above the rows, because it decides which observations reach all
-of them.
-
-![The Features view: L1_dev and L2_dev, each from its current reading through Rename features and Phase deviations, under the Gate condition.](../assets/phase-monitoring/features.png)
-
-The validation badge should read **Valid** with the one division warning from
-step 5. **Start monitoring** starts the monitor.
-
-## Training period
-
-A Static baseline learns from the first observations that pass the Gate, then
-calibrates, then scores. The badge says how long that takes at the readings'
-usual rate, such as *first alarm after ≥ 4 h 20 min*; with a Gate it is *at
-least*, because held-back observations do not count. Train on a period with
-several ordinary charging sessions at different currents. If the charger has a
-known fault at the time, wait until it is repaired, or the detector learns the
-fault as normal.
-
-## Reading the chart
-
-The chart of a running monitor shows the readings, then a **Detector inputs**
-pane with `L1_dev` and `L2_dev`, then the sequential evidence. The deviations
-show what the detector sees: they stay flat through load changes and step when
-the balance between the phases changes. The evidence pane shades the alarm zone
-above the threshold. Readings newer than the last scored one count as *awaiting
-score*. While the Gate holds readings back, for example between charging
-sessions, that count grows; it is not a backlog, and it resets once a reading is
-scored again.
-
-## Variations
-
-- **Phase voltages.** Use the same steps with the three voltages and a Gate such
-  as `min(V1, V2, V3) > 100` to skip outages.
-- **Adaptive stream.** With the **Adaptive stream** template, **Moving Mahalanobis
-  distance** on the same two deviations works the same way. An adaptive detector keeps learning, so it follows a slow drift
-  instead of reporting it; use a Static baseline when slow faults matter.
-- **One number for the imbalance.** A Formula such as
-  `max(abs(L1_dev), abs(L2_dev), abs(L3_dev))` gives the largest deviation as
-  one feature, for a univariate detector or a chart.
-
-[Steps](steps.md) describes every step, and [Composer](composer.md) how to build with them.
+See [Composer](composer.md) and [Components](steps.md) for wiring and component promotion details.

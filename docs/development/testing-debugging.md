@@ -1,70 +1,82 @@
 # Testing and debugging
 
-Test commands, health checks and triage by symptom.
+Run unit, contract, component and integration suites locally, check runtime health probes and diagnose common failures.
 
-## Test commands
+## Test suites
 
-### Backend
+### Unified fast check (`make check`)
+
+Before pushing any branch, run:
+
+```bash
+make check                 # runs fast CI suites for paths changed since origin/main
+make check ARGS=--all      # runs backend, components, frontend and static checks
+make check ARGS=--browser  # includes route-mocked Playwright journeys in Docker
+```
+
+### Backend (`backend/`)
 
 ```bash
 uv run --project backend ruff check .
 uv run --project backend ty check --project backend
+uv run --project backend python backend/scripts/generate_pipeline_types.py --check
 uv run --project backend python -m pytest -q
 ```
 
-For a faster local loop, add `-m "not slow"` to skip the boundary-size
-runtime tests; CI always runs them.
+- Pass `-m "not slow"` to `pytest` for a faster edit-test loop; CI always runs slow tests.
+- Pass `--cov` for branch coverage across workspace packages (configured in `.coveragerc`).
+- Tests are organized under `backend/tests/` by domain (`core`, `core_runtime`, `database`, `collection`, `collection_integration`, `gateway`, `tactic`, `radar`, `pipelines`, `forecast`, `demo`, `simulator` and `contracts`), with shared fixtures in `backend/tests/support/`. Test modules never import one another.
 
-For branch coverage, add `--cov` to the pytest command. The root `.coveragerc`
-measures every backend package; the database, collection and Swarm lanes skip
-unless their environment is set.
+### WebAssembly components (`components/`)
 
-Backend tests live under `backend/tests/`, one folder per area: `core`,
-`core_runtime`, `database` (schema and migrations), `collection`,
-`collection_integration`, `gateway`, `tactic`, `radar`, `pipelines`, `forecast`,
-`demo`, `simulator` (local broker fixtures) and `contracts` (cross-service,
-deployment and documentation contracts). Shared fakes and fixtures live in
-`backend/tests/support/`; test modules never import each other.
+```bash
+python3 dev/check.py --components
+```
 
-Expected result: lint and the type check exit with status `0`, and tests
-complete without failures. The type check covers the packages listed under
-`[tool.ty.src]` in `backend/pyproject.toml`, every backend package, apart from
-the RADAR detection engines that the single graph executor replaces.
+This runs `cargo fmt --check`, `cargo clippy` (native and `wasm32-unknown-unknown`), `cargo test --workspace`, `./components/component check` (replaying single-component, multi-node graph and mid-stream keyframe fixtures under Wasmtime), and `python3 components/fixtures/composer.py --check` (verifying that `components/release/*.wasm` and browser `jco` builds match Rust sources byte-for-byte).
 
-### RADAR production integration
+To verify bit-exact output parity between Chromium, Node.js and Wasmtime directly:
 
-The `radar` job of the [CI workflow](https://github.com/aberrated-systems/aberration/blob/main/.github/workflows/ci.yml)
-runs as listed in [Contributing and CI](contributing-ci.md#current-automated-checks). It tests
-this run's production RADAR image (the `images` job's verified build, or the digest
-`publish` pushed on `main`), uses Python 3.14 and frozen dependencies,
-and selects the TimescaleDB image pinned by the production release manifest.
-Its isolated Ubuntu runner initializes Swarm, runs real MQTT/database/task
-replacement regressions and cleans labelled fixtures within a 45 minute job.
-Production release selection requires the commit's CI main-push run to succeed,
-which includes this job, and `ci-gate` requires it before merging. The dedicated
-job requires a nonempty JUnit report with zero skipped cases. Missing integration
-prerequisites therefore fail that job; the general backend suite still supports
-optional integration skips for local development.
+```bash
+cd components/browser && npm ci && node compare.mjs zscore-rule ../fixtures/readings.csv '{"size": 30}'
+```
 
-Lanes select their tests by marker, never by file list:
+### Frontend and TypeScript SDK (`frontend/`)
 
-| Marker | Lane | Applied by |
+```bash
+python3 dev/journey_text.py
+npm --prefix frontend run lint
+npm --prefix frontend run knip
+npm --prefix frontend test
+npm --prefix frontend run build
+node --test backend/libs/sdk/typescript/aberration.test.ts
+```
+
+`npm --prefix frontend run build` type-checks the React app, Node scripts, Vitest unit tests and Playwright specs before bundling. `dev/journey_text.py` fails fast if a frontend change removes UI copy that an E2E journey selector still references.
+
+Browser E2E commands:
+
+| Command | Scope | Prerequisites |
 | --- | --- | --- |
-| `postgres` | MQTT collection integration (`-m "postgres and not radar_integration"`) | Automatically, for every test using `disposable_database` or `member_database` |
-| `radar_integration` | RADAR production integration (`radar` job) | Module `pytestmark` |
-| `collection_stack` | MQTT collection integration, broker step | `collection_integration/environment.py` |
-| `deployment` | Deployment smoke rehearsal | Module `pytestmark` |
+| `make check ARGS=--browser` | Route-mocked journeys in the pinned Playwright container | Local Docker daemon |
+| `npm --prefix frontend run test:e2e:mocked` | Route-mocked journeys on the host | Built/running frontend |
+| `npm --prefix frontend run test:e2e` | Full browser journeys | Running Compose stack + bootstrap invitation (`E2E_BOOTSTRAP_URL`) |
+| `npm --prefix frontend run test:e2e:production` | Production Swarm journeys | Running stack + operator session (`MAILPIT_BASE_URL` for mail-sink checks) |
 
-Each lane fails on an empty report or a skipped case
-([`require_executed_tests.py`](https://github.com/aberrated-systems/aberration/blob/main/.github/scripts/require_executed_tests.py)).
-`test_suite_layout.py` fails when a module reads a lane's environment gate
-without carrying that lane's marker, so a new integration test cannot silently
-skip everywhere.
+CI retains one diagnostic retry on Playwright runs, but classifies any test that passes only on retry as flaky and fails the build.
 
-To reproduce on a dedicated local Docker engine, initialize Swarm and provide a
-disposable PostgreSQL server whose test role can create and drop databases. Set
-its host URL in `TEST_SCHEMA_DATABASE_URL`; tests create uniquely named databases.
-The workflow contains the server bootstrap and readiness commands. Then run:
+### Heavy integration lanes (CI `main` / `full-ci`)
+
+Integration suites select tests strictly by pytest marker rather than file lists, and fail if a report is empty or contains skipped cases (`.github/scripts/require_executed_tests.py`; enforced by `test_suite_layout.py`):
+
+| Pytest marker | CI lane | Purpose |
+| --- | --- | --- |
+| `postgres` | Collection & DB integration (`-m "postgres and not radar_integration"`) | Real TimescaleDB migrations, hypertables, retention and concurrency |
+| `collection_stack` | MQTT/HTTP collection integration | End-to-end broker/API ingestion and reconnect behavior |
+| `radar_integration` | `radar` job | Production `off-key-radar` image on Swarm with real database, checkpoints, crashes and silence alarms |
+| `deployment` | `deployment-smoke` (`rehearsal` & `browser`) | Two disposable Swarms testing backup/restore redeployment and zero-downtime frontend cutovers |
+
+To reproduce `radar_integration` locally on a dedicated Docker engine with Swarm initialized and a disposable TimescaleDB URL in `TEST_SCHEMA_DATABASE_URL`:
 
 ```bash
 uv sync --project backend --all-packages --all-groups --frozen --python 3.14
@@ -72,172 +84,92 @@ export TEST_RADAR_DATABASE_IMAGE="$(python3 .github/scripts/release_image.py pos
 export TEST_RADAR_SWARM_IMAGE=off-key-radar-integration:local
 export TEST_RADAR_DOCKER=1
 docker pull eclipse-mosquitto:2.0
-docker build -f backend/Dockerfile -t "$TEST_RADAR_SWARM_IMAGE" \
+docker build -f backend/Dockerfile --target radar \
+  --build-context components=./components \
+  -t "$TEST_RADAR_SWARM_IMAGE" \
   --build-arg SERVICE_NAME=off-key-radar \
   --build-arg SERVICE_ROOT=services/radar backend
 uv run --frozen --project backend python -m pytest -q --tb=short -m radar_integration
 ```
 
-The two opt-in variables enable actual Docker lifecycle tests and current-image
-Swarm tests. These cover reconnect and ACL failures, scoped alarms, signed
-checkpoint recovery, overload, sensor silence, interrupted creation, concurrent
-heartbeats/catalogue changes, task shutdown, resource admission and observation
-time validation. Fixture teardown removes only resources owned by each run.
-
-### Frontend
+### Infrastructure and static sites (`infra/`)
 
 ```bash
-npm --prefix frontend run lint
-npm --prefix frontend test
-npm --prefix frontend run build
+make check-infra
+uv run --project infra python infra/scripts/check_static.py
+uv run --no-project --with-requirements requirements-docs.txt python sites/docs/build.py --out /tmp/pages-docs
 ```
 
-Expected result: no lint errors, passing tests, and a successful production build.
-The build type-checks the application, Node tooling, unit tests and Playwright
-tests before producing the Vite bundle. `npm --prefix frontend run test:coverage`
-writes an HTML coverage report to `frontend/coverage/`.
+## Runtime health probes and logs
 
-Run the browser journeys against a running Compose stack (with
-`TACTIC_PIPELINE_AUTHORING_ENABLED=true`):
-
-| Command | Covers | Requires |
-| --- | --- | --- |
-| `npm --prefix frontend run test:e2e` | All journeys | Running stack and operator invitation |
-| `npm --prefix frontend run test:e2e:production` | Chromium, then system workspace | Running stack and operator invitation |
-| `npm --prefix frontend run test:e2e:mocked` | Route-mocked journeys | Frontend only |
-
-On each disposable Swarm, CI first runs `npx playwright test --project=auth-setup`.
-It accepts the operator invitation and saves the remembered session to
-`frontend/playwright/.auth/user.json`. The restore test exchanges its cookie
-for an access token. On the other Swarm, the frontend cutover test signs in
-separately so the browser keeps its session. CI then sets
-`PLAYWRIGHT_REUSE_AUTH=1` for the production journeys to reuse that file.
-Leave it unset for a fresh stack so Playwright runs the sign-in project first.
-
-CI browser journeys retain one retry for diagnostic evidence. Any test that passes
-only on retry is classified as flaky and fails CI.
-
-Journeys find elements by visible text, accessible names, regular expressions and
-class names. `make check` runs `python3 dev/journey_text.py` for frontend changes:
-it fails when the branch removed text from `frontend/src` that a journey still
-looks for and that no longer appears anywhere in the sources, and lists each
-journey line. It cannot see an element that disappears while its text stays
-elsewhere; only running the journeys catches that.
-
-The member-management browser journeys read invitation links from the local mail
-sink. Set `MAILPIT_BASE_URL` to its reachable HTTP endpoint when using custom ports.
-The disposable production Swarm rehearsal publishes its SMTP fixture's API on
-port `8025` and supplies `MAILPIT_BASE_URL=http://127.0.0.1:8025` in `smoke.env`.
-The restore test reads the invitations of the members it creates from the same
-sink and honours the same variable.
-
-### Repository pre-commit gate
-
-```bash
-uv run --project backend pre-commit run --all-files
-```
-
-## Runtime health checks
-
-=== "Host endpoints"
+=== "From the host"
 
     ```bash
     curl --fail http://localhost:8000/health
-    curl --fail http://localhost:8001/health
-    curl --fail http://localhost:8001/ready
+    curl --fail http://localhost:8000/ready/schema
+    curl --fail http://localhost:8000/ready
     ```
 
-=== "Internal endpoints"
+=== "Inside containers"
 
     ```bash
-    # The backend image has no wget or curl; use its Python like the healthchecks do.
+    # Backend images omit curl and wget; use Python's stdlib like the container healthchecks do.
     probe='import sys, urllib.request as u; print(u.urlopen(sys.argv[1]).read().decode())'
     docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/health
-    docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/ready/schema
     docker compose exec core /app/bin/python -c "$probe" http://localhost:8000/ready
+    docker compose exec mqtt-radar /app/bin/python -c "$probe" http://localhost:8030/health
     ```
 
-    A 503 raises `HTTPError` instead of printing the body; `docker compose ps`
-    shows the same health state.
-
-`/ready` reports schema bootstrap, control-plane, and direct-collector readiness. An empty selection is healthy idle.
-
-## Log inspection
-
-Tail critical services:
+Tail service logs:
 
 ```bash
 docker compose logs -f core mqtt-radar
-```
-
-Inspect recent output for `core`:
-
-```bash
 docker compose logs --tail 200 core
 ```
 
-## Debug flows by symptom
+## Triage by symptom
 
-### Frontend loads but charger data is empty
+### Web app loads without data
 
-1. Confirm that `API_PROXY_TARGET` is reachable from the Vite dev server; built images proxy `/api` through nginx.
-2. Check core liveness at <http://localhost:8000/health>.
-3. Check core readiness at <http://localhost:8000/ready>.
-4. Inspect the core log (`docker compose logs core`) for the error.
+1. Verify `API_PROXY_TARGET` (`http://core:8000` inside Compose; `http://localhost:8000` when running Vite on the host). Compiled Nginx images always proxy `/api` to `API_UPSTREAM`.
+2. Check `curl --fail http://localhost:8000/health` and `curl --fail http://localhost:8000/ready`.
+3. Inspect `docker compose logs core` for database connection or migration errors.
 
-### Monitoring start fails
+### Monitor start fails or stays pending
 
-1. Confirm that the model catalogue is served:
-
-    ```bash
-    curl --fail http://localhost:8000/v1/detectors
-    ```
-
-2. List existing services and look for sensors already claimed:
-
-    ```bash
-    curl --fail http://localhost:8000/v1/monitors
-    ```
-
-3. Confirm core readiness at <http://localhost:8000/ready>.
-4. Inspect the core and `mqtt-radar` logs for validation, runtime image, or network failures.
+1. Check `/ready` on `core` (<http://localhost:8000/ready>) and inspect active monitors (`GET /v1/monitors` with a bearer token) for exclusive live reading claims.
+2. Verify that every custom component in the graph is `tested` (for shadow) or `reviewed` for `live` (`GET /v1/components`), and that `FORECAST_API_URL` is configured if the graph uses `timestral-forecaster@0.1.0` or `window-scorer@0.1.0`.
+3. Confirm `mqtt-radar` is healthy and running the runtime named by `TACTIC_RADAR_IMAGE` (`docker compose logs core mqtt-radar`).
 
 ### Telemetry is not arriving
 
-1. Verify that the source publisher is active.
-2. Check the Sources catalog, selected sensors, matching applied revisions and per-broker connection status.
-3. Check core health and readiness.
-4. Inspect the core log for parsing, authentication, or database-write errors.
-5. Query the reading's history under `/v1/readings`.
+1. Confirm the upstream broker, HTTP endpoint or push client is publishing.
+2. Check **Sources** for recording policy (`Every message` or `At intervals`, not `Off`) and connection diagnostics, or query `GET /v1/recording/health`.
+3. Inspect `docker compose logs core` for credential, allowlist, JSON Pointer or database write errors.
 
-### Evidence or anomalies are missing
+### Evidence or alarms are missing
 
-1. Verify that the monitor workload exists.
-2. Confirm that data reaches `telemetry` in TimescaleDB.
-3. Allow static calibration or adaptive warm-up to complete.
-4. Query evidence and alarm counts:
+1. Confirm new rows are advancing in `telemetry` for every reading bound to the monitor.
+2. Check the monitor's phase on **Monitoring** (sliding windows and forecasters emit no scores until their warm-up/context minimum is met, or while `waiting_for_model`).
+3. Verify whether the monitor is running in **Shadow** mode (which records muted evidence open-dots on charts without creating `anomalies` rows in **Reporting**).
+4. Inspect `docker compose logs mqtt-radar` for component traps, fuel exhaustion or checkpoint errors.
 
-    ```bash
-    curl --fail "http://localhost:8000/v1/evidence?reading_id=<reading-id>"
-    curl --fail http://localhost:8000/v1/alarms/count
-    ```
+## Default local ports (`docker-compose.yml` + override)
 
-5. Inspect RADAR logs for model or persistence errors.
-
-## Service addresses — local default
-
-| Component | Address or port |
+| Service | Host port |
 | --- | --- |
-| Frontend | `5173` |
-| Core (API, TACTIC, collector) | `8000` |
-| PostgreSQL/TimescaleDB | `5432` |
-| Source broker MQTT | `1884`, host loopback |
-| Mailpit UI / SMTP | `8025` / `1025` |
+| Frontend (`react_client`) | `5173` |
+| Core API, control & collector (`aberration_core`) | `8000` |
+| TimescaleDB (`timescaledb`) | `5432` |
+| Mailpit Web UI / SMTP (`mailpit`) | `8025` / `1025` |
+| Local MQTT fixture (`source_broker`) | `127.0.0.1:1884` |
+
+*(Note: `make local-up` uses separate loopback ports starting at `5174` and `8002`; see [Local deployment](local-deployment.md).)*
 
 ## Related pages
 
 - [Getting started](../getting-started.md)
 - [Developer setup](setup.md)
+- [Contributing and CI](contributing-ci.md)
 - [Environment variables](../reference/environment-variables.md)
-- [Deployment modes](../operations/deployment-modes.md)
 - [Backend API](../reference/backend-api.md)

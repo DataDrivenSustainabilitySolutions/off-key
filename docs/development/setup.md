@@ -1,16 +1,16 @@
 # Developer setup
 
-The supported contributor toolchain, run modes and debug workflows.
+Set up the local contributor toolchain, choose a run mode and run the pre-push quality checks.
 
 ## Prerequisites
 
-| Tool                             | Supported version or role             |
-| -------------------------------- | ------------------------------------- |
-| Python                           | 3.12 or 3.14 (CI tests both; containers run 3.14) |
-| [uv](https://docs.astral.sh/uv/) | Backend dependency and command runner |
-| Node.js                          | 24                                    |
-| npm                              | Frontend dependencies and scripts     |
-| Docker with Compose              | Containerized stack                   |
+| Tool | Version / role |
+| --- | --- |
+| Python | 3.12 or 3.14 (CI tests both; production images run 3.14) |
+| [uv](https://docs.astral.sh/uv/) | Python workspace dependency and command runner |
+| Node.js & npm | Node.js 24 (frontend app, browser Wasm transpilation and TypeScript SDK checks) |
+| Rust & `wasm-tools` | Pinned in `rust-toolchain.toml` with `wasm32-unknown-unknown` + `wasm-tools 1.264.0` (needed when editing `components/`) |
+| Docker with Compose | Local stack, database and browser E2E container |
 
 ## Install dependencies
 
@@ -21,96 +21,84 @@ uv sync --project backend --all-packages --all-groups --frozen
 npm --prefix frontend ci
 ```
 
-Use `uv sync` without `--frozen` only when intentionally updating the backend lock state.
+Omit `--frozen` on `uv sync` only when intentionally updating `backend/uv.lock`.
 
-## Run modes — choose one intentionally
+If you modify Rust components or `aberration-host` under `components/`, install the pinned WebAssembly tooling as well:
 
-### Isolated deployment for reworks
+```bash
+rustup toolchain install
+./dev/install-wasm-tools.sh
+npm --prefix components/browser ci
+```
 
-Use the [local deployment workflow](local-deployment.md) to build and run the
-current checkout as a complete local application. It uses a compiled frontend,
-the normal backend services, a separate persistent database, captured email, and
-local MQTT infrastructure. Its ports, images, and Compose project are separate
-from the default stack and other previews.
+## Run modes
 
-### Mode 1: Full stack in containers
+### Isolated branch preview (`make local-up`)
+
+Use [Local deployment](local-deployment.md) (`make local-init && make local-up`) to build and run the current checkout as a self-contained stack with compiled frontend assets, independent ports (`127.0.0.1:5174`), its own database volume and optional multi-broker MQTT/HTTP fixtures.
+
+### Full stack in Compose (`docker compose up`)
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
 
-Use this mode for parity with documented local operations.
+Loads `docker-compose.override.yml` automatically for published local ports (`5173`, `8000`, `5432`, `8025`) and live file sync.
 
-### Mode 2: Frontend on the host, backend in containers
+### Host Vite + containerized backend
 
-1. Start the backend stack with Docker Compose.
-2. Set the host-side frontend API URL to `http://localhost:8000`.
-3. Start Vite:
+For rapid frontend iteration against containerized `core`, `mqtt-radar` and `timescaledb`:
 
-```bash
-npm --prefix frontend run dev
-```
+1. Start the backend services with `docker compose up -d timescaledb database-roles core mqtt-radar mailpit`.
+2. Export `API_PROXY_TARGET=http://localhost:8000` on the host.
+3. Run `npm --prefix frontend run dev`.
 
-### Mode 3: Backend quality loop
+| Setting | Host process | Inside Compose |
+| --- | --- | --- |
+| Vite `/api` proxy (`API_PROXY_TARGET`) | `http://localhost:8000` | `http://core:8000` |
+| PostgreSQL host (`POSTGRES_HOST`) | `localhost` (mapped port) | `timescaledb` |
+| Service logs | Terminal stdout | `docker compose logs -f <service>` |
 
-```bash
-uv run --project backend ruff check .
-uv run --project backend python -m pytest -q
-```
+## Local quality gate
 
-## Host versus container expectations
-
-| Concern                  | Host runtime            | Container runtime                          |
-| ------------------------ | ----------------------- | ------------------------------------------ |
-| Gateway URL for frontend | `http://localhost:8000` | `http://core:8000`                         |
-| Database host            | Host-mapped address     | Compose service name such as `timescaledb` |
-| Log access               | Process standard output | `docker compose logs -f <service>`         |
-| Networking               | Published ports         | Compose service DNS                        |
-
-If requests fail after switching modes, check `API_PROXY_TARGET` (the Vite dev proxy target) and the configured CORS origins first.
-
-## Debug patterns
-
-Follow the main backend service:
+Run `make check` before every push. It inspects the files changed since `origin/main` and runs the matching fast CI suites in order:
 
 ```bash
-docker compose logs -f core
+make check                 # fast checks for paths touched on this branch
+make check ARGS=--all      # every fast suite (backend, components, frontend, static)
+make check ARGS=--browser  # also run route-mocked Playwright journeys in Docker
 ```
 
-Run a focused backend test from the root:
-
-```bash
-uv run --project backend python -m pytest path/to/test_file.py -q
-```
-
-For an IDE debugger, keep its environment aligned with `.env`, and use Compose service names only from code that runs inside the Compose networks.
-
-## Pre-commit and local quality gate
+Install the Git pre-commit hook once per clone:
 
 ```bash
 uv run --project backend pre-commit install
-uv run --project backend pre-commit run --all-files
-uv run --project backend ruff check .
-uv run --project backend python -m pytest -q
-npm --prefix frontend run lint
-npm --prefix frontend test
-npm --prefix frontend run build
 ```
 
-## Failure-oriented setup triage
+For targeted iteration while editing one area:
 
-| Symptom                                     | Likely cause                                             | First action                                        |
-| ------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------- |
-| Frontend cannot call the API in host mode   | `API_PROXY_TARGET` still uses container DNS              | Set it to `http://localhost:8000`                   |
-| Core restarts during boot                   | Database schema is not ready                             | Wait, then inspect `core` and `timescaledb` logs    |
-| Monitors stay pending or fail to start | Core is not ready, or no `mqtt-radar` pool replica runs the pinned image or has room | Check <http://localhost:8000/ready>, `core` and `mqtt-radar` logs |
-| Pre-commit fails unexpectedly               | Dependencies differ from the lockfiles                   | Re-run the frozen dependency installs               |
+```bash
+uv run --project backend ruff check .
+uv run --project backend ty check --project backend
+uv run --project backend python -m pytest backend/tests/path/to/test_file.py -q
+python3 dev/check.py --components
+npm --prefix frontend test
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause | Action |
+| --- | --- | --- |
+| Host Vite fails `/api` requests | `API_PROXY_TARGET` still points to `http://core:8000` | Set `API_PROXY_TARGET=http://localhost:8000` in the shell running Vite. |
+| `core` restarts on boot | Schema migration or `database-roles` job failed | Inspect `docker compose logs database-roles core timescaledb`. |
+| Monitors stay `pending` | `core` is not ready or no `mqtt-radar` replica matches `TACTIC_RADAR_IMAGE` | Check <http://localhost:8000/ready> and `docker compose logs core mqtt-radar`. |
+| Generated type or fixture check fails | OpenAPI models or Rust components changed without regenerating artifacts | Run `uv run --project backend python backend/scripts/generate_pipeline_types.py` or `python3 components/fixtures/composer.py`. |
 
 ## Related pages
 
 - [Getting started](../getting-started.md)
+- [Local deployment](local-deployment.md)
 - [Architecture](architecture.md)
-- [Environment variables](../reference/environment-variables.md)
 - [Testing and debugging](testing-debugging.md)
 - [Contributing and CI](contributing-ci.md)

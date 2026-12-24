@@ -1,36 +1,68 @@
 # Agents
 
-An agent is a program that works through the API in place of a person, such as an assistant that designs monitors. It signs in with a key and finds what it may do as MCP tools, or scripts the API with a typed client.
+An agent is a program—such as the built-in server assistant, an external coding agent over MCP, or an automation script using the SDK—that inspects telemetry, builds and replays WebAssembly detection graphs, answers member questions and manages monitors through the API.
 
-## Create a key
+## Create an agent key
 
-**Settings → Account → Agents** creates a key under a name. It needs the permission to manage members.
+Under **Settings → Account → Agents** (requires **Manage members**), create a named key and choose its monitor-start permission:
 
-- The key is shown once. Only a digest is stored, so a lost key is replaced, not recovered.
-- **Revoke** stops a key with its next request. Monitors it started keep running.
+- The secret (`offkey_…`) is displayed **once** upon creation. Only a cryptographic digest is stored, so lost keys are revoked and replaced rather than recovered.
+- Clicking **Revoke** invalidates the key immediately on its next request while leaving any monitors it already started running.
 
-## What a key may do
+## Permissions and guardrails
 
-Every key can read what a member reads, check and edit a design, test it on history in the Dojo, and propose it. What a key may start is set per key.
+Agent keys hold no member role. Every key can inspect catalogue devices, readings, statistical profiles, measurements, monitors, evidence, alarms, component library items, saved graphs and Dojo datasets (except [hidden holdout labels](dojo.md#holdout-labels-for-agent-evaluation)); write, compile and replay components and multi-node graphs; propose dataset labels; request component reviews; and reply to chats assigned to it.
 
-| Key | Starts | Then |
+Monitor startup rights are configured per key and can be updated at any time:
+
+| Grant | API value | Permitted monitor actions |
 | --- | --- | --- |
-| **Proposes only** | Nothing. | A member reviews the [proposal](composer.md#proposals) and starts it. |
-| **Starts in shadow** | Monitors that record the alarms they would raise and raise none. | A member takes them live. |
-| **Starts live** | Monitors that raise alarms. | |
+| **Proposes only** | `nothing` | Cannot start or stop monitors. Shares tested graphs in Chat or saves them to **Saved graphs** for a member to review and start. |
+| **Starts in shadow** | `shadow` | May start **shadow** monitors (`shadow: true`) and stop shadow monitors started by the same key (with a mandatory explanation note). |
+| **Starts live** | `live` | May start **shadow** or **live** monitors (subject to component `live` review gates and exclusive reading claims), and may stop shadow monitors started by the same key. |
 
-| A key cannot | |
-| --- | --- |
-| Stop, replace or delete monitors | Except a shadow monitor its own key started, with a note. |
-| Change sources, labels, members, roles or keys | |
-| Read labels on holdout datasets | When a member hides labels on a dataset, keys see its values and diagnostics without its labels or label-scored metrics. |
-| Use an operation added later | New operations are closed to keys until they are opened on purpose. |
+| Hard boundaries enforced on every agent key |
+| --- |
+| Cannot stop, rename, replace or delete **live** monitors, or stop shadow monitors started by another key or member. |
+| Cannot approve or decline component promotion reviews, delete saved graphs, or alter promotion policy rules. |
+| Cannot modify sources, credentials, push tokens, recording policies, confirmed dataset labels, alarms, members, roles or agent keys. |
+| Cannot read labels or label-scored metrics on datasets where a member enabled **Hide labels from agents**. |
+| Cannot call newly added API endpoints unless those endpoints are explicitly marked open to agent keys. |
 
-Creating a key, changing what it may do, revoking it and every monitor a key starts are logged as security events.
+Key creation, permission changes, revocations and agent-initiated monitor starts and stops are recorded in audit and monitor history.
+
+## Chat with an agent
+
+Click **New chat** in the sidebar (`/chat`, requires **Manage monitors**)—or click **Ask about this** / **Ask in chat** on any source, monitor, dataset, saved graph or device page—to collaborate with an agent directly in the web app.
+
+### Referencing workspace items with `@`
+
+Type `@` in the message box to attach live context from anywhere in the installation (filterable with prefixes such as `@reading:`, `@monitor:`, `@dataset:`, `@component:`, `@graph:`, `@device:`, `@group:`, `@broker:` or `@health` for an overall system health snapshot). Attached items travel as structured references so the agent inspects the exact entities you mean without ambiguity.
+
+### Choosing who answers
+
+Use the responder selector beneath the message box (**Answered by …**) to pick between two execution modes (switchable mid-conversation):
+
+- **Assistant (on the server):** runs directly inside `core` using the operator's `ANTHROPIC_API_KEY` and `ASSISTANT_MODEL`. It inspects data, writes and compiles Rust components, replays graphs and presents tested monitor cards in chat, acting with propose-only safety so you choose whether to launch in shadow or live. (Disabled automatically when `ANTHROPIC_API_KEY` is unset.)
+- **Your own agent (over MCP):** routes the conversation to any organization agent key you select—for example Claude Code or Codex running on your workstation. Your external agent polls or checks `list_conversations`, reads structured messages via `read_conversation` and posts rich replies via `reply_to_conversation`.
+
+Consumer chat subscriptions (Claude.ai or ChatGPT web logins) cannot be used directly by third-party servers; connect a local CLI agent such as Claude Code or Codex via an MCP key instead, or configure `ANTHROPIC_API_KEY` on the server.
+
+### Interactive cards in replies
+
+Agent replies can embed rich, actionable artifacts alongside plain text:
+
+- **Steps:** a collapsible trace of every tool call the agent executed.
+- **Component cards:** newly written Rust components with build logs, port definitions, expandable `src/lib.rs` source and inline **Request / Approve review** controls.
+- **Replay cards:** input/output envelope plots, firing timestamps and reasons, and per-tick WebAssembly instruction fuel charts.
+- **Graph cards:** an inline SVG preview of a complete `aberration.graph/1` pipeline with component approval status and replay metrics (ticks, firings/day, precision, recall and median detection delay). Click **Inspect** or **Start monitor** to open a full-screen graph inspector where you can approve waiting components and start the monitor in shadow or live mode without leaving the chat, or **Edit in Designs** to open it in the [Composer](composer.md).
+- **Choices:** structured multiple-choice prompts you can answer with a single click.
+
+Each member sees only their own conversations; an external agent key sees only conversations assigned to it. Deleting a conversation leaves any components, saved graphs or monitors created during it intact.
 
 ## Connect over MCP
 
-An agent that speaks the Model Context Protocol needs the address, which stands beside a new key, and the key as a bearer token.
+External MCP clients connect over stateless streamable HTTP using an agent key as a bearer token:
 
 ```json
 {
@@ -44,43 +76,21 @@ An agent that speaks the Model Context Protocol needs the address, which stands 
 }
 ```
 
-The tools are listed under [MCP server for agents](../reference/backend-api.md#mcp-server-for-agents). The same key works on the HTTP API under `/v1`.
+In a typical autonomous workflow, an MCP agent:
 
-## Chat with an agent
+1. Calls `get_access` and `get_system_health` (or `list_devices`, `list_readings`, `profile_reading` and `get_values`) to understand cadence, seasonality, noise and capacity.
+2. Calls `read_library` (including `host_models=true`, and `download_host_model` if weights are uncached) to inspect built-in WebAssembly and remote inference components.
+3. Optionally reads `get_component_template`, calls `write_component` to compile custom Rust detection logic in the server sandbox in ~1 second, and runs `replay_component` to promote the draft to `tested`.
+4. Assembles an `aberration.graph/1` pipeline and calls `replay_graph`—optionally passing synthetic `faults` to evaluate precision, recall, detection delay and per-sensor `attributions` on recorded history.
+5. Saves the graph (`save_graph`), requests promotion review (`request_component_review`), replies in Chat (`reply_to_conversation`), or starts a shadow/live monitor (`start_component_graph_monitor`).
 
-**New chat** in the sidebar opens a chat with an agent that reads the same
-sources, readings, alarms and monitors you see. Ask how a reading behaved, what
-happened today that raised no alarm, or say what you want watched: the agent
-then designs a monitor, tests it on recorded history and hands it to you to
-start. **Ask about this** on a source in Sources opens a chat about its
-readings. A member who may manage monitors can chat, and one of two agents
-answers. The button under the message box chooses which:
-
-- **The assistant** runs on the server with the operator's Anthropic API key
-  (`ANTHROPIC_API_KEY`). Without a key it is not offered, and the conversation
-  says so. It may read, design, test and propose, like a key that proposes
-  only; the member starts what it proposes, in shadow or live.
-- **An agent of your own**, such as Claude Code on your computer, connected with
-  a key over MCP. It finds the conversations that name its key with
-  `list_conversations`, reads the newest messages with `read_conversation` and
-  answers with `reply_to_conversation`.
-
-A reply can carry more than text: the steps the agent took to answer, readings
-to look at, a design to see on the canvas beside the chat, a test with its
-alarms, a proposal to start, and a question with answers to tap. **Review and start** on a proposal opens it in
-the setup, where you start it in shadow or live. A member sees only their own chats, and a key only those
-that name it. Deleting a chat keeps the designs, tests and proposals it
-led to.
-
-Signing in with a ChatGPT or Claude subscription is not offered: neither lets
-another app use a subscription for its own calls. Use an API key on the server,
-or connect your own agent.
+Every MCP tool and its underlying REST route are listed under [MCP server for agents](../reference/backend-api.md#mcp-server-for-agents).
 
 ## Script it with the SDK
 
-An agent that can run code can write one script for work of many steps, such as testing three designs on the same week and keeping the best. Only what the script prints comes back to the agent, not every series it read. The same key works, and so do the same limits: the API decides what a key may do.
+Agents and engineers with code execution can run multi-step evaluations in a single Python or TypeScript script—looping across readings, sweeping component parameters or comparing candidate graphs—so only concise summary tables return to the model context.
 
-The Python client needs Python 3.12 and `httpx`:
+Install the Python SDK (Python 3.12+, `httpx`):
 
 ```bash
 pip install "aberration-sdk @ git+https://github.com/aberrated-systems/aberration#subdirectory=backend/libs/sdk"
@@ -91,25 +101,18 @@ export ABERRATION_URL=https://<dashboard>/api ABERRATION_KEY=offkey_…
 from aberration import Client
 
 with Client() as client:
-    run = client.test_design(design, {"value": "stream:dc-current"}, days=7)
-    run = client.wait_for_run(run["id"])
-    print(client.get_dojo_run_report(run["id"])["metrics"]["false_alarms_per_day"])
+    profile = client.profile_reading("stream:dc-current", days=14)
+    replay = client.replay_graph(
+        graph,
+        bindings={"current": ["stream:dc-current"]},
+        days=7,
+    )
+    print(replay["ticks"], replay["fired_count"], replay.get("label_evaluation"))
 ```
 
-- Every operation of the API is a method named after it in the [OpenAPI schema](../reference/backend-api.md), such as `list_devices`, `profile_reading`, `edit_unsaved_design`, `create_dojo_run` or `list_alarms`. Its docstring says whether a key may call it.
-- Answers are the API's JSON, typed as `TypedDict`s in `aberration.api`, so an editor or type checker knows every field. A refusal raises `ApiError` with the API's words in `detail`.
-- Work of several calls has a helper: `measurements` reads every value of a reading in a time window, `test_design` replays a design in the Dojo as the MCP tool does, and `wait_for_run`, `wait_for_experiment` and `wait_for_start` wait for what runs.
-- [`compare_starters.py`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/examples/compare_starters.py) tests every starter design on the same week of one reading and prints a table.
+- **Full OpenAPI coverage:** every `/v1` operation (except raw `/v1/ingest` pushes) is a typed method on `Client` matching its OpenAPI `operationId`—such as `list_devices`, `profile_reading`, `list_components`, `create_component`, `build_component`, `replay_component`, `replay_component_graph`, `create_component_graph_monitor` and `query_alarms`. Return payloads are typed as `TypedDict` definitions in `aberration.api`, and HTTP errors raise `ApiError` with the server's message in `detail`.
+- **Multi-call helpers:** `client.measurements(reading_id, start, end)` fetches all raw points across paginated cursors in chronological order; `client.replay_graph(graph, bindings, days=7, dataset_id=...)` wraps multi-node graph replay; and `client.wait_until(read, done, timeout=600)` polls asynchronous state cleanly.
+- **Worked example:** [`compare_starters.py`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/examples/compare_starters.py) profiles a reading and benchmarks every built univariate library component over the same recorded week.
+- **Zero-dependency TypeScript client:** [`aberration.ts`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/typescript/aberration.ts) provides the exact same generated methods and types in a single standalone file runnable directly on Node 22.6+ (`new Client({ url, key })`).
 
-A TypeScript client with the same API methods is a single file without dependencies, [`aberration.ts`](https://github.com/aberrated-systems/aberration/blob/main/backend/libs/sdk/typescript/aberration.ts). Node 22.6 or newer runs it as it is: `new Client({ url, key })`.
-
-Both clients are generated from the API's schema and change with it.
-
-## What agents leave behind
-
-| Trace | Where |
-| --- | --- |
-| Proposals | **Proposals** on the Monitoring page, with the reason, evidence and limits the agent gave. |
-| Tests | Runs and experiments in [Designs](dojo.md). |
-| Blocks | Scoring blocks in **Add step**, each with the run that tested it. |
-| Investigations | The record of how a question was answered, for a member to review. |
+Both clients are generated directly from the gateway's OpenAPI schema and verified in CI on every API change.

@@ -1,139 +1,73 @@
 # Single organization
 
-One Aberration installation serves one organization.
+One Aberration installation serves a single organization.
 
-Active members share the same MQTT sources, telemetry, monitors, and anomalies. Favorites belong to the signed-in member. Use separate installations and separate credentials for separate organizations; this release does not provide tenant isolation inside one database.
+All active members share the same catalogue sources (MQTT brokers, HTTP APIs and push endpoints), recorded telemetry, component library, saved graphs, monitors, Dojo datasets and alarms. Pinned items and agent chat threads belong to the signed-in member. Deploy separate installations with separate databases and credentials when isolating distinct organizations.
 
-Every active member can read the shared workspace and maintain their own
-favorites. A role decides what a member can change. It bundles permissions:
-**Manage sources** (catalogue, brokers, recording and live views), **Manage
-monitors** (pipelines and monitors), **Manage alarms** (recording and deleting
-alarms), **Use Designs** (offline datasets and runs) and **Manage members**
-(members and roles). Two roles are built in:
-Administrator always holds every permission, including ones a later release
-adds, and cannot be changed; Member holds none until it is edited. **Account →
-Roles** creates, edits and deletes further roles; a role cannot be deleted while
-a member holds it. Members holding a role get a change on their next request.
-Whoever can manage members can give any role, including their own, so grant it
-deliberately. **Account → Signed in** shows your email, role and what it lets
-you change. **Account → Members** supports email invitations with a role,
-resending pending invitations, role changes, and disabling or enabling accounts.
-Disabling preserves the account and its data and revokes access immediately.
-Once disabled, a member can be permanently removed after confirmation. Removal
-deletes the account, personal favorites and remembered sessions; shared catalogue
-data, telemetry, monitors, reports and audit attribution remain. A removed member
-needs a new invitation to return. Previous sessions and account links stay invalid
-after reinvitation. The server rejects removal of active accounts and prevents
-any change that would leave no active, verified member who can manage members. Concurrent access changes and
-removal are serialized within the same membership transaction lock.
+## Roles and membership
 
-### Agents
+Every active member can read the shared workspace (reading Dojo datasets requires **Use Designs**) and manage their own pinned shortcuts. Write capabilities are governed by role permissions:
 
-An agent is a program that works through the API in place of a person, for
-example an assistant that designs monitors. It signs in with a key instead of
-an email and a password. **Account → Agents**, for members who can manage
-members, creates a key under a name, shows it once and revokes it. Only a digest
-of the key is stored, so a lost key is replaced, not recovered.
+| Permission | Scope |
+| --- | --- |
+| **Manage sources** (`manage_sources`) | Source catalogue, auto-discovery, encrypted source credentials, push tokens, recording policies and live previews. |
+| **Manage monitors** (`manage_monitors`) | Component builds and reviews, saved graphs, monitor creation/stopping and agent chats. |
+| **Manage alarms** (`manage_alarms`) | Manual alarm creation and confirmed alarm deletion. |
+| **Use Designs** (`use_dojo`) | Dojo dataset creation, CSV import/export, fault injection and ground-truth labelling. |
+| **Manage members** (`manage_members`) | Member invitations, account activation/removal, custom roles, agent keys and component promotion policies. |
 
-A key holds no role. Every key can read what a member reads about devices,
-readings, designs, monitors, evidence and alarms, check and edit a design that
-is not saved, and test a design on recorded history in the Dojo. What a key
-may start is set per key. A key that starts nothing hands its design to a
-member, who starts it. A key that starts in shadow starts services that record
-the alarms they would raise and raise none, and a member takes them live. A key
-that starts live starts services that raise alarms. No key can stop, rename,
-replace or delete a monitor, change the library, sources, labels, members,
-roles or keys, and an operation added later is closed to keys until it is
-opened on purpose. Revoking a key stops it with the next request. Monitors the
-agent started keep running, and creating a key, changing what it may do,
-revoking it and each service a key starts are logged as security events.
+Two roles are built in and cannot be deleted:
 
-## Installation and upgrade
+- **Administrator** (`admin`) permanently holds every permission, including permissions introduced in future releases, and cannot be edited.
+- **Member** (`user`) is the default role assigned on invitations unless another role is chosen.
 
-1. Configure a random `JWT_SECRET` of at least 32 characters. Generate it with
-   `openssl rand -hex 32` and keep it separate from database and MQTT credentials.
-2. Set `FRONTEND_BASE_URL` to the externally reachable dashboard URL and configure
-   SMTP. The development default is Mailpit, which captures mail rather than
-   delivering it. Real organization invitations and password recovery require
-   a working SMTP relay. Use authenticated TLS and certificate validation.
-3. Fresh databases are initialized by `core` automatically on startup (or via
-   `python -m aberration_core --role migrate`). For an existing database, take a
-   backup and pause `core` and the RADAR/Dojo workers during the upgrade, and
-   apply migrations only through the packaged migration workflow described in
-   [Collection](operations/system-collection.md#upgrades). A database from
-   before the schema baseline cannot be upgraded and starts empty instead.
-4. Start matching versions of all application services, then check readiness.
-   The schema checker rejects columns it does not declare, so rolling back
-   requires a coordinated database restore or a separately reviewed reverse
-   migration.
-5. Initialize the first administrator by email:
+Under **Settings → Account**:
+
+- **Signed in** displays your email, active role and effective permissions.
+- **Roles** lets member managers create, edit and delete custom roles (a role cannot be deleted while assigned to any member). Role edits take effect on each holder's next API request. Because anyone holding **Manage members** can assign any role—including **Administrator**—grant it deliberately.
+- **Members** manages invitations (valid for 48 hours; resending invalidates the prior link), role changes, account disabling and permanent removal:
+  - **Disabling** an account revokes active sessions immediately while preserving the account record.
+  - **Removing** a disabled account permanently deletes the user row, pinned shortcuts, private chats and remembered sessions while retaining shared catalogue items, telemetry, monitors, components and audit attribution. Active accounts must be disabled before removal, and a removed person requires a fresh invitation to rejoin.
+  - The server serializes membership mutations under a transaction lock and rejects any change that would leave the installation without at least one active, verified member holding **Manage members**.
+
+## Agents
+
+An agent is an automated client authenticating with a bearer key (`offkey_…`) over the HTTP API, MCP (`/v1/mcp`) or the typed SDKs. Under **Settings → Account → Agents**, member managers create named keys, inspect their trailing hint, adjust their monitor-start grant or revoke them. Only a SHA-256 digest of each key is stored, so lost keys are replaced rather than recovered.
+
+Agent keys hold no member role. Instead, every API route is closed to agent keys by default unless explicitly marked open:
+
+- **All keys** can read devices, readings, profiles, measurements, monitors, evidence, alarms, component library versions, saved graphs and Dojo datasets (excluding [hidden holdout labels](user-guide/dojo.md#holdout-labels-for-agent-evaluation)); compile and replay custom WebAssembly components and multi-node graphs; propose pending dataset labels; request component reviews; and reply to conversations assigned to their key.
+- **Monitor startup rights** are set per key:
+  - `nothing` (**Proposes only**): cannot start or stop monitors; shares tested graphs in Chat or **Saved graphs** for a member to launch.
+  - `shadow` (**Starts in shadow**): may start shadow monitors (which score live data and store muted evidence without raising alarms) and may stop shadow monitors started by the **same key**, providing a mandatory note.
+  - `live` (**Starts live**): may start shadow or live monitors (subject to component `live` review approval and exclusive reading claims) and may stop shadow monitors started by the same key.
+- **Hard restrictions:** no agent key can stop, rename, replace or delete a live monitor, approve component promotion reviews, delete saved graphs, or modify sources, credentials, push tokens, confirmed dataset labels, alarms, members, roles or keys.
+
+Revoking a key blocks its next request while leaving monitors it previously started running. Key lifecycle changes and agent monitor starts/stops are recorded in audit and monitor history.
+
+## Installation and administrator bootstrap
+
+1. **Generate secrets:** configure a unique `JWT_SECRET` (and `RADAR_CHECKPOINT_SECRET` outside local development) of at least 32 random characters via `openssl rand -hex 32`. Keep application signing secrets distinct from database and broker passwords.
+2. **Configure external URL and SMTP:** set `FRONTEND_BASE_URL` to the public dashboard origin and configure authenticated TLS SMTP (`VALIDATE_CERTS=True`) so invitation, password-reset and anomaly-alert emails deliver reliably. (For Resend, set `SMTP_SERVER=smtp.resend.com`, `SMTP_PORT=587`, `EMAIL_USERNAME=resend`, `EMAIL_PASSWORD=<api-key>`, `MAIL_STARTTLS=True`, `MAIL_SSL_TLS=False`, `USE_CREDENTIALS=True`, `VALIDATE_CERTS=True` and `EMAIL_FROM` on your verified domain; see [Production releases](operations/production.md#credentials-ingress-and-certificates).)
+3. **Initialize or migrate the database:** fresh databases are bootstrapped automatically by `core` from the ORM models (recording the baseline in `off_key_schema_migrations`). On existing databases, apply migrations with writers paused via `python -m aberration_core --role migrate` (handled automatically by appliance startup and production release playbooks). Rolling back across a schema migration requires restoring a pre-upgrade database backup.
+4. **Bootstrap the first administrator:**
 
    ```sh
    docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin --send-email
    ```
 
-   The command emails `SUPERUSER_MAIL` and prints status JSON without the token.
-   Open the invitation to choose a password; there is no default admin password.
-   It preserves valid pending invitations and existing active administrators.
-   Add `--resend` to replace a pending link, including after SMTP delivery failed.
-   Other existing-account states require operator recovery and are not modified.
-   On Swarm, execute the module inside the `core` task. Production infrastructure
-   runs this step automatically after readiness checks; `make -C infra invite-admin-prod`
-   explicitly resends the initial invitation with private local recovery configuration.
+   This emails a one-time invitation to `SUPERUSER_MAIL` without printing the raw token to stdout (there is no default administrator password). Pass `--resend` to replace a pending link after an SMTP failure. Omitting `--send-email` prints the one-time invitation URL directly to the console for initial local or air-gapped setup—treat that printed URL as a secret, and note that console mode refuses to mint a link once an active administrator already exists.
 
-   Without `--send-email`, the command retains its trusted-console behavior: print
-   a one-time URL instead of emailing it. Treat that URL as a secret and deliver
-   it directly to the configured mailbox owner; do not put it in logs or tickets.
-   This mode refuses to issue an invitation once an active administrator exists.
+### Credentials and sessions
 
-For Resend, configure `SMTP_SERVER=smtp.resend.com`, `SMTP_PORT=587`,
-`EMAIL_USERNAME=resend`, and `EMAIL_PASSWORD` as the real Resend API key.
-Use `MAIL_STARTTLS=True`, `MAIL_SSL_TLS=False`, `USE_CREDENTIALS=True`, and
-`VALIDATE_CERTS=True`. Set `EMAIL_FROM` to an address on your verified domain.
-Core needs the mail settings; the frontend never needs the key.
-See [Production releases](operations/production.md#credentials-ingress-and-certificates)
-for the vault and deployment steps. Local Mailpit settings remain unchanged.
+- Passwords require at least **12 characters** and at most **72 UTF-8 bytes**.
+- Invitation links expire after **48 hours**; password-reset links expire after **30 minutes**. Only token hashes are stored, and single use clears the token immediately.
+- Email addresses match case-insensitively and normalize to lowercase.
+- Disabling an account or resetting a password increments the account's session version and clears all remembered sessions immediately.
+- Standard sessions keep the JWT access token in page memory and an `HttpOnly` refresh cookie for 12 hours (**Remember this device** extends the cookie to 30 days). Refresh secrets rotate once per day; presenting a superseded secret after a brief grace window terminates the entire session family.
 
-Pending legacy registrations need a new invitation. Public registration and old
-email-verification links no longer activate accounts. Invitation links expire in
-48 hours; reset links expire in 30 minutes. Resending replaces the previous link.
-Only hashes are stored. Successful use clears the token. Changing access or
-resetting a password revokes existing sessions; reenabling does not restore them.
-New passwords require at least 12 characters and at most 72 UTF-8 bytes.
+## Operating boundary and rate limiting
 
-## Operating boundary
-
-The API checks current membership on every protected request. A core replica
-started with only worker roles (`control`, `ingest`) serves only health and
-readiness. Keep databases, SMTP, and brokers on
-private networks. Remote users enter through the HTTPS dashboard/API ingress.
-
-The infrastructure renders a host-only `.env` and scoped `.env.<service>` files
-with mode 0600. The frontend receives no backend credentials. MQTT secrets continue
-to use targeted Swarm secret mounts. Deployment operators and Docker managers are
-trusted: scoping credentials is not isolation against a compromised database or
-orchestrator. Per-service database roles, external secret rotation, SSO, and
-multiple organizations are separate work.
-
-Rate limits are keyed by the client address. The gateway reads it from
-`X-Forwarded-For` only when the connecting peer is in `TRUSTED_PROXY_CIDRS`
-(loopback and private ranges by default), taking the nearest untrusted hop, so a
-client cannot choose its own bucket. Traefik trusts the same private ranges so the
-address cloudflared forwards survives. Sign-in and password-reset requests are
-limited per client and account, so nobody can lock another person out, plus a
-shared per-client budget across all credential endpoints; invitation and reset
-tokens are limited per token. Run one API replica with the existing deployment;
-adding replicas requires shared rate-limit storage or ingress limits.
-
-Emails are matched case-insensitively and stored lowercase. "Remember me" keeps
-the access token in page memory only; each tab restores it from the HttpOnly
-cookie. The first refresh after a secret is a day old replaces it, and presenting
-a replaced secret after a short grace period ends that sign-in everywhere.
-
-## Validation
-
-Run the backend test suite and frontend tests/build/lint. Set
-`TEST_SCHEMA_DATABASE_URL` only to a disposable TimescaleDB database to also run
-membership, migration, schema, and concurrency tests. For Playwright on a fresh
-stack, set `E2E_BOOTSTRAP_URL` to the URL generated by the operator command; the
-smoke-test workflow does this automatically and masks the URL.
+- **Network isolation:** expose only the HTTPS frontend/API ingress to users. Keep TimescaleDB, `forecast`, `mqtt-radar`, SMTP relays and upstream private brokers on internal or VPN networks.
+- **Least-privilege database roles:** `database-roles` provisions `aberration_core` (schema owner, non-superuser) and `aberration_radar` (table data access only; blocked from reading `users`, `remembered_sessions`, `agents`, `source_credentials` and `ingest_tokens`). The frontend container receives zero backend secrets.
+- **Proxy-aware rate limiting:** authentication and API rate limits key on the client IP address. The gateway honours `X-Forwarded-For` only when the immediate TCP peer belongs to `TRUSTED_PROXY_CIDRS` (loopback and private RFC 1918 / CGNAT ranges by default), selecting the nearest untrusted hop so clients cannot spoof headers to evade limits. Sign-in and password-reset endpoints combine per-IP and per-account budgets so an attacker cannot lock out another member's email address. Rate-limit state lives in process memory; run a single `api`-role `core` replica unless an external edge rate limiter fronts multiple replicas.

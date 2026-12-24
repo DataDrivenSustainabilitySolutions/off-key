@@ -1,30 +1,22 @@
 # Brand assets
 
-Aberration's mark uses two opposing angular forms.
+Geometry, placement and usage rules for the Aberration mark.
 
-Its geometry is kept in the repository's assets/brand/logo.svg master; the folder also contains plain black and white SVGs, an adaptive favicon that is black in light browser themes and white in dark ones, and white-on-black tiles for home screens.
+Aberration's mark consists of two opposing angular forms maintained in the repository master at `assets/brand/logo.svg`, alongside monochrome black/white SVGs, a theme-adaptive favicon and home-screen icons.
 
 <img class="brand-reference" src="../assets/brand/logo-black.svg" width="96" height="96" alt="Aberration mark">
 
-## Placement and colour
+## Placement and color
 
-The application header uses the mark as a link to dashboard home. It is black
-in light mode and white in dark mode, including when appearance is set explicitly.
-Authentication and error pages use the same home link. The link has an accessible
-name and a 44px interaction area.
-
-Use the full 64 × 64 viewBox, which includes clear space. Preserve the aspect
-ratio and the gap between the forms. Use solid black or white on a contrasting
-surface. Keep the mark free of outlines, coloured fills, and visual effects.
+- The web application, authentication screens and documentation header render the mark in solid black in light mode and solid white in dark mode, with an accessible label and at least a `44 × 44 px` hit target when used as a home link.
+- Always render the full `64 × 64` `viewBox` (which includes built-in clear space), preserving aspect ratio and the interior gap between the two forms.
+- Use solid black or solid white on a high-contrast background—never apply outlines, gradients, drop shadows or accent fills to the mark.
 
 ## Source and exports
 
-The frontend, documentation, and self-contained public page use exports from the
-same master. See the
-[brand asset README](https://github.com/aberrated-systems/aberration/blob/main/assets/brand/README.md)
-for regenerating and checking them.
+The web app, published documentation and landing page all verify their exported brand assets from the single master via `python3 assets/brand/export.py --check`. See the [brand asset README](https://github.com/aberrated-systems/aberration/blob/main/assets/brand/README.md) for regeneration details.
 
-Reusable SVGs:
+Downloadable SVGs:
 
 - [Black mark](../assets/brand/logo-black.svg)
 - [White mark](../assets/brand/logo-white.svg)

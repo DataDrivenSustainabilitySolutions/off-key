@@ -1,317 +1,117 @@
 # Catalogue and collection
 
-How sources are described, admitted and recorded, and how the collector behaves under restarts, duplicates and load.
+How MQTT, HTTP and push sources are admitted, polled or ingested, deduplicated and persisted into TimescaleDB.
 
-**Sources** opens a dedicated broker/topic/reading workspace. Select a broker or topic folder to inspect its recording scope; catalogue editing is available in its settings. Verified members whose role manages sources can save
-brokers, entities, concrete MQTT topics, payload fields and collections;
-members can inspect them. A broker entry is either an MQTT broker or an
-[HTTP API](#http-sources) that is polled. The installation-wide database is authoritative.
-Export/import uses only `aberration-system` schema version 1. Credentials, host
-allowlists, TLS requirements and private network routes stay with the operator.
+Members holding **Manage sources** configure brokers, HTTP APIs, push endpoints, devices, readings and collections under **Sources**, while host allowlists, private SOCKS5 network routes, KEK encryption secrets and retention caps remain under operator control. Catalogue JSON exports (`aberration-system` schema v1) contain structural metadata and effective leaf policies only—never credentials or tokens.
 
 ## Data path
 
 ```mermaid
 flowchart LR
-  B[Configured MQTT brokers and HTTP APIs] --> C[TACTIC direct collector & bounded buffer]
-  C --> H[TimescaleDB telemetry log & collection_state]
-  H --> M[Monitoring services]
+  M["External MQTT brokers & HTTP APIs"] -- "subscribe / GET" --> C["core: SystemCollector<br/>bounded buffer & policy"]
+  P["Push & OTLP clients"] -- "POST /v1/ingest*" --> G["core: PushIngestGate"]
+  C --> DB[("TimescaleDB<br/>telemetry (log_seq) + collection_state")]
+  G --> DB
+  DB --> R["mqtt-radar monitors<br/>read by log_seq"]
 ```
 
-Upstream topics are arbitrary concrete MQTT paths. Several readings may extract
-different JSON Pointer fields from one topic. Catalogue IDs identify definitions;
-saved runtime bindings identify their entity and reading in storage. Rename a
-definition without changing its ID to retain its binding and monitor association.
-Accepted numeric observations are committed atomically with `collection_state` to
-the `telemetry` log; monitors read them from there by `log_seq`. A monitor still
-names each input by its accepted stream name, `telemetry/<entity>/<reading>`.
+- **Direct ingestion, no internal broker:** `core` (`--role ingest` or `--role all`) connects directly to configured upstream MQTT brokers and HTTP endpoints, committing accepted numeric observations and `collection_state` atomically to TimescaleDB with a monotonically advancing `log_seq`. Push clients write through the same commit-serialized `TelemetrySink`.
+- **Stable identities:** catalogue IDs identify definitions across renames; monitors read recorded history from `telemetry` by `reading_id` and `log_seq` rather than connecting to brokers.
+- **Ephemeral live previews:** **View live** (`SystemLiveService`, enabled when `SYSTEM_LIVE_ENABLED=true`) opens bounded in-memory subscriptions (45-second idle lease) without writing to PostgreSQL or altering saved recording policies.
 
-Persistent subscriptions run independently of views and login sessions. Temporary
-**Connect** previews use bounded memory and do not enable recording. Opening a
-recorded reading loads existing history, then follows new stored observations.
+## Recording policies
+
+Saving or importing catalogue definitions never starts collection automatically; new readings default to **Off** until explicitly included:
+
+- **Off:** no upstream subscription and no new rows written; previously recorded history stays intact.
+- **Every message (`original`, MQTT & Push):** queues every fresh numeric sample (default bounded buffer `10,000` observations; sustained overload drops incoming samples and increments coverage-gap counters).
+- **At intervals (`sample`, `1–3600` s, MQTT & HTTP):** emits the latest fresh observation each time its interval elapses, keeping its original event timestamp without synthesizing values during quiet stretches.
+- **Discrete readings (`boolean`, `text`, `identifier`):** update `collection_state` (coalesced to at most 1 write/s) without entering numeric `telemetry` history or monitor feeds.
+- **MQTT retained messages:** establish initial `collection_state` without counting as fresh telemetry history or live arrival activity.
+
+Changing an active monitor's bound reading or sampling cadence requires stopping that monitor first; `POST /v1/recording/preview` lists affected monitors before `PUT /v1/recording` commits.
 
 ## HTTP sources
 
-A broker entry of type **HTTP API** is a server that TACTIC asks, instead of a
-broker that sends. It saves a host, a port and whether to use TLS. Each reading
-names a request path with an optional query, such as
-`/v1/stations/7/latest?units=metric`, and the JSON Pointer of its value in the
-reply. Readings that share a path share one request. From there a reply is
-handled like an MQTT message: the same payload decoding, the same collector and
-the same history. Numbers sent as JSON strings, such as `"21.5"`, are accepted
-for number readings from either kind of source.
+An **HTTP API** catalogue connection defines `scheme` (`http` or `https`), `host` and `port`. Readings specify a `GET` request path (starting with `/`, percent-encoded) and an RFC 6901 JSON Pointer (`payload_pointer`). Readings sharing the same request path share a single polled request; JSON numeric strings (such as `"21.5"`) parse cleanly as numbers.
 
-TACTIC sends `GET` requests only, to the saved host and port only. It does not
-follow redirects, reads at most 64 KiB of a reply and keeps one connection open
-per source. A path starts with `/` and holds no spaces, `+` or `#`;
-percent-encode those characters.
+`HttpPollWorker` enforces strict outbound safety:
 
-- **Polling rate:** a source sends nothing by itself, so its readings record at
-  an interval and never at Original rate. Each path is asked as often as its
-  most frequent recorded reading samples, and never more often than
-  `SYSTEM_HTTP_MIN_POLL_SECONDS`. A **View live** preview asks every 5 seconds,
-  or that minimum if it is longer.
-- **Source timestamp:** many APIs repeat their latest measurement until a new
-  one exists. Give the reading the JSON Pointer of the time the reply states,
-  such as `/observed_at`, and a poll that repeats that time is not recorded
-  again. The recorded time stays the time of the poll that first saw the value,
-  and deduplication stamps advance only after the database commit succeeds.
-  Previews show every poll.
-- **Refusals:** `401` and `403` stop the source at once. So does a source whose
-  every path answers a redirect or another client error. It reports the answer
-  and is tried again after five minutes, then less often, up to once an hour;
-  **Reconnect recording** tries at once. A login that was refused is therefore
-  not sent again every few seconds.
-- **Outages:** server errors, `408`, `429` and network failures are retried
-  with backoff, and `Retry-After` is honoured up to one hour. One failing path
-  is asked less often, up to every five minutes, while the others continue; the
-  source reports how many paths return no data.
+- Sends `GET` requests only to the configured origin, **never follows HTTP redirects**, enforces a 5 s socket timeout and 10 s whole-response deadline, and caps response bodies at `64 KiB`.
+- **Polling cadence:** each distinct path polls at `max(SYSTEM_HTTP_MIN_POLL_SECONDS, min_recorded_reading_interval)` (live previews poll every 5 s, floored at `SYSTEM_HTTP_MIN_POLL_SECONDS`).
+- **Source timestamp deduplication:** setting a reading's `timestamp_pointer` (for example `/observed_at`) skips storing unchanged measurements across repeated polls. Deduplication watermarks advance only after the PostgreSQL transaction commits.
+- **Error backoff:** `401`/`403` (or permanent `4xx` across all paths on the source) halt polling immediately into an `error` state and back off from 5 minutes up to 1 hour (or until **Reconnect recording** is clicked) so rejected credentials are never hammered. `5xx`, `408`, `429` and network errors back off per path (honoring `Retry-After` up to 1 hour) while healthy sibling paths continue polling.
 
-HTTP sources have their own operator settings:
-
-| Setting | Purpose |
+| Variable | Purpose |
 | --- | --- |
-| `SYSTEM_HTTP_ALLOWED_ORIGINS` | JSON list of origins, such as `["https://api.example.com", "http://10.0.0.7:8080"]`. An origin fixes scheme, host and port, so a catalogue edit can neither reach another port nor turn TLS off |
-| `SYSTEM_HTTP_CREDENTIALS` | Private JSON mapping from a credential reference to one login. `{"token": "…"}` sends `Authorization: Bearer …`; `{"username": "…", "password": "…"}` sends Basic authentication; `{"token": "…", "header": "X-API-Key"}` sends the token as written under that header |
-| `SYSTEM_HTTP_MIN_POLL_SECONDS` | Shortest time between two requests for one path (default 1) |
+| `SYSTEM_HTTP_ALLOWED_ORIGINS` | JSON list of permitted `scheme://host[:port]` origins (exact scheme, host and port match). |
+| `SYSTEM_HTTP_CREDENTIALS` | JSON map of credential references to `{"token": "…"}` (Bearer), `{"username": "…", "password": "…"}` (Basic) or `{"token": "…", "header": "X-API-Key"}`. |
+| `SYSTEM_HTTP_MIN_POLL_SECONDS` | Minimum interval in seconds between polls to any single path (`1–3600`, default `1`). |
 
-`SYSTEM_LIVE_ALLOWED_HOSTS`, `SYSTEM_LIVE_CREDENTIALS` and broker routes never
-apply to an HTTP source, so an MQTT login is never sent in a request header. A
-host listed in `SYSTEM_LIVE_SOCKS_PROXIES` is reached through that SOCKS5 proxy
-with either protocol; that is how an API inside a source network is reached.
-TLS uses the system CA store and checks the host name, with no option to skip
-it. A deployment sets `system_http_allowed_origins` in its inventory and
-`system_http_credentials` in its vault.
+MQTT allowlists and MQTT credentials never apply to HTTP sources, preventing cross-protocol credential leakage. Hosts mapped in `SYSTEM_LIVE_SOCKS_PROXIES` route through that SOCKS5 proxy for both MQTT and HTTP. TLS always verifies certificates and hostnames against the system CA store.
 
-**Check connections** sends one request for the path of the source's first
-reading. Without a reading it asks for `/`, and any answer except `401` shows
-that the server is there.
+## Push and OTLP sources
 
-## Explicit collection
+A **`push`** catalogue connection opens no outbound sockets. Instead, source managers issue scoped `offkey_ingest_*` bearer tokens (`POST /v1/sources/{connection_id}/tokens`, stored as SHA-256 digests) used exclusively against:
 
-Broker and topic rules inherit to registered readings, with explicit child exceptions.
-Choose Off, Sample (1–3600 seconds), or Original, review the automatic preview,
-and Apply once. **Include future registered readings** is unchecked by default;
-new readings stay Off and are marked for review until explicitly included.
-Moving a reading to another broker or topic invalidates its inherited admission;
-it needs review again unless its new scope includes future readings. Explicit
-reading policies survive topic changes by stable ID. Including current readings
-can be combined with a parent policy change in one Apply action.
-Changing a parent's cadence does not silently admit them. Importing enabled file
-policies cannot activate collection. Existing enabled legacy readings retain explicit
-leaf overrides. Rules match exact MQTT segments, including case and empty segments;
-they do not discover unknown broker topics or enable wildcard firehoses.
+- `POST /v1/ingest`: batched JSON (`{samples, idempotency_key?}`) or `application/x-ndjson`. Readings match `metric` (or `service/metric`).
+- `POST /v1/ingest/otlp`: OTLP/HTTP JSON `ExportMetricsServiceRequest` (`gauge`, delta `sum` and non-monotonic cumulative `sum`; monotonic cumulative counters and histograms return structured rejection reasons). Readings match `service.name/instance/metric{k=v,...}` (omitting absent segments).
 
-Drafts are scoped to one broker. Leaving requires Apply, Discard, or Stay. Undo
-stages the previous rule set only while both catalogue and collection revisions
-still match; it cannot restore deleted history or restart stopped monitors.
-Hierarchical rules and admission metadata persist with the operational database;
-version-1 catalogue exports contain effective leaf policies, not operational rules. Changes
-to admitted inputs or cadence require stopping affected active monitors before
-applying; their settings remain available for restart.
+Push ingestion acknowledges with `200 OK` **only after durable TimescaleDB commit**. Supplying an `Idempotency-Key` (header or JSON field) caches the committed outcome for 24 hours in `ingest_idempotency_keys` (`409` if reused with a different payload). Request size and concurrency are bounded by `PUSH_INGEST_MAX_BYTES` (`1 MiB`), `PUSH_INGEST_MAX_BATCH_SIZE` (`5,000`), `PUSH_INGEST_MAX_INFLIGHT` (`8`) and `PUSH_INGEST_QUEUE_TIMEOUT_SECONDS` (`0.5` s), failing fast with `503` + `Retry-After` under database contention or release maintenance.
 
-- **Off:** no persistent subscription, storage or accepted output for the input.
-- **Original rate:** fresh numeric observations enter a bounded queue. Overload
-  drops new observations and increments the drop and coverage-gap counters. This
-  is best-effort telemetry rather than a durable lossless transport.
-- **Sample:** emit the latest pending observation when its interval becomes due,
-  retaining its observation timestamp. Quiet streams are not filled or repeated.
-- **Boolean, text and identifier:** persist latest state only; original-rate
-  state updates are coalesced to at most one per second. These do not enter numeric
-  history or the detector feed.
-- **Retained snapshots:** update latest state without becoming fresh history or
-  detector input. Only fresh admitted observations update entity contact status.
+## MQTT client policy and session persistence
 
-The initial definition limits are 128 brokers, 2,048 entities, 4,096 readings,
-128 groups and 1 MiB. The original-rate queue defaults to 10,000 observations.
-Decode, coalescing, overload and coverage-gap counters are visible in diagnostics.
-Database backpressure retains bounded pending batches and pauses draining until
-writer capacity is available. Process loss can lose buffered in-memory queues,
-while committed rows and state updates are durable together. Device online
-status requires current collection workers and recent fresh receipts; stored
-contact timestamps alone do not keep a silent device online.
+`SystemCollector` and `SystemLiveService` connect directly to upstream brokers via Eclipse Paho MQTT v2 (supporting TCP and WebSocket transports, system-CA TLS verification, SOCKS5 proxies with remote DNS resolution and QoS 1 subscriptions):
 
-## Restarts and reconnects
+| Client | Session mode | Keepalive & timeouts | Failure & reconnect behavior |
+| --- | --- | --- | --- |
+| **`SystemCollector`** (`core` `ingest` role) | Persistent (`clean_session=False`, deterministic 23-char client ID `abr<hash>`) **when every subscribed reading on the broker defines `timestamp_pointer`**; otherwise `clean_session=True` | `30 s` keepalive, `5 s` connect timeout, `64 KiB` max payload | Paho `1–30 s` network reconnect; immediate disconnect + exponential supervisor backoff on `CONNACK`/`SUBACK` auth refusal so bad credentials are not retried in a tight loop. |
+| **`SystemLiveService`** (UI live preview) | Always `clean_session=True` (`aberration-live-<uuid>`) | `30 s` keepalive, `SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS` (`15 s`) deadline | Terminates preview worker after the timeout window and surfaces diagnostics with **Retry** in the UI. |
 
-The collector subscribes to MQTT topics with QoS 1. When every recorded reading
-of a broker has a source timestamp (`timestamp_pointer`), the collector also
-keeps a persistent session on that broker. The broker then queues messages
-while the collector is away, during a release, a restart or a network outage,
-and delivers them when it is back. Their source timestamps place them where
-they belong; repeats are recognised as described below.
+Why persistent sessions require `timestamp_pointer`: when `clean_session=False`, an MQTT broker queues QoS 1 messages while `core` restarts and delivers them on reconnect. Source timestamps place those queued readings at their true measurement times; without source timestamps, delayed broker backlog would be stamped with post-reconnect arrival times. Reconnects that cannot resume a broker session increment `session_gaps` in collection diagnostics. Note that Paho acknowledges QoS 1 deliveries upon buffering in collector memory, so an abrupt `SIGKILL` (unlike a graceful stop, which drains pending batches) can still lose the last few seconds of buffered messages.
 
-A broker whose readings use the receipt time starts a clean session on every
-connection, because messages delivered later would all be stamped with the
-time they finally arrived. Messages sent while such a broker was disconnected
-are lost. Give those readings a source timestamp to keep them.
+## Deduplication and write throughput
 
-Each reconnect that cannot resume a session counts as a coverage gap
-(`session_gaps` in the collection counters), as does a broker that forgot the
-session it kept. The session belongs to this database: its client id is
-derived from the PostgreSQL cluster, the database name and the broker entry, so
-two installations that share a broker never take over each other's session.
-Removing a broker entry leaves its session on the broker until the broker
-expires it, for Mosquitto after `persistent_client_expiration`.
+Samples are uniquely keyed by `(reading_id, timestamp)`. Duplicate `(reading_id, timestamp)` arrivals across MQTT QoS 1 replays, HTTP polls or push retries are ignored via `ON CONFLICT DO NOTHING` (`deduplicated` in push responses). High-frequency sources (`> 1 Hz`) should include millisecond or microsecond timestamps.
 
-Messages are acknowledged once they are in the collector's memory, so a crash,
-unlike a planned stop that drains the buffer first, can still lose the last
-seconds of queued observations.
+Because RADAR monitors consume `telemetry` strictly by `log_seq`, every write transaction—collector batch or push request—acquires a single PostgreSQL advisory lock from insert through commit:
 
-## Duplicates
+- On a 4-core server, serialized commit throughput reaches roughly **8,000 rows/s** (~0.7 s for a full 5,000-row push batch).
+- `SystemCollector` drains up to `5,000` buffered rows per lock turn so pull collection stays caught up alongside concurrent push batches. If queue depth grows continuously under heavy push load, batch push payloads into fewer, larger requests or split high-volume push workloads onto a dedicated stack.
+- Benchmark your own PostgreSQL host (using a temporary scratch database) with:
+  ```bash
+  uv run --project backend python backend/scripts/benchmark_telemetry_writes.py \
+    --server postgresql://postgres:postgres@127.0.0.1:5432/postgres
+  ```
 
-A sample is stored once per reading and event time (`(reading_id, timestamp)`).
-Pull collection and push ingestion enforce this in the same database transaction:
-a repeat or conflicting sample for an already-stored `(reading_id, timestamp)` is
-ignored (`ON CONFLICT DO NOTHING`) and leaves both history and `collection_state`
-unchanged. Push answers count it as `deduplicated`. High-rate sources should send
-millisecond or microsecond timestamps (or leave source timestamps unset so server
-receipt time is used).
+## Reconfiguration, credentials and retention
 
-## Write throughput
-
-Monitors read the `telemetry` log in commit order, so every write, pulled or
-pushed, holds one PostgreSQL advisory lock from its insert to its commit. Writes
-therefore commit one at a time, and that sets the stack's ceiling. On a
-four-core test machine it was about 8,000 rows per second; a full push batch of
-5,000 rows held the lock for about 0.7 seconds.
-
-The collector commits up to `COLLECTION_BATCH_SIZE` rows (default 5,000) per turn
-of the lock, so whatever queued while push batches held it goes out in one
-commit. With small batches the collector fell behind as soon as one client kept
-pushing full batches. If collection status shows a growing queue while pushes
-are busy, the stack is at its ceiling: send fewer, larger push batches, or move
-heavy pushers to their own stack.
-
-Measure the ceiling on your own database server with:
-
-```bash
-uv run --project backend python backend/scripts/benchmark_telemetry_writes.py \
-  --server postgresql://postgres:postgres@127.0.0.1:5432/postgres
-```
-
-It writes into a scratch database for a few seconds per scenario and drops it
-again. Point it only at a server you can load.
-
-## Applying configuration
-
-Saves use an expected revision and a PostgreSQL advisory lock. Concurrent edits
-receive a conflict. Monitor starts use the same lock to prevent changes racing
-with input claims. Monitor stop intent commits before workload removal; completed
-stops remain durable even if a later stop or catalogue save fails.
-
-When the active catalogue or collection revision changes, TACTIC's direct
-collector restarts only the brokers and HTTP APIs whose settings or recorded
-readings changed. Other sources keep their connection, their queued
-observations and their readings' latest state. Observations of changed
-readings are dropped from the buffer, pending database writes are drained, and
-the latest state of those readings is cleared before their new clients start,
-so a remapped reading never shows a value from its old mapping. The collector
-then updates `collection_status` and `ingress_status` atomically. Failure
-remains visible and retries; an empty selection is healthy idle. Turning an
-input Off preserves previously recorded history.
-
-The collector checks stored source logins every two seconds and reconnects only
-the sources whose login changed; a key rotation that leaves a login unchanged
-reconnects nothing.
-
-The direct collector retains a PostgreSQL ownership connection (`SYSTEM_INGRESS_LOCK`).
-Every database write batch takes a transaction fence and verifies ownership before
-committing `telemetry` and `collection_state` together; takeover waits for
-outstanding fences, and callbacks or queued messages from replaced upstream
-clients are rejected.
-
-## Upgrades
-
-Use the production release's packaged migration workflow; do not execute SQL
-files individually. Application writers stop before schema changes, and the
-release captures monitor restart configuration. A database from before the
-schema baseline is not upgraded but
-[reset](production.md#schema-baseline-and-database-reset), which also empties
-the catalogue.
-
-The generic runtime is the sole operational model. Retired catalogue formats,
-APIs, provider-specific imports and old accepted topics are not supported.
-
-## Operator access and retention
-
-`SYSTEM_COLLECTION_ENABLED` controls persistent collection independently of
-`SYSTEM_LIVE_ENABLED`. Broker allowlists, HTTP origins, credential references,
-SOCKS routes and broker routes are private operator configuration; the
-application model names no source. Catalogue exports contain no credentials.
-System status reports unified collector revisions and diagnostics.
-
-Storage diagnostics are under **System status** in the sidebar's account menu (`?settings=status`; `/system/status` still opens it). `TELEMETRY_RETENTION_DAYS` (1–365,
-default 14) controls managed TimescaleDB retention for telemetry, monitoring
-evidence and anomalies. Core reconciles those policies on startup without
-changing other jobs. Shortening retention makes old data eligible for scheduled
-cleanup; it does not affect accounts or catalogues. Increasing retention cannot
-recover data already removed.
-
-`TELEMETRY_STORAGE_CAP_GB` (optional) adds a storage ceiling for telemetry and
-monitoring evidence. While their size exceeds the cap, a job running every 15
-minutes drops the oldest completed daily chunk, logging a warning for each drop,
-so history can be shorter than the retention window. Data from the current day
-is never dropped. Telemetry and evidence use daily chunks for new data;
-existing chunks keep their original seven-day span until they expire.
+- **Zero-disruption reload:** when catalogue or recording revisions change, `SystemCollector` restarts only the specific brokers or HTTP pollers whose connection parameters or admitted readings changed, clearing stale buffer entries for remapped readings while leaving unaffected connections running.
+- **Database-stored credentials & unrestricted appliance mode:** when `CREDENTIAL_ENCRYPTION_KEY` is set, `SystemCollector` hot-reloads envelope-encrypted `source_credentials` edits within two seconds (supporting zero-downtime KEK rotation via `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` and `POST /v1/source-credentials/rotate-kek`). On single-operator appliances, `SYSTEM_ALLOW_UNRESTRICTED_SOURCES=true` permits hosts outside static allowlists while blocking loopback, link-local/cloud-metadata, multicast and container-attached private networks at connection resolution time.
+- **Fenced single writer:** `SystemCollector` holds `SYSTEM_INGRESS_LOCK` and verifies ownership fences on every database commit batch so overlapping tasks during failover cannot commit stale callbacks.
+- **Retention and storage cap:** `TELEMETRY_RETENTION_DAYS` (`1–365`, default `14`) governs TimescaleDB retention policies across `telemetry`, `monitoring_evidence`, `anomalies` and continuous aggregates; `TELEMETRY_COMPRESS_AFTER_HOURS` (default `24`) compresses completed `telemetry` chunks; and optional `TELEMETRY_STORAGE_CAP_GB` runs a 15-minute job that drops the oldest completed daily chunks whenever telemetry + evidence exceed the byte budget (never dropping the current UTC day).
 
 ## Broker routes
 
-A broker route reaches the brokers of one source network. It names the hosts or
-host suffixes it covers, the SOCKS5 proxy into that network, an optional MQTT
-login and whether TLS is required. TACTIC reads all routes from the private
-`SYSTEM_BROKER_ROUTES` secret; the first route that covers a broker's host wins,
-and explicit `SYSTEM_LIVE_CREDENTIALS` / `SYSTEM_LIVE_SOCKS_PROXIES` entries take
-precedence. Brokers reachable directly need no route, only an allowlist entry.
+A broker route (`SYSTEM_BROKER_ROUTES`) connects `core` to private upstream MQTT networks over a SOCKS5 sidecar (`broker-route`, a singleton pre-seeded Tailscale container listening on internal port `1055`):
 
-A deployment configures its route in the inventory and vault:
-
-| Setting | Where | Purpose |
+| Inventory / Vault key | Location | Purpose |
 | --- | --- | --- |
-| `broker_route_enabled` | inventory | Deploy the `broker-route` node and route (default off) |
-| `broker_route_name` | inventory | Lowercase name that tells routes apart in the secret |
-| `broker_route_hosts`, `broker_route_host_suffixes` | inventory | Covered hosts; each suffix starts with a dot |
-| `broker_route_require_tls` | inventory | Force TLS for covered brokers |
-| `broker_route_tailscale_extra_args`, `broker_route_tailscale_hostname` | inventory | How the node joins the source network (login server, tags, name) |
-| `broker_route_state_dir`, `broker_route_seed_dir` | inventory | Where the node identity lives on the manager's NFS export and its private seed |
-| `broker_route_mqtt_username`, `broker_route_mqtt_password` | vault | Login for covered brokers; `broker_route_anonymous: true` allows none |
+| `broker_route_enabled` | inventory | Deploy the `broker-route` Swarm service and route secret (default `false`). |
+| `broker_route_name` | inventory | Route identifier in `SYSTEM_BROKER_ROUTES`. |
+| `broker_route_hosts`, `broker_route_host_suffixes` | inventory | Exact hosts or `.domain` suffixes covered by this route (covered hosts need no separate `SYSTEM_LIVE_ALLOWED_HOSTS` entry). |
+| `broker_route_require_tls` | inventory | Enforce TLS on all covered brokers. |
+| `broker_route_tailscale_extra_args`, `broker_route_tailscale_hostname` | inventory | Tailscale control-server flags and node hostname. |
+| `broker_route_state_dir`, `broker_route_seed_dir` | inventory | Manager NFS export directory and private operator seed path for `tailscaled.state`. |
+| `broker_route_mqtt_username`, `broker_route_mqtt_password` | vault | Shared MQTT login for covered brokers (or `broker_route_anonymous: true`). |
 
-The `broker-route` node is a singleton Tailscale device with a pre-seeded
-identity (no auth key) that offers SOCKS5 on port 1055 to TACTIC. Switching to
-another source changes only these values, the identity seed and the Sources
-catalogue. A network reached another way needs only another node behind the same
-SOCKS5 contract; TACTIC does not change.
+Explicit per-source `credential_ref` and `SYSTEM_LIVE_SOCKS_PROXIES` overrides take precedence over route defaults.
 
-Deployments never register a node, so a new source network needs its identity
-created once by an operator:
+Deployments never auto-register VPN nodes. To enroll a new `broker-route` identity once:
 
-1. On a trusted machine, run the pinned Tailscale image with an empty state
-   directory, the same `TS_EXTRA_ARGS` and `TS_HOSTNAME` as the inventory, and
-   the auth key or interactive login the source network's operator provides.
-2. Stop the container once the node shows as connected, and confirm the source
-   network lists it. Never start that state anywhere else while it is in use.
-3. Copy the resulting `tailscaled.state` into the inventory's
-   `broker_route_seed_dir` on the control host. The next deployment seeds the
-   empty NFS export from it; an existing identity there is never overwritten.
+1. On a trusted workstation, run the pinned Tailscale container image against an empty state directory with matching `TS_EXTRA_ARGS` and `TS_HOSTNAME`, completing authentication with the upstream network's key or login URL.
+2. Stop the container immediately once connected (never run two instances from one state file) and copy `tailscaled.state` into `broker_route_seed_dir` on the control host so the next deploy seeds the manager's NFS export.
 
-## MQTT client policy
+## Upgrades
 
-[HTTP sources](#http-sources) use no MQTT client upstream; from the ingress
-publisher on they share this path. The services use separate Paho clients. Their connection policies differ on
-purpose in some places and have drifted in others; this table is the current
-record, so a change to one client is visible against the rest.
-
-| Client | Keepalive | TLS | Reconnect owner and give-up | Ready when | Payload limit |
-| --- | --- | --- | --- | --- | --- |
-| TACTIC upstream readers | 30 s | system CA store | Paho, 1–30 s backoff; ingress has no cutoff, the live view ends a broker after `SYSTEM_LIVE_CONNECT_TIMEOUT_SECONDS` (15 s) | every subscription acknowledged | ingress forwards payloads up to 64 KiB |
-| TACTIC ingress publisher | 30 s | configured CA file | Paho, 1–30 s backoff, no cutoff | connected | one envelope per forwarded payload |
-| Collection worker | 15 s | configured CA file | collection loop, about every 2 s, no cutoff | connected and catalogue applied | envelopes up to six times the payload limit; payloads up to 64 KiB |
-
-A refused connection (wrong credentials or permissions) is retried on the same
-schedule as an outage, so the broker sees the same credentials again.
-
-RADAR monitors have no MQTT client. Each reads its readings from the stored
-telemetry log, in the order the collection worker committed them, and saves the
-position it reached with its checkpoint; see [RADAR recovery](radar-recovery.md).
-
-For local MQTT examples and private catalogue simulation, see
-[Local deployment](../development/local-deployment.md).
+Always apply schema changes through the packaged migration runner (`python -m aberration_core --role migrate` or the production release playbook) with writers stopped—never execute individual SQL files manually. Databases predating `000_baseline.sql` require a clean [database reset](production.md#schema-baseline-and-database-reset).

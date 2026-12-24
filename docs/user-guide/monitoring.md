@@ -1,104 +1,83 @@
 # Monitors
 
-A monitor is a detection design running on live readings. It learns what is normal, scores every new observation and raises an alarm when the score is surprising enough.
-
-![The monitor list: four monitors with their readings, phase and anomalies of the last 24 hours.](../assets/product/monitoring-light.webp#only-light)
-![The monitor list: four monitors with their readings, phase and anomalies of the last 24 hours.](../assets/product/monitoring-dark.webp#only-dark)
+A monitor runs a pinned component graph continuously on live recorded readings, scoring each aligned observation and recording evidence and alarms.
 
 ## Create a monitor
 
-1. Open **Monitoring** and choose **Create**.
-2. At the **Input** step, pick the device under **Readings from** and its readings under **Readings to monitor**.
-3. Keep the starting design, or **Load template**. See [Composer](composer.md).
-4. **Start monitoring**.
+Monitors are created from a component graph either visually in the [Composer](composer.md) or conversationally in [Chat](agents.md#chat-with-an-agent):
 
-| Rule | Detail |
+1. Click **Create** on **Monitoring** (or **Create monitor** on a source, which pre-binds that source's readings) to open the **Graphs** view in **Designs**.
+2. Build a graph from library components or pick a starter template (**Timestral forecast monitor** or **Multivariate correlation monitor**), and replay it on recorded data to check its behavior.
+3. Open **Start monitor**, bind each graph input to recorded numeric readings, choose **Run in shadow mode** or clear it for a live monitor, and start.
+
+| Requirement | Rule |
 | --- | --- |
-| Readings are recorded numbers | Switch recording on in [Sources](sources.md) first. |
-| One device per monitor | Up to 100 of its readings. |
-| One monitor per reading | A reading belongs to one active monitor. Stop or remove that monitor to use the reading elsewhere. |
+| **Recorded numeric inputs** | Every bound reading must be a **Number** with recording enabled in [Sources](sources.md). |
+| **Reading ownership** | A **live** monitor claims its readings exclusively—stop or remove it before binding those readings to another live monitor. **Shadow** monitors do not claim readings exclusively and can run alongside a live monitor or other shadow monitors on the same readings. |
+| **Component approval** | Shadow monitors accept `tested`, `reviewed` and built-in components. Live monitors require every custom component to hold an approved `live` review (see [Components](steps.md#custom-components-promotion-stages-and-reviews)). |
 
-## Phases
+## Monitor list and phases
 
-Each row of the monitor list names the monitor, its device and readings, its phase, and the alarms of the last 24 hours.
+The **Monitoring** table lists each monitor's name and source, bound readings, current phase and anomalies raised in the last 24 hours. Filter tabs narrow the list to **All**, **Watching**, **Preparing**, **Stopped**, and—whenever relevant—**Attention**, **Pinned** and **Ended**. Monitors requiring attention sort to the top.
 
 | Phase | Meaning |
 | --- | --- |
-| **Starting** | The design is checked and the monitor is being started. |
-| **Waiting for data** | Running, but a reading has not sent a value yet. |
-| **Learning**, **Training** | Detectors learn what is normal. No alarms yet. |
-| **Calibrating** | Scores are collected to set the alarm boundary. No alarms yet. |
-| **Watching** | Scoring every observation and raising alarms. |
-| **Shadow** | Scoring every observation; alarms are recorded but not raised. |
+| **Starting** | Workload row is scheduled and waiting for a RADAR worker replica to lease it and initialize the graph. |
+| **Waiting for data** | Running, but one or more bound readings have not emitted a fresh observation yet. |
+| **Learning**, **Calibrating**, **Training** | Stateful components or windows are warming up before scoring begins. |
+| **Watching** | Scoring observations live and raising alarms when unwired terminal event or alarm ports fire. |
+| **Shadow** | Scoring observations identically to a live monitor while muting all alarms and notifications. |
+| **Stopped** / **Ended** | Execution has stopped. Ended monitors appear exclusively under the **Ended** filter tab so their historical evidence remains inspectable. |
 
-An amber or red phase needs attention. The line under it says what is wrong, such as which reading sends no value. **Monitor settings** in the composer show how long the phases before the first alarm take.
-
-## How a monitor learns
-
-A design has no strategy to choose. Its detectors decide how it learns, and one design can mix them.
-
-| Detector | Learns | Suits |
-| --- | --- | --- |
-| **Fitted once** | Trains on a window, calibrates, then stays as it is. | Stable systems with a known normal period. Slow faults do not become normal. |
-| **Learns continuously** | Scores each observation, then learns from it. | Systems whose normal drifts. |
-| **Pretrained** | A forecaster with downloaded weights. | Readings with a pattern over time. |
-| **No training** | A rule: the value of one feature is the score. | Hard limits and known relations. |
-
-## Alarms
-
-The alarm budget, **Alarms while nothing is wrong** in **Monitor settings**, sets how many scores may lie above the boundary per hour, day or week while the system is healthy.
-
-| Calibration | Detection rule | Behaviour |
-| --- | --- | --- |
-| **Fixed split** | Conformal alarm policy, or calibrated score threshold | Ranks every score against a calibration window that then stays fixed. Keeps alarming while a problem lasts. |
-| Adaptive methods | Exceedance rule | Keeps moving the boundary as scores arrive. Follows drift, and learns a lasting problem as normal. |
-
-**Exceedances in a row** above 1 ignores short spikes. Details are under [Steps](steps.md#calibration-and-detection-rules).
-
-Alarms appear in [Reporting](evidence.md), on every chart of the readings involved, and by email to the configured recipients.
+Amber or red badges fall under **Attention**: **Failed**, **No recent status**, **No recent inputs**, **No recent evaluations**, **Persistence delayed**, **Coverage gap** or **Degraded**. The subtitle beneath the badge names the affected reading or failure reason.
 
 ## Shadow runs
 
-Tick **Shadow run** in **Monitor settings** to start a monitor that learns and scores like any other and raises no alarm. Each alarm it would have raised is kept as muted evidence, an open dot on its chart.
+Starting a monitor with **Run in shadow mode** enabled (the default in **Start monitor**) runs the exact same WebAssembly graph and host-backed models against live telemetry without writing rows to **Reporting** or sending alert emails. Every tick where the graph would have alarmed is stored in `monitoring_evidence` as muted evidence and drawn as an open circle on the score chart.
 
-Use it to see how often a new design would alarm before anyone is alerted. **Take live** on the monitor's **Overview** opens its update with **Shadow run** cleared. The live monitor learns anew before its first alarm.
+On a shadow monitor's **Overview** tab, the review card summarizes how long it has been running, how many muted alarm episodes it recorded (and their daily rate), and any replay evidence recorded in its rationale:
 
-## Health and coverage
+- **Take live** opens the monitor's graph and bindings in the Composer with shadow mode cleared so you can launch it as a live monitor.
+- **Stop** ends the shadow run while keeping its recorded evidence for review.
 
-| Signal | Meaning |
-| --- | --- |
-| Degraded | A required reading is stale, scoring stopped, or evidence waits too long to be stored. The overview names the reading. |
-| Coverage | Observations the monitor could not score: stale, invalid or skipped values. New traffic does not repair a gap; the warning stays on record. |
-| **Run timeline** | What the run went through, newest first: setup, each phase, thresholds, coverage losses, crashes and how it ended. |
+## Inspecting a monitor
+
+Selecting a monitor opens three tabs:
+
+- **Overview:** runtime health, coverage statistics, shadow review controls, and—when started with a rationale—a collapsible rationale card showing **Watches**, **Why this design**, **Evidence**, **Limits** and the chronological **Starts and stops** log.
+- **Evidence:** stacked, time-synchronized charts for up to six bound readings, forecasts and calibrated intervals, port outputs, anomaly scores against threshold, and **Latest sensor contributions** for multivariate models (see [Alarms and evidence](evidence.md)).
+- **Configuration:** the pinned `aberration.graph/1` topology, component digests, settings and reading bindings. Use **Open in composer** in the actions menu to load the graph into **Designs** for editing or replacement.
+
+## Silence detection
+
+In addition to running its component graph, every **live** monitor watches its bound readings for unexpected silence:
+
+- If a reading defines **Longest expected quiet** in [Sources](sources.md#readings), that limit applies immediately from startup.
+- Otherwise, once the monitor has observed a reading for at least 24 hours, it tracks the longest gap seen over the past day and raises one **Reading went silent** alarm if the reading stays quiet past 1.5× that longest gap (and beyond its staleness window).
+
+Silence alarms record how long the reading was quiet, appear in **Reporting** and on reading charts, and re-arm only after the reading sends a fresh value again. Shadow monitors suppress silence alarms.
 
 ## Observation time and alignment
 
-Readings arrive at their own rates. An observation is the latest value of every reading at one moment.
+Readings bound to the same monitor often arrive at different cadences. RADAR aligns them into discrete ticks before stepping the component graph:
 
-- The payload's `timestamp` is the observation time. Receipt time is used only when it is absent.
-- The most frequent reading paces observations.
-- A reading's last value stays usable for three of its usual intervals, and at least 30 seconds. An observation that would use an older value is dropped and counted as a coverage gap.
-- Values with a time more than 5 seconds in the future, or not later than the previous value of the same reading, are rejected.
+- Each sample uses its source `timestamp` when provided (with bounded out-of-order reordering), falling back to server receipt time (`received_at`).
+- Non-monotonic timestamps for the same reading or timestamps far in the future are rejected and counted in coverage diagnostics.
+- During catch-up after a restart, the alignment clock advances by recorded timestamps so backlog data is evaluated under the same timing rules as live traffic; once caught up, it follows wall-clock time so stalled readings are detected promptly.
+- A reading's latest value remains valid for three typical arrival intervals (at least 30 seconds by default, or up to the graph's optional `max_stale_ms` hold window). Ticks lacking a fresh value are skipped or passed as missing according to the component's input shape (`per-feature` vs `joint`) and recorded under coverage metrics when dropped.
 
-## Change a monitor
+## Stop, remove and erase
 
-**Edit monitor** opens the running design. **Update monitoring** replaces the monitor: the new one learns and calibrates again before its first alarm, and the old one keeps running until the new design has passed its check.
+1. Open the monitor's actions menu and select **Stop and remove monitor** (or **Remove monitor** if already stopped).
+2. Leave **Also erase its results and anomalies now** unchecked to move the monitor to the **Ended** tab with its historical evidence and alarms intact, or check it to purge all data immediately.
 
-While you edit, cards are marked **New** or **Changed** against the running design, and step settings say what changed, such as *Factor 5, was 3*.
+Removing a live monitor immediately releases its exclusive reading claims once worker shutdown is confirmed. For monitors kept under **Ended**, choosing **Erase its data** later previews the exact count of stored evidence rows and alarms before permanently deleting them.
 
-## Stop and remove
-
-1. Select the monitor and choose **Stop and remove monitor**.
-2. Tick **Also erase its results and anomalies now** to erase them at once.
-
-A removed monitor keeps its results. The **Ended** filter of the monitor list shows it, and **Erase its data** in its menu removes them later. Its alarms stay in Reporting until they are erased or pass the retention period. Removing a monitor releases its readings.
-
-## When something is wrong
+## Troubleshooting
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| Start is refused | A setting is invalid, or a reading already belongs to a monitor | Open the issue named in the list; check the active monitors. |
-| No evidence yet | No values arrive, or the monitor still learns | Check the reading's activity and the phase. |
-| Evidence but no alarms | Scores have not crossed the boundary | Inspect the evidence before changing the design. |
-| Failed or restarting | A step failed, or the worker ran out of memory | Open **Run timeline**. |
-| Forecaster scores nothing | Its model weights are not downloaded | **Download** in the step's settings. |
+| Start is refused | A reading is already claimed by a live monitor, is not recorded, or a custom component lacks review approval | Check active monitors on the reading's Source page, verify recording is on, or approve the component review in Composer/Chat. |
+| Monitor stays in **Waiting for data** | One or more bound readings have not published fresh telemetry | Check the reading's activity dot and collector health on **Sources**. |
+| `waiting_for_model` status on a forecaster monitor | Pretrained checkpoint weights are still downloading or `forecast` is unreachable | Trigger **Download** on the model card or inspect the `forecast` service; scoring resumes automatically once ready. |
+| Evidence appears without alarms | Terminal scores or events have not crossed rule thresholds, or the monitor is running in **Shadow** mode | Check whether the phase badge reads **Shadow**, and inspect the score trace on the **Evidence** tab. |

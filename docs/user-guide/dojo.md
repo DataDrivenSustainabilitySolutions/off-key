@@ -1,75 +1,55 @@
 # Designs
 
-The **Designs** workspace is the Dojo: it tries detection designs on stored data before anything is monitored live. Nothing in it claims readings, starts monitors or writes to Reporting.
+The **Designs** workspace (`/designs`, backed by the Dojo engine) is the offline workbench for building detection graphs, curating frozen benchmark datasets and replaying designs before anything runs on live traffic.
 
-A run replays a dataset in time order through the same alignment, learning and scoring as a live monitor, so a test predicts live behaviour. The Dojo needs the permission to use it.
+Nothing in **Designs** claims live readings, writes to **Reporting** or sends alert emails.
 
-## Overview
+## Two views
 
-| View | Holds |
-| --- | --- |
-| **Datasets** | Your own data: uploads and copies of recorded readings. |
-| **Experiments** | Several designs over several datasets, with settings varied and repeated. |
-| **Investigations** | Questions, and the record of how they were answered. |
+Use the switcher at the top of **Designs** to move between:
+
+| View | Route | Purpose |
+| --- | --- | --- |
+| **Graphs** | `/designs` | The visual [Composer](composer.md) for authoring, saving, replaying and launching `aberration.graph/1` component graphs. |
+| **Datasets** | `/designs?view=datasets` | Frozen time-series datasets with anomaly labels and holdout controls (requires **Use Designs**). |
 
 ## Datasets
 
-A dataset is frozen: retention and catalogue edits never change it.
+Unlike live `telemetry` hypertables—which age out under `TELEMETRY_RETENTION_DAYS` and follow catalogue edits—a Dojo dataset is an immutable snapshot. Two replays against the same dataset always read the exact same timestamps and values.
 
-| Source | How |
+### Creating and exporting datasets
+
+| Method | How |
 | --- | --- |
-| A file | **Upload CSV**. A **Label column** of 0 and 1 marks known anomalies. |
-| Recorded readings | **Copy recorded readings** lets you pick a device or broker directly and copy everything stored, the last 30 days, 7 days or 24 hours, or a custom window. **Copy to Designs** on any Source or Details page does the same. |
+| **Upload CSV** | Upload a `.csv`, `.tsv` or `.txt` file (up to 100 MB, 64 series and 5,000,000 points). Supports **One column per series** (`wide`, with an optional `0`/`1` **Label column** converted automatically into anomaly intervals) and **One row per value** (`long`, with `series`, `timestamp` and `value` columns). Timestamps accept ISO 8601 or UTC Unix epoch seconds/milliseconds. |
+| **Copy recorded readings** | Select a broker or device, pick numeric readings, and snapshot **Everything stored**, **Last 30 days**, **Last 7 days**, **Last 24 hours** or a **Custom** window. Available both on **Datasets** and via the flask **Copy to Designs** button on any Source or Device details page. |
+| **Export CSV** | Open any dataset and click **Export CSV** to stream a wide CSV (including a `0`/`1` label column when labels exist) that round-trips cleanly back into **Upload CSV** or the local `aberration-host` CLI. |
 
-Open any dataset and choose **Export CSV** to download its series (and a 0/1 label column when labels are present) for local replay or moving recordings between stacks.
+## Labels and ground truth
 
-## Labels
+Labels mark known fault or anomaly intervals (`[From, To]` with an optional note) on a dataset so graph replays can compute precision, recall and detection delay. Labels within a dataset may touch at their endpoints but cannot overlap (up to 500 labels per dataset).
 
-A label marks a known problem. Open a dataset, choose **Mark in the chart** and drag across the problem, or type the window, then **Add label**. Labels may touch but not overlap.
+Open a dataset to add or curate labels in three ways:
 
-Choose **Hide labels from agents** on a dataset (or check **Hide labels from agent keys** when importing) to hold out its labels and label-scored metrics from agent keys while keeping full access for members.
+1. **Mark directly on the chart:** click **Mark in the chart**, drag across the anomalous window on the interactive multi-series plot, add an optional note, and click **Add label**.
+2. **Proposed labels (rules and agents):** enter a boolean expression over series names under **Proposed labels** (for example `flow < 12 and pump_speed > 1400`, with minimum duration and gap-merging thresholds) and click **Find intervals**, or review intervals proposed by an [agent](agents.md) via `propose_labels`. Pending proposals never affect evaluation scores until a member clicks **Add as label** (or **Add all as labels**).
+3. **Recorded alarms:** on datasets copied from catalogue history, **Recorded alarms** automatically groups alarms that live monitors raised during that window into candidate intervals you can adjust or accept with one click.
 
-For a dataset copied from recorded readings, **Recorded alarms** lists the alarms live monitors raised in its time span. **Add as label** keeps one as it is.
+## Holdout labels for agent evaluation
 
-## Runs
+When benchmarking an agent that designs or tunes monitors, check **Hide labels from agent keys** during dataset import—or toggle **Hide labels from agents** on the dataset detail header (`labels_hidden: true`):
 
-1. Open a dataset and choose **Runs**.
-2. Choose a template or a design from the library.
-3. Check which series feeds each input, and start the run.
+- **Members** retain full visibility of labels, CSV label exports and label-scored replay metrics.
+- **Agent keys** can still read the dataset's raw time-series values and statistical series profiles, and can replay graphs on it to see where their design fires—but labels, pending labels, label suggestions, labelled CSV exports and `label_evaluation` scores are withheld (`403` on oracle-exposing writes such as fault injection or pending-label proposals).
 
-**Compare calibration methods** has the run also try the fixed split and every method that adapts on its own scores. **Use as template** saves a finished run's design; **Start a monitor** opens it in Monitoring with the readings its series were copied from.
+This lets an operator or automated harness evaluate an agent's proposed graph on held-out ground truth without risking test-set leakage.
 
-## Comparison
+## Synthetic fault injection and graph evaluation
 
-**Comparison** puts up to six finished runs side by side: their alarms under the values, and their metrics in one table. The best value of each metric is bold. Editing a label re-scores every run.
+When historical recordings contain few real failures, agents and scripts can create fault-injected dataset copies (`POST /v1/dojo/datasets/{dataset_id}/faults`, or in one call via the `replay_graph` MCP tool's `faults` parameter):
 
-| Metric | Says |
-| --- | --- |
-| Labels detected | How many labelled problems raised an alarm. |
-| Median delay | How long after a label began the alarm came. |
-| False alarms per day | Alarms outside every label. |
-| VUS-PR, PR-AUC, AUROC | How well the scores rank labelled values above the rest, before any threshold. VUS-PR also credits a score that peaks just beside a label. |
-| In alarm on clean data, inside labels, after labels | The share of scored values in alarm by where they lie. A high share after a label means the design learned the fault as normal. |
-| Score persistence | Above 0.7, scores follow the level of the series, not what is unusual. A Lags or Change step, or a forecaster, should help. |
-| Separate alarms per day | Needs no labels. |
+- Supported fault kinds: `step`, `drift`, `gain`, `noise` (variance inflation), `spike` (single or periodic `spike_every` trains), `freeze` (stuck sensor), `gap` (dropped samples) and `out_of_range` (impossible constant), optionally spanning multiple co-affected series with gradual `onset_seconds` and `recovery_seconds`.
+- Fault magnitudes default to multiples (`sigmas`, default `3`) of each series' short-term noise, and each planted fault is recorded automatically as a ground-truth label on the new dataset copy.
+- Replaying a component graph (`POST /v1/components/replay-graph`) against a labelled or fault-injected dataset returns tick-level firings, peak and per-firing multivariate sensor attributions, and `label_evaluation` metrics (precision, recall / faults caught, false-alarm rate and median detection delay).
 
-**All metrics** shows every row; point at a name for what it measures. **Without labels** says in words what stands out in a run: a long warm-up, alarms that flap, scores that follow an input's level.
-
-## Experiments
-
-An experiment runs several designs over several datasets, with settings varied and repeated over seeds. Agents start them; members read them.
-
-| On its page | |
-| --- | --- |
-| Table | Designs as rows, datasets as columns, mean ± standard deviation of the metric you choose. |
-| **Against the baseline** | Pairs every design with the one you choose and says whether the difference could be chance. |
-| **Trade-offs** | Two or more objectives and constraints. Designs that no other beats on every objective are named. |
-| **Export CSV** | Every run with its metrics, dataset, design fingerprint and code version. |
-
-## Investigations
-
-An investigation keeps how a question was answered. **Ask a question** opens one for [agents](agents.md) to work on.
-
-Its page leads with the status and the latest conclusion, then the record in the order it was written: protocol, evidence and cases. **Review the conclusion** accepts, questions or rejects it with a reason. Entries cannot be changed or removed.
-
-[Dojo as a testbed](../development/dojo.md) explains the thinking behind it.
+For the architectural principles behind the Dojo's contracts, see [Dojo as a testbed](../development/dojo.md).

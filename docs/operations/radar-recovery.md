@@ -16,7 +16,7 @@ Every checkpoint is authenticated with HMAC-SHA256 (`RADAR_CHECKPOINT_SECRET`—
 
 - **Missing snapshot:** initializes a fresh graph starting from the latest `telemetry.log_seq`.
 - **Configuration or runtime change:** sets the incompatible snapshot aside, keeps the monitor's UUID, warms up fresh state and logs the reason on the monitor's timeline.
-- **Invalid or foreign HMAC signature:** fails startup immediately rather than deserializing untrusted bytes. Rotating `RADAR_CHECKPOINT_SECRET` invalidates existing snapshots and triggers clean re-initialization across monitors.
+- **Invalid or foreign HMAC signature:** fails startup immediately rather than deserializing untrusted bytes (unlike configuration or runtime changes, an authentication error is not set aside automatically). Keep `RADAR_CHECKPOINT_SECRET` stable across worker replacements; rotating it invalidates existing snapshots and prevents checkpointed monitors from restarting until you follow a planned recovery/recalibration procedure.
 
 ## Gap-free catch-up from the telemetry log
 

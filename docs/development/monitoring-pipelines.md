@@ -24,21 +24,21 @@ Every pipeline—whether built visually in `GraphComposer` (`frontend/src/featur
   ],
   "nodes": [
     {
+      "id": "smooth",
+      "component": "rolling-mean@0.1.0",
+      "digest": "sha256:…",
+      "settings": { "size": 5 }
+    },
+    {
       "id": "scorer",
       "component": "window-scorer@0.1.0",
       "digest": "sha256:…",
       "settings": { "model": "multivariate/pca-reconstruction", "context": 64, "stride": 1 }
-    },
-    {
-      "id": "rule",
-      "component": "zscore-rule@0.1.0",
-      "digest": "sha256:…",
-      "settings": { "size": 60, "threshold": 3.0, "direction": "above" }
     }
   ],
   "wires": [
-    { "from": "circuit", "to": "scorer.x" },
-    { "from": "scorer.score", "to": "rule.x" }
+    { "from": "circuit", "to": "smooth.x" },
+    { "from": "smooth.mean", "to": "scorer.x" }
   ]
 }
 ```

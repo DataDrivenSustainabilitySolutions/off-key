@@ -647,7 +647,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [rehearsal, browser]
+        include:
+          - lane: rehearsal
+            tests: deployment and not static_cutover
+            evidence: redeployment-evidence
+          - lane: browser
+            tests: deployment and static_cutover
+            evidence: static-cutover-evidence
     env:
       ANSIBLE_CONFIG: ${{ github.workspace }}/infra/ansible/ansible.cfg
 
@@ -718,14 +724,10 @@ jobs:
           docker swarm init > /dev/null
           uv run --frozen --project infra python infra/tests/swarm_smoke.py prepare --directory "$OFFKEY_REHEARSAL_DIR"
 
-      - name: Sign the operator in once for the deployment tests
-        if: matrix.lane == 'rehearsal'
+      - name: Sign the operator in once on each Swarm
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          # auth-setup accepts the operator invitation and saves the remembered session
-          # that the deployment tests below take their access token from.
-          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=false offkey-smoke_core > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
           curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
@@ -735,11 +737,17 @@ jobs:
             --workdir /work --env-file "$OFFKEY_REHEARSAL_DIR/smoke.env" --env CI=true \
             "mcr.microsoft.com/playwright:v${playwright_version}-noble" npx playwright test --project=auth-setup
 
-      # Adaptive monitoring, then backup restoration and redeployment.
-      - name: Verify every deployment test
+      - name: Enable authoring for the restore rehearsal
         if: matrix.lane == 'rehearsal'
+        run: |
+          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true offkey-smoke_core > /dev/null
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
+
+      - name: Verify ${{ matrix.tests }}
         timeout-minutes: 25
         env:
+          DEPLOYMENT_TESTS: ${{ matrix.tests }}
           RUN_ADAPTIVE_E2E: "1"
           OFFKEY_DEPLOYMENT_REHEARSAL: "1"
           E2E_GATEWAY_URL: http://localhost:8000
@@ -747,18 +755,9 @@ jobs:
           E2E_AUTH_PASSWORD: PlaywrightPass123!
         run: |
           set -euo pipefail
-          docker service update --detach=false --env-add TACTIC_PIPELINE_AUTHORING_ENABLED=true offkey-smoke_core > /dev/null
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/ready > /dev/null
-          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8000/health > /dev/null
-          # Remembered sessions keep access tokens in memory; mint one from the cookie.
-          E2E_SESSION_COOKIE="$(node -e "const state=require('./frontend/playwright/.auth/user.json'); const cookie=state.cookies.find(({name})=>name==='off_key_remembered_session')?.value; if (!cookie) { console.error('No remembered session cookie in the auth state'); process.exit(1); } process.stdout.write(cookie)")"
-          echo "::add-mask::$E2E_SESSION_COOKIE"
-          E2E_AUTH_TOKEN="$(curl --fail --silent --show-error -X POST -H 'X-Off-Key-Session: 1' -H "Cookie: off_key_remembered_session=$E2E_SESSION_COOKIE" http://localhost:8000/v1/auth/refresh | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"], end="")')"
-          echo "::add-mask::$E2E_AUTH_TOKEN"
-          export E2E_AUTH_TOKEN
-          # The marker alone selects them, so a new deployment test cannot fall outside this lane.
-          uv run --frozen --project backend python -m pytest -m deployment -q --tb=short --junitxml="$OFFKEY_REHEARSAL_DIR/deployment-results.xml" --durations=0
-          python3 .github/scripts/require_executed_tests.py "$OFFKEY_REHEARSAL_DIR/deployment-results.xml" "deployment"
+          report="$OFFKEY_REHEARSAL_DIR/deployment-results.xml"
+          uv run --frozen --project backend python -m pytest -m "$DEPLOYMENT_TESTS" -q --tb=short --junitxml="$report" --durations=0
+          python3 .github/scripts/require_executed_tests.py "$report" "$DEPLOYMENT_TESTS"
 
       - name: Verify the published frontend survives delayed API discovery
         if: matrix.lane == 'browser' && github.event_name == 'push'
@@ -780,6 +779,7 @@ jobs:
             --volume "${PWD}/frontend:/work" \
             --volume "$OFFKEY_REHEARSAL_DIR:/smoke:ro" \
             --workdir /work --env-file "$OFFKEY_REHEARSAL_DIR/smoke.env" --env CI=true \
+            --env PLAYWRIGHT_REUSE_AUTH=1 \
             "mcr.microsoft.com/playwright:v${playwright_version}-noble" npm run test:e2e:production
 
       - name: Save the exact production images that passed the rehearsal
@@ -792,11 +792,11 @@ jobs:
           overwrite: true
           retention-days: 90
 
-      - name: Save redeployment evidence
-        if: always() && matrix.lane == 'rehearsal'
+      - name: Save deployment evidence
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: redeployment-evidence
+          name: ${{ matrix.evidence }}
           path: |
             ${{ env.OFFKEY_REHEARSAL_DIR }}/redeploy-evidence.json
             ${{ env.OFFKEY_REHEARSAL_DIR }}/browser-cutover-evidence.json

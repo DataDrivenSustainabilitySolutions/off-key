@@ -25,7 +25,7 @@ plan.
 
 | Workflow file | Name | Triggers | Checks | Release gate |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `ci-gate` (required) needs every job: `changes` (plans the run); `static` (focused Cloudflare Pages landing and documentation build checks); `lint` (pre-commit, the `ty` type check and generated contracts, once); `contracts` (tests that read documentation or frontend sources, only when the full suites are planned out); `backend (3.14)` (backend tests on the production interpreter) and `backend (3.12)` (the oldest supported interpreter, where the heavy suites run); `frontend` (lint, tests and build); `frontend browser` (route-mocked journeys against that checked build); `infrastructure` (Ansible syntax, rendered stack and `infra/tests`); `collection` (`postgres` lane and live direct collection against TimescaleDB and a Mosquitto source broker); `radar` (`radar_integration` lane on Swarm with this run's RADAR image); `images` on pull requests, the merge queue and manual runs (builds every application image once, checks the frontend's delayed API start and keeps a run-scoped archive) or `publish` on `main` (pushes and attests the 4 application images); `deployment-smoke (rehearsal)` (every deployment test on a production Swarm: the adaptive monitor, then backup restore and redeployment over state the test creates) and `deployment-smoke (browser)` (every browser journey on a second Swarm, visual pipelines last). On `main` RADAR and both smoke lanes test the images `publish` pushed | yes |
+| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `changes` selects the jobs and `ci-gate` requires all selected checks. Fast checks cover static sites, lint and type checks, contracts, components, backend, frontend and mocked browser journeys. Full runs add Python 3.12, infrastructure, collection, RADAR, observability and two disposable Swarms for recovery, frontend updates and production journeys. They test images from `publish` on `main` and `images` on other events. | yes |
 | `docker-images.yml` | Docker Images | Called by CI on `main` | Publishes and attests the 4 application images (`frontend`, `core`, `mqtt-radar`, `forecast`) | no |
 | `deploy-sites.yml` | Deploy Sites | `main` static-site paths, manual | Builds and deploys the static landing page (`aberration.app`) and Zensical documentation (`docs.aberration.app`) to Cloudflare Pages independently of Swarm releases | no |
 | `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest eligible [production release](../operations/production.md) and [public demo](../operations/public-demo.md) on independent switches. Manual runs target one stack or check Tailscale authentication without deploying. | no |
@@ -121,9 +121,21 @@ its own, one per processor (`infra/tests/run_suite.py`). A class with a shared
 fixture stays whole, and the run fails unless every discovered test ran. From
 `infra`, `python -m unittest discover -s tests` is the serial equivalent.
 
-Each rehearsal lane ends by reporting where its deployments spent their time:
-Ansible task names and durations only, as the production deployment log prints
-them, and the duration of the readiness checks between them.
+### Deployment rehearsals
+
+CI starts two disposable Swarms in parallel. Each accepts its own operator
+invitation and runs its share of the `deployment` tests. Both lanes reject empty
+or skipped tests and report pytest and Ansible timings.
+
+- `rehearsal` runs every deployment test without the `static_cutover` marker.
+  It restores a backup and redeploys the same release over the restored state.
+  This lane saves `redeployment-evidence` and supplies the release manifest on
+  `main`.
+- `browser` runs deployment tests marked `static_cutover` against the verified
+  stack, before changing any service settings. It switches the frontend image
+  and switches back, checking backend tasks, a live monitor and MQTT ingestion.
+  It saves `static-cutover-evidence` and runs the production browser journeys
+  against the original image with the saved operator session.
 
 ### Image builds
 

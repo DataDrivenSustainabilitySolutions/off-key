@@ -25,7 +25,12 @@ from tests.support.integration_catalogue import (
     add_recorded_entity,
     remove_recorded_entity,
 )
-from tests.support.restorable_state import MAIL_SINK, create_restorable_state
+from tests.support.restorable_state import (
+    MAIL_SINK,
+    SESSION_COOKIE,
+    create_restorable_state,
+    session_headers,
+)
 
 # The stack name infra/tests/swarm_smoke.py deploys the rehearsal under.
 REHEARSAL_STACK = "offkey-smoke"
@@ -351,14 +356,15 @@ def assert_one_graph_workload(monitor_id: str, expected_image: str):
 def test_redeploy_restores_state_and_resumes_once():
     directory = Path(os.environ["OFFKEY_REHEARSAL_DIR"])
     root = Path(__file__).resolve().parents[3]
-    headers = {"Authorization": f"Bearer {os.environ['E2E_AUTH_TOKEN']}"}
+    state = json.loads((root / "frontend/playwright/.auth/user.json").read_text())
+    cookies = {cookie["name"]: cookie["value"] for cookie in state["cookies"]}
     gateway = os.getenv("E2E_GATEWAY_URL", "http://localhost:8000")
     with (
-        httpx.Client(base_url=gateway, headers=headers, timeout=210) as client,
+        httpx.Client(base_url=gateway, timeout=210) as client,
         httpx.Client(base_url=gateway, timeout=210) as guest,
         httpx.Client(base_url=MAIL_SINK, timeout=30) as mail,
     ):
-        refresh_authentication(client)
+        client.headers.update(session_headers(client, cookies[SESSION_COOKIE]))
         member = get_json(client, "/v1/me")
         entity = add_recorded_entity(
             client, label="Rehearsal entity", keys=("temperature",)
@@ -485,6 +491,7 @@ def test_redeploy_restores_state_and_resumes_once():
                 restorable.remove()
 
 
+@pytest.mark.static_cutover
 def test_static_updates_preserve_backend_tasks_active_monitors_and_ingestion():
     directory = Path(os.environ["OFFKEY_REHEARSAL_DIR"])
     root = Path(__file__).resolve().parents[3]

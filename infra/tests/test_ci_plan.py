@@ -34,6 +34,32 @@ def selected(jobs):
     return {job for job, run in jobs.items() if run}
 
 
+def deployment_api(path, release, missing=None):
+    if path.startswith("actions/workflows/deploy-production.yml/"):
+        return {"workflow_runs": [release | {"id": 13, "event": "workflow_run"}]}
+    if path.startswith("actions/runs/13/jobs"):
+        attempt = f"{release['id']}.{release['run_attempt']}"
+        return {
+            "jobs": [
+                {
+                    "conclusion": "success",
+                    "steps": [
+                        {
+                            "name": f"Record {name} for CI {attempt}",
+                            "conclusion": "skipped" if name == missing else "success",
+                        },
+                        {
+                            "name": f"Record {name} for CI {release['id']}.0",
+                            "conclusion": "success",
+                        },
+                    ],
+                }
+                for name in ("prod", "demo", "latest")
+            ]
+        }
+    return None
+
+
 class Repository:
     """A throwaway git repository whose commits the planner diffs for real."""
 
@@ -303,6 +329,8 @@ class ComparisonTests(unittest.TestCase):
 
     def main_push(self, runs, artifacts):
         def api(path):
+            if runs and (response := deployment_api(path, runs[-1])):
+                return response
             if path.startswith("actions/workflows/"):
                 return {"workflow_runs": runs}
             run_id = int(path.split("/")[2])
@@ -313,6 +341,7 @@ class ComparisonTests(unittest.TestCase):
     def run_for(self, run_id, sha, **changes):
         return {
             "id": run_id,
+            "run_attempt": 1,
             "head_sha": sha,
             "event": "push",
             "head_branch": "main",
@@ -341,6 +370,25 @@ class ComparisonTests(unittest.TestCase):
         mode, jobs, _ = self.repo.plan("push", push, docs, api=api)
         self.assertEqual(mode, "frontend")
         self.assertTrue(jobs["publish"] and jobs["deployment-smoke"])
+
+    def test_static_push_must_carry_an_outstanding_release_to_the_new_head(self):
+        self.repo.write("docs/guide.md", "Updated")
+        head = self.repo.commit("docs over an outstanding release")
+        release = self.run_for(12, self.repo.base, run_attempt=2)
+        evidence = {12: [{"name": "production-release", "expired": False}]}
+        ci = self.main_push([release], evidence)
+        for missing in ("prod", "demo", "latest", None):
+            with self.subTest(missing=missing):
+
+                def api(path, missing=missing):
+                    return deployment_api(path, release, missing) or ci(path)
+
+                _, jobs, _ = self.repo.plan(
+                    "push", {"ref": "refs/heads/main"}, head, api=api
+                )
+                self.assertTrue(jobs["static"])
+                self.assertEqual(jobs["publish"], missing is not None)
+                self.assertEqual(jobs["deployment-smoke"], missing is not None)
 
     def test_main_push_without_trusted_release_evidence_runs_everything(self):
         evidence = [{"name": "production-release", "expired": False}]
@@ -395,6 +443,29 @@ class ComparisonTests(unittest.TestCase):
             self.repo.plan("push", {"ref": "refs/heads/other"}, head, api=api)[0],
             "full",
         )
+
+    def test_release_decisions_require_one_successful_automatic_run_on_the_exact_head(
+        self,
+    ):
+        release = self.run_for(12, self.repo.base)
+        deploy = self.run_for(13, self.repo.base, event="workflow_run")
+        for change in (
+            {"event": "workflow_dispatch"},
+            {"head_sha": "f" * 40},
+            {"head_branch": "feature"},
+            {"head_repository": {"full_name": "other/repo"}},
+            {"conclusion": "cancelled"},
+            {"conclusion": "failure"},
+            {"conclusion": None},
+        ):
+            with self.subTest(change=change):
+
+                def api(path, change=change):
+                    if path.startswith("actions/workflows/"):
+                        return {"workflow_runs": [deploy | change]}
+                    return deployment_api(path, release)
+
+                self.assertFalse(plan.release_finished(release, REPOSITORY, api))
 
     def test_landing_push_cannot_hide_a_cancelled_backend_change(self):
         self.repo.write("backend/app.py", "changed backend\n")
@@ -509,6 +580,7 @@ class TreeReuseTests(unittest.TestCase):
         released = [
             {
                 "id": 1,
+                "run_attempt": 1,
                 "head_sha": self.repo.base,
                 "event": "push",
                 "head_branch": "main",
@@ -518,6 +590,8 @@ class TreeReuseTests(unittest.TestCase):
         ]
 
         def answer(path):
+            if response := deployment_api(path, released[0]):
+                return response
             if path.startswith(f"actions/workflows/{plan.WORKFLOW}/runs?branch=main"):
                 return {"workflow_runs": released}
             if path.startswith("actions/runs/1/artifacts"):

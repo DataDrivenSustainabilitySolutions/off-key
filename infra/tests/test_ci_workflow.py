@@ -39,7 +39,7 @@ echo "$*" >> "$DOCKER_LOG"
 PYTHON_STUB = f"""#!/bin/sh
 if [ "$1" = .github/scripts/release_image.py ]; then
   echo "ghcr.io/example/$2:release"
-elif [ "$1" = -c ] && [ "$3" = ghcr.io/example/mqtt_radar:release ]; then
+elif [ "$1" = infra/scripts/pin_release.py ] && [ "$2" = "$GITHUB_SHA" ] && [ "$3" = --published-image ] && [ "$4" = mqtt_radar ]; then
   echo "ghcr.io/example/mqtt_radar@sha256:pinned"
 else
   exec {sys.executable} "$@"
@@ -55,6 +55,64 @@ def needs(job):
 class CiWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.jobs = workflow("ci.yml")["jobs"]
+
+    def test_triage_only_writes_metadata_for_trusted_pull_requests(self):
+        triage = workflow("pr-triage.yml")
+        self.assertEqual(list(triage["on"]), ["pull_request"])
+        job = triage["jobs"]["triage"]
+        self.assertIn(
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            job["if"],
+        )
+        self.assertEqual(job["permissions"], {"pull-requests": "write"})
+        self.assertFalse(any("uses" in step for step in job["steps"]))
+
+    def test_publish_only_pushes_candidates_and_passes_the_build_digests(self):
+        steps = workflow("docker-images.yml")["jobs"]["build-images"]["steps"]
+        self.assertNotIn("latest", str(steps))
+        build = next(step for step in steps if step.get("id") == "build")
+        self.assertIn(":sha-${{ github.sha }}", build["with"]["tags"])
+        self.assertTrue(
+            any("steps.build.outputs.digest" in step.get("run", "") for step in steps)
+        )
+        self.assertTrue(
+            any(
+                step.get("with", {}).get("name") == "published-${{ matrix.service }}"
+                for step in steps
+            )
+        )
+        for job in ("deployment-smoke", "radar"):
+            download = next(
+                step
+                for step in self.jobs[job]["steps"]
+                if step.get("with", {}).get("pattern") == "published-*"
+            )
+            self.assertNotIn("run-id", download["with"])
+            self.assertIn("github.event_name == 'push'", download["if"])
+
+    def test_latest_is_promoted_after_eligibility_without_stack_secrets(self):
+        job = workflow("deploy-production.yml")["jobs"]["promote"]
+        self.assertEqual(job["needs"], "eligibility")
+        self.assertIn("github.event_name == 'workflow_run'", job["if"])
+        self.assertIn("needs.eligibility.outputs.ready == 'true'", job["if"])
+        self.assertEqual(
+            job["permissions"],
+            {"actions": "read", "contents": "read", "packages": "write"},
+        )
+        self.assertNotIn("environment", job)
+        self.assertEqual(job["concurrency"]["cancel-in-progress"], "false")
+
+    def test_only_completed_or_disabled_stacks_record_automatic_release_decisions(self):
+        steps = workflow("deploy-production.yml")["jobs"]["deploy"]["steps"]
+        record = next(
+            step for step in steps if step.get("name", "").startswith("Record ")
+        )
+        self.assertIn("steps.release.outputs.disabled", record["if"])
+        for stack in ("prod", "demo"):
+            self.assertIn(f"steps.{stack}.outputs.outcome", record["if"])
+            command = next(step["run"] for step in steps if step.get("id") == stack)
+            for result in ("deployed", "unchanged"):
+                self.assertIn(f"outcome={result}", command)
 
     def test_the_gate_needs_every_job_so_none_can_fall_outside_it(self):
         gate = self.jobs[GATE]

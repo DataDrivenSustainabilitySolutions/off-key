@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,7 @@ from support import ROOT, render, run
 sys.path.insert(0, str(ROOT / "scripts"))
 from compile_stack import compile_stack, select_component
 from image_sources import revisions
-from pin_release import APPLICATION_IMAGES, pin
+from pin_release import APPLICATION_IMAGES, pin, published_image
 from task_timings import summary
 
 PROJECT = ROOT.parent
@@ -43,13 +44,19 @@ def report(directory, *lines):
         timings.write("\n".join(lines) + "\n")
 
 
-def wait(probe, description, timeout=300):
+def wait(
+    probe,
+    description,
+    timeout=300,
+    *,
+    transient=(AssertionError, ValueError, subprocess.SubprocessError),
+):
     deadline = time.monotonic() + timeout
     failure = None
     while time.monotonic() < deadline:
         try:
             return probe()
-        except (AssertionError, ValueError, subprocess.SubprocessError) as error:
+        except transient as error:
             failure = error
             time.sleep(3)
     raise AssertionError(f"Timed out waiting for {description}: {failure}")
@@ -165,15 +172,18 @@ def images(release, revision):
         os.getenv("GITHUB_EVENT_NAME") == "push"
         and os.getenv("GITHUB_REF") == "refs/heads/main"
     ):
-        # This run's publish job pushed these images before the lane started.
-        # A registry lookup can consume 60 seconds on its own. Leave time for
-        # retries after a slow request, while still verifying each digest's revision.
-        for name in sorted(APPLICATION_IMAGES):
-            release["images"][name] = wait(
-                lambda name=name: pin(release["images"][name], revision, sources[name]),
+
+        def verify(name):
+            image = wait(
+                lambda: published_image(name, release["images"][name], sources[name]),
                 f"published {name} image",
-                timeout=300,
+                transient=(subprocess.SubprocessError,),
             )
+            return name, image
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            verified = dict(pool.map(verify, APPLICATION_IMAGES))
+        release["images"].update(verified)
         return
     if os.getenv("OFFKEY_REHEARSAL_IMAGES") == "loaded":
         # This run's image job built and exported them; the lane loaded and

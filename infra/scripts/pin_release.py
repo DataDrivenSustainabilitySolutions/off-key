@@ -3,13 +3,14 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from image_sources import expected_revisions
+from image_sources import expected_revisions, source_revision
 
 RELEASE = (
     Path(__file__).resolve().parents[1]
@@ -22,10 +23,7 @@ APPLICATION_IMAGES = {
     "forecast",
 }
 REPOSITORY = "aberrated-systems/aberration"
-# CI runs the selected release gates and records tested image digests. Static
-# content can inherit unchanged images; main CI success still gates deployment.
 RELEASE_WORKFLOW = "ci.yml"
-# The tested image manifest retained by a full or verified static release.
 EVIDENCE = "production-release"
 
 
@@ -119,18 +117,25 @@ def inspect(reference, field):
     return json.loads(result.stdout)
 
 
-def pin(reference, revision=None, image_revision=None):
-    reference = reference.split("@", 1)[0]
-    if revision:
-        reference = reference.rsplit(":", 1)[0] + ":sha-" + revision[:7]
-    digest = inspect(reference, "Manifest")["digest"]
+def pinned(reference, digest):
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError(f"Invalid registry digest for {reference}")
-    pinned = f"{reference}@{digest}"
-    if revision:
-        # Read the label by digest, so a moving tag cannot race this check.
-        require_image_revision(pinned, image_revision or revision)
-    return pinned
+    return f"{reference}@{digest}"
+
+
+def pin(reference):
+    reference = reference.split("@", 1)[0]
+    return pinned(reference, inspect(reference, "Manifest")["digest"])
+
+
+def published_image(name, reference, source):
+    """Use only the digest from the publishing job in this workflow run."""
+    service = name.replace("_", "-")
+    path = Path(os.environ["RUNNER_TEMP"]) / "published" / f"{service}.digest"
+    repository = reference.split("@", 1)[0].rsplit(":", 1)[0]
+    image = pinned(repository, path.read_text().strip())
+    require_image_revision(image, source)
+    return image
 
 
 def require_image_revision(reference, revision):
@@ -208,7 +213,12 @@ def main():
         action="store_true",
         help="Print the resolved release without changing the manifest",
     )
+    parser.add_argument("--published-image", choices=sorted(APPLICATION_IMAGES))
     args = parser.parse_args()
+    if name := args.published_image:
+        reference = json.loads(RELEASE.read_text())["release"]["images"][name]
+        print(published_image(name, reference, source_revision(name, args.revision)))
+        return
     revision = select_revision(args.revision)
     document = json.loads(RELEASE.read_text())
     release = document["release"] = tested_release(revision)

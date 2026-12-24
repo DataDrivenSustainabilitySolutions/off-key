@@ -25,7 +25,7 @@ plan.
 
 | Workflow file | Name | Triggers | Checks | Release gate |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `ci-gate` (required) needs every job: `changes` (plans the run); `static` (focused Cloudflare Pages landing and documentation build checks); `lint` (pre-commit, the `ty` type check and generated contracts, once); `contracts` (tests that read documentation or frontend sources, only when the full suites are planned out); `backend (3.14)` (backend tests on the production interpreter) and `backend (3.12)` (the oldest supported interpreter, where the heavy suites run); `frontend` (lint, tests and build); `frontend browser` (route-mocked journeys against that checked build); `infrastructure` (Ansible syntax, rendered stack and `infra/tests`); `collection` (`postgres` lane and live direct collection against TimescaleDB and a Mosquitto source broker); `radar` (`radar_integration` lane on Swarm with this run's RADAR image); `images` on pull requests, the merge queue and manual runs (builds every application image once, checks the frontend's delayed API start and keeps a run-scoped archive) or `publish` on `main` (pushes and attests the 4 application images); `deployment-smoke (rehearsal)` (every deployment test on a production Swarm: the adaptive monitor, then backup restore and redeployment over state the test creates) and `deployment-smoke (browser)` (every browser journey on a second Swarm, visual pipelines last). On `main` RADAR and both smoke lanes test the images `publish` pushed | yes |
+| `ci.yml` | CI | Pull requests, `main`, merge queue, manual | `changes` selects the jobs and `ci-gate` requires all selected checks. Fast checks cover static sites, lint and type checks, contracts, components, backend, frontend and mocked browser journeys. Full runs add Python 3.12, infrastructure, collection, RADAR, observability and two disposable Swarms for recovery, frontend updates and production journeys. They test images from `publish` on `main` and `images` on other events. | yes |
 | `docker-images.yml` | Docker Images | Called by CI on `main` | Publishes and attests the 4 application images (`frontend`, `core`, `mqtt-radar`, `forecast`) | no |
 | `deploy-sites.yml` | Deploy Sites | `main` static-site paths, manual | Builds and deploys the static landing page (`aberration.app`) and Zensical documentation (`docs.aberration.app`) to Cloudflare Pages independently of Swarm releases | no |
 | `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest eligible [production release](../operations/production.md) and [public demo](../operations/public-demo.md) on independent switches. Manual runs target one stack or check Tailscale authentication without deploying. | no |
@@ -45,6 +45,8 @@ Every push to a pull request runs only the fast suites of its plan: `lint`,
 `components` builds, lints and tests the Rust components and replays their
 fixtures under Wasmtime. It also reproduces the built-in Wasm files shipped in
 core and RADAR and the browser builds, catalogue and example recording.
+CI and agent setup use `dev/install-wasm-tools.sh` to verify the pinned release
+archive against its SHA-256 checksum before extracting the binary.
 Run `python3 dev/check.py --components` to check them. After a component change,
 run `npm --prefix components/browser ci` and `python3 components/fixtures/composer.py`
 to update the generated files together.
@@ -53,18 +55,18 @@ The heavy suites
 (`images`, both `deployment-smoke` lanes, `radar`, `collection`, `infrastructure`
 and `worker observability`) and `backend (3.12)` run on the `main` push after
 merging; a release deploys only when they pass. `lint` type checks against
-Python 3.12 on every pull request.
+Python 3.12 on every application pull request. When a full application plan
+defers infrastructure tests, `lint` also tests the CI planner, workflow and gate.
 
 A `main` push does not repeat a fast suite that already passed on exactly its
 code. When the merged commit has the same tree as a pull request head whose CI
 run succeeded, and that head already contained the previous `main` commit, the
-planner skips the `backend`, `frontend`, `frontend browser` and `contracts`
-checks that passed there; a merge queue run of the same commit counts the same
-way. `lint`, the heavy suites, image publication and `ci-gate` always run, and
-any doubt (an unreadable API, a different tree, a renamed or missing check)
-runs the suite. The plan's summary names what it took from the earlier run. A green pull request merges directly: the branch
-rule does not require it to be up to date with `main`, so merging another pull
-request does not re-run its tests.
+planner reuses the successful `backend` interpreters, `components`, `frontend`,
+`frontend browser` and `contracts` checks. A successful merge queue run on the
+same commit also counts. Reuse never skips `lint`, the heavy suites, image
+publication or `ci-gate`. If GitHub is unavailable, the trees differ or a check
+is missing or renamed, CI runs the suite. A green pull request can merge without
+updating to the newest `main`.
 
 To run the heavy suites on a pull request before merging it, for example for a
 deployment or broker change, add the `full-ci` label and re-run CI (or push). The
@@ -84,7 +86,11 @@ cannot read them. Run `make check` before pushing; see
 | `frontend/**`, optionally root Markdown, except `frontend/Dockerfile`, `.dockerignore`, `.npmrc`, `package.json`, `package-lock.json` and the generated `src/features/composer/builds/` and `fixtures/` directories | `lint`, `frontend`, `frontend browser`, `contracts`, `images` or `publish`, both `deployment-smoke` lanes |
 | Backend, dependencies, shared brand assets, other infrastructure/CI changes, mixed frontend/static changes, or unknown paths | every application suite and full release rehearsal |
 
-Static checks skip backend type checking and tests, frontend browser suites,
+Changes that combine application and Pages inputs run the application plan
+and `static`, including the strict documentation build. Shared brand assets
+also select both. The run summary lists the selected suites and any reused checks.
+
+Static-only plans skip backend type checking and tests, frontend browser suites,
 broker tests, RADAR, observability, Docker builds and Swarm rehearsals.
 `deploy-sites.yml` publishes `aberration.app` and `docs.aberration.app` to
 Cloudflare Pages. When CI finishes on `main`, `deploy-production.yml` checks
@@ -126,11 +132,10 @@ frontend and documentation inputs are separate. Build-tool and workflow edits
 invalidate every image. The selected revision's input tree must equal the tested
 checkout's tree; shallow history disables reuse. Stable revision/version labels
 let unchanged builds retain their digest instead of replacing it for each release.
-Full/frontend plans still build and rehearse images; static plans reuse unchanged
-tested digests as described above. Release evidence
-records the source revision per image, and deployment recomputes these revisions
-before checking the registry labels. Older release evidence retains its original
-all-images-at-the-release-SHA validation.
+Full and frontend plans build and rehearse images. Static-only plans produce
+no application release. Release evidence records the source revision per image.
+Deployment recomputes these revisions before checking the registry labels.
+Older release evidence retains its original all-images-at-the-release-SHA validation.
 
 On pull requests, the merge queue and manual runs, the `images` job builds each
 application image once with the inputs the rehearsals test (the `production`

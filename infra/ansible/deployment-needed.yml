@@ -26,6 +26,7 @@
           - "{{ lookup('env', 'OFFKEY_RELEASE_REVISION') }}"
           - --
           - backend
+          - components
           - frontend
           - infra/ansible
           - infra/stack

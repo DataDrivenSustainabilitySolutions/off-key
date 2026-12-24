@@ -228,6 +228,23 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(mode, "published-docs")
         self.assertEqual(selected(jobs), {"static"})
 
+    def test_application_changes_keep_checks_for_both_sites(self):
+        base = self.repo.base
+        for path in (
+            "docs/guide.md",
+            "sites/landing/landing.html.j2",
+            "assets/brand/icon.svg",
+        ):
+            with self.subTest(path=path):
+                self.repo.write(path, "updated content")
+                self.repo.write("backend/app.py", f"print({path!r})")
+                head = self.repo.commit("change site and application")
+                event = {"merge_group": {"base_sha": base, "head_sha": head}}
+                mode, jobs, _ = self.repo.plan("merge_group", event, head)
+                self.assertEqual(mode, "full")
+                self.assertEqual(jobs, FULL_NON_PUSH | {"static": True})
+                base = head
+
     def test_deletions_and_renames_classify_both_paths(self):
         # Renaming a backend file into the docs tree still touches the backend.
         merge, event = self.pull_request(
@@ -417,12 +434,14 @@ class ComparisonTests(unittest.TestCase):
             json.dumps({"merge_group": {"base_sha": self.repo.base, "head_sha": head}})
         )
         output = Path(self.directory.name) / "output"
+        summary = Path(self.directory.name) / "summary"
         environment = {
             "GITHUB_EVENT_NAME": "merge_group",
             "GITHUB_EVENT_PATH": str(event),
             "GITHUB_SHA": head,
             "GITHUB_REPOSITORY": REPOSITORY,
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(summary),
             "PATH": "/usr/bin:/bin:/usr/local/bin",
         }
         subprocess.run(
@@ -435,6 +454,9 @@ class ComparisonTests(unittest.TestCase):
         lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
         self.assertEqual(lines["mode"], "docs")
         self.assertEqual(selected(json.loads(lines["plan"])), {"static"})
+        self.assertIn("static", summary.read_text())
+        self.assertNotIn("backend", summary.read_text().lower())
+        self.assertNotIn("not needed", summary.read_text())
         # A checkout other than the event's commit is never trusted.
         output.unlink()
         environment["GITHUB_SHA"] = self.repo.base
@@ -455,6 +477,7 @@ class TreeReuseTests(unittest.TestCase):
     PASSED = (
         "lint",
         "backend (3.14)",
+        "components",
         "frontend",
         "frontend browser",
         "contracts",
@@ -560,6 +583,13 @@ class TreeReuseTests(unittest.TestCase):
     def backend_change(self):
         self.repo.write("backend/app.py", "print('b')\n")
 
+    def test_static_only_push_skips_looking_for_reusable_checks(self):
+        head, merged = self.squash(lambda: self.repo.write("docs/guide.md", "Guide"))
+        with patch.object(plan, "proven_on_this_tree") as lookup:
+            _, jobs, _, _ = self.plan_push(merged, self.api(merged, head, [], {}))
+        self.assertEqual(selected(jobs), {"static"})
+        lookup.assert_not_called()
+
     def test_a_main_push_skips_fast_suites_that_passed_on_its_tree(self):
         head, merged = self.squash(self.backend_change)
         api = self.api(
@@ -567,6 +597,8 @@ class TreeReuseTests(unittest.TestCase):
         )
         mode, jobs, pythons, reason = self.plan_push(merged, api)
         self.assertEqual(mode, "full")
+        self.assertFalse(jobs["components"])
+        self.assertIn("components", reason)
         self.assertFalse(
             jobs["frontend"] or jobs["frontend-browser"] or jobs["contracts"]
         )
@@ -609,8 +641,26 @@ class TreeReuseTests(unittest.TestCase):
         names = (*self.PASSED, "backend (3.12)")
         api = self.api(merged, head, [group], {6: self.passed(*names)})
         _, jobs, _, _ = self.plan_push(merged, api)
-        self.assertFalse(jobs["backend"] or jobs["frontend"])
+        self.assertFalse(jobs["backend"] or jobs["frontend"] or jobs["components"])
         self.assertTrue(jobs["lint"] and jobs["deployment-smoke"])
+
+    def test_components_require_their_own_successful_check(self):
+        head, merged = self.squash(self.backend_change)
+        for checks in (
+            [],
+            self.passed("components", result="skipped"),
+            self.passed("components", result="cancelled"),
+            self.passed("components (old)"),
+        ):
+            with self.subTest(checks=checks):
+                api = self.api(
+                    merged,
+                    head,
+                    [self.pull_run(5, head)],
+                    {5: self.passed("backend (3.14)") + checks},
+                )
+                _, jobs, _, _ = self.plan_push(merged, api)
+                self.assertTrue(jobs["components"])
 
     def test_anything_short_of_this_tree_runs_every_suite(self):
         full = plan.plan_for("full", "push")

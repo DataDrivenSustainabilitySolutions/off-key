@@ -39,35 +39,15 @@ if [[ "$node_major" != "24" ]]; then
   fi
 fi
 
-# Rust wasm32 target and wasm-tools (pinned to components/Dockerfile and CI)
-WASM_TOOLS_VERSION="1.264.0"
 if command -v rustup >/dev/null 2>&1; then
   rustup target add wasm32-unknown-unknown
 fi
-
-current_wasm_tools=""
-if command -v wasm-tools >/dev/null 2>&1; then
-  current_wasm_tools="$(wasm-tools --version | awk '{print $2}')"
+prefix="${CARGO_HOME:-$HOME/.cargo}"
+if [[ ! -w "$prefix/bin" ]]; then
+  prefix="$HOME/.local"
+  persist_path "$prefix/bin"
 fi
-if [[ "$current_wasm_tools" != "$WASM_TOOLS_VERSION" ]]; then
-  bin_dir="${CARGO_HOME:-$HOME/.cargo}/bin"
-  if [[ ! -d "$bin_dir" || ! -w "$bin_dir" ]]; then
-    bin_dir="$HOME/.local/bin"
-    mkdir -p "$bin_dir"
-    persist_path "$bin_dir"
-  fi
-  arch="$(uname -m)"
-  url="https://github.com/bytecodealliance/wasm-tools/releases/download/v${WASM_TOOLS_VERSION}/wasm-tools-${WASM_TOOLS_VERSION}-${arch}-linux.tar.gz"
-  tmpdir="$(mktemp -d)"
-  trap 'rm -rf "$tmpdir"' EXIT
-  if curl -fsSL "$url" | tar -xz -C "$tmpdir"; then
-    install -m 0755 "$tmpdir/wasm-tools-${WASM_TOOLS_VERSION}-${arch}-linux/wasm-tools" "$bin_dir/wasm-tools"
-  else
-    cargo install wasm-tools --locked --version "$WASM_TOOLS_VERSION"
-  fi
-  rm -rf "$tmpdir"
-  trap - EXIT
-fi
+bash dev/install-wasm-tools.sh "$prefix"
 
 # Python workspaces (backend + infra) and cached pre-commit hooks
 uv sync --project backend --all-packages --all-groups --frozen

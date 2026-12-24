@@ -93,6 +93,7 @@ OLDEST_PYTHON = "3.12"
 # so the two are proven together. Names that change prove nothing, so the
 # suite runs again.
 REUSABLE = {
+    "components": ("components",),
     "contracts": ("contracts",),
     "frontend": ("frontend", "frontend browser"),
     "frontend-browser": ("frontend", "frontend browser"),
@@ -160,6 +161,17 @@ def mode_for(paths):
     if "frontend" in kinds:
         return "frontend" if kinds == {"frontend"} else "full"
     return next(iter(kinds)) if len(kinds) == 1 else "static"
+
+
+def touches_pages(path):
+    """Include shared inputs that need both application and Pages checks."""
+    return (
+        path.startswith(
+            ("sites/", "assets/landing/", "assets/brand/", "docs/", "dev/docs/")
+        )
+        or path in PUBLISHED_DOCS_PATHS
+        or path == ".github/workflows/deploy-sites.yml"
+    )
 
 
 def plan_for(mode, event):
@@ -288,7 +300,10 @@ def plan_without_deferral(event_name, event, head, repository, api=None, ancesto
             return "full", plan_for("full", event_name), "no trusted comparison base"
         paths = changed_paths(base, head)
         mode = mode_for(paths)
-        return mode, plan_for(mode, event_name), f"{len(paths)} paths since {base}"
+        jobs = plan_for(mode, event_name)
+        if mode == "full" and any(map(touches_pages, paths)):
+            jobs["static"] = True
+        return mode, jobs, f"diff from {base[:12]}"
     except Exception as error:  # noqa: BLE001 - any failure must select everything
         return "full", plan_for("full", event_name), f"classification failed: {error}"
 
@@ -378,7 +393,11 @@ def plan_run(event_name, event, head, repository, api=None, ancestor=None):
     pythons = list(PYTHONS)
     if any(planned[job] and not jobs[job] for job in HEAVY):
         pythons.remove(OLDEST_PYTHON)
-    if event_name == "push" and event.get("ref") == "refs/heads/main":
+    if (
+        event_name == "push"
+        and event.get("ref") == "refs/heads/main"
+        and (jobs["backend"] or any(jobs[job] for job in REUSABLE))
+    ):
         try:
             proven = proven_on_this_tree(head, repository, api)
         except Exception as error:  # noqa: BLE001 - unproven suites run
@@ -410,9 +429,12 @@ def main():
         output.write(f"mode={mode}\nplan={json.dumps(jobs, sort_keys=True)}\n")
         output.write(f"backend-python={json.dumps(pythons)}\n")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    lines = [f"CI plan: **{mode}** ({reason})", ""]
-    lines += [f"- {job}: {'run' if run else 'not needed'}" for job, run in jobs.items()]
-    lines += ["", f"Backend interpreters: {', '.join(pythons)}"]
+    suites = [
+        f"backend ({', '.join(pythons)})" if job == "backend" else job
+        for job, run in jobs.items()
+        if run
+    ]
+    lines = [f"CI plan: **{mode}** ({reason})", "", ", ".join(suites)]
     if summary:
         with Path(summary).open("a") as output:
             output.write("\n".join(lines) + "\n")

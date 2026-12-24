@@ -1,17 +1,7 @@
 name: CI
 
-# Branch rules require `ci-gate` and the separate CodeQL check. Deploy Production
-# requires this workflow's success on a main push plus tested release evidence.
-#
-# The changes job plans the run (.github/scripts/ci_plan.py): root-Markdown-only
-# static content and frontend-only changes skip suites whose inputs did not change; everything
-# else, and anything uncertain, runs every job. Pull requests run only the fast
-# suites; the heavy ones (images, Swarm rehearsals, RADAR, collection,
-# infrastructure, observability) and the Python 3.12 backend run on the main push,
-# which deploys only if they pass, or on a pull request labelled full-ci. A main
-# push skips the fast suites (backend, frontend, contracts) that a pull request or
-# merge queue run already passed on exactly its tree. Cheap checks run first, so a
-# lint failure stops the image builds and disposable Swarms before they start.
+# ci_plan.py selects the jobs. Branch rules require ci-gate and CodeQL.
+# Deployment also requires a successful main push with tested release evidence.
 on:
   pull_request:
   push:
@@ -69,8 +59,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-backend
         with:
@@ -85,10 +73,9 @@ jobs:
         env:
           PYTHONPATH: infra/tests:infra/scripts
       - name: Build documentation bundle
-        if: needs.changes.outputs.mode == 'published-docs' || needs.changes.outputs.mode == 'static'
+        if: needs.changes.outputs.mode != 'docs' && needs.changes.outputs.mode != 'landing'
         run: |
-          python3 -m pip install --no-cache-dir --disable-pip-version-check -r requirements-docs.txt
-          python3 sites/docs/build.py --out "$RUNNER_TEMP/pages-docs"
+          uv run --no-project --with-requirements requirements-docs.txt python sites/docs/build.py --out "$RUNNER_TEMP/pages-docs"
           test -f "$RUNNER_TEMP/pages-docs/index.html"
           test -f "$RUNNER_TEMP/pages-docs/llms.txt"
           test -f "$RUNNER_TEMP/pages-docs/_headers"
@@ -127,6 +114,11 @@ jobs:
         env:
           PYTHONPATH: tests
 
+      - name: Test the CI plan and workflow when infrastructure tests are deferred
+        if: needs.changes.outputs.mode == 'full' && !fromJSON(needs.changes.outputs.plan).infrastructure
+        working-directory: infra/tests
+        run: uv run --frozen --project .. python -m unittest -q test_ci_plan test_ci_workflow
+
   # Tests that read documentation or frontend sources, for plans that skip the
   # full backend and infrastructure suites, which include them.
   contracts:
@@ -151,7 +143,7 @@ jobs:
         working-directory: infra
         run: |
           uv sync --frozen
-          uv run --frozen python -m unittest -v test_docs test_service_registry test_ci_workflow
+          uv run --frozen python -m unittest -q test_docs test_service_registry test_ci_workflow
         env:
           PYTHONPATH: tests
 
@@ -205,7 +197,8 @@ jobs:
       - name: Set up the Rust toolchain for components
         run: |
           rustup toolchain install --no-self-update
-          cargo install wasm-tools --locked --version 1.264.0
+          bash dev/install-wasm-tools.sh "$RUNNER_TEMP/wasm-tools"
+          echo "$RUNNER_TEMP/wasm-tools/bin" >> "$GITHUB_PATH"
 
       - name: Build, lint, test and replay every component
         run: python3 dev/check.py --components

@@ -465,6 +465,50 @@ class CDTests(unittest.TestCase):
         self.assertIn('deployment-needed.yml "${vault[@]}"', demo["run"])
         self.assertEqual(demo["env"]["ACTION"], "${{ inputs.action || 'deploy' }}")
 
+    def test_runtime_diff_includes_component_changes(self):
+        playbook = yaml.safe_load((ROOT / "ansible/deployment-needed.yml").read_text())
+        argv = next(
+            task["command"]["argv"]
+            for play in playbook
+            for task in play.get("tasks", [])
+            if task.get("register") == "runtime_diff"
+        )
+        paths = argv[argv.index("--") :]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run("git", "init", "-q", cwd=root)
+            host = root / "components/host/src/main.rs"
+            wasm = root / "components/release/example.wasm"
+            moved = wasm.with_name("old.wasm")
+            deleted = wasm.with_name("removed.wasm")
+            for path in (host, moved, deleted):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"old")
+            run("git", "add", ".", cwd=root)
+            base = run("git", "write-tree", cwd=root).stdout.strip()
+
+            host.write_text("changed")
+            wasm.write_bytes(b"new")
+            (root / "docs").mkdir()
+            moved.rename(root / "docs/example.wasm")
+            deleted.unlink()
+            (root / "docs/guide.md").write_text("documentation change")
+            run("git", "add", "-A", cwd=root)
+            diff = run(
+                "git",
+                "diff",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                base,
+                *paths,
+                cwd=root,
+            )
+            self.assertCountEqual(
+                diff.stdout.splitlines(),
+                [str(path.relative_to(root)) for path in (host, wasm, moved, deleted)],
+            )
+
     def test_documentation_and_test_commits_cannot_hide_unreleased_runtime_changes(
         self,
     ):

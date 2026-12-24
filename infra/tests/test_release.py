@@ -754,71 +754,59 @@ class ReleaseTests(unittest.TestCase):
         )
         self.assertIn("demo_mode", setup[1]["when"])
 
-    def test_pin_validates_revision_against_the_digest_not_the_tag(self):
-        revision = "a" * 40
+    def test_platform_pin_resolves_the_requested_tag_and_rejects_bad_digests(self):
         digest = "sha256:" + "b" * 64
         with patch.object(
-            release,
-            "inspect",
-            side_effect=[
-                {"digest": digest},
-                {
-                    "architecture": "amd64",
-                    "config": {
-                        "Labels": {"org.opencontainers.image.revision": revision}
-                    },
-                },
-            ],
+            release, "inspect", return_value={"digest": digest}
         ) as inspect:
-            pinned = release.pin("ghcr.io/example/api:sha-old@sha256:old", revision)
-        self.assertEqual(pinned, f"ghcr.io/example/api:sha-aaaaaaa@{digest}")
-        self.assertEqual(inspect.call_args.args, (pinned, "Image"))
+            self.assertEqual(
+                release.pin("registry:5000/api:test"),
+                f"registry:5000/api:test@{digest}",
+            )
+            inspect.assert_called_once_with("registry:5000/api:test", "Manifest")
         with (
-            patch.object(
-                release,
-                "inspect",
-                side_effect=[{"digest": digest}, {"architecture": "amd64"}],
-            ),
-            self.assertRaisesRegex(ValueError, "belongs to"),
+            patch.object(release, "inspect", return_value={"digest": "broken"}),
+            self.assertRaises(ValueError),
         ):
-            release.pin("ghcr.io/example/api:latest", revision)
+            release.pin("example:latest")
 
-    def test_reused_image_is_checked_against_its_proven_source_at_the_pinned_digest(
-        self,
-    ):
-        revision, source = "a" * 40, "b" * 40
+    def test_candidates_use_the_build_digest_and_verify_its_proven_revision(self):
         digest = "sha256:" + "c" * 64
-        with patch.object(
-            release,
-            "inspect",
-            side_effect=[
-                {"digest": digest},
-                {
+        reference = "ghcr.io/example/api:latest"
+        pinned = f"ghcr.io/example/api@{digest}"
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"RUNNER_TEMP": directory}),
+        ):
+            path = Path(directory) / "published/mqtt-radar.digest"
+            path.parent.mkdir()
+            path.write_text(digest + "\n")
+            for source in ("a" * 40, "b" * 40):
+                image = {
                     "architecture": "amd64",
                     "config": {"Labels": {"org.opencontainers.image.revision": source}},
-                },
-            ],
-        ) as inspect:
-            pinned = release.pin("ghcr.io/example/api:latest", revision, source)
-        self.assertEqual(pinned, f"ghcr.io/example/api:sha-aaaaaaa@{digest}")
-        self.assertEqual(inspect.call_args.args, (pinned, "Image"))
-        with (
-            patch.object(
-                release,
-                "inspect",
-                side_effect=[
-                    {"digest": digest},
-                    {
-                        "architecture": "amd64",
-                        "config": {
-                            "Labels": {"org.opencontainers.image.revision": revision}
-                        },
-                    },
-                ],
-            ),
-            self.assertRaisesRegex(ValueError, "belongs to"),
-        ):
-            release.pin("ghcr.io/example/api:latest", revision, source)
+                }
+                with patch.object(release, "inspect", return_value=image) as inspect:
+                    self.assertEqual(
+                        release.published_image("mqtt_radar", reference, source), pinned
+                    )
+                    inspect.assert_called_once_with(pinned, "Image")
+                    with self.assertRaisesRegex(ValueError, "belongs to"):
+                        release.published_image("mqtt_radar", reference, "d" * 40)
+            with patch.object(release, "inspect") as inspect:
+                for bad in (
+                    "",
+                    "sha256:abc",
+                    digest + "\n" + digest,
+                    "other@" + digest,
+                ):
+                    path.write_text(bad)
+                    with self.assertRaises(ValueError):
+                        release.published_image("mqtt_radar", reference, "a" * 40)
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    release.published_image("mqtt_radar", reference, "a" * 40)
+                inspect.assert_not_called()
 
     def test_convergence_probe_reaches_docker_with_supported_cli_options(self):
         # Exercise the real CLI parser without connecting to any Docker daemon.

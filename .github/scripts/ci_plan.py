@@ -206,7 +206,7 @@ def github(path):
         return json.load(response)
 
 
-def evidenced_base(head, repository, api=None, ancestor=None):
+def evidenced_release(head, repository, api=None, ancestor=None):
     """The newest main ancestor whose successful CI run kept release evidence."""
     api, ancestor = api or github, ancestor or is_ancestor
     runs = api(
@@ -228,27 +228,62 @@ def evidenced_base(head, repository, api=None, ancestor=None):
             item["name"] == EVIDENCE and not item["expired"]
             for item in artifacts["artifacts"]
         ):
-            return sha
+            return run
     return None
 
 
+def release_finished(release, repository, api):
+    """Only a successful automatic run can account for both stacks and latest."""
+    sha = release["head_sha"]
+    expected = {
+        f"Record {name} for CI {release['id']}.{release['run_attempt']}"
+        for name in ("prod", "demo", "latest")
+    }
+    deployments = api(
+        "actions/workflows/deploy-production.yml/runs"
+        f"?event=workflow_run&branch=main&head_sha={sha}&status=success&per_page=10"
+    )
+    for run in deployments["workflow_runs"]:
+        if (
+            run["head_sha"] != sha
+            or run["head_branch"] != "main"
+            or run["event"] != "workflow_run"
+            or run["conclusion"] != "success"
+            or (run.get("head_repository") or {}).get("full_name") != repository
+        ):
+            continue
+        jobs = api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+        recorded = {
+            step["name"]
+            for job in jobs
+            if job["conclusion"] == "success"
+            for step in job.get("steps", [])
+            if step["conclusion"] == "success"
+        }
+        if expected <= recorded:
+            return True
+    return False
+
+
 def comparison(event_name, event, head, repository, api=None, ancestor=None):
-    """The base whose diff to head covers every untested change, or None."""
+    """Return the comparison base and the CI run that tested it on main."""
     ancestor = ancestor or is_ancestor
     if event_name == "pull_request":
         # The merge ref's first parent is the base branch it was merged onto.
         parents = git("rev-list", "--parents", "-n", "1", head).split()
         if len(parents) != 3 or parents[2] != event["pull_request"]["head"]["sha"]:
-            return None
-        return parents[1]
+            return None, None
+        return parents[1], None
     if event_name == "merge_group":
         group = event["merge_group"]
         if group["head_sha"] != head or not ancestor(group["base_sha"], head):
-            return None
-        return group["base_sha"]
+            return None, None
+        return group["base_sha"], None
     if event_name == "push" and event.get("ref") == "refs/heads/main":
-        return evidenced_base(head, repository, api, ancestor)
-    return None
+        release = evidenced_release(head, repository, api, ancestor)
+        if release:
+            return release["head_sha"], release
+    return None, None
 
 
 def wants_full_ci(event, api=None):
@@ -283,10 +318,22 @@ def plan(event_name, event, head, repository, api=None, ancestor=None):
 
 def plan_without_deferral(event_name, event, head, repository, api=None, ancestor=None):
     try:
-        base = comparison(event_name, event, head, repository, api, ancestor)
+        base, release = comparison(event_name, event, head, repository, api, ancestor)
         if base is None:
             return "full", plan_for("full", event_name), "no trusted comparison base"
         paths = changed_paths(base, head)
+        if release and SELECTED[mode_for(paths)] == {"static"}:
+            try:
+                finished = release_finished(release, repository, api or github)
+            except Exception:  # noqa: BLE001 - preserve both checks on missing evidence
+                finished = False
+            if not finished:
+                jobs = plan_for("full", event_name) | {"static": True}
+                return (
+                    mode_for(paths),
+                    jobs,
+                    f"checking an outstanding release from {base[:12]}",
+                )
         mode = mode_for(paths)
         return mode, plan_for(mode, event_name), f"{len(paths)} paths since {base}"
     except Exception as error:  # noqa: BLE001 - any failure must select everything

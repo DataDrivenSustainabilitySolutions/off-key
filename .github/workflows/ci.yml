@@ -446,7 +446,6 @@ jobs:
           archive-sha256: ${{ needs.images.outputs.archive-sha256 }}
 
       - name: Set up Docker Buildx
-        # Pins the published RADAR digest with imagetools on a main push.
         if: github.event_name == 'push'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -458,6 +457,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - &published-digests
+        name: Read the digests from this run's image builds
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: published-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/published
+
       - name: Select the production database and this run's RADAR image
         env:
           MANIFEST: ${{ needs.images.outputs.manifest }}
@@ -466,8 +474,7 @@ jobs:
           image="$(python3 .github/scripts/release_image.py postgres)"
           echo "TEST_RADAR_DATABASE_IMAGE=$image" >> "$GITHUB_ENV"
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            # The digest this run's publish job pushed, checked against its revision label.
-            radar="$(python3 -c 'import os, sys; sys.path.insert(0, "infra/scripts"); from pin_release import pin; from image_sources import source_revision; print(pin(sys.argv[1], os.environ["GITHUB_SHA"], source_revision("mqtt_radar", os.environ["GITHUB_SHA"])))' "$(python3 .github/scripts/release_image.py mqtt_radar)")"
+            radar="$(python3 infra/scripts/pin_release.py "$GITHUB_SHA" --published-image mqtt_radar)"
             docker pull --quiet "$radar"
           else
             radar="$(python3 -c 'import json, os; print(json.loads(os.environ["MANIFEST"])["images"]["mqtt_radar"]["reference"])')"
@@ -678,15 +685,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - *published-digests
+
       - name: Install existing E2E and infrastructure tools
         run: |
           echo "OFFKEY_REHEARSAL_DIR=$RUNNER_TEMP/offkey-rehearsal" >> "$GITHUB_ENV"
+          uv sync --project backend --all-packages --all-groups --frozen &
+          backend=$!
+          uv sync --project infra --frozen &
+          infra=$!
           npm ci --prefix frontend
-          uv sync --project backend --all-packages --all-groups --frozen
-          uv sync --project infra --frozen
           # Pull the browser image while the Swarm is prepared; docker run pulls it again if this fails.
           playwright_version="$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")"
           nohup docker pull --quiet "mcr.microsoft.com/playwright:v${playwright_version}-noble" > /dev/null 2>&1 &
+          wait "$backend"
+          wait "$infra"
 
       - name: Load the images this run built
         if: github.event_name != 'push'
@@ -744,8 +757,14 @@ jobs:
           echo "::add-mask::$E2E_AUTH_TOKEN"
           export E2E_AUTH_TOKEN
           # The marker alone selects them, so a new deployment test cannot fall outside this lane.
-          uv run --frozen --project backend python -m pytest -m deployment -q --tb=short --junitxml="$OFFKEY_REHEARSAL_DIR/deployment-results.xml"
+          uv run --frozen --project backend python -m pytest -m deployment -q --tb=short --junitxml="$OFFKEY_REHEARSAL_DIR/deployment-results.xml" --durations=0
           python3 .github/scripts/require_executed_tests.py "$OFFKEY_REHEARSAL_DIR/deployment-results.xml" "deployment"
+
+      - name: Verify the published frontend survives delayed API discovery
+        if: matrix.lane == 'browser' && github.event_name == 'push'
+        run: |
+          image="$(python3 infra/scripts/pin_release.py "$GITHUB_SHA" --published-image frontend)"
+          python3 frontend/check_nginx_startup.py "$image"
 
       - name: Run existing browser journeys against the production frontend
         if: matrix.lane == 'browser'

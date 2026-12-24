@@ -426,31 +426,35 @@ class PublishedImageTests(unittest.TestCase):
                 raise subprocess.TimeoutExpired(["docker", "buildx"], 60)
             return pinned
 
-        with patch.object(self.smoke, "pin", side_effect=lookup) as pin:
+        with patch.object(self.smoke, "published_image", side_effect=lookup) as pin:
             self.smoke.images(self.release, REVISION)
         self.assertEqual(pin.call_count, 2)
         for call in pin.call_args_list:
-            self.assertEqual(call.args, (self.reference, REVISION, self.source))
+            self.assertEqual(call.args, ("frontend", self.reference, self.source))
         self.assertEqual(self.release["images"]["frontend"], pinned)
 
     def test_persistent_lookup_failure_never_accepts_an_unverified_image(self):
-        for failure in (
-            subprocess.TimeoutExpired(["docker", "buildx"], 60),
-            ValueError("Image belongs to another revision"),
+        def lookup(*args):
+            self.advance(60)
+            raise subprocess.TimeoutExpired(["docker", "buildx"], 60)
+
+        with (
+            patch.object(self.smoke, "published_image", side_effect=lookup),
+            self.assertRaisesRegex(
+                AssertionError, "Timed out waiting for published frontend image"
+            ),
         ):
-            with self.subTest(failure=type(failure).__name__):
-                self.elapsed = 0
+            self.smoke.images(self.release, REVISION)
+        self.assertLess(self.elapsed, 400)
+        self.assertEqual(self.release["images"]["frontend"], self.reference)
 
-                def lookup(*args, failure=failure):
-                    self.advance(60)
-                    raise failure
-
-                with (
-                    patch.object(self.smoke, "pin", side_effect=lookup),
-                    self.assertRaisesRegex(
-                        AssertionError, "Timed out waiting for published frontend image"
-                    ),
-                ):
-                    self.smoke.images(self.release, REVISION)
-                self.assertLess(self.elapsed, 400)
-                self.assertEqual(self.release["images"]["frontend"], self.reference)
+    def test_wrong_revision_fails_immediately(self):
+        with (
+            patch.object(
+                self.smoke, "published_image", side_effect=ValueError("Wrong revision")
+            ) as lookup,
+            self.assertRaisesRegex(ValueError, "Wrong revision"),
+        ):
+            self.smoke.images(self.release, REVISION)
+        lookup.assert_called_once()
+        self.assertEqual(self.release["images"]["frontend"], self.reference)

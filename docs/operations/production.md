@@ -167,9 +167,13 @@ cutover with a persistence flip. Recover state first using [Recovery](recovery.m
 
 ## Image retention
 
-Each main push publishes four application images (`frontend`, `core`, `mqtt-radar`,
-and `forecast`) and their attestations to GHCR, and each release pulls four new
-images onto the nodes. Neither place keeps them all.
+Application releases publish four candidate images (`frontend`, `core`, `mqtt-radar`
+and `forecast`) and their attestations to GHCR. After CI succeeds, the automatic
+workflow verifies the tested manifest and checks the current `main` commit and
+CI attempt again before tagging those digests as `latest`. Promotion is serialized
+and runs independently of the stack switches. Manual deployments leave the tags
+alone. The registry updates one tag at a time, so use the release manifest for a
+consistent set of images.
 
 - **Nodes:** after a release is verified and recorded, `deploy.yml` removes the
   application images on every node that neither the release nor any Swarm service

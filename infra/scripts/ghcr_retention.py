@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Delete superseded application image versions from GHCR.
 
-Every main push publishes each application image as `sha-<commit>` and `latest`,
-plus a provenance attestation that refers to the image digest. Nothing removes
-them, so each package grows by two versions per merge. This keeps the newest
+CI publishes application candidates as `sha-<commit>` with provenance attestations.
+The automatic workflow promotes tested digests to `latest`. This keeps the newest
 releases of each package, whatever `latest` and the committed release pin point
 to, and the attestations of the images it keeps. Everything else is listed, and
 deleted only with --delete.

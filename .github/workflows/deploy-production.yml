@@ -65,6 +65,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 infra/scripts/release_ready.py
 
+  promote:
+    needs: eligibility
+    if: github.event_name == 'workflow_run' && needs.eligibility.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: offkey-latest
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.eligibility.outputs.revision }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote the tested digests if this CI attempt is still current
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.eligibility.outputs.revision }}
+        run: python3 infra/scripts/version_release.py latest "$REVISION"
+      - name: Record latest for CI ${{ github.event.workflow_run.id }}.${{ github.event.workflow_run.run_attempt }}
+        if: steps.tags.outputs.promoted == 'true'
+        run: echo "Tagged all four tested images as latest." >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
     needs: eligibility
     if: needs.eligibility.outputs.ready == 'true'
@@ -121,6 +155,7 @@ jobs:
           if [ "$STACK" = demo ]; then enabled=$DEMO_AUTO_DEPLOY_ENABLED; fi
           if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ "$enabled" != true ]; then
             echo "Automatic $STACK deployment is disabled until its first controlled release succeeds."
+            echo 'disabled=true' >> "$GITHUB_OUTPUT"
             echo 'ready=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -159,6 +194,7 @@ jobs:
           version: "0.14.0"
           enable-cache: false
       - name: Deploy the public demo and verify it
+        id: demo
         if: steps.release.outputs.ready == 'true' && env.STACK == 'demo'
         env:
           ACTION: ${{ inputs.action || 'deploy' }}
@@ -203,6 +239,7 @@ jobs:
             uv run --frozen ansible-playbook bootstrap-demo.yml "${vault[@]}" > "$log" 2>&1 \
               || { echo 'Demo initialization failed.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; exit 1; }
           elif [ "$GITHUB_EVENT_NAME" = workflow_run ] && ! demo_changed; then
+            echo 'outcome=unchanged' >> "$GITHUB_OUTPUT"
             echo 'No runtime changes since the last verified demo release; the demo is unchanged.'
             exit 0
           else
@@ -210,7 +247,9 @@ jobs:
               || { echo 'Demo release failed. Check release-maintenance.json on the manager before choosing a recovery revision.'; python3 "$OFFKEY_RELEASE_TOOLS/failed_tasks.py" "$log"; ssh_targets; python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"; exit 1; }
           fi
           python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$log"
+          echo 'outcome=deployed' >> "$GITHUB_OUTPUT"
       - name: Deploy only runtime changes and verify production
+        id: prod
         if: steps.release.outputs.ready == 'true' && env.STACK == 'prod'
         env:
           ACTION: ${{ inputs.action || 'deploy' }}
@@ -250,9 +289,16 @@ jobs:
             python3 "$OFFKEY_RELEASE_TOOLS/task_timings.py" "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
             keep "$OFFKEY_DEPLOY_DIRECTORY/deploy.log"
             touch "$OFFKEY_RELEASE_OUTCOME/production.released"
+            echo 'outcome=deployed' >> "$GITHUB_OUTPUT"
           else
+            echo 'outcome=unchanged' >> "$GITHUB_OUTPUT"
             echo 'No runtime changes since the last verified release; production is unchanged.'
           fi
+      - name: Record ${{ matrix.stack }} for CI ${{ github.event.workflow_run.id }}.${{ github.event.workflow_run.run_attempt }}
+        if: >-
+          github.event_name == 'workflow_run' &&
+          (steps.release.outputs.disabled == 'true' || steps.prod.outputs.outcome || steps.demo.outputs.outcome)
+        run: echo "$STACK — ${{ steps.prod.outputs.outcome || steps.demo.outputs.outcome || 'automatic deployment disabled' }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove all temporary production material
         if: always()
         run: |

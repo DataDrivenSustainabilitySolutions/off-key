@@ -18,6 +18,39 @@ TESTED = {
 
 
 class VersionReleaseTests(unittest.TestCase):
+    def test_only_the_current_successful_attempt_can_promote_tested_digests(self):
+        run = {
+            "id": 14,
+            "run_attempt": 2,
+            "status": "completed",
+            "conclusion": "success",
+        }
+        for head, change, allowed in (
+            (REVISION, {}, True),
+            ("b" * 40, {}, False),
+            (REVISION, {"id": 15}, False),
+            (REVISION, {"run_attempt": 3}, False),
+            (REVISION, {"conclusion": "failure"}, False),
+            (REVISION, {"status": "in_progress"}, False),
+        ):
+            with (
+                self.subTest(head=head, change=change),
+                mock.patch.object(versions, "github", return_value={"sha": head}),
+                mock.patch.object(
+                    versions, "main_runs", return_value={REVISION: run | change}
+                ),
+                mock.patch.object(
+                    versions, "tested_release", return_value={"images": TESTED}
+                ),
+                mock.patch.object(versions, "tag") as tag,
+            ):
+                self.assertEqual(versions.promote_latest(REVISION, 14, 2), allowed)
+                expected = [
+                    mock.call(TESTED[name], "latest")
+                    for name in sorted(versions.APPLICATION_IMAGES)
+                ]
+                self.assertEqual(tag.call_args_list, expected if allowed else [])
+
     def test_only_plain_semantic_versions_newer_than_every_release_are_accepted(self):
         for bad in ("v1.4.0", "1.4", "1.04.0", "1.4.0-rc1", "latest"):
             with self.subTest(version=bad), self.assertRaises(ValueError):

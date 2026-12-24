@@ -9,13 +9,17 @@ ABERRATION_TAG to the version and runs exactly what CI tested.
 
 import argparse
 import json
+import os
 import re
 import subprocess
+from pathlib import Path
 
 from pin_release import (
     APPLICATION_IMAGES,
+    RELEASE_WORKFLOW,
     REPOSITORY,
     github,
+    main_runs,
     select_revision,
     tested_release,
 )
@@ -139,12 +143,43 @@ def release(version: str, revision: str) -> str:
     return publish(version, revision, notes(version, revision, images))
 
 
+def promote_latest(revision: str, run_id: int, attempt: int) -> bool:
+    """Recheck the triggering attempt and main after verifying all four images."""
+    images = tested_release(revision)["images"]
+    run = main_runs(RELEASE_WORKFLOW, revision).get(revision)
+    if (
+        not run
+        or run["id"] != run_id
+        or run["run_attempt"] != attempt
+        or run["status"] != "completed"
+        or run["conclusion"] != "success"
+        or github("commits/main")["sha"] != revision
+    ):
+        return False
+    for name in sorted(APPLICATION_IMAGES):
+        tag(images[name], "latest")
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="Semantic version, for example 1.4.0")
     parser.add_argument("revision", help="Full main commit SHA that CI released")
     args = parser.parse_args()
-    print(release(args.version, args.revision))
+    if (
+        args.version == "latest"
+        and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
+    ):
+        run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())[
+            "workflow_run"
+        ]
+        if promote_latest(args.revision, run["id"], run["run_attempt"]):
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+                output.write("promoted=true\n")
+        else:
+            print("This CI attempt has been superseded. Keeping the current tags.")
+    else:
+        print(release(args.version, args.revision))
 
 
 if __name__ == "__main__":

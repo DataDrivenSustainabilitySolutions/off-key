@@ -31,7 +31,7 @@ plan.
 | `deploy-production.yml` | Deploy Production | Completion of CI on `main`, manual | Deploys the newest eligible [production release](../operations/production.md) and [public demo](../operations/public-demo.md) on independent switches. Manual runs target one stack or check Tailscale authentication without deploying. | no |
 | `ghcr-retention.yml` | GHCR Retention | Weekly, manual | Lists application image versions beyond the newest 20 releases per image, keeping `latest`, the committed release pins and the kept images' attestations; deletes them on a manual run with `delete` or weekly once the variable `GHCR_RETENTION_ENABLED` is `true` ([Image retention](../operations/production.md#image-retention)) | no |
 | `version-release.yml` | Version Release | Manual | Tags the application images CI tested for a `main` commit with a semantic version, which retention keeps, and publishes the GitHub release `v<version>` for appliances ([Releases, upgrades and rollbacks](../operations/deployment-modes.md#releases-upgrades-and-rollbacks)) | no |
-| `pr-triage.yml` | PR triage | Pull requests opened, reopened or marked ready | Assigns a human author and requests the maintainer's review; never fails | no |
+| `pr-triage.yml` | PR triage | Pull requests opened, reopened or marked ready | Assigns the author and requests a maintainer review for non-draft human PRs from this repository. Forks and bots rely on CODEOWNERS. | no |
 | CodeQL default setup | CodeQL | Repository settings | `CodeQL` (required for merge) | no |
 
 Shared steps live in `.github/actions/setup-backend` (Python, the pinned uv release
@@ -92,6 +92,13 @@ Cloudflare Pages. When CI finishes on `main`, `deploy-production.yml` checks
 produces no release artifact, so it skips deployment. For eligible commits,
 each enabled stack checks for runtime changes since its own last verified release.
 
+A static-only push to `main` also checks the previous release's automatic workflow.
+It must have recorded image promotion and a decision for both stacks for that
+exact CI run and attempt. Disabled stacks count as decided. If the workflow is
+still running, was superseded or failed, or its results are unavailable, CI runs
+the application release checks alongside the static checks on the new commit.
+This keeps a docs change from stranding an earlier application update.
+
 Pull requests compare their merge commit with its base parent, the merge queue
 compares the group with its base, and manual runs always run every job. A `main`
 push compares with the newest ancestor whose CI run kept the `production-release`
@@ -142,9 +149,14 @@ ID as job outputs. RADAR and both rehearsal lanes load the archive only after th
 digest, image IDs and revision labels match those outputs, then push it to their
 own disposable registry; CI never rebuilds a current image elsewhere. Pull
 requests never receive registry write credentials and their archive is never
-promoted. On `main`, `publish` pushes and attests the images with the same build
-inputs, and RADAR and the rehearsals test those published digests, which the
-release then deploys.
+promoted.
+
+On `main`, `publish` tags each candidate with the full commit SHA, attests it and
+saves its digest as a seven-day artifact of that run. RADAR and both rehearsals
+use those digests directly. Each Swarm verifies the image revisions in parallel.
+The browser lane also checks that the published frontend handles a delayed API.
+Only the successful rehearsal's 90-day release manifest is used for deployment
+and promotion to `latest` after CI passes.
 
 Image builds read the validation cache and the publishing cache on main. BuildKit
 still checks the Dockerfile, build arguments and input files; a cache hit does not

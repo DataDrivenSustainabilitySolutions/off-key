@@ -1,342 +1,246 @@
 # How it works
 
-Aberration watches numeric telemetry from connected systems and tells people when something behaves unusually.
+Aberration collects numeric telemetry from connected systems, runs streaming anomaly detection graphs on it, and records the evidence behind every alarm.
 
-Members point it at their MQTT brokers or HTTP APIs, choose readings to record, design a detection pipeline for them and start it as a monitor. The monitor scores every new observation, raises an alarm when the score is surprising enough, and stores the evidence behind each decision so a person can check it.
+Members connect MQTT brokers, HTTP APIs or push endpoints, select readings to record, build or ask an agent to build a component graph, and start it as a live or shadow monitor. Each monitor scores incoming observations, raises alarms when terminal rules fire, and stores per-tick evidence so operators can inspect what happened.
 
-Each section goes one level deeper; stop when you know enough.
-
-## In one picture
+## System overview
 
 ```mermaid
 flowchart LR
   members(["Members<br/>web app"])
-  agents(["Agents<br/>API key, MCP"])
-  app["<b>aberration</b><br/>record · detect · explain"]
-  sources[("Your sources<br/>MQTT brokers, HTTP APIs")]
+  agents(["Agents<br/>API key, MCP, SDK"])
+  app["<b>aberration</b><br/>collect · detect · explain"]
+  sources[("Your sources<br/>MQTT, HTTP, Push / OTLP")]
 
-  members -- "design, start, review" --> app
-  agents -- "read, test, propose" --> app
+  members -- "configure, review, start" --> app
+  agents -- "inspect, write, replay, start" --> app
   app -- "subscribe or poll" --> sources
+  sources -- "push metrics" --> app
 ```
 
-| Who | What they do |
+| Actor | Role |
 | --- | --- |
-| **Members** | Sign in with email and password. Describe sources, choose what to record, design and start monitors, review alarms. What each member may change depends on their role. |
-| **Agents** | Programs that sign in with a key, through the same API or its MCP server. They read data, test designs offline and propose or start monitors within the limits of their key. |
-| **Sources** | The systems being watched. Aberration only reads from them: it subscribes to MQTT topics or polls HTTP paths with `GET`. It sends nothing back. |
+| **Members** | Sign in with email and password. Configure sources and recording, build or review detection graphs, manage monitors and investigate alarms according to their role permissions. |
+| **Agents** | Programs authenticating with an `offkey_` key over REST, MCP or the typed SDKs. They inspect readings, write and compile WebAssembly components, replay graphs on historical or fault-injected datasets, answer chats and start shadow or live monitors within their key's grant. |
+| **Sources** | External systems supplying telemetry. Aberration subscribes to MQTT topics, polls HTTP endpoints with `GET` (sending nothing back), or accepts authenticated HTTP/OTLP metric pushes at `/v1/ingest*`. |
 
-Alarms are shown in the app and through the API, and emailed to the alert
-recipients (`ANOMALY_ALERT_RECIPIENTS`): one email a minute names the new alarms
-and links to each in Reporting. Aberration sends no other notifications.
+Alarms appear in **Reporting**, on reading charts and through the API, and are batched once per minute into alert emails for `ANOMALY_ALERT_RECIPIENTS`.
 
-## Words used on this page
+## Core terms
 
-| Word | Meaning |
+| Term | Meaning |
 | --- | --- |
-| **Source** | A broker entry: an MQTT broker or an HTTP API, with its entities (devices), topics or paths, and payload fields. |
-| **Reading** | One numeric field of a source over time, such as a charger's voltage. |
-| **Pipeline** (design) | A graph of steps, drawn in the composer, that turns readings into a score and a decision. |
-| **Step** | One node of a pipeline: a transform, forecaster, detector, calibration or alarm policy. |
-| **Monitor** | A pipeline running on live readings. Internally also called a RADAR service. |
-| **Evidence** | What a monitor stores for each observation it scored: inputs, score, threshold, alarm. |
-| **Alarm** | An observation the monitor's policy judged anomalous. Stored as an anomaly. |
-| **Dojo** | Offline replay of a pipeline over recorded or imported data, to test it before it runs live. |
+| **Source** | A catalogue connection entry (`mqtt`, `http` or `push`), together with its devices, topics/paths/metric names and payload fields. |
+| **Reading** | One field of a source tracked over time, such as cooling circuit flow or phase current. Numeric readings store full time-series history and can be monitored. |
+| **Component** | A typed stream-processing step (`transform`, `model`, `calibrator`, `rule` or `post-processing`), compiled from Rust to WebAssembly (`aberration:component@0.1.0`) or backed by the model inference service. |
+| **Graph** | A directed acyclic pipeline (`aberration.graph/1`) wiring recorded readings through pinned component digests to event, score or alarm outputs. |
+| **Monitor** | A pinned component graph running continuously on live readings inside the RADAR worker pool, in **live** or **shadow** mode. |
+| **Evidence** | The record stored for every scored observation: aligned input timestamps, port outputs, score, threshold, forecast interval, sensor attributions and alarm state. |
+| **Alarm** | An anomalous event raised by a live monitor (including reading-silence alarms) or recorded manually, persisted in `anomalies`. |
+| **Designs (Dojo)** | The offline workspace for authoring component graphs, replaying them on recorded or fault-injected datasets, and curating frozen benchmark datasets. |
 
-## The services
+## Services
 
-Aberration is a set of Docker services around one PostgreSQL database. The
-database is the hub: services coordinate by writing and reading rows, not by
-calling each other.
+Aberration runs as a small set of Docker services coordinated through one PostgreSQL + TimescaleDB database. Services coordinate via database rows, leases and advisory locks rather than direct peer-to-peer RPC.
 
 ```mermaid
 flowchart TB
   browser(["Browser"]) --> frontend
-  agent(["Agent"]) --> core
-  sources[("Your sources<br/>MQTT, HTTP")]
+  agent(["Agent / Push client"]) --> core
+  sources[("External MQTT & HTTP sources")]
 
-  subgraph serve ["Serve, control & record"]
-    frontend["frontend<br/>React app"] -- "/api → /v1" --> core["core (aberration-core)<br/>API/MCP, schema, control & direct collector"]
+  subgraph serve ["Serve, control & collect"]
+    frontend["frontend<br/>React web app"] -- "/api → /v1" --> core["core (aberration-core)<br/>API/MCP, control, direct collector & sandbox"]
   end
 
-  subgraph detect ["Detect"]
-    radar["mqtt-radar<br/>one child per monitor"]
-    dojo["dojo-worker<br/>offline replays"]
-    forecast["forecast<br/>pretrained models"]
+  subgraph detect ["Detect & infer"]
+    radar["mqtt-radar<br/>RADAR worker pool (Wasmtime)"]
+    forecast["forecast<br/>pretrained & window models"]
     radar -.-> forecast
-    dojo -.-> forecast
+    core -.-> forecast
   end
 
   db[("timescaledb<br/>PostgreSQL + TimescaleDB")]
 
-  sources -- "subscribe / poll / previews" --> core
+  sources -- "subscribe / poll / preview" --> core
   core <--> db
   radar <--> db
-  dojo <--> db
 ```
 
-| Service | Role | Scales by |
+| Service | Responsibility | Scaling model |
 | --- | --- | --- |
-| `frontend` | The React web app. Calls the API through `/api` on its own origin. | One replica |
-| `core` (`aberration-core`) | Modular backend runtime (`--role all \| api \| control \| ingest \| migrate`). By default (`--role all`), it bootstraps the schema on startup, serves the HTTP API under `/v1` and MCP at `/v1/mcp`, records selected MQTT/HTTP sources directly into the telemetry log, advances pipeline activations, and keeps monitor records in step with the RADAR pool. | One replica by default; split roles if needed |
-| `mqtt-radar` (RADAR pool) | Runs monitors. Each replica leases monitor rows from the database and runs each as a child process. | More replicas, more monitors |
-| `dojo-worker` | Replays queued Dojo runs, one per replica. Same image as RADAR, so offline and live results match. | More replicas, more parallel runs |
-| `forecast` | Serves pretrained forecasting models to forecaster steps, so model weights stay out of every worker. | Optional |
-| `timescaledb` | All state: configuration, telemetry, evidence, alarms, workloads, Dojo data. | One node |
+| `frontend` | Serves the React web app and proxies `/api` to `core`. | One replica |
+| `core` (`aberration-core`) | Composable backend runtime (`--role all \| api \| control \| ingest \| migrate`). Serves the `/v1` HTTP API and `/v1/mcp` MCP endpoint, runs the hosted chat assistant and component build/replay sandbox, reconciles monitor lifecycles, and collects MQTT/HTTP/push telemetry directly into TimescaleDB. | One replica by default; roles can split across containers |
+| `mqtt-radar` | RADAR worker pool. Each replica leases `radar_workloads` rows from the database and runs each monitor as an isolated child process executing `aberration-host`. | Horizontal: add replicas to run more monitors |
+| `forecast` | Model inference service (`off-key-forecast`) serving pretrained forecasting checkpoints (Timestral) and multivariate sliding-window scorers so model weights stay out of worker images. | Optional locally; one replica (plus optional GPU worker) in production |
+| `timescaledb` | Stores all durable state: catalogue, credentials, telemetry hypertables, evidence, alarms, component library, Dojo datasets, chats and workload leases. | Single primary node with WAL archiving |
 
-Two things to keep in mind:
+Two structural properties shape operations:
 
-- **One modular core, strict internal layers.** `aberration-core` composes
-  `libs/gateway`, `libs/domain`, and `libs/core` in process by default, and
-  can also run individual roles (`--role api`, `--role control,ingest`, or
-  one-shot `--role migrate`) from the same image without code changes.
-- **Nothing starts containers at runtime.** A monitor is a row in
-  `radar_workloads`, not a container. Adding capacity means adding RADAR
-  replicas.
+- **One modular core with strict downward layers.** `aberration-core` composes `libs/gateway → libs/domain → libs/core` in one process by default, and can run individual roles from the same container image without code changes.
+- **No runtime container spawning.** Starting a monitor inserts a row in `radar_workloads` rather than calling the Docker socket. Neither `core` nor `mqtt-radar` holds Docker API access.
 
-See [Architecture](development/architecture.md) for each service's contracts,
-startup order and failure modes.
+See [Architecture](development/architecture.md) for startup order, probes and failure modes.
 
 ## From a source to an alarm
 
-This is the main data path. Once core's direct collector commits a reading to
-the telemetry log, it is durable: monitors and the Dojo read it from there and
-can restart without losing it. Before that commit, the collector holds readings
-in a bounded memory buffer, so a crash there can lose the readings still queued.
+Once `core` commits an observation to the `telemetry` table, it is durable. Monitors read from the database log in commit order (`log_seq`), so a slow or restarted monitor resumes from its last checkpoint without dropping data.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant S as Source
-  participant T as Core (direct collector)
-  participant DB as Database
-  participant R as Monitor (RADAR)
+  participant C as Core (collector / push ingest)
+  participant DB as TimescaleDB
+  participant R as Monitor (RADAR + aberration-host)
   participant UI as Web app
 
-  T->>S: subscribe to topics / poll paths
-  S-->>T: payload
-  T->>T: apply collection policy, parse fields, buffer
-  T->>DB: commit telemetry log (log_seq) + state atomically
-  R->>DB: read rows after its last log_seq
-  R->>R: run the pipeline: score, calibrate, decide
-  R->>DB: evidence, alarm, checkpoint (one transaction)
-  UI->>DB: poll history, evidence, alarms (through the API)
+  C->>S: subscribe to MQTT topics / poll HTTP paths (or receive POST /v1/ingest*)
+  S-->>C: payload
+  C->>C: apply recording policy, decode fields, deduplicate
+  C->>DB: commit telemetry (log_seq) + collection_state atomically
+  R->>DB: read rows after checkpointed log_seq
+  R->>R: align readings, step component graph, compute evidence
+  R->>DB: commit monitoring_evidence, anomalies & signed checkpoint
+  UI->>DB: query history, evidence, attributions & alarms via API
 ```
 
-| Stage | What happens | Why it is built this way |
+| Stage | What happens | Why |
 | --- | --- | --- |
-| **Describe** | A member saves brokers, entities, topics and payload fields in **Sources**. The catalogue is one versioned document. | One authoritative definition, export and import as a file. |
-| **Select** | Recording is switched on per reading. Saving a definition alone records nothing. | Cost and privacy stay under explicit control. |
-| **Ingest & Collect** | Core's collector subscribes to MQTT topics or polls HTTP paths, parses selected fields, samples them in a bounded buffer and commits `telemetry` and `collection_state` atomically. Each row gets a `log_seq`, assigned in commit order. | One direct path with no internal broker hop and a strict order that readers can resume from. |
-| **Detect** | Each monitor reads its readings from the log by `log_seq`, in order, and saves its position with its checkpoint. A slow or restarted monitor catches up; nothing is dropped. | Replay and live use the same code and the same clock rules. |
-| **Explain** | Every scored observation becomes a `monitoring_evidence` row; an alarm also becomes an `anomalies` row. Charts draw both. | Every alarm can be traced to the numbers that caused it. |
+| **Describe** | A member defines sources, devices, topics/paths and JSON Pointers in **Sources** (or uses live auto-discovery). The catalogue is stored as a revisioned document. | One auditable definition that exports and imports cleanly without embedding secrets. |
+| **Select** | Recording is enabled explicitly per broker, topic or reading. Saving catalogue definitions alone starts no subscriptions. | Storage cost and upstream load stay under explicit operator control. |
+| **Collect** | `SystemCollector` subscribes to MQTT topics or polls HTTP paths (while push clients `POST` to `/v1/ingest*`), samples or buffers readings, and commits `telemetry` and `collection_state` in one transaction with a monotonic `log_seq`. | Direct ingestion avoids an internal broker hop and gives monitors a gap-free commit cursor. |
+| **Detect** | Each RADAR monitor reads its bound readings by `log_seq`, aligns timestamps, steps its pinned `aberration.graph/1` WebAssembly graph through `aberration-host`, and tracks silent inputs. | Live monitors and offline replays run the exact same binary components and alignment rules. |
+| **Explain** | Every scored tick writes a `monitoring_evidence` row (including port outputs, forecast intervals and multivariate sensor attributions); live alarms also write `anomalies` and queue alert mail. | Every alarm traces back to the exact input timestamps, component outputs and sensor contributions that triggered it. |
 
-Telemetry, evidence and alarms are TimescaleDB hypertables with a retention
-window. Long chart ranges read per-minute and per-hour aggregates.
-
-See [Catalogue and collection](operations/system-collection.md) and
-[Data model](reference/data-model.md).
+Telemetry, evidence and alarms live in daily-chunked TimescaleDB hypertables with automatic compression and retention. Long chart ranges read `telemetry_1m` and `telemetry_1h` continuous aggregates. See [Catalogue and collection](operations/system-collection.md) and [Data model](reference/data-model.md).
 
 ## Inside a monitor
 
-A pipeline is a graph of steps. Data flows left to right, one observation at a
-time.
+A monitor executes a pinned `aberration.graph/1` directed acyclic graph of components, one aligned tick at a time.
 
 ```mermaid
 flowchart LR
-  in["<b>Input</b><br/>aligned readings"] --> prep["<b>Prepare</b><br/>smooth, lag, despike,<br/>formula, gate"]
-  prep --> tr["<b>Transform</b><br/>scale, PCA, select,<br/>merge, expected value"]
-  tr --> det["<b>Detect</b><br/>detector or rule:<br/>one score"]
-  tr --> fc["<b>Forecast</b><br/>expected value<br/>and band"]
-  fc --> det
-  det --> cal["<b>Calibrate</b><br/>score → how surprising<br/>(p-value, rank)"]
-  cal --> pol["<b>Decide</b><br/>alarm policy:<br/>quantile, martingale,<br/>CUSUM, Shiryaev-Roberts"]
-  pol --> out["<b>Output</b><br/>evidence + alarm"]
+  in["<b>Inputs</b><br/>1 reading (value)<br/>or N readings (features)"] --> tr["<b>Transforms</b><br/>smooth, clean,<br/>derive features"]
+  tr --> mod["<b>Models</b><br/>Wasm detectors or<br/>host-backed forecasters / scorers"]
+  mod --> cal["<b>Calibrators & Rules</b><br/>thresholds, z-score,<br/>CUSUM, p-values"]
+  cal --> post["<b>Post-processing</b><br/>debounce, mute,<br/>alarm shaping"]
+  post --> out["<b>Evidence & Alarms</b><br/>unwired terminal ports"]
 ```
 
-| Part | Role |
-| --- | --- |
-| **Input** | Joins the chosen readings into one observation, using each reading's latest value until it goes stale. |
-| **Prepare** | Deterministic steps that run once per observation before anything learns. |
-| **Transform** | Learned or fixed steps that reshape features. Scalers and PCA learn from data. |
-| **Detect** | Produces a score. Detectors come from the [aberrant](https://github.com/OliverHennhoefer/aberrant) library, PyOD, or a rule that uses a feature as its score. Several detectors can be combined by rank. |
-| **Calibrate** | Turns raw scores into a common scale by comparing them with scores seen during calibration, so thresholds mean the same for every detector. |
-| **Decide** | The alarm policy: a simple quantile threshold or a sequential test that accumulates evidence over time. |
+- **Bit-identical WebAssembly components.** Built-in and custom components are written in Rust against `aberration:component@0.1.0` (`components/wit/component.wit`) and compiled to WebAssembly. Under Wasmtime (`aberration-host`), each instance has zero host imports (no clock, filesystem, network or ambient randomness), NaN canonicalization, a per-tick instruction fuel limit (10M instructions by default) and a 16 MiB memory cap. The same `.wasm` artifact runs in the browser via `jco` and on the server under Wasmtime with bit-identical outputs.
+- **Host-backed remote models.** Heavy pretrained checkpoints (`timestral-forecaster@0.1.0`) and multivariate sliding-window models (`window-scorer@0.1.0`) run in the `forecast` service. `aberration-host` stays network-isolated (`unshare --net`) and requests batched predictions over a stdio JSON-RPC bridge managed by its parent Python process.
+- **Typed ports and automatic broadcasting.** Ports carry `value`, `features`, `score`, `p-value`, `event` or `alarm`, and declare either `per-feature` or `joint` shape. Connecting an `N`-reading `features` input to a `per-feature` component runs `N` independent component instances in parallel lanes; `joint` components receive the full `N`-element vector together and can emit per-sensor attribution shares.
+- **Promotion ladder.** Custom components are content-addressed by `sha256(name, source)` and move through `draft → tested → reviewed`. A passing replay on recorded telemetry promotes a `draft` to `tested`, which can run immediately in **shadow** monitors. Running in a **live** monitor requires an approved `live` review under the organization's promotion policy (four-eyes member approval, automated model review, or rule-based auto-approval).
 
-Every pipeline learns in one of two ways:
-
-| Strategy | How it learns | Good for |
-| --- | --- | --- |
-| **Static baseline** | Collects a training window, fits once, collects a calibration window, then freezes and monitors. | Stable systems with a known normal period. |
-| **Adaptive stream** | Learns online from every observation, scores before it learns, and keeps adapting. | Systems that drift slowly. |
-
-A running monitor reports its stage: `starting`, `waiting_for_data`,
-`collecting_training`, `collecting_calibration`, `training`, `operational`,
-and `degraded`, `failed` or `stopped` at the end.
-
-**Who owns what.** aberrant owns the numerics (detectors, online transforms,
-the graph executor). Aberration compiles designs into aberrant's API and owns
-everything around it: bindings to readings, lifecycle, calibration, alarm
-policy, persistence and presentation. The control plane (API, TACTIC, core
-models) never imports a numeric library. It reads a generated snapshot of
-aberrant's catalogue instead, so only RADAR and the Dojo worker carry NumPy,
-SciPy and aberrant.
-
-See [Monitoring pipelines](development/monitoring-pipelines.md) and
-[Monitoring](user-guide/monitoring.md).
+See [Composer](user-guide/composer.md), [Components](user-guide/steps.md) and [Monitoring pipelines](development/monitoring-pipelines.md).
 
 ## Lifecycles
 
-Three state machines carry most of the behavior. All three live in database
-rows, so any process can pick up where another stopped.
-
-### Starting or replacing a monitor
-
-Every start, whether from a form, the composer or an agent, is a **pipeline
-activation**. The API records it; TACTIC moves it forward.
-
-```mermaid
-stateDiagram-v2
-  [*] --> requested
-  requested --> preflighting: build the pipeline in the exact RADAR image
-  preflighting --> validated
-  validated --> retiring: stop the monitor it replaces
-  retiring --> starting
-  starting --> awaiting_heartbeat: monitor row written
-  awaiting_heartbeat --> succeeded: first healthy heartbeat
-  succeeded --> [*]
-  state "any open phase" as open
-  open --> cancelling: cancelled or failed
-  cancelling --> cancelled: cleanup confirmed
-  cancelling --> failed: cleanup confirmed
-```
-
-The readings a monitor uses are claimed before any remote work, so two monitors
-never hold the same reading. Claims stay until a stop is confirmed, and
-cancelling before the old monitor is retired leaves it running. The preflight is itself a one-off RADAR workload: it proves the
-design builds in the runtime that will run it.
-
 ### Running a monitor in the RADAR pool
 
-A `radar_workloads` row has two columns that matter: `desired` (what the
-control plane wants: `run` or `stop`) and `state` (what the pool reports).
+Live monitors hold an exclusive claim on their readings; shadow monitors share readings freely and record muted evidence without creating `anomalies` rows or sending alert emails.
+
+Each active monitor has a row in `radar_workloads` with `desired` (`run` or `stop`) and `state`:
 
 ```mermaid
 stateDiagram-v2
   direction LR
   [*] --> pending: row written (desired = run)
-  pending --> running: a replica leases it
-  running --> pending: crash or lease expired
-  running --> shutdown: desired = stop, child ended
-  running --> complete: one-off job ended
-  running --> failed: one-off job failed
-  shutdown --> [*]: row removed
+  pending --> running: replica leases row
+  running --> pending: crash or lease expiry
+  running --> shutdown: desired = stop, child exited
+  shutdown --> [*]: row cleaned up
 ```
 
-A replica renews its leases on every poll. If it cannot renew for half a lease,
-it kills its children, so a monitor never runs twice. Monitors also fence their
-own checkpoint writes. A crashed monitor resumes from its last signed checkpoint
-and its saved `log_seq`.
+Replicas claim rows pinned to their runtime with `FOR UPDATE SKIP LOCKED` and renew leases on every poll. If a replica cannot renew within half the lease window, a watchdog kills its child processes so two replicas never run the same monitor simultaneously. Checkpoints in `radar_runtime_checkpoints` snapshot every component instance's state alongside the `log_seq` watermark and are HMAC-signed and ownership-fenced. See [RADAR capacity](operations/radar-capacity.md) and [RADAR recovery](operations/radar-recovery.md).
 
-### Replaying in the Dojo
+### Replaying graphs and components
 
-A Dojo run goes `queued → running → succeeded`, or ends `failed` or
-`cancelled`. Workers claim runs with `FOR UPDATE SKIP LOCKED`; a run whose
-worker stops sending heartbeats is failed by the next worker that polls.
+Before starting a monitor, members and agents test components and full graphs offline:
 
-See [Dojo as a testbed](development/dojo.md) and
-[RADAR recovery](operations/radar-recovery.md).
+- **In-browser replay** runs pure-WebAssembly graphs inside a browser Web Worker (`Replay in the browser`) with a 30-second budget and opens an interactive tick-by-tick scrubber.
+- **Server replay** (`POST /v1/components/replay-graph` and `POST /v1/components/{id}/replays`) runs `aberration-host` inside an isolated Linux user/network/mount namespace (`unshare` + `chroot`), bridges host-backed model calls in batches, optionally injects labelled synthetic faults into a Dojo dataset copy, and scores precision, recall, detection delay and sensor attributions.
 
-## Who may do what
+## Access boundaries
 
-| Actor | Signs in with | May |
+| Principal | Credential | Capabilities |
 | --- | --- | --- |
-| **Member** | Email and password, bearer token | Read everything. Changes need a permission from their role: `manage_sources`, `manage_monitors`, `manage_alarms`, `use_dojo`, `manage_members`. |
-| **Administrator** | Same | Every permission, always, including ones added later. |
-| **Agent** | A key (`offkey_…`), over the API or MCP | Read, test designs in the Dojo, propose designs. Starts depend on the key: `nothing` (propose only), `shadow` (alarms recorded but muted) or `live`. May stop only a shadow monitor its own key started, with a note. Cannot stop live or other monitors, replace or delete monitors, or change sources, members, roles or keys. |
+| **Member** | Email + password (JWT + HttpOnly refresh cookie) | Read all shared workspace data (Dojo reads require `use_dojo`). Mutations require role permissions: `manage_sources`, `manage_monitors`, `manage_alarms`, `use_dojo`, `manage_members`. |
+| **Administrator** | Email + password | Holds every current and future permission permanently. |
+| **Agent** | `offkey_*` bearer key (REST, MCP or SDK) | Read devices, readings, profiles, alarms, evidence, monitors, datasets (excluding hidden holdout labels) and component library; write/compile/replay components and graphs; answer assigned chats; request reviews. Monitor startup depends on the key's `starts` setting (`nothing`, `shadow` or `live`). May stop only shadow monitors started by the same key, with a mandatory note. |
+| **Push source** | `offkey_ingest_*` bearer token | Write metric batches for one specific `push` source to `POST /v1/ingest` and `POST /v1/ingest/otlp` only. |
 
-New routes are closed to agent keys until someone opens them on purpose.
+New API routes reject agent keys by default (`403`) until explicitly marked `OPEN_TO_AGENTS` or `STARTS_SERVICES` and registered in the access-matrix contract test. See [Single organization](single-organization.md).
 
-See [Single organization](single-organization.md).
-
-## How the code is organized
-
-The repository follows the service split. Shared rules live in one place, and
-lint, type checks and tests enforce the boundaries.
+## Code organization
 
 ```mermaid
 flowchart TB
+  subgraph comp ["components/ (Rust, WebAssembly)"]
+    wit["wit/component.wit<br/>aberration:component@0.1.0"]
+    guest["guest/ + builtin/<br/>Rust SDK & built-in .wasm steps"] --> wit
+    host["host/: aberration-host<br/>Wasmtime runner & graph engine"] --> wit
+  end
   subgraph backend ["backend/ (Python, uv workspace)"]
-    core["libs/core: off_key_core<br/>DB models, Pydantic schemas,<br/>pipeline compiler, auth, config"]
-    domain["libs/domain: off_key_domain<br/>domain services, collector, orchestration"] --> core
-    gw["libs/gateway: off_key_api_gateway<br/>HTTP API, MCP, auth middleware"] --> domain
+    core["libs/core: off_key_core<br/>ORM models, Pydantic schemas, auth, config"]
+    domain["libs/domain: off_key_domain<br/>collector, component sandbox, Dojo, orchestration"] --> core
+    gw["libs/gateway: off_key_api_gateway<br/>/v1 HTTP API, /v1/mcp, hosted assistant"] --> domain
     gw --> core
     runtime["services/core: aberration_core<br/>CLI & --role composition"] --> gw
-    runtime --> domain
-    runtime --> core
-    radar["services/radar<br/>RADAR + Dojo worker"] --> core
-    radar --> aberrant[["aberrant"]]
-    fc["services/forecast/service"]
+    radar["services/radar: off_key_radar<br/>RADAR pool & monitor runner"] --> core
+    fc["services/forecast/service<br/>Timestral & window-scorer API"]
+    sdk["libs/sdk<br/>generated Python & TypeScript clients"]
   end
   subgraph fe ["frontend/src (React, TypeScript)"]
     direction LR
-    app --> pages --> features["features/*"] --> domain --> shared
+    app --> pages --> features["features/*"] --> fdomain["domain"] --> shared
   end
-  core -. "generated TypeScript types" .-> fe
+  domain -. "invokes" .-> host
+  radar -. "streams ticks" .-> host
+  guest -. "jco browser builds" .-> fe
+  gw -. "OpenAPI types & SDKs" .-> fe
+  gw -. "OpenAPI types & SDKs" .-> sdk
 ```
 
-| Rule | Enforced by |
+| Invariant | Enforced by |
 | --- | --- |
-| Pipeline and Dojo schemas are defined once, as Pydantic models in `off_key_core`. Frontend types and the SDK clients are generated from them. | `make check` fails while generated files are stale. |
-| A fresh database is built from the ORM models; only existing databases run migrations. | `aberration-core --schema apply` on the appliance and local stacks; the release job in production, where core starts with `--schema verify` |
-| Backend library layers only import downward: `aberration_core → off_key_api_gateway → off_key_domain → off_key_core`. | `backend/tests/contracts/test_architecture_boundaries.py` |
-| Frontend folders may only import downward: `app → pages → features → domain → shared`. | ESLint (`frontend/eslint-layers.js`) |
-| The control plane imports no numeric library. | RADAR catalogue snapshot check |
+| API schemas are defined once in Pydantic; frontend TypeScript contracts and Python/TypeScript SDKs are generated from OpenAPI. | `generate_pipeline_types.py --check` in `make check` and CI |
+| Built-in WebAssembly artifacts in `components/release/` and browser builds in `frontend/src/features/composer/` match the Rust sources byte-for-byte. | `components/fixtures/composer.py --check` |
+| Backend packages only import downward (`aberration_core → off_key_api_gateway → off_key_domain → off_key_core`). | `test_architecture_boundaries.py` |
+| Frontend modules only import downward (`app → pages → features → domain → shared`). | ESLint (`frontend/eslint-layers.js`) |
+| Reference documentation covers every `.env.example` variable, database table and `/v1` route. | `test_reference_docs.py` and `test_env_contract.py` |
 
-See [Developer setup](development/setup.md) and
-[Contributing and CI](development/contributing-ci.md).
+## Deployment modes
 
-## How it is deployed
+| Aspect | Local Compose | Self-hosted appliance | Production Swarm |
+| --- | --- | --- | --- |
+| Definition | `docker-compose.yml` + override | `compose.appliance.yml` | `infra/stack/docker-compose.swarm.yml` + overlays |
+| Images | Built from local checkout | Published GHCR release tag | Exact CI-rehearsed image digests |
+| Ingress | `localhost:5173` | `127.0.0.1:8080` (reverse-proxy ready) | Cloudflare Tunnel → Traefik |
+| Email | Mailpit (`localhost:8025`) | Optional external SMTP | Authenticated SMTP (Resend) |
+| Backups | Named Docker volume | Daily `pg_basebackup` sidecar (`./backups`) | Continuous WAL archive + encrypted off-host `restic` |
 
-| | Local | Production |
-| --- | --- | --- |
-| Started with | `docker compose up -d --build` or `make local-up` | GitHub Actions, then Ansible over a private network |
-| Orchestration | Docker Compose, with start order from health checks | Docker Swarm, with backend and frontend nodes |
-| Ingress | `localhost:5173` | Cloudflare tunnel → Traefik |
-| Sources | Fixture brokers (`source-broker`) | Members' own brokers and APIs |
-| Email | Mailpit | SMTP provider |
-| Logs | Container logs | Alloy → Loki → Grafana |
-
-A production release deploys the exact images CI tested. It pauses monitor
-changes, applies pending migrations with writers stopped, then restarts every
-active monitor under its own id. A monitor resumes what it learned unless the
-release changed its configuration or its model runtime; then it calibrates again.
-
-See [Deployment modes](operations/deployment-modes.md) and
-[Production releases](operations/production.md).
+See [Deployment modes](operations/deployment-modes.md) and [Production releases](operations/production.md).
 
 ## Design principles
 
-These choices shape the system. Keep them in mind when you change it, or change
-them on purpose.
-
 | Principle | In practice |
 | --- | --- |
-| **The database is the coordinator.** | Intent, leases, heartbeats and positions are rows. Services restart freely and pick up from the database. |
-| **Write intent first, then act.** | Activations, stops and catalogue changes are stored before any remote work, and resumed after a crash. |
-| **One owner per concern.** | The collector talks to sources and writes telemetry, TACTIC starts and stops monitors, RADAR writes evidence, the API serves people. |
-| **Replay equals live.** | Monitors and the Dojo read the same stored data with the same code and clock rules, so a test in the Dojo predicts live behavior. |
-| **Every alarm is explainable.** | Evidence stores what each detector saw and scored, and why the policy alarmed. |
-| **Schemas are defined once.** | Pydantic models in core generate the browser types and SDK clients. |
-| **Clean breaks over compatibility.** | No shims or old code paths for now; a release restarts monitors fresh. |
+| **Database as coordinator** | Desired state, workload leases, heartbeats and log positions live in PostgreSQL rows so services can restart independently. |
+| **Write intent before acting** | Monitor state changes, input claims and catalogue revisions commit before background workers act on them. |
+| **Replay equals live** | Browser previews, server replays and live RADAR monitors execute the same compiled `.wasm` components with identical tick semantics. |
+| **Sandboxed extensibility** | Agents can write new detection logic in Rust, but compilation runs offline inside unshared namespaces and execution runs in deterministic, import-free WebAssembly with fuel and memory caps. |
+| **Explainable decisions** | Every scored observation retains its input timestamps, port outputs, forecast intervals and multivariate sensor attributions. |
+| **Single source of truth for contracts** | Pydantic models, WIT definitions and SQL migrations each have one canonical home verified by CI checks. |
 
-## Where to read next
+## Where to go next
 
-| If you want to… | Read |
+| Goal | Pages |
 | --- | --- |
-| Run it locally | [Getting started](getting-started.md), [Local deployment](development/local-deployment.md) |
-| Use the app | [Workspace](user-guide/workspace.md), [Monitors](user-guide/monitoring.md), [Composer](user-guide/composer.md) |
-| Change a service | [Architecture](development/architecture.md), [Backend API](reference/backend-api.md) |
-| Change detection | [Monitoring pipelines](development/monitoring-pipelines.md) |
-| Test a design offline | [Dojo as a testbed](development/dojo.md) |
-| Operate production | [Production releases](operations/production.md), [Recovery](operations/recovery.md) |
+| Run Aberration locally | [Getting started](getting-started.md), [Local deployment](development/local-deployment.md) |
+| Connect sources and build monitors | [Sources](user-guide/sources.md), [Composer](user-guide/composer.md), [Components](user-guide/steps.md), [Monitors](user-guide/monitoring.md) |
+| Work with AI agents | [Agents](user-guide/agents.md), [Dojo as a testbed](development/dojo.md) |
+| Modify backend or components | [Developer setup](development/setup.md), [Architecture](development/architecture.md), [Monitoring pipelines](development/monitoring-pipelines.md) |
+| Operate a deployment | [Deployment modes](operations/deployment-modes.md), [Production releases](operations/production.md), [Recovery](operations/recovery.md) |

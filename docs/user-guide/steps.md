@@ -1,143 +1,85 @@
-# Steps
+# Components
 
-Every step a design can hold, by family. **About** in a step's settings explains each one in the app.
+Every node in a detection graph is a versioned component with typed input/output ports, validated settings and deterministic state snapshots.
 
-## Families
+Components fall into two runtime kinds that connect seamlessly in the same `aberration.graph/1` pipeline:
 
-| Family | Role | Learns |
+- **WebAssembly components** compiled from Rust against the `aberration:component@0.1.0` WIT contract. They run identically in the browser (for instant interactive replay) and on the server under Wasmtime (`aberration-host`), with zero host imports, NaN canonicalization, a per-tick instruction fuel budget and a 16 MiB memory cap per instance.
+- **Host-backed model components** executed by the internal [Forecast and model inference service](../operations/forecast-service.md) over a network-isolated stdio bridge, keeping multi-hundred-megabyte neural weights and linear-algebra runtimes out of worker containers.
+
+## Component roles
+
+The library groups components into five roles based on what they consume and emit:
+
+| Role | Typical inputs | Required outputs | Purpose |
+| --- | --- | --- | --- |
+| **Transforms** (`transform`) | `value` or `features` | `features` | Clean, smooth, lag, normalize or combine readings into derived features. |
+| **Models** (`model`) | `features` (`per-feature` or `joint`) | `score` (plus optional `features`, forecasts or attributions) | Measure how unusual the current tick or sliding window is. |
+| **Calibrators** (`calibrator`) | `score` | `p-value` | Convert raw model scores into calibrated probabilities in `[0, 1]`. |
+| **Rules** (`rule`) | `features`, `score` or `p-value` | `event` | Decide when an observation crosses a threshold and attach a human-readable `reason` and `strength`. |
+| **Post-processing** (`post-processing`) | `event` | `alarm` | Debounce, coalesce or mute raw events before raising an alarm. |
+
+In a running monitor, any **unwired** `event` or `alarm` output port triggers an anomaly when it fires, and any unwired `score` output port supplies the continuous anomaly score plotted on evidence charts.
+
+## Built-in WebAssembly components
+
+Shipped in `components/release/` inside both `core` and `mqtt-radar`, pre-approved for shadow and live monitors:
+
+| Component | Role | Shape | Ports | Key settings & behavior |
+| --- | --- | --- | --- | --- |
+| **Rolling mean** (`rolling-mean@0.1.0`) | Transform | `per-feature` | `x` (`features`) → `mean` (`features`) | `size` (default `10`). Neumaier-compensated sliding-window mean of the last `size` finite values; emits nothing until the window fills and skips missing ticks without evicting prior values. |
+| **Z-score rule** (`zscore-rule@0.1.0`) | Rule | `per-feature` | `x` (`features`) → `fired` (`event`) | `size` (default `30`), `threshold` (default `3.0`), `direction` (`both`, `above` or `below`). Compares incoming `x` causally against the mean and sample standard deviation of the *preceding* `size` values before inserting `x`, emitting an `event` with the exact z-score and summary text when exceeded. |
+| **Moving MAD** (`moving-mad@0.1.0`) | Model | `per-feature` | `x` (`features`) → `score` (`score`) | `window_size` (default `256`), `warm_up` (default `0`, meaning full window), `min_mad` (default `1e-12`). Robust modified z-score `\|x - median\| / max(1.4826 × MAD, min_mad)` over the preceding window, resilient to outlier contamination. |
+| **Half-space trees** (`half-space-trees@0.1.0`) | Model | `joint` | `x` (`features`, scaled to `[0, 1]`) → `score` (`score` in `[0, 1]`) | `n_trees` (default `10`), `height` (default `8`), `window_size` (default `250`), `seed` (default `0`). Streaming multivariate ensemble of random axis-aligned trees that swaps reference and learning mass profiles every `window_size` complete vectors. |
+
+The browser composer also bundles two example agent-authored components for offline exploration—**CUSUM drift** (`cusum-drift@0.1.0`, two-sided standardized cumulative-sum drift rule) and **MAD score** (`mad-score@0.1.0`, median-absolute-deviation scorer)—complete with inspectable Rust source code.
+
+## Host-backed model components
+
+Available whenever `FORECAST_API_URL` points to the model inference service (`--profile forecast` locally, deployed by default in production):
+
+### Timestral forecaster (`timestral-forecaster@0.1.0`)
+
+Univariate quantile forecasting (`per-feature` input `x` → `score`, `residual` and `expected` outputs, plus calibrated forecast bands and forward trajectories on evidence charts):
+
+| Setting | Options / range | Purpose |
 | --- | --- | --- |
-| **Input** | Joins the chosen readings into one observation. | No |
-| **Prepare** | Cleans and derives features, one observation at a time. | No |
-| **Combine** | Computes one feature from several. | No |
-| **Normalize**, **Reduce** | Scale or project features. | Yes |
-| **Route** | Select, rename, merge, gate and mute. | No |
-| **Detector** | Turns features into one score. | Mostly |
-| **Calibration** | Makes scores comparable: how surprising is this one? | From scores |
-| **Detection rule** | Decides when a score is an alarm. | No |
-| **Evidence output** | Stores scores, evidence and alarms. | No |
+| `model` | `mistralai/Timestral-5M` (default), `Timestral-28M`, `Timestral-123M`, `Timestral-209M`, `seasonal-naive` | Pretrained Hugging Face checkpoint (downloaded on demand into `/models`) or zero-weight seasonal-naive baseline. |
+| `context` | `16–2048` (default `128`) | Number of recent finite observations fed as context (starts forecasting once at least 16 arrive). |
+| `horizon` | `1–128` (default `16`) | Steps forecast ahead per inference call. |
+| `stride` | `1–128` (default `16`, capped at `horizon`) | Ticks between inference calls; cached multi-step forecasts score intermediate ticks to amortize CPU/GPU cost. |
+| `interval` | `80%`, `90%` (default), `98%` | Quantile interval width used both to normalize the anomaly `score` (`\|y - median\| / half_width`) and to shade the calibrated forecast band on charts. |
 
-Steps that do not learn run before anything learns, and compute the same values live and in a [Dojo](dojo.md) replay.
+Pair `timestral-forecaster@0.1.0` with `zscore-rule@0.1.0` on `residual` (or a threshold rule on `score`) to alert on sustained departures from the expected trajectory.
 
-## Shared settings
+### Window scorer (`window-scorer@0.1.0`)
 
-| Setting | Meaning |
-| --- | --- |
-| **Applies to** | The features the step uses. Unchecked features pass through unchanged. |
-| **Result** | Replace the values, or **Add new features** and keep the originals. |
-| **Suffix**, **Name** | Names the added feature, such as `dc_voltage_mean60`. A name that already arrives is refused. |
-| **Window** | How many recent values the step keeps: at most 3,600 per feature and 50,000 per design. The step has its first value once the window is full. |
+Joint multivariate sliding-window scoring (`joint` input `x` → `score` output, plus per-sensor attribution shares):
 
-## Prepare
-
-| Step | Computes | Adds |
+| Setting | Options / range | Purpose |
 | --- | --- | --- |
-| **Smooth** | An exponential or rolling average, or one by a **Time constant** in seconds. | Replaces |
-| **Despike** | The window's median in place of a value further than **Threshold** robust deviations from it. | Replaces |
-| **Change** | The difference or percent change since **Lag** observations back, or the value from then. | `_diff1` |
-| **Lags** | Values from several observations back, so a detector that judges one row at a time sees a pattern over time. | Lagged copies |
-| **CUSUM** | How far values have drifted from their usual level, summed over observations. | Drift sum |
-| **Deseason** | The value less its usual level at this time of day or week. Optionally takes out the trend. | Replaces |
-| **Rolling statistic** | Mean, median, min, max, standard deviation, range, sum, quantile, IQR, MAD, slope, z-score, robust z-score, rank, RMS, skewness or kurtosis of the window. | `_mean60`, `_q10_60` |
-| **Rolling relation** | Correlation, covariance, slope or residual against another feature over the window. | `_corr60`, `_beta60` |
-| **Accumulate** | A running total, minimum, maximum or count. **Reset when** starts it over. | `_total`, `_count` |
-| **Hold** | The value from the last observation where **Update when** held. | `_held` |
-| **Math** | Logarithm, square root, absolute value, square, or scale × x + offset. | Replaces |
-| **Range check** | Clips values to **Low** and **High**, or skips observations outside them. | Replaces |
-| **Time features** | Seconds since the previous observation (`dt`), hour, weekday, and daily and weekly cycles, in a **Time zone**. | `dt`, `hour`, `weekday` |
+| `model` | `multivariate/pca-reconstruction` (default), `multivariate/mahalanobis-distance` | `pca-reconstruction` fits SVD retaining 90% variance on the standardized preceding window and scores reconstruction error on the latest tick; `mahalanobis-distance` fits a 5%-shrunk covariance matrix and scores normalized Mahalanobis distance. |
+| `context` | `16–2048` (default `64`) | Sliding window length in ticks. |
+| `stride` | `1–64` (default `1`) | Ticks between window evaluations. |
 
-An observation a step cannot use is skipped as a whole: a logarithm or root outside its domain, a division by zero, or a value outside a skipping range check. Nothing learns from it, and it counts as a coverage gap. Evidence always keeps the raw readings.
+Whenever `window-scorer@0.1.0` scores a multi-reading input, it computes per-feature contribution scores alongside the joint anomaly score, surfacing percentage attribution bars in the Composer scrubber, on the monitor's **Evidence** tab, in **Reporting** alarm investigations and over MCP.
 
-## Combine
+## Custom components, promotion stages and reviews
 
-| Step | Computes |
-| --- | --- |
-| **Aggregate** | Mean, sum, minimum, maximum, standard deviation or range across two or more features. |
-| **Formula** | One feature from an expression, such as `dc_voltage * dc_current`. |
-| **For each feature** | One formula run once per chosen feature, with `x` standing for it: `x / i_mean - 1`. |
-| **Calculate** | Several named features, one `name = formula` per line. A line can use the names above it. |
-| **Set feature** | A named feature, replaced in place if it exists. |
-| **Condition** | A flag: 1 while its condition holds, 0 otherwise. |
-| **Constant** | A named value on every observation, such as `limit = 80`. |
+When built-in steps are not enough—for instance, when a physical relation between pump speed, flow and pressure or a three-phase balance gate needs domain-specific arithmetic—an [agent](agents.md) (or a developer using `components/component` or the `/v1/components` API) writes a single-file Rust component (`src/lib.rs`).
 
-### Formulas
+Every version is immutable and identified by `sha256(name, source)`. Selecting any non-remote component in the Composer or in Chat reveals its card, settings schema, `.rs` source export and promotion status:
 
-| | Available |
-| --- | --- |
-| Operators | `+ - * / ^` and parentheses |
-| Comparisons | `<  <=  >  >=  ==  !=`, joined with `and`, `or`, `not` |
-| Choice | `if(condition, when_true, when_false)`. Only the chosen branch is evaluated. |
-| Functions | `abs` `sqrt` `log` `log1p` `exp` `min` `max` `clip(value, low, high)` |
-| Rounding | `round` `floor` `ceil` `sign` `mod(x, divisor)` |
-| Several values | `mean(a, b, …)` `sum(a, b, …)` `hypot(a, b, …)` |
-| Angles | `sin` `cos` `atan2(y, x)` `pi()` |
-
-A name with other characters goes between backticks: `` `dc-voltage` ``. Guard a division on the feature itself, `if(dc_current != 0, power / dc_current, 0)`, and the observation is not skipped. **Range** below a formula shows the values its result can take.
-
-## Gate and Mute alarms
-
-| | **Gate** | **Mute alarms** |
+| Stage | How a version reaches it | Where it may run |
 | --- | --- | --- |
-| While its condition… | does not hold, observations stop here. | holds, no alarm is raised. |
-| Detectors | Neither learn nor score those observations. | Learn and score as usual. |
-| Evidence | Recorded as held back; not a coverage gap. | The alarm is kept as muted, an open dot on the chart. |
-| Use for | A standstill the detector should not learn, such as `dc_current > 1` to monitor only while charging. | A run-up whose alarms would be noise, such as `speed < 100`. |
+| **Draft** (`draft`) | Created via `write_component` / `POST /v1/components` and compiled inside an offline Linux user/network/mount namespace sandbox. | Single-component and multi-node offline replays only. Agents see only their own drafts plus all versions past draft. |
+| **Tested** (`tested`) | Automatically promoted the first time a replay on recorded telemetry completes every tick without runtime failure, NaN output or fuel exhaustion. | Offline replays and **Shadow** monitors. |
+| **Reviewed** (`reviewed`) | Approved via a review request (`POST /v1/components/{id}/reviews`) for `shadow` or `live` target under the installation's promotion policy. | **Shadow** monitors (when reviewed for `shadow` or `live`) and **Live** monitors (when reviewed for `live`). |
 
-## Normalize, reduce and route
+### Promotion policy
 
-| Step | Does |
-| --- | --- |
-| **Standard**, **Min-max**, **Robust scaling** | Scale each feature. Robust scaling uses the median and quartile range, so spikes shift it less. |
-| **Centered PCA**, **Random projection** | Replace features with fewer components. |
-| **Expected value** | Fits a **Target** from the other features and gives the residual, such as a pump's current against flow and pressure. |
-| **Select features**, **Rename features** | Choose or rename what goes on. |
-| **Pass through**, **Merge features** | Keep a branch raw, and join branches in a fixed order. |
+Review requests (`Request shadow review` / `Request live review` on a component card in Composer or Chat) are governed by rules configured by administrators (`GET` / `PUT /v1/component-policy`), matched from most specific (agent key + component role) to general:
 
-Each learned step exists fitted once and online, such as **Standard scaling** and **Online standard scaling**. It moves to its counterpart when the detector it feeds changes how it learns.
-
-## Detectors
-
-A detector turns the features that reach it into one score. Scores are model-specific; the calibration step makes them comparable.
-
-| Learns | Models |
-| --- | --- |
-| **Fitted once** (PyOD) | Isolation forest · k-nearest neighbors · Local outlier factor · One-class SVM · Histogram-based outlier score · Principal components |
-| **Learns continuously** ([aberrant](https://github.com/OliverHennhoefer/aberrant)) | Online isolation forest · Sliding-window isolation forest · Mondrian isolation forest · Random cut forest · Random histogram forest · Half-space trees · xStream · LODA · Online ECOD · Online COPOD · k-nearest neighbors · Local outlier factor · Adaptive-kernel one-class SVM · Moving z-score · Moving median deviation · Moving Mahalanobis distance · Moving correlation · Moving covariance · Matrix profile · DAMP discords |
-| **Forecasters** | Autoregressive · Holt-Winters · Kalman · Seasonal naive · Lag · Echo state · Ensemble. They forecast the next value and score the miss. |
-| **Pretrained** | **Timestral forecaster**. Its weights live in the deployment's forecast service. |
-| **No training** | **Rule detector**: the value of the one feature it reads is the score. A formula before it states the rule, such as `if(temperature > 80, 1, 0)`. |
-
-The model picker describes each model in one line and filters by the number of features that arrive.
-
-| Note | |
-| --- | --- |
-| Several detectors | Up to four per design. Each score is ranked against its own calibration scores; **Combine detectors** takes the **Strongest** or the **Average**. |
-| Half-space trees | Expects features scaled to 0 to 1; choosing it adds min-max scaling. |
-| Matrix profiles | Windows count observations, not seconds. Use readings that arrive at a steady rate. |
-| Pretrained weights | Listed under **Model weights** with their state. **Download** fetches them before a monitor needs them. |
-
-## Calibration and detection rules
-
-The calibration step turns a score into how surprising it is. Each method says what it holds.
-
-| Holds | Methods |
-| --- | --- |
-| **Exact while data stays alike** | **Fixed split** ranks every score against a calibration window that then stays as it is. **Rolling split CP** ranks against the most recent scores. |
-| **Long-run alarm rate** | ACI · DtACI · AgACI · Quantile tracker · Conformal PID · NexCP · SF-OGD · SAOCP · BOCPD + ACI. The boundary moves so the share of scores above it approaches the **Target alarm rate**. |
-| **No guarantee** | ECI · Bayesian belief CP · Changepoint CP · BOCPD · Discounted Bayes · SPOT · DSPOT |
-
-| Detection rule | Alarms when | Used with |
-| --- | --- | --- |
-| **Conformal alarm policy** | Evidence of change builds up: a martingale over the p-values crosses its threshold. | Fixed split, with detectors all fitted once. |
-| **Calibrated score threshold** | A score passes a quantile of the calibration scores. | Fixed split, with a detector that learns continuously, a pretrained one or a rule. |
-| **Exceedance rule** | **Exceedances in a row** scores lie above the boundary. More than one ignores short spikes. | Methods that adapt. |
-| **Fixed threshold** | A score is at or above a value you set. | A score with a known meaning. |
-
-The picker marks the rules that do not fit the design.
-
-| Conformal alarm policy | Choices | Default |
-| --- | --- | --- |
-| Betting | Power, simple mixture, simple jumper | Power, epsilon 0.5 |
-| Statistic | All-history, restarted, CUSUM, Shiryaev-Roberts | Restarted |
-| Threshold | Anytime-valid for the all-history and restarted statistics; a tuning value for CUSUM and Shiryaev-Roberts | 100 |
-
-The share of scores above a boundary counts anomalies too, so it is not a false alarm rate. A method that adapts learns from a lasting problem and soon stops alarming, while the fixed split keeps alarming. **Don't learn from alarms (experimental)** stops detectors that keep learning from learning a score above the boundary.
+- **`ask` (default):** places the component in **Waiting review** until a member with **Manage monitors** approves or declines it with an optional note. Four-eyes review is enforced: a member cannot approve their own review request.
+- **`reviewer`:** runs an automated code and diff review using the server's configured `ASSISTANT_MODEL` when `ANTHROPIC_API_KEY` is set, falling back to human `ask` review if unconfigured or uncertain.
+- **`automatic`:** immediately approves matching review requests (typically used only for trusted internal automation keys or low-risk targets).

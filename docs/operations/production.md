@@ -1,326 +1,105 @@
 # Production releases
 
-How a tested commit on `main` becomes the running production stack.
+How a verified commit on `main` is promoted and deployed to the production Docker Swarm stack.
 
-Production runs Docker Swarm from `infra/`. Local development remains Docker Compose;
-there is no staging environment. Application, migration and infrastructure files are
-released from one tested main commit. See [GitHub setup](github-setup.md) before cutover.
+Production runs Docker Swarm from `infra/` with no separate staging cluster; instead, every runtime push to `main` is rehearsed end-to-end on two disposable Swarm clusters in CI before `deploy-production.yml` touches real hosts. Complete [GitHub setup](github-setup.md) before running the first release.
 
 ## Release sequence
 
-1. The latest attempt of the CI run for the main push of that SHA must succeed
-   ([Contributing and CI](../development/contributing-ci.md#current-automated-checks)).
-   CI holds every release gate, so this one run covers them all.
-2. One GitHub production job connects through an ephemeral management-tailnet runner
-   and verified SSH. Superseded automatic candidates stop before deployment.
-3. For automatic releases, each enabled stack compares runtime files with its own
-   last verified release. Changes under `components/` count as runtime changes,
-   including the host and shipped Wasm files.
-   Changes confined to Cloudflare Pages content and build
-   files, root Markdown or tests skip the Swarm update. An earlier runtime change
-   still deploys if that stack hasn't received it yet.
-4. Deployment uses the exact image digests saved by that SHA's successful CI
-   rehearsal. OCI revision labels must match each image's proven source revision.
-   A missing or expired `production-release` artifact blocks deployment. Runs that
-   only check static content produce no such artifact. The control checkout must
-   be clean and match that same commit.
-5. A durable database operation fences monitor start/stop/delete and catalog writes.
-   Normal requests receive HTTP 503 during release maintenance.
-6. Pending schema migrations require every database writer to stop: `core`,
-   the Dojo workers, and the RADAR workers (plus any superseded service absent
-   from the new model). A Dojo run in progress goes back to the queue and starts
-   again afterwards; one whose worker cannot stop in time is marked failed.
-   Traefik and the frontend keep running during database maintenance, and the
-   public landing/docs sites live independently on Cloudflare Pages.
-   Collection stops with `core`: pull sources are not read during the window,
-   and push clients get an error until `core` is back. A validated
-   custom-format backup stays private on the database node.
-   SQL and checksum ledger changes commit together under a PostgreSQL advisory lock.
-7. Active monitor configurations are saved and compiled by the release, their old
-   workers must stop (saving a last checkpoint), and the same monitors restart on
-   the target image with their ids, runs and checkpoints. A monitor resumes what it
-   learned unless its configuration or model runtime changed; then it calibrates
-   again. Pending user stop intent is honored.
-8. The stack, image/replica plan, schema/API readiness, collector/catalog routing,
-   restarted worker heartbeats and public HTTP routes must pass verification.
-   Waiting for charger data is valid. A selected broker that is unreachable or refuses
-   the connection is reported, not failed: the release cannot fix a broker. Missing
-   operator access for a selected broker still fails. Only then is maintenance
-   completed and `release.json` replaced. An interrupted release cannot be replaced
-   by another SHA.
-9. Application setup follows the completed release: the first administrator
-   invitation. It writes like any client, so a failure fails the run without
-   holding the release open; a retry or the next deployment repeats it.
+1. **Same-commit CI gate:** the latest attempt of the `main` push `CI` workflow for the target 40-character SHA must succeed ([Contributing and CI](../development/contributing-ci.md#current-automated-checks)).
+2. **Ephemeral tailnet & SSH:** a single serialized GitHub `production` job joins the management tailnet ephemerally and connects over strict host-key-verified SSH. Superseded automatic candidates exit before connecting.
+3. **Runtime diff check:** for automatic runs, each enabled stack (`off-key` and `off-key-demo`) compares runtime paths—including `backend/`, `frontend/`, `components/` (host and shipped `.wasm` artifacts) and `infra/`—against its own last verified `release.json`. Commits confined to Cloudflare Pages sites (`docs/`, `sites/`), root Markdown or tests skip Swarm deployment without stranding earlier pending runtime changes.
+4. **Provenance verification:** deployment consumes the exact GHCR image digests recorded in that SHA's 90-day `production-release` CI artifact and verifies each image's OCI revision label against its computed source revision.
+5. **Maintenance fence:** a durable `deployment_maintenance` database singleton and `release-maintenance.json` marker fence catalogue edits and monitor lifecycle mutations (returning `HTTP 503` on fenced writes).
+6. **Quiesce, backup and migrate:** when SQL migrations or full writer updates run, `core` and `mqtt-radar` scale down (and all retiring tasks must reach terminal state) while Traefik and `frontend` stay up and Cloudflare Pages continues serving `aberration.app` and `docs.aberration.app`. A custom-format PostgreSQL dump is created and verified privately on the database node (`/opt/stacks/off-key/.backup/releases/<SHA>/database.dump`), then pending migrations and checksum ledger rows commit atomically under a PostgreSQL advisory lock (`core` runs in Swarm with `--schema verify`).
+7. **Monitor restart:** active monitor configurations and checkpoints are preserved; monitors restart on the target `mqtt-radar` image under their existing UUIDs and resume from their signed checkpoints (honoring any user stop requested prior to the window).
+8. **Post-deploy verification:** `infra/scripts/check_application.py` verifies service convergence, image digests, `/ready` and `/ready/schema`, collector/catalogue revisions, restarted worker heartbeats, `forecast` liveness and public HTTPS routes. Monitors waiting on quiet upstream sources remain valid; unreachable external customer brokers are reported without failing the release (missing operator route/credential configuration still fails). Only after every check passes is maintenance closed and `release.json` updated. An interrupted release blocks newer SHAs until resolved via [Recovery](recovery.md).
+9. **First-admin bootstrap:** `bootstrap_admin --send-email` runs idempotently after maintenance closes, preserving existing administrators and valid pending invitations.
 
-Frontend-only updates can retain running application writers and monitor UUIDs.
-This path requires an existing private `verified-deployment.json` baseline, only
-frontend source changes, identical non-image configuration and non-frontend images,
-identical live Docker service specs, and no pending filesystem or database recovery
-operation. It takes the same durable release reservation, briefly fencing catalogue
-and monitor configuration writes while ingestion and existing workers continue.
-It rechecks the baseline immediately before updating only the changed frontend image.
-Worker image/secret checks, schema and collection readiness, full
-Swarm convergence, existing worker heartbeats and public routes still gate success.
-Any uncertainty selects the complete sequence above. The baseline is recorded only
-after successful verification; losing this optional file selects a full cutover.
-CI updates a disposable frontend image and back while checking that backend tasks,
-an active monitor and real ingestion survive unchanged.
+### Zero-downtime frontend-only cutovers
 
-Writer scaling during a full cutover submits all selected service counts together
-and waits for Docker convergence. Before any backup or replacement, the additional
-actual-task fence still requires every retiring writer to have stopped. Failed
-writer resumption preserves the original recovery plan and replica counts.
+When a commit changes only frontend assets—with identical backend/worker image digests, identical rendered Swarm configs and an intact `verified-deployment.json` baseline—the playbook takes a brief configuration fence and updates only `off-key_frontend` while `core`, `mqtt-radar` monitors and telemetry collection continue uninterrupted. Any baseline mismatch falls back automatically to the full cutover sequence above.
 
-Dispatch a tested release manually with `make deploy-prod REVISION=<full SHA>`.
-Use `BOOTSTRAP=true` only for the first integrated cutover. The automatic switch
-starts disabled. Production secrets/configuration changes require a manual dispatch.
+### Dispatching and failure reporting
 
-The workflow captures Ansible output in private temporary files and deletes it with
-its configuration at job exit. A failed step prints only the names of the Ansible
-tasks that failed (`infra/scripts/failed_tasks.py`), never their output, and for a
-failed readiness probe the fixed name of the check that failed, such as
-`ingress heartbeat`. Each release also prints its task count, elapsed time and
-slowest task names with their durations (`infra/scripts/task_timings.py`), so slow
-steps are visible without the log. SSH connections to the nodes are reused across
-tasks. The workflow runs these reporting tools from its own checkout, so a retry
-or rollback of an older SHA reports the same way.
+Trigger a manual release of any CI-verified `main` SHA with:
 
-Each release's full Ansible log is kept on its manager under
-`<stack_dir>/release-logs/`, readable by root only, newest 20 releases. A failed
-or refused release opens the issue **Production release needs attention** with
-those public lines and the retry step, and mentions whoever triggered it. Later failures comment on the same issue,
-and the next completed release of that target closes it. Database backups, the broker
-route identity, recovery records and private inventories are not published as Actions
-artifacts. Investigate live failures through trusted SSH and the server-side
-records, not public log uploads.
+```bash
+make deploy-prod REVISION=<40-char-SHA>
+```
+
+Pass `BOOTSTRAP=true` only on the initial cluster cutover.
+
+To prevent secret leakage in public CI logs, Ansible output is captured in temporary files deleted on job exit. Failed runs print only failing Ansible task names (`infra/scripts/failed_tasks.py`), readiness check identifiers (such as `ingress heartbeat`) and task duration summaries (`infra/scripts/task_timings.py`). Full root-only logs are retained on the Swarm manager under `<stack_dir>/release-logs/` (newest 20 releases).
+
+Whenever a release fails or is refused, the workflow opens or updates the GitHub issue **Production release needs attention** mentioning the actor and retry command, and closes it automatically on the next successful release of that stack.
 
 ## Schema baseline and database reset
 
-The schema has one baseline. An empty database receives the current schema from
-the ORM bootstrap and records `000_baseline.sql` in its migration ledger; later
-migrations follow it in order. A database created before the baseline carries the
-retired migrations 001–035 or none at all. It cannot be upgraded: the migration
-preflight refuses it before any writer stops, so production keeps running the
-release it has and the task **Refuse a database from before the schema baseline**
-fails.
+Empty databases bootstrap directly from the current ORM models and record `000_baseline.sql` in `off_key_schema_migrations`, applying subsequent numbered SQL migrations on later upgrades. Databases created prior to the schema baseline are refused during preflight before any writer stops.
 
-Start such a stack from an empty database with an explicit reset. It names the
-stack it erases:
+To wipe and re-initialize a stack's database from scratch, pass the stack name explicitly in `RESET_DATABASE`:
 
 ```sh
-make deploy-prod REVISION=<full SHA> RESET_DATABASE=off-key
+make deploy-prod REVISION=<40-char-SHA> RESET_DATABASE=off-key
 ```
 
-or, in the **Deploy Production** workflow, type `off-key` in *reset_database*.
-The release stops every writer, drops and recreates the database with
-TimescaleDB, and then deploys as on a new cluster. It keeps no backup of the
-data: every account, monitor, design, proposal, dataset, alarm and reading is
-gone. The administrator invitation is emailed again at the end of the release.
+(Or enter `off-key` in the `reset_database` input of **Deploy Production**; use `off-key-demo` with `stack=demo` for the [public demo](public-demo.md#reset-the-demo-database).)
 
-The [demo](public-demo.md#reset-the-demo-database) resets the same way, from the
-same workflow with *stack* `demo`.
+!!! warning
+    `RESET_DATABASE` drops and recreates the database **without taking a backup first**. Every account, source, credential, component, saved graph, dataset, monitor, reading and alarm is permanently erased, and a fresh administrator invitation is emailed at the end of the run.
 
-## Checks before production
+## Pre-release CI rehearsals
 
-The two `deployment-smoke` lanes run in parallel on separate disposable Swarms
-using the production frontend, authenticated MQTT over TLS and deployment tasks.
-Pull requests build production images. On `main` both lanes test the digests
-pushed by the same run's `publish` job. Both must pass before deployment.
-One Swarm tests frontend-only updates in both directions while a monitor runs,
-then runs the browser journeys. The other tests backup recovery and redeployment.
+Before any `main` commit becomes eligible for `deploy-production.yml`, two parallel `deployment-smoke` jobs test the exact published GHCR image digests on disposable Swarm clusters:
 
-The restore test creates its own state on the fresh
-Swarm: synthetic accounts with a custom role, a remembered session and a pending
-invitation, favourites, manual alarms a week apart, saved catalog definitions,
-telemetry and a running monitor must survive actual database backup/restore and
-repeated deployment, with exactly one restarted monitor and resumed collection.
+- **`rehearsal`:** seeds custom roles, sessions, invitations, pinned items, manual alarms, catalogue sources, live MQTT telemetry and a running monitor; executes a real database backup and restore; and redeploys the release over restored state while asserting single-worker monitor resumption.
+- **`browser`:** performs a live frontend-only image cutover forward and back while ingestion and a monitor run, then executes the production Playwright E2E suite.
 
-The database integration job uses the pinned production TimescaleDB image and checks
-schema bootstrap, hypertables, constraints, retention jobs and real retention deletion
-in isolated databases. Existing fast unit/configuration tests remain in place.
+## Node provisioning and Docker Engine pin
 
-External email, source brokers and VPN transport use local fixtures. Live verification
-still checks the actual service images, schema, collector, restarted monitors and
-public routes. The rehearsal artifact contains image references only and is retained
-for 90 days; synthetic failure diagnostics do not contain production configuration.
+For initial host provisioning or Docker Engine upgrades from a trusted operator machine with local inventory and vault files:
 
-## Provisioning and existing state
+```bash
+make -C infra provision-prod REVISION=<40-char-SHA> BOOTSTRAP=true
+```
 
-For controlled provisioning, use `make -C infra provision-prod REVISION=<full SHA>
-BOOTSTRAP=true` with the ignored inventory and encrypted vault. Existing SSH users,
-node names, ports, management Tailscale enrollment and node labels remain authoritative.
-The inventory must contain exactly one Swarm manager; every operator playbook checks
-this on the controller before contacting hosts.
-The broker route's node identity must exist on the manager's NFS export or be
-restored from a private seed before deployment. CI never registers a replacement
-route device. Its MQTT login belongs in the vault as `broker_route_mqtt_username`
-and `broker_route_mqtt_password`; deployment stops without it unless
-`broker_route_anonymous` is set.
-NFS permits the discovered backend management-tailnet /32 addresses only.
-
-Provisioning installs the Docker Engine release pinned as `docker_engine_version` in
-`infra/ansible/roles/docker_install/defaults/main.yml`, and CI's Swarm jobs replace
-the runner's engine with the same release. Docker 28's Swarm manager crashes when a
-removed service's tasks are reaped at the same moment, which TACTIC's worker
-removals trigger; the swarmkit in current Docker 29 releases fixes it. Automatic
-deployments never change the engine, and provisioning restarts Docker on each node,
-so run it in a maintenance window after raising the pin.
-
-Persistence changes keep the existing explicit confirmation/backup/restore guard.
-Automatic CD never supplies confirmation. Do not combine the initial integration
-cutover with a persistence flip. Recover state first using [Recovery](recovery.md).
+- Every inventory must contain **exactly one** Swarm manager.
+- If `broker_route_enabled` is true, the pre-seeded Tailscale state must exist on the manager's NFS export (restricted to backend management-tailnet `/32` IPs) or be seeded from `broker_route_seed_dir`, with `broker_route_mqtt_username` / `broker_route_mqtt_password` (or `broker_route_anonymous: true`) in the vault.
+- Provisioning installs the pinned `docker_engine_version` (`infra/ansible/roles/docker_install/defaults/main.yml`, Docker 29+, matching CI's Swarm runners and avoiding Docker 28 swarmkit task-reaping crashes). Automatic deployments never restart or upgrade the Docker daemon; run `provision-prod` during a planned maintenance window when bumping the engine pin.
 
 ## Image retention
 
-Application releases publish four candidate images (`frontend`, `core`, `mqtt-radar`
-and `forecast`) and their attestations to GHCR. After CI succeeds, the automatic
-workflow verifies the tested manifest and checks the current `main` commit and
-CI attempt again before tagging those digests as `latest`. Promotion is serialized
-and runs independently of the stack switches. Manual deployments leave the tags
-alone. The registry updates one tag at a time, so use the release manifest for a
-consistent set of images.
+Releases publish four GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`, `off-key-forecast`) plus provenance attestations. After CI passes on `main`, automatic promotion updates `latest` tags once the manifest is verified. Always deploy via `REVISION` manifests rather than mutable `latest` tags.
 
-- **Nodes:** after a release is verified and recorded, `deploy.yml` removes the
-  application images on every node that neither the release nor any Swarm service
-  names, so TACTIC's runtime RADAR images stay. It never runs a
-  broad `docker image prune`: digest-pulled images look dangling, and runtime RADAR
-  workers cannot pull a removed image again without registry credentials. Images that
-  Swarm's task history still holds stay until that history rotates. A cleanup error is
-  reported in the log and never fails a verified release.
-- **GHCR:** the weekly `GHCR Retention` workflow keeps the newest 20 releases of each
-  image, `latest`, every version tag such as `1.4.0`, every digest pinned in
-  `release.yml` and the attestations of the images it keeps. It only lists what it would delete until the repository variable
-  `GHCR_RETENTION_ENABLED` is `true`; a manual run with `delete` deletes once. Retries
-  and rollbacks to an older SHA need its images, so keep enough releases to cover the
-  oldest SHA you might roll back to.
+- **Swarm nodes:** after a release succeeds, `deploy.yml` removes application images on each node that are no longer referenced by `release.json` or active Swarm services (avoiding `docker image prune`, which would strip digest-pulled runtime images). Cleanup warnings never fail an already-verified release.
+- **GHCR:** the weekly `GHCR Retention` workflow preserves the newest 20 releases of each image, `latest`, all semantic version tags (such as `1.4.0`), digests pinned in `release.yml` and their attestations. Set repository variable `GHCR_RETENTION_ENABLED=true` to switch from dry-run listing to deletion (or trigger a one-off manual run with `delete`). Keep enough history to cover the oldest SHA you might roll back to.
 
 ## Credentials, ingress and certificates
 
-The encrypted production vault remains the configuration source. The production
-workflow temporarily unlocks it, uses a short-lived GHCR token and deletes runner
-files; backend and manager registry sessions log out even on failure. A local
-operator may still use an independently stored recovery registry credential.
-
-Cloudflare's existing tunnel routes HTTPS hostnames (`dashboard`, `grafana`,
-`traefik`, and the demo's `demo`) to Traefik. Configure public routes/DNS in
-Cloudflare, matching the committed production hostname settings.
-The tunnel token is a versioned Swarm secret. oauth2-proxy limits the Grafana and
-Traefik dashboards to the configured GitHub organization/user allowlist. It checks
-organization membership only at sign-in, so its `SameSite=Lax` session lasts 12
-hours (`oauth2_cookie_expire`) and is re-validated against GitHub hourly
-(`oauth2_cookie_refresh`). Someone removed from the organization keeps access for
-at most that long; rotate `oauth2_cookie_secret` to end every session at once.
-
-A release that needs a vault variable the production vault lacks stops before it
-changes anything. Tests and the rehearsal cannot see this, because they render with
-synthetic secrets; the real vault is read only by a production release. The failed
-task names the variable, for example `Require a dedicated RADAR checkpoint secret (vault
-radar_checkpoint_secret)`, and `vault.yml.example` describes its value. Add it with
-`ansible-vault edit`, replace the `OFFKEY_PROD_VAULT` environment secret with the
-whole encrypted file, then dispatch the same tested SHA again.
-
-Production email uses the configured Resend SMTP account with TLS and verified
-sender DNS. Save its key as `email_password` in the encrypted vault. First-admin
-invitation runs after readiness; `make -C infra invite-admin-prod` can resend it.
-Local Compose uses Mailpit. No production Mailpit service remains.
+- **Ansible Vault:** all production secrets live in the encrypted vault (`vault.yml.example` documents every required variable). If a new release introduces a required vault variable missing from `OFFKEY_PROD_VAULT`, preflight aborts before modifying the cluster and names the missing variable in the failed task title. Add it with `make -C infra vault-edit STACK=prod VAULT_FILE=<local-copy>`, then re-dispatch the same SHA.
+- **Cloudflare Tunnel & oauth2-proxy:** `cloudflared` routes public HTTPS hostnames (`dashboard`, `grafana`, `traefik`, and `demo` on the demo stack) to internal `http://traefik:80` using a versioned Swarm secret token. `oauth2-proxy` gates Grafana and Traefik dashboards behind the allowed GitHub organization/user list (`12h` `SameSite=Lax` cookie, re-validated hourly against GitHub; rotate `oauth2_cookie_secret` to revoke all operator sessions immediately). Never route Cloudflare directly to Grafana, as Grafana relies on Traefik's authenticated identity header.
+- **Email:** production uses authenticated TLS SMTP (Resend) with `email_password` in the vault. Use `make -C infra invite-admin-prod` from an operator checkout if you need to explicitly re-send the initial administrator invitation.
 
 ## Documentation hosting
 
-Both the marketing landing page (`https://aberration.app`) and the public
-Zensical documentation (`https://docs.aberration.app`) are hosted on Cloudflare
-Pages rather than inside Docker Swarm. Neither requires a Docker image, Swarm
-config, or Traefik route:
+Both `https://aberration.app` and `https://docs.aberration.app` run as static Cloudflare Pages projects outside Docker Swarm, built and deployed by `.github/workflows/deploy-sites.yml` whenever `main` modifies `sites/**`, `docs/**`, `assets/landing/**`, `assets/brand/**`, `zensical.toml` or `requirements-docs.txt`:
 
-- **Landing page** (`sites/landing/build.py` → Cloudflare Pages project
-  `aberration-landing`): renders `index.html`, `index.md`, `llms.txt`, exported
-  `assets/*`, security `_headers`, legacy dashboard `_redirects`, and a Pages
-  Function (`functions/index.js`) serving `/index.md` for `Accept: text/markdown`.
-- **Documentation** (`sites/docs/build.py` → Cloudflare Pages project
-  `aberration-docs`): runs `zensical build --clean --strict`, generates
-  `llms.txt`, `llms-full.txt`, and per-page `*.md` exports via `dev/docs/llms.py`,
-  and writes `_headers`.
+- **Landing page (`sites/landing/build.py` → `aberration-landing`):** outputs `index.html`, `index.md`, `llms.txt`, WebP/JPEG assets, CSP `_headers`, legacy `/login` → `dashboard.aberration.app/login` `_redirects`, and a Pages Function (`functions/index.js`) negotiating `/index.md` on `Accept: text/markdown`.
+- **Documentation (`sites/docs/build.py` → `aberration-docs`):** runs `zensical build --clean --strict`, generates `llms.txt`, `llms-full.txt` and side-by-side `*.md` sources via `dev/docs/llms.py`, and writes `_headers`.
 
-The **Deploy Sites** workflow (`.github/workflows/deploy-sites.yml`) builds and
-deploys both sites automatically on `main` pushes touching `sites/**`, `docs/**`,
-`assets/landing/**`, or `assets/brand/**`, and supports manual dispatch. When
-`CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not yet configured in the
-`production` environment, the workflow skips cleanly with a notice.
-
-Before deploying the first Swarm release that retires the old `landing` and
-`docs` services:
-
-1. Create Cloudflare Pages projects **`aberration-landing`** (custom domain
-   `aberration.app`) and **`aberration-docs`** (custom domain `docs.aberration.app`).
-2. Add `CLOUDFLARE_API_TOKEN` (Pages:Edit permission) and `CLOUDFLARE_ACCOUNT_ID`
-   to the GitHub `production` environment secrets, then run **Deploy Sites**.
-3. Remove the retired Cloudflare Tunnel public-hostname rules for
-   `aberration.app` and `docs.aberration.app` once the Pages custom domains are
-   serving traffic.
-4. Verify `/`, `/llms.txt`, `Accept: text/markdown` on `https://aberration.app/`,
-   `/login` redirecting to `https://dashboard.aberration.app/login`, and
-   `/getting-started/`, `/llms.txt`, and `/getting-started.md` on
-   `https://docs.aberration.app/`.
-
-Local documentation preview remains `zensical serve`.
+Preview documentation locally at any time with `zensical serve`.
 
 ## Logs and Grafana
 
-With `observability_enabled` (production), Alloy collects only Off-key logs on
-workers, including dynamic RADAR workers. Loki and Grafana run on the explicitly
-selected data worker. Loki keeps seven days on a bounded filesystem. See the
-[worker observability runbook](observability.md) for placement, capacity,
-independent deployment, verification and pause.
+When `observability_enabled` is active, Alloy tails Aberration container logs on every worker (via a read-only Unix socket Docker API proxy) into Loki, while Prometheus scrapes `core`, `mqtt-radar` and node exporters on internal port `9464`. Loki, Prometheus, Alertmanager and Grafana run on the dedicated `observability_data_node` with 7-day log retention on a bounded 20 GiB filesystem; see [Worker observability](observability.md).
 
-Grafana is at `https://grafana.aberration.app` behind the same oauth2-proxy gate as
-the broker and Traefik dashboards. It trusts the GitHub login oauth2-proxy returns
-to Traefik, signs members up as editors on first visit, and has no login form,
-sign-up or anonymous access. To publish it once, add the `grafana` public hostname
-to the existing tunnel in Cloudflare and route it to `http://traefik:80`, like the
-other hostnames. Never route it to Grafana directly: Grafana relies on Traefik to
-set the identity header.
+At `https://grafana.aberration.app` (under the **Aberration** folder):
 
-Start with **Aberration system overview** in the **Aberration** folder. It shows
-which workers are delivering logs, how many error lines and RADAR failure
-signals Loki saw, and which services are producing warnings and errors. Compare
-the worker count with the active Swarm workers. Use the detailed logs link to
-investigate a service or run.
+- Start with **01 · Operations overview** to check worker log-canary health, error rates and RADAR failure signals.
+- Open **05 · Log investigation** to filter retained JSON logs by **Service**, **Worker**, **Level** and case-insensitive **Contains** substrings.
+- Browser API errors display a correlation reference such as `(reference 4f1c…)`; search `{service=~".+"} |= "4f1c…"` to pull every log line for that request, or query a specific monitor in Explore:
 
-Open **Aberration logs** to browse the last seven days of retained worker
-container logs. Filter by **Service**, **Worker** and **Level**. The two charts
-show the volume within those filters. **Contains** searches the original log
-lines in both log panels, ignoring case. It accepts message fragments, request
-references and RADAR IDs. Scroll the log panel to load older results, and
-expand a line to inspect its text and fields. **Unclassified** includes lines
-where Loki could not infer a level.
-
-The separate RADAR panel shows lifecycle events such as stage changes,
-calibration and failures. Application services log JSON at INFO. RADAR log
-records include `service_id`, `run_id` and `revision_id` for run-scoped
-investigation. In Explore, for example:
-
-```logql
-{service=~".+"} | json | extra_service_id="<monitoring service id>"
-```
-
-A browser error from the API shows a reference such as `(reference 4f1c…)`. It is
-the request's correlation ID, so `{service=~".+"} |= "4f1c…"` finds every line of
-that request in the API.
-
-Alloy uses a per-node Unix proxy limited to the Docker discovery and log APIs.
-No monitoring service publishes a port; only Traefik connects Grafana's internal
-network to its existing authenticated route.
-
-## Catalog and private observations
-
-Use authenticated **Sources** to import an `aberration-system` catalogue or edit
-brokers, entities and readings. Recording is explicitly opt-in. Operator networking,
-credentials and TLS settings remain private and separate from catalogue exports.
-
-Do not reset an existing database during an upgrade; see
-[Collection](system-collection.md) for what the catalogue migrations preserve.
-
-Real observations and source registration/recovery notes remain private operator
-material. They are not required for hosted CI.
-
-Previously published catalog identifiers remain in earlier public Offkey commits;
-this integration replaces the current template without rewriting public history.
+  ```logql
+  {service=~".+"} | json | extra_service_id="<monitor-id>"
+  ```

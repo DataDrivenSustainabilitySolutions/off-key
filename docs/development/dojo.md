@@ -1,223 +1,57 @@
 # Dojo as a testbed
 
-The Dojo is where people and agents try detection ideas on real data before anything runs live.
+The Dojo is Aberration's offline testbed where people and agents build components, inject faults, replay detection graphs on frozen data and evaluate ideas before anything runs on live traffic.
 
-This page records what it is for, the rules that keep its findings usable by the platform, what it can do today and what is still missing. Read it before you extend the Dojo, and update it when you change one of its contracts.
+Read this page before extending offline datasets, replay tooling or evaluation workflows, and keep it aligned when changing any of the four boundary contracts below.
 
 ## Why the Dojo matters
 
-Most of the platform's value for agents sits here. A live monitor can only be
-watched; the Dojo lets an agent ask a question of real recordings, change a
-design, replay it, and compare the answers, as often as it likes and without
-touching a running monitor. Detection research, tuning a member's design, and
-checking a change to RADAR all take that shape.
-
-It is also the least finished part of the platform. It started as a place to
-try one design on one dataset, and it grew experiments, investigations and
-an MCP surface. It does not yet cover everything an experiment needs; the gaps
-are listed below and are the roadmap.
+A live monitor can only be observed forward in real time; the Dojo lets an engineer or agent ask questions of historical recordings, write new detection primitives, replay candidate graphs in seconds and compare outcomes without touching live monitors or raising alerts. Detection research, tuning a monitor for a noisy asset and verifying runtime changes all rely on this loop.
 
 ## Free inside, fixed at the edges
 
-A green-field sandbox gives an agent the most freedom: it can write any code
-and any evaluation. But its findings then fit nothing. They use data the
-platform does not hold, detectors RADAR cannot run, and results no member can
-see. If the Dojo is as free as that, there is no reason to use it; if it is as
-strict as a live monitor, nothing new can be tried in it.
+An unconstrained scratchpad gives an agent complete freedom to run arbitrary scripts and custom metrics—at the cost of producing artifacts that cannot run in production or be reviewed in the web app. Conversely, restricting offline experiments to pre-baked settings prevents anything genuinely new from being tried.
 
-So the Dojo grants as much freedom as it can and fixes only what a finding
-needs to come back into the platform. Inside an experiment, anything goes.
-At its edges the platform owns four contracts:
+The Dojo grants maximum freedom *inside* an experiment—including writing new stateful Rust algorithms or scripting custom parameter sweeps via the SDK—while fixing four hard contracts at the platform boundary:
 
-| Contract | What the platform fixes | Why |
+| Boundary contract | What the platform fixes | Why it is fixed |
 | --- | --- | --- |
-| Data in | Datasets are frozen, read-only copies of recorded readings or uploads, with labels and planted faults | Two runs on one dataset are comparable, and a finding names the data it holds on |
-| Steps | A detector, transform, measurement or learning policy learns, scores and exposes its state the way RADAR runs it: seeded, deterministic, within resource limits and checkpointable | What wins in the Dojo can run live without being rewritten |
-| Results | One results shape: a value per observation (score, boundary, alarm, learned or withheld) and metrics per labelled window, and a finding a member can review in the web app | The web app draws any experiment, so a member can see and judge it without reading code or logs |
-| Evaluation | Not the protocol, only its integrity: data the proposer never reads, a protocol committed before the results, and a log of every attempt | A claim that one design is better survives chance and tuning on the test data |
+| **1. Data in** | Datasets are frozen, immutable snapshots of recorded readings or CSV uploads, paired with non-overlapping anomaly labels and reproducible synthetic faults. | Replays against a dataset ID are repeatable regardless of live telemetry retention or catalogue edits. |
+| **2. Components & graphs** | Every step implements `aberration:component@0.1.0` (`components/wit/component.wit`) or the host-inference bridge, pinned by `sha256:` in an `aberration.graph/1` DAG: deterministic, import-free, fuel-bounded, memory-capped and snapshotable. | Any component or graph that succeeds in the Dojo runs identically in a live RADAR monitor without translation or rewrites. |
+| **3. Results & review** | Replays emit one structured output shape: tick-level port recordings (`aberration.recording/1`), firing timestamps and reasons, multivariate sensor attributions, Wasm fuel profiles and label metrics (precision, recall, detection delay). | Members can inspect any agent's work visually in Composer or Chat in minutes without reading ad-hoc scripts or log files. |
+| **4. Evaluation integrity** | Holdout ground-truth isolation (`labels_hidden`), content-addressed digests (`sha256`) and append-only promotion and monitor rationale records. | Claims that a new component or graph improves detection survive overfitting and test-set leakage. |
 
-Steps use the pipeline's primitives: an agent composes the ones that exist or
-writes new ones that fit the step structure. Today steps come from the catalog.
-Code an agent writes should climb a ladder: **experimental** (runs in the Dojo
-only, in a sandbox), **candidate** (passes the step contract's tests and a
-member's review), then **catalog** (can run in a live monitor). A new
-primitive meets a higher bar than a new composition of existing ones, and
-nothing an agent writes reaches a live monitor without that review.
+### The component promotion ladder
 
-The ladder ends in the composer. A promoted step is a component like any
-built-in one: the same kinds, declared settings and state, so the composer,
-validation, probes and RADAR need no special case. The palette shows each
-block's rung, author, tests and the evidence that promoted it; experimental
-and candidate blocks appear only in the Dojo. The library then grows from
-experiments instead of staying a fixed catalog.
+Agent-authored code climbs an explicit promotion ladder from experiment to production:
 
-### Fixed edges are reviewable edges
+1. **`draft`:** Rust source (`src/lib.rs`) compiled inside an offline Linux user/network/mount namespace sandbox (`unshare` + `chroot`). Runnable in single-component and graph replays only; visible only to members and the authoring agent key.
+2. **`tested`:** reached automatically when a replay on recorded telemetry passes every tick within fuel and memory bounds without NaN outputs or traps. Eligible immediately for **shadow** monitors (which score live data without alerting).
+3. **`reviewed`:** approved for `shadow` or `live` under the installation's promotion policy (`ask` with four-eyes member review, `reviewer` model inspection, or scoped `automatic` rules). Required before any custom component can run in a **live** monitor.
 
-A finding is only as good as a member's ability to check it. Whatever an agent
-did inside, what comes out must be easy to review in the web app: what was
-asked, the protocol it committed to, how many attempts it took, the result in
-the platform's own charts and tables, and a summary in plain words with links
-to the runs behind it. Show rather than tell wherever possible: a chart
-of the scores and alarms over the data, arms side by side with their spread,
-where a design caught a fault and where it missed one. A table or a number
-comes second to a picture a member can read at a glance. A member should judge a claim in minutes, and accept,
-question or reject it there. Where the web app cannot show a kind of finding
-yet, that is a gap in the Dojo, not a reason to hand over a file.
+Once promoted, a custom component is indistinguishable from a built-in step: it shares the same typed ports, settings schema, Wasmtime fuel caps and keyframed checkpoint recovery.
 
-### Evaluation is free, its integrity is not
+### Holdout separation
 
-How to judge a design depends on the problem: which faults matter, what a miss
-costs against a false alarm, how late an alarm may come. So an agent owns its
-evaluation protocol: its metrics, splits, measurements and success criteria,
-however unusual. Checks and balances come from roles rather than one fixed
-scheme: a proposer builds a design, an evaluator judges it, a red team tries to
-break the winner, and a member signs off before anything runs live.
+Because agents optimizing a graph will naturally fit whatever feedback they can observe, evaluation integrity is enforced by access control rather than prompt instructions. Marking a dataset with **Hide labels from agents** (`labels_hidden: true`) withholds ground-truth labels, pending-label proposals, fault metadata, labelled CSV exports and `label_evaluation` scores from every agent key while preserving full evaluation metrics for members.
 
-Agents in these roles share blind spots, so the platform enforces three rules
-instead of leaving them to an agent's judgement:
+## What works today
 
-1. **Data separation.** The evaluator holds back data the proposer can never
-   read, as an access rule. Any dataset marked with hidden labels keeps its
-   labels and label-scored metrics from agent keys.
-2. **Commit before results.** The evaluator's protocol is frozen before the
-   candidate runs.
-3. **Every attempt is logged.** An append-only record shows how many tries a
-   winner took.
+- **Sandboxed component authoring and promotion:** `POST /v1/components`, `/build`, `/replays`, `/reviews` and `/v1/component-policy` (exposed to agents via `get_component_template`, `write_component`, `replay_component` and `request_component_review`). Incremental rebuilds complete in under a second.
+- **Multi-node graph replay (browser, server and CLI):**
+  - **In-browser Web Worker** (`Replay in the browser` in Composer) runs pure-Wasm `aberration.graph/1` pipelines via `jco`-transpiled modules with bit-identical IEEE-754 parity against Wasmtime.
+  - **Server replay** (`POST /v1/components/replay-graph` and `replay_graph` MCP tool / SDK helper) executes `aberration-host` inside an isolated namespace, batches host-backed `timestral-forecaster@0.1.0` and `window-scorer@0.1.0` calls, computes multivariate `peak_attributions` and per-firing `attributions`, and evaluates precision, recall and detection delay against dataset labels.
+  - **Local CLI without a stack:** `./components/component record pinned.json readings.csv` (and `--keyframes` mid-stream resumption) replays graphs directly from the command line with flat streaming memory.
+- **Frozen datasets and round-trip CSVs:** snapshot copies of recorded telemetry (`POST /v1/dojo/datasets/history`) and wide/long CSV imports (`POST /v1/dojo/datasets/csv`), plus streaming wide CSV export (`GET /v1/dojo/datasets/{id}/csv`) with optional `0`/`1` label columns.
+- **Series and dataset profiling:** `GET /v1/dojo/datasets/{id}/profile` and `/series/{series_id}/profile` summarize cadence, noise, level shifts, cross-series correlations and ACF/PACF seasonality up to 1,000,000 points.
+- **Labelling workflows:** interactive chart brush intervals, live-alarm episode suggestions (`/label-suggestions`), and agent or rule-based pending label proposals (`/pending-labels` and `/pending-labels/by-rule`).
+- **Synthetic fault injection:** `POST /v1/dojo/datasets/{id}/faults` (and `replay_graph(faults=[...])`) plants reproducible `step`, `drift`, `gain`, `noise`, `spike`, `freeze`, `gap` and `out_of_range` anomalies scaled to short-term series noise, recording each fault automatically as a ground-truth label on a new dataset copy.
+- **Holdout protection:** `hide_labels` / `labels_hidden` blocks label reads, label-scored metrics and overlap-oracle writes from agent keys across all Dojo and replay endpoints.
 
-Planted faults are a proxy. Operator answers and confirmed incidents are the
-ground truth a protocol should reach for when a member's data has them, and a
-member's written objective (alarm budget, the faults that matter, the cost of
-a miss and a false alarm, latency) says what a protocol should measure.
+## What comes next
 
-## One question, three depths
+Planned extensions—each required to preserve the four boundary contracts above:
 
-The same Dojo has to serve three kinds of task, and each builds on the one
-before:
-
-1. **Improve a metric.** "Raise VUS-PR on these datasets" is a grid, a table
-   and a baseline comparison. It must stay this simple.
-2. **Trade metrics off.** Most real choices weigh several things: detection
-   against false alarms per day against replay cost, with some limits that
-   are not negotiable. There is rarely one best design, but there is a front
-   of designs nothing else beats on every count, and the choice among them is
-   the member's. Objectives carry a direction, constraints rule arms out, and
-   the front is drawn so a member sees the trade, not a single winner.
-3. **Improve a method.** Some questions end in a number but are really about
-   how to get there, such as whether a monitor should learn from what it
-   alarmed on. The answer is a changed method backed by quantitative
-   evidence, annotated cases and judgements a person can check. The Dojo
-   records the question, the evidence and the judgement together, so a
-   member reviews the reasoning and not only the result.
-
-Each depth reuses the one below: an investigation cites experiments, and an
-experiment's front is read from the same metrics as its table.
-
-## General, not tailored
-
-Every Dojo feature serves a whole class of experiments, never the question at
-hand. When one experiment needs something, build the general tool that
-experiment is an instance of: a parameter grid rather than one setting to vary,
-any metric by name rather than a new column, repeats over any seed rather than
-one kind of repeat, a pluggable measurement rather than a fixed one. An
-experiment that cannot be expressed is a gap in the Dojo, recorded below, not a
-special case.
-
-## What it can do today
-
-- **Runs** replay one design over one dataset through the same alignment,
-  learning and scoring as a live monitor (`off_key_radar/dojo/replay.py`),
-  optionally trying every calibration method on the same scores.
-- **Data**: copies of recorded readings (`POST /v1/dojo/datasets/history`)
-  and CSV uploads (`POST /v1/dojo/datasets/csv`, open to members and agent
-  keys), all frozen; streaming wide CSV export
-  (`GET /v1/dojo/datasets/{dataset_id}/csv`, optionally with a 0/1 label
-  column) that round-trips back into CSV upload and feeds
-  `off_key_radar.dojo.local` directly; labels by hand, from recorded alarms
-  or by rule.
-- **Holdout labels**: members can mark any dataset (at upload/history-copy time
-  via `hide_labels=true`, or later via `PATCH /v1/dojo/datasets/{dataset_id}`)
-  as hiding its labels from agent keys. Members keep full access to ground-truth
-  labels and scored metrics; agent keys cannot read labels, pending labels,
-  label suggestions, profile labels, labelled CSV exports, or label-derived
-  metrics across runs, reports, calibration comparisons, and experiments, and
-  are refused overlap-oracle writes (fault injection and pending-label
-  proposals). This keeps the contracts: an external evaluator or member scores
-  any harness's submitted designs against held-out datasets without duplicating
-  data or code paths.
-- **Faults**: steps, drifts, gain errors, rising noise, spikes or spike trains,
-  frozen values, gaps and impossible values, sized in the series' short-term
-  noise, written on demand into a new dataset copy via
-  `POST /v1/dojo/datasets/{dataset_id}/faults`, each recorded as a label.
-- **Experiments** run designs × setting values × datasets directly in one
-  request (`off_key_domain/services/dojo/experiments.py`), queuing one run per
-  cell. A grid key is any setting by its path in the design; keys named as
-  repeats, such as a seed, fold into a mean and spread. The table reads any
-  number of a run's metrics by path and pairs every arm with a baseline by
-  dataset and repeat with a Wilcoxon signed-rank test. The front weighs several
-  metrics at once, each with a direction, under constraints, and the web app
-  draws it as a scatter. The export pins every run to its dataset, design
-  fingerprint and the code revision and Aberrant version that replayed it. It
-  keeps the contracts: its runs are ordinary Dojo runs on frozen datasets,
-  every arm is a valid design, and the results shape is the runs' own.
-- **Metrics**: detection and delay per label, false alarms per day, PR-AUC,
-  VUS-PR and AUROC, diagnostics without labels, alarm shares on clean data and
-  before, inside and after labels, for a design with a learning policy, what it
-  did not learn, and what a run cost: its replay time and values per second.
-- **Replay without the stack**: `python -m off_key_radar.dojo.local
-  design.json data.csv --trace trace.csv` replays a design over a CSV file in
-  process, through the worker's own replay, and needs no database
-  (`off_key_radar/dojo/local.py`; `replay_csv` for tests). It streams the
-  file and the trace, so its memory stays flat on recordings of millions of
-  values; it runs at the worker's pace, a few thousand values a second for a
-  small design. `--probe` reads any step's state after each result, read-only,
-  by path (`<step id>.<attribute>` or `service.<attribute>`), and `--measure`
-  adds measurements from any module (`package.module:factory`). The summary
-  names the design fingerprint and code version, as an experiment's export
-  does. It keeps the contracts: the steps run the way RADAR runs them, and
-  the trace has a stored run's shape.
-- **Learning policy**: a design can choose whether its detectors learn from
-  alarms (experimental), so a run can test whether a monitor learns a fault as
-  normal.
-- **Investigations** keep how a question was answered
-  (`off_key_domain/services/dojo/investigations.py`): the question
-  and what was known, then a record that is only ever added to. A protocol
-  says what will be measured; evidence cites one experiment or run, drawn as
-  its front or table; a case is a window of a run and whether it supports or
-  contradicts the answer, drawn with the run's values, labels and alarms; a
-  conclusion may name the pipeline proposal that changes the method; and a
-  member accepts, questions or rejects it. Any key adds to any investigation,
-  so one agent can check another; only who opened it concludes it, only a
-  member reviews it, and a key cannot delete a run an investigation cites. The
-  page marks a protocol written after the first evidence. It keeps the
-  contracts: it cites the platform's own runs and experiments rather than
-  copying results, and a member reviews it in the web app.
-- **Agents** reach datasets, runs, experiments and investigations with an agent
-  key, over REST or the MCP tools (`test_design`, `get_test`,
-  `run_experiment`, `get_experiment`, `investigate`, `get_investigation`).
-- **Test report**: `GET /dojo/runs/{run_id}/report` is what a finished run
-  found, in one answer: its metrics, its separate alarms (alarmed results in a
-  row make one, the same episodes the diagnostics count), false alarms first,
-  how many a day, and the results around the first few
-  (`off_key_domain/services/dojo/report.py`). `get_test` only formats it, so
-  REST and MCP give one caller the same answer. A dataset with hidden labels
-  keeps them from keys: the labels, dataset, metrics, comparison, experiment
-  and report routes leave hidden labels out for a key and give them to a
-  member.
-
-## What is missing
-
-In the order they are planned:
-
-1. **Agent-written steps**: the sandbox and the step contract's tests behind
-   the experimental and candidate rungs of the ladder, so an agent can bring
-   any primitive it needs, such as a comparison method the catalog lacks.
-2. **Integrity of evaluation**: protocols committed before a candidate runs,
-   and an append-only log of attempts.
-3. **Ground truth from members**: operator answers and confirmed incidents as
-   labels, and a written objective per member that protocols can read.
-4. **Experiments in the web app**: starting one there, not only through agents
-   and the API.
-5. **MCP gaps**: calibration comparison and run cancel as tools.
-
-When one of these lands, move it into the list above and say how it keeps the
-four contracts.
+1. **Pre-committed evaluation protocols and multi-arm experiment tables:** first-class multi-graph × multi-dataset sweep protocols over `aberration.graph/1` with frozen pre-run evaluation criteria, append-only attempt ledgers and Pareto trade-off views in the web app.
+2. **Confirmed incident feedback loop:** turning operator-confirmed or dismissed live alarms in **Reporting** directly into ground-truth labels and explicit false-alarm budgets that evaluation protocols can target.
+3. **Browser-side custom component previews:** loading newly compiled server `library_components` builds dynamically into the browser Web Worker without round-tripping pure-Wasm replays to the server.

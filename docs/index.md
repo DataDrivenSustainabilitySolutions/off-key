@@ -9,7 +9,7 @@ hide:
 
 # Documentation
 
-Aberration watches numeric telemetry from connected systems, raises an alarm when a reading behaves unusually, and keeps the evidence behind every decision.
+Aberration collects numeric telemetry from MQTT brokers, HTTP APIs and push endpoints, runs streaming anomaly detection graphs on it, and records the evidence behind every alarm.
 
 <div class="ab-actions" markdown>
 [Get started](getting-started.md)
@@ -24,16 +24,17 @@ Aberration watches numeric telemetry from connected systems, raises an alarm whe
 
 ## Guide
 
-Use the web app, from a source to an alarm.
+Connect sources, design monitors and inspect alarms.
 
 - [Workspace](user-guide/workspace.md)
 - [Sources](user-guide/sources.md)
 - [Monitors](user-guide/monitoring.md)
 - [Composer](user-guide/composer.md)
-- [Steps](user-guide/steps.md)
+- [Components](user-guide/steps.md)
 - [Alarms and evidence](user-guide/evidence.md)
 - [Designs](user-guide/dojo.md)
 - [Agents](user-guide/agents.md)
+- [Three-phase monitoring](user-guide/phase-monitoring.md)
 
 </section>
 
@@ -41,9 +42,10 @@ Use the web app, from a source to an alarm.
 
 ## Development
 
-Change the system and keep it correct.
+Build, extend and verify the platform.
 
 - [Developer setup](development/setup.md)
+- [Local deployment](development/local-deployment.md)
 - [Architecture](development/architecture.md)
 - [Monitoring pipelines](development/monitoring-pipelines.md)
 - [Dojo as a testbed](development/dojo.md)
@@ -59,11 +61,12 @@ Change the system and keep it correct.
 Deploy, release, observe and recover.
 
 - [Deployment modes](operations/deployment-modes.md)
+- [Single organization](single-organization.md)
 - [Production releases](operations/production.md)
 - [Recovery](operations/recovery.md)
 - [Catalogue and collection](operations/system-collection.md)
 - [Worker observability](operations/observability.md)
-- [Single organization](single-organization.md)
+- [Forecast service](operations/forecast-service.md)
 
 </section>
 
@@ -71,7 +74,7 @@ Deploy, release, observe and recover.
 
 ## Reference
 
-Contracts to build against.
+API, schema and configuration contracts.
 
 - [Backend API](reference/backend-api.md)
 - [Data model](reference/data-model.md)
@@ -82,4 +85,4 @@ Contracts to build against.
 
 </div>
 
-Agents read the same pages as Markdown: [`llms.txt`](llms.txt) indexes them and [`llms-full.txt`](llms-full.txt) holds all of them in one file.
+Every page is also published as Markdown for language models: [`llms.txt`](llms.txt) indexes the site and [`llms-full.txt`](llms-full.txt) bundles all pages into one file.

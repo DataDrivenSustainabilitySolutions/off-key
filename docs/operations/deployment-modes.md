@@ -1,71 +1,57 @@
 # Deployment modes
 
-Three supported ways to run Aberration: local Compose, the four-container appliance and production Swarm.
+Three supported ways to run Aberration: local Compose from source, the prebuilt self-hosted appliance, and production Docker Swarm.
 
-## 1. Local development — default
+| Mode | Best for | Compose / stack definition |
+| --- | --- | --- |
+| **1. Local Compose** | Day-to-day development and evaluation from a Git clone | `docker-compose.yml` + `docker-compose.override.yml` (or isolated `make local-up`) |
+| **2. Self-hosted appliance** | Single-host deployments using published GHCR release images without a source checkout | `compose.appliance.yml` + `.env.appliance.example` |
+| **3. Production Swarm** | Multi-node cluster with Cloudflare Tunnel ingress, observability and automated CD | `infra/stack/docker-compose.swarm.yml` + Ansible playbooks |
+
+## 1. Local development (default)
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
 
-Characteristics:
-
-- Single `core` (`aberration-core`) service running `--role all` by default (schema bootstrap, HTTP/MCP API, control loops, and direct collection with no internal MQTT broker). Roles can be split via `--role api`, `--role control,ingest`, or one-shot `--role migrate`.
-- A local `source-broker` (Mosquitto) for deterministic development.
-- `mqtt-radar` runs as a worker pool; `core` schedules monitor workloads in `radar_workloads`. `--build` builds its image with the others.
+- Runs `core` (`aberration-core --role all`) on port `8000`, handling schema bootstrap, the `/v1` HTTP and MCP API, component sandbox replays, monitor orchestration and direct MQTT/HTTP/push collection.
+- Runs `mqtt-radar` as a local RADAR worker pool supervising monitor child processes, alongside `timescaledb`, `frontend` (`:5173`), `mailpit` (`:8025`) and `source-broker` (`127.0.0.1:1884`).
+- For an isolated production-target preview on separate ports (`127.0.0.1:5174`), see [Local deployment](../development/local-deployment.md).
 
 ## 2. Self-hosted appliance (4 containers)
 
-For single-host self-hosting without a source build, use the standalone
-`compose.appliance.yml` with `.env.appliance.example`:
+For single-host self-hosting without building images from source, copy `compose.appliance.yml` and `.env.appliance.example` onto any Docker host with at least 8 GiB RAM:
 
 ```bash
 cp .env.appliance.example .env
-# Set ABERRATION_TAG to the newest release version, then edit POSTGRES_PASSWORD,
+# Edit .env: set ABERRATION_TAG (for example 1.4.0), POSTGRES_PASSWORD,
 # CORE_DATABASE_PASSWORD, RADAR_DATABASE_PASSWORD, JWT_SECRET,
 # RADAR_CHECKPOINT_SECRET, and SUPERUSER_MAIL.
 docker compose -f compose.appliance.yml up -d
 docker compose -f compose.appliance.yml exec core /app/bin/python -m aberration_core.bootstrap_admin
 ```
 
-Characteristics:
+Key characteristics:
 
-- Pulls the published GHCR images (`off-key-core`, `off-key-mqtt-radar`, `off-key-frontend`) plus TimescaleDB PG15 — four memory-budgeted containers by default (fitting comfortably on an 8 GiB host).
-- A one-shot `database-roles` container runs first as the database superuser and creates the `aberration_core` and `aberration_radar` logins; core and radar never hold the superuser password (see [PostgreSQL and TimescaleDB](../reference/environment-variables.md#postgresql-and-timescaledb)).
-- Starts with `EMAIL_NOTIFICATIONS_ENABLED=false` by default so no SMTP server is required on first boot; set `EMAIL_NOTIFICATIONS_ENABLED=true` with valid SMTP and `ANOMALY_ALERT_RECIPIENTS` to enable alert and invitation emails.
-- Set `CREDENTIAL_ENCRYPTION_KEY` (32-byte hex or base64url secret) in `.env` to store encrypted MQTT/HTTP source credentials from the UI.
-- Both initial startup and `--role migrate` run the same ledger-tracked migration runner (`off_key_core.db.migrate`), so upgrading to a new release tag follows one repeatable sequence. Production starts core with `--schema verify` instead: the release job migrates behind its maintenance fence, and core refuses to start while a migration is pending.
-
-```bash
-docker compose -f compose.appliance.yml pull
-docker compose -f compose.appliance.yml stop core radar
-docker compose -f compose.appliance.yml run --rm core /app/bin/python -m aberration_core --role migrate
-docker compose -f compose.appliance.yml up -d
-```
-
-- `radar` runs `RADAR_POOL_DOJO_WORKERS=1`, supervising an in-container Dojo replay worker so live monitors and Dojo experiments both work without an extra container.
-- Foundation-model forecasting is opt-in via `FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d`.
-- Runs one release version, `ABERRATION_TAG`, and a TimescaleDB image pinned by digest. Nothing changes until you change them.
-- A small `backup` container takes a physical backup of the database every
-  `BACKUP_INTERVAL_HOURS` (24) into `BACKUP_DIR` (`./backups`) and keeps the newest
-  `BACKUP_KEEP` (7). Each backup is a folder named by its UTC start time holding
-  `base.tar.gz` and `pg_wal.tar.gz`; an unfinished one ends in `.partial`. The
-  container turns unhealthy when no backup is newer than twice the interval.
-  A backup on the same disk does not survive losing it: copy the finished folders
-  to another machine, for example with a nightly `rsync --exclude '*.partial'`.
+- **Prebuilt, memory-budgeted containers:** runs `timescaledb` (pinned by image digest), `core`, `radar` and `frontend` (`127.0.0.1:8080` by default; place behind your reverse proxy or change `ABERRATION_BIND` / `ABERRATION_PORT`), plus a lightweight `backup` sidecar.
+- **Least-privilege database roles:** a one-shot `database-roles` container initializes `aberration_core` and `aberration_radar` before `core` starts so application services never hold the PostgreSQL superuser password.
+- **Zero-SMTP first boot:** `EMAIL_NOTIFICATIONS_ENABLED` defaults to `false` so you can bootstrap the first administrator via console URL without configuring an SMTP server up front. Enable `EMAIL_NOTIFICATIONS_ENABLED=true` with valid `SMTP_*`, `EMAIL_*` and `ANOMALY_ALERT_RECIPIENTS` values whenever email invitations and anomaly alerts are needed.
+- **Encrypted UI source credentials:** set a 32-byte `CREDENTIAL_ENCRYPTION_KEY` in `.env` to store AES-256-GCM encrypted MQTT and HTTP credentials directly from **Settings → Catalogue → Source credentials**.
+- **Stable workload runtime key:** pins `RADAR_POOL_RUNTIME` and `TACTIC_RADAR_IMAGE` to `appliance` so monitors remain claimable across `ABERRATION_TAG` version upgrades.
+- **Optional model inference sidecar:** enable pretrained Timestral forecasting and multivariate window scoring with:
+  ```bash
+  FORECAST_API_URL=http://forecast:8020 docker compose -f compose.appliance.yml --profile forecast up -d
+  ```
+- **Automated daily physical backups:** the `backup` container runs `pg_basebackup` over the local Unix socket (with `network_mode: none`) every `BACKUP_INTERVAL_HOURS` (`24`) into `BACKUP_DIR` (`./backups`), retaining the newest `BACKUP_KEEP` (`7`) completed `YYYYMMDDTHHMMSSZ/` directories (`base.tar.gz` + `pg_wal.tar.gz`) and reporting unhealthy if no backup succeeds within twice the interval. Copy completed folders off the host regularly (for example `rsync --exclude '*.partial'`).
 
 ### Releases, upgrades and rollbacks
 
-Each [GitHub release](https://github.com/aberrated-systems/aberration/releases)
-`v1.4.0` publishes the images CI tested for one `main` commit as `1.4.0`. Image
-retention never deletes a version tag, so every release stays available. A
-maintainer cuts one by running the `Version Release` workflow with the version and
-the commit SHA.
+Each [GitHub Release](https://github.com/aberrated-systems/aberration/releases) `v<version>` publishes CI-verified container images tagged `<version>`, which GHCR retention never deletes.
 
-To upgrade, from the directory that holds `compose.appliance.yml` and `.env`:
+To upgrade an appliance in place:
 
-1. Stop the stack and copy the database files, so you can go back:
+1. Stop the stack and archive a pre-upgrade copy of the data directory:
 
    ```bash
    docker compose -f compose.appliance.yml stop
@@ -73,17 +59,16 @@ To upgrade, from the directory that holds `compose.appliance.yml` and `.env`:
      --entrypoint tar timescaledb czf /backup/database-before-upgrade.tgz -C /var/lib/postgresql/data .
    ```
 
-2. Take `compose.appliance.yml` from the new release's source and set
-   `ABERRATION_TAG` to its version in `.env`. Then run
-   `docker compose -f compose.appliance.yml pull` and
-   `docker compose -f compose.appliance.yml up -d`.
-3. `core` applies pending database migrations as it starts. Monitors keep their ids
-   and what they learned. A monitor whose model runtime changed in the release
-   calibrates again, and its run timeline says so.
+2. Update `compose.appliance.yml` from the target release tag, set `ABERRATION_TAG` in `.env`, pull and start:
 
-To roll back, put the earlier `compose.appliance.yml` and `ABERRATION_TAG` back. A
-release may have migrated the database, so restore the copy from step 1 before
-starting the earlier version:
+   ```bash
+   docker compose -f compose.appliance.yml pull
+   docker compose -f compose.appliance.yml up -d
+   ```
+
+   `core` applies any pending SQL migrations automatically on startup, and monitors resume from their checkpoints under their existing IDs.
+
+To roll back to the previous release, restore `compose.appliance.yml`, `ABERRATION_TAG` and the pre-upgrade database archive (since newer schema migrations are not backward-compatible with older binaries):
 
 ```bash
 docker compose -f compose.appliance.yml stop
@@ -93,18 +78,17 @@ docker compose -f compose.appliance.yml run --rm --no-deps -v "$PWD:/backup" \
 docker compose -f compose.appliance.yml up -d
 ```
 
-Telemetry and alarms recorded after the copy are lost when you roll back.
+Writes recorded after the pre-upgrade snapshot are discarded on rollback.
 
-### Restore the appliance from a backup
+### Restore the appliance from a daily backup
 
-Restoring replaces the whole database with the backup's state; everything newer
-is lost. Members stay signed in with the sessions they had at backup time.
+Restoring replaces the database with the selected backup folder's state (preserving sessions active when that backup ran):
 
 ```bash
 compose="docker compose -f compose.appliance.yml"
-backup=backups/20261213T030000Z   # the folder to restore
+backup=backups/20261213T030000Z   # completed backup directory to restore
 $compose stop
-# Keep the current data until the restore is checked.
+# Save current data aside until the restored stack is verified.
 $compose run --rm --no-deps -v "$PWD/before-restore:/to" --entrypoint cp \
   timescaledb -a /var/lib/postgresql/data/. /to/
 $compose run --rm --no-deps -v "$PWD/$backup:/restore:ro" --entrypoint sh \
@@ -114,54 +98,34 @@ $compose run --rm --no-deps -v "$PWD/$backup:/restore:ro" --entrypoint sh \
 $compose up -d
 ```
 
-Check the application, then delete `before-restore`. Restore a backup only into
-the same `POSTGRES_IMAGE` major version that took it.
+Verify the application, then delete `before-restore/`. Always restore into the same PostgreSQL major version that produced the backup.
 
 ## 3. Production Swarm
 
-Production uses the single authoritative model under `infra/`, released through
-GitHub Actions after all main checks pass. Every Swarm service defines explicit
-memory limits and reservations (enforced by `infra/tests/test_resource_budgets.py`).
-See [GitHub setup](github-setup.md), [Production releases](production.md), and
-[Recovery](recovery.md).
+Production runs on Docker Swarm under `infra/`, deployed via GitHub Actions and Ansible over an ephemeral management-tailnet connection after all `main` release checks pass. Every Swarm service declares explicit memory limits and reservations enforced by `infra/tests/test_resource_budgets.py`.
 
 ```bash
-make check-infra                                  # validate Ansible and the rendered stack
-make deploy-prod REVISION=<full-tested-main-SHA>  # dispatch Deploy Production
+make check-infra                                  # validate Ansible roles and rendered Swarm specs
+make deploy-prod REVISION=<full-tested-main-SHA>  # dispatch Deploy Production on GitHub
 ```
 
-## Safe mode switching
+See [GitHub setup](github-setup.md), [Production releases](production.md) and [Recovery](recovery.md).
 
-Stop the current mode before starting another:
+## Switching modes on a local machine
+
+Stop the active Compose project before starting a different mode on the same host:
 
 ```bash
 docker compose down
 ```
 
-If containers keep resolving stale names or networks after switching modes,
-remove the shared network too:
-
-```bash
-docker network rm off-key_app-network || true
-```
+If stale container aliases persist on the bridge network, remove `off-key_app-network` after stopping containers (`docker network rm off-key_app-network || true`).
 
 !!! warning
-    `docker compose down -v` deletes local database volumes. Use it only when a clean, destructive reset is intended.
-
-## Mode selection guidance
-
-| Goal | Recommended mode |
-| --- | --- |
-| Day-to-day development | Local default (`docker-compose.yml`) |
-| Single-host self-hosting | Self-hosted 4-container appliance (`compose.appliance.yml`) |
-| Production cluster and external broker ingress | Integrated production Swarm (`infra/`) |
-
-## Configuration reference
-
-Use [Environment variables](../reference/environment-variables.md) for per-mode setup.
+    `docker compose down -v` deletes local database volumes permanently. Run it only when you intend to wipe local data.
 
 ## Related pages
 
 - [Getting started](../getting-started.md)
+- [Environment variables](../reference/environment-variables.md)
 - [Architecture](../development/architecture.md)
-- [Testing and debugging](../development/testing-debugging.md)

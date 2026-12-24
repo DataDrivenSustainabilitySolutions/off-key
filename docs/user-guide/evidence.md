@@ -1,58 +1,58 @@
 # Alarms and evidence
 
-Every scored observation is stored as evidence, and every alarm can be traced to the numbers that caused it. Reporting lists the alarms; the charts show the evidence.
+Every scored observation is persisted as evidence so every alarm can be traced back to the input values, forecasts, scores and sensor contributions that produced it.
 
-![A reading's chart with its score pane: one score crosses the threshold without an alarm, and a red band marks where the monitor alarmed.](../assets/product/evidence-light.webp#only-light)
-![A reading's chart with its score pane: one score crosses the threshold without an alarm, and a red band marks where the monitor alarmed.](../assets/product/evidence-dark.webp#only-dark)
+**Reporting** (`/anomalies`) lists fleet-wide alarms; **Evidence** charts on monitors, sources and device detail pages plot the underlying scores, bands and triggers.
 
-## Reporting
+## Reporting and alarm investigation
 
-1. Open **Reporting**. Alarms are grouped by day; each names its device and the readings it is about.
-2. Narrow by source, reading, time range and p-value.
-3. Open an alarm for its description, or a reading for its values around the alarm.
+1. Open **Reporting** to browse alarms grouped by day, showing each alarm's source, detection summary, involved readings and numeric result.
+2. Filter by **Source**, **Reading**, **Time range** (`Last 24 hours`, `Last 7 days`, `Last 30 days` or `Any time`) and **p-value** (for probability-calibrated events).
+3. Select an alarm's detection link to open its **Anomaly investigation** view (`/anomalies/:alarmId`), or select its source link to jump straight to that device's charts centered around the event.
 
 | Action | Effect |
 | --- | --- |
-| **Copy link** | A link to one alarm for another signed-in member. |
-| **Technical details** | The event ID, for API requests and logs. |
-| **Copy to Designs** | Copies the device's recorded readings into a dataset in [Designs](dojo.md). |
-| Delete, **Delete all** | Removes the selected alarms, or every alarm in the current scope. Needs the permission to manage alarms and cannot be undone. |
+| **Copy anomaly link** | Copies a deep link to the investigation view for another signed-in member. |
+| **Originating monitor** | Opens the **Evidence** tab of the monitor that raised the alarm. |
+| **Copy to Designs** | Copies the device's recorded telemetry into a frozen dataset in [Designs](dojo.md) for offline replay. |
+| **Technical details** | Reveals the event ID and raw metadata for API queries and operator logs. |
+| **Delete** / **Delete all** | Previews and freezes the exact matching alarm selection (so newly arriving alarms are never caught in an in-flight delete) before permanently removing them. Requires **Manage alarms**. |
 
-An alarm on several readings shows all of them without attributing a cause to one. Alarms are also emailed to the configured recipients, one message a minute, with a link to each. A detector's result describes statistical evidence, not operational severity.
+Live alarms are also batched once per minute into alert emails sent to `ANOMALY_ALERT_RECIPIENTS`, each linking directly to its investigation view. Statistical scores and p-values measure how unusual an observation is relative to past data, not physical or operational severity.
 
-## Charts
+## Sensor attributions
 
-A reading's chart stacks panes that share one time axis, zoom and crosshair. Values appear under the pointer.
+When a multivariate monitor raises an alarm across several readings together:
+
+- **Attributed models** (such as `window-scorer@0.1.0` running PCA reconstruction or Mahalanobis distance) compute per-reading contribution scores on every scored window. Aberration normalizes those scores into percentage bars (**Estimated sensor contributions** in Anomaly investigation, **Latest sensor contributions** on a monitor's **Evidence** tab, and **Sensor contributions** in Composer replays) so you can immediately see which reading drove the score—for example, flow accounting for 64% while outlet pressure still looks normal.
+- **Unattributed joint models** (such as `half-space-trees@0.1.0`) display all participating readings with a joint-result notice rather than guessing single-sensor blame.
+
+## Reading the charts
+
+Monitor **Evidence** tabs, **Sources** previews and **Device details** pages stack synchronized panes sharing a single time axis, zoom range and crosshair:
 
 | Pane | Shows |
 | --- | --- |
-| Reading | The recorded values. |
-| **Detector inputs** | Features the detector scored, where they differ from the reading. |
-| **Scores** | The score or sequential evidence against its threshold, a dashed line. |
-| **Forecast** | For forecasters: the forecast as a dashed line and its calibrated interval as a band. |
-| **Residuals** | Observed minus forecast, with the interval around zero. |
-| Anomaly strip | Under the time axis: when the monitor alarmed across the whole visible history. |
+| **Reading(s)** | Recorded telemetry values (up to six stacked reading panes on a monitor's **Evidence** tab, each with its own vertical scale; on **Device details**, toggle **Linked** / **Independent** to lock or unlock horizontal pan/zoom across charts). Unscored recent arrivals appear as pending points (`awaiting score`). |
+| **Forecast & interval** | For forecaster steps (`timestral-forecaster@0.1.0`): historical expected values as a dashed line with the calibrated quantile interval shaded around it, plus the latest forward trajectory with vertical whisker bars at calibrated future leads. |
+| **Residuals** | Optional toggle below a forecast chart plotting `observed − expected` around zero with its interval band. |
+| **Detector inputs** | Derived feature series entering a model whenever upstream transforms modified the raw readings. |
+| **Scores / sequential evidence** | Anomaly score (plotted relative to its dashed threshold line) or logarithmic sequential evidence. |
+| **Anomaly strip** | Compact timeline beneath the chart marking every alarm episode across the full history range. On a reading watched by multiple monitors, switch between **Raw data** (showing all monitors color-coded on one strip) and individual monitors. |
 
-| Mark | Meaning |
+| Visual mark | Meaning |
 | --- | --- |
-| Red line or band | An alarm, and nothing else. |
-| Darker grey score | Above the threshold without an alarm, because the rule waits for more results. |
-| Open dot | A muted alarm: a shadow run, or a **Mute alarms** step. |
-| Coloured stretch outside the interval | The value left the forecast interval. Not an anomaly by itself: a 90 % interval leaves one in ten outside by design. |
+| **Red line or shaded band** | Active live alarm episode (consecutive alarmed ticks merge into one band). |
+| **Darker grey trace above threshold** | Score crossed a threshold without triggering an alarm (for example, waiting for a downstream rule). |
+| **Open circle on score line** | Muted alarm: an observation where the graph fired during a **Shadow** run (or while muted by post-processing) without raising a live alarm. |
+| **Tapered fill outside forecast band** | Observation fell outside the forecast interval without triggering the alarm rule—expected occasionally by construction (for example, roughly 10% of normal points lie outside a 90% interval). |
 
-On a reading watched by several monitors, the chart switches between **Raw data** and each monitor. Raw data puts every monitor's alarms on one strip, each in its monitor's colour.
+## Automatic averaging
 
-## Averaging
+Over wide time spans, numeric charts render **automatic interval averages**: readings and derived features display the bucket mean with a shaded `min–max` range band, while score panes plot the peak result in each bucket (always prioritizing alarm and muted-alarm ticks over quiet scores so an alarm never disappears when zoomed out).
 
-Dense history is drawn as interval averages. Zoom in and individual values return. The waveform button switches averaging off; **Show values** lists the values behind the chart.
-
-| Series | In each interval |
-| --- | --- |
-| Reading, detector input | The mean, with a band from its lowest to its highest value. |
-| Forecast | The mean of the expected value and of each bound. |
-| Score, sequential evidence | The highest recorded result. An alarm wins over a higher quiet result, so averaging never hides one. |
-| Boolean state | Every change. |
+Zooming in refines the visible window automatically. Click the waveform **Automatic averaging** toggle to switch to raw unaveraged samples across the range, or **Show values** to inspect the underlying tabular timestamps and numbers.
 
 ## Retention
 
-Telemetry, evidence and alarms are kept for the retention period shown under **Settings → System status**. A removed monitor keeps its results until they are erased or pass that period.
+Telemetry, monitoring evidence and alarms are retained for `TELEMETRY_RETENTION_DAYS` (14 days by default, optionally bounded by `TELEMETRY_STORAGE_CAP_GB`), visible under **Settings → System status**. Stopping or removing a monitor keeps its historical evidence and alarms until you explicitly choose **Erase its data** or they age past the retention window.

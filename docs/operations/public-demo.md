@@ -1,233 +1,87 @@
 ---
-description: "Run an isolated, public, read-only Aberration installation with public MQTT data and normal administrator access."
+description: "Run an isolated, public, read-only Aberration installation fed by public MQTT telemetry with normal administrator access."
 ---
 
 # Public demo
 
-An isolated, public, read-only installation fed by public MQTT data.
+Operate an isolated, read-only public Aberration stack (`demo.aberration.app`) backed by live public MQTT feeds.
 
-The public demo uses the same frontend, API, database, recording and monitoring
-services as a normal installation. Visitors open **Demo**, immediately left of
-**Dashboard** in the landing-page header, without an account. The small **Demo**
-menu in the application contains **Admin sign in** and the source attribution.
-An administrator signs in normally and can configure sources, recording,
-monitors, pipelines and Dojo datasets. Those saved changes become visible to
-visitors. Setup never overwrites an existing catalogue.
+The demo runs the standard frontend, `core`, `mqtt-radar`, `forecast` and TimescaleDB images with `DEMO_MODE=true`. Visitors open **Demo** from the landing page without signing in and can explore **Sources**, **Monitoring**, **Reporting** and **Designs** (component graphs and frozen datasets) read-only. Administrators sign in via **Demo → Admin sign in** with full permissions to curate sources, monitors and showcase datasets.
 
-Public access is an explicit deployment option, disabled by default. The demo
-has its own hostname, database, broker, networks and secrets. Never enable it
-on an installation containing private data: its catalogue, measurements,
-monitoring evidence, pipelines and Dojo datasets become public.
+!!! warning
+    Never enable `DEMO_MODE` on an installation holding private data. Enabling it exposes the installation's catalogue, telemetry, monitors, evidence, saved graphs, agent proposals and Dojo datasets to unauthenticated visitors. Always isolate the demo on its own hostname, database, networks and secrets.
 
-## Cloudflare entry check
+## Cloudflare Managed Challenge gate
 
-The hosted demo uses a Cloudflare WAF custom rule named **Demo entry
-verification**, with expression `(http.host eq "demo.aberration.app")` and action
-**Managed Challenge**. This applies to the entire demo hostname, including its
-API. After a visitor passes the check, Cloudflare's clearance cookie permits
-subsequent requests. If public-access discovery or session restoration encounters
-the challenge, **Verify browser** reloads the current page so Cloudflare can
-complete its check. This preserves the destination and saved login; ordinary API
-permission failures do not trigger browser verification. Automated clients
-without clearance are challenged.
-The rule does not match production hostnames and needs no application widget key.
+To keep automated scrapers from exhausting public query budgets, `demo.aberration.app` sits behind a Cloudflare WAF custom rule (**Demo entry verification**):
 
-The clearance cookie expires after the zone's **Challenge Passage** time
-(Security → Settings, 30 minutes by default). A page left open longer, such as
-an idle monitoring view, then has its background requests challenged. The app
-stops those requests, shows **Reload page**, and turns any **Retry** click into
-that reload, because only a page load can complete the check. To keep a visitor
-cleared through a session or event, raise Challenge Passage for the demo zone,
-for example to one day. Do not skip the rule for `/api`: that would open the API
-to automated clients the check is meant to keep out.
+- **Expression:** `(http.host eq "demo.aberration.app")` (covering both HTML routes and `/api`—never exempt `/api`).
+- **Action:** **Managed Challenge**.
 
-The demo inventory lists its URL in `release_public_challenge_urls`. Deployment
-still requires database, application and worker readiness, then the external
-probe must receive HTTP 403 with `cf-mitigated: challenge`. A plain access-denied
-response or an unprotected success response fails that check. Configure the rule
-before deploying this inventory; installations without an entry challenge should
-leave that list empty. Production's ordinary public-route checks are unchanged.
+Once a visitor passes the check, Cloudflare's clearance cookie authorizes background API polling for the zone's **Challenge Passage** TTL (30 minutes by default; raise to `1 day` under **Security → Settings** for smoother long-lived tabs). When clearance expires on an open tab, the web app halts background polling and offers **Reload page** / **Verify browser** so a top-level navigation can renew the cookie while preserving the active URL and any administrator login.
 
-See [Cloudflare clearance](https://developers.cloudflare.com/cloudflare-challenges/concepts/clearance/)
-and [challenge-response detection](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/).
+The demo inventory sets `release_public_challenge_urls`: post-deploy verification requires external unauthenticated probes to receive `HTTP 403` with `cf-mitigated: challenge`, failing the check if the WAF rule is missing or misconfigured.
 
-## Public feeds
+## Public MQTT feeds and relay
 
-The initial catalogue contains two sources, two devices and eight numeric
-readings, sampled at five-second intervals when new messages arrive. The sources
-report at different cadences; a quiet or unavailable upstream never produces
-invented readings. A small relay separates individual assets and gives upstream
-topics stable application topics.
-The normal collection and monitoring services process those topics.
+The default demo catalogue tracks two live stations (eight numeric readings sampled at 5-second intervals when fresh messages arrive) from Finland's open [Fintraffic Digitraffic MQTT feeds](https://www.digitraffic.fi/en/road-traffic/), attributed under **Demo → Data sources**:
 
-| Provider | Selected readings | Reference |
-| --- | --- | --- |
-| Fintraffic road weather | Air and road surface temperature, mean wind, humidity at one station | [Road traffic API](https://www.digitraffic.fi/en/road-traffic/) |
-| Fintraffic traffic counts | Vehicles per hour and average speed in both directions at one station | [Road traffic API](https://www.digitraffic.fi/en/road-traffic/) |
+| Feed | Readings |
+| --- | --- |
+| **Fintraffic road weather** | Air temperature, road surface temperature, mean wind speed and relative humidity at one station |
+| **Fintraffic traffic counts** | Vehicles per hour and average speed in both directions (5-minute sliding windows) at one station |
 
-Provider attribution and license links are available from **Demo → Data sources**.
+A lightweight relay (`off_key_domain.demo.relay`) subscribes to the pinned upstream station topics over TLS, drops retained snapshots, duplicates, non-finite values and stale observations (`> 10 min` old or `> 10 s` in the future), and republishes onto clean internal topics consumed by `core`'s standard collector. Quiet or offline upstream stations stay quiet—no synthetic fallback data is invented.
 
-Fintraffic weather updates can be several minutes apart; traffic counts are
-five-minute sliding values. Single trams, trains and vessels
-were dropped from the initial selection because they only report while that one
-vehicle is in service.
-
-The relay rejects retained messages, duplicates, out-of-order readings, non-finite
-values and observations older than ten minutes (the road stations publish a
-measurement about a minute after taking it) or more than ten seconds in the
-future. It preserves observation and arrival timestamps. Retained snapshots are
-discarded. The current application's charts
-use arrival time. Missing upstream data stays
-missing. There is no fallback generator. The relay retries failed connections
-with bounded backoff and keeps no history queue to replay as fresh data.
-
-Each feed is pinned to a particular asset in `demo_feed_selection`. A station can
-be out of service. Check
-freshness on the deployment network before launch:
+Before launching or replacing a station in `demo_feed_selection`, probe live upstream freshness from the deployment network:
 
 ```sh
 backend/.venv/bin/python -m off_key_domain.demo.probe --discover --seconds 20 > /tmp/demo-selection.json
 backend/.venv/bin/python -m off_key_domain.demo.probe --selection /tmp/demo-selection.json --seconds 20
 ```
 
-Discovery subscribes briefly to the documented `weather-v2/#` and `tms-v2/#`
-network topics, selects a fresh asset and narrows the subscription. For the road
-networks it picks the first station heard,
-so prefer a known station with every sensor and check it with `--selection`. It never publishes to a provider. Review the output
-before copying it into the inventory. A zero count means no fresh observation was
-received during that bounded check, not proof that a source is permanently down.
-On 2026-11-13, weather station 1003 supplied all four selected measurements,
-and traffic station 23438 supplied fresh readings over verified TLS from the
-demo worker. The invalid weather
-station 4057 and unreachable TDengine endpoint were replaced. These checks do not
-guarantee future provider availability; verify freshness before each launch.
-
-When changing an asset after launch, update the relay selection and import an
-updated catalogue through normal administration. Generate it with:
+If you switch to a different station ID after launch, generate and import the updated catalogue document through **Settings → Catalogue** (new station IDs create distinct reading IDs rather than overwriting existing series history):
 
 ```sh
 backend/.venv/bin/python -m off_key_domain.demo.relay --selection /tmp/demo-selection.json --catalogue > /tmp/demo-catalogue.json
 ```
 
-Entity identifiers appear in reading IDs and topics. A different asset therefore
-gets a new history; the relay never silently substitutes one under a monitor.
-Keep old readings if their recorded history should remain browsable. Changing
-deployment selection alone deliberately does not overwrite saved configuration.
-
 ## Deploy and activate
 
-The demo deploys from the **Deploy Production** workflow, separately from
-production. A manual run with *stack* `demo` releases any tested revision
-(`make deploy-demo REVISION=<SHA>` dispatches it). After a green main, the same
-run releases production and then the demo, each behind its own switch; a demo
-failure leaves production untouched and opens no production release issue. Its encrypted vault and
-inventory live as secrets of the `production` GitHub environment, so no laptop
-holds the copy a release depends on.
+The demo deploys as stack `off-key-demo` from **Deploy Production** (`make deploy-demo REVISION=<40-char-SHA>`), sharing the Swarm cluster and management-tailnet runner while isolating its worker label (`offkey-demo=true`), Docker networks, database, vault (`OFFKEY_DEMO_VAULT`) and auto-deploy toggle (`DEMO_AUTO_DEPLOY_ENABLED`). Combined container memory limits fit within `8 GiB` (`2 GiB` reserved, enforced by `test_resource_budgets.py`), and demo failures never block or alert production releases.
 
-1. Write the inventory from `infra/ansible/inventories/demo/hosts.yml.example`.
-   The stack is `off-key-demo` on production's Swarm and shares production's
-   non-secret defaults and image manifest, never its vault. The demo runs on
-   one worker with a single `mqtt-radar` replica.
-   `infra/tests/test_resource_budgets.py` checks that the combined memory
-   limits stay within `8 GiB` and reservations within `2 GiB`.
-   List the manager and that worker using the
-   names from `docker node ls`. Label the worker once from the
-   manager with `docker node update --label-add offkey-demo=true <worker>`.
-   Production's labels and nodes are left alone. Store the file as the
-   `OFFKEY_DEMO_INVENTORY` secret. The runner reaches the nodes over the tailnet
-   with production's deploy key and known hosts, so the worker must already be
-   one of production's nodes.
-2. Fill `group_vars/all/vault.yml.example` with dedicated credentials and encrypt
-   it with `ansible-vault`, using the production vault password or one stored as
-   `OFFKEY_DEMO_VAULT_PASSWORD`. Generate a separate 32–72 byte viewer password,
-   for example `openssl rand -hex 32`, and separate broker certificates using the
-   production PKI procedure. Supply the administrator email, mail credentials,
-   registry access and a dedicated Cloudflare tunnel token. Store the encrypted
-   file as the `OFFKEY_DEMO_VAULT` secret.
-3. GitHub never returns a secret's value. Keep the encrypted vault, the
-   inventory and the vault password in the password manager, and change a value
-   only through that copy: `make -C infra vault-edit STACK=demo VAULT_FILE=<copy>`
-   opens it with `ansible-vault edit` and uploads the result;
-   `make -C infra inventory-upload STACK=demo INVENTORY_FILE=<copy>` replaces the
-   inventory. Production works the same with `STACK=prod`.
-4. Configure the tunnel's public hostname `demo.aberration.app` to reach this
-   stack's Traefik: service type HTTP, URL `traefik:80`. The demo's networks are
-   its own, so that name reaches the demo's Traefik. The demo ingress exposes only
-   the frontend and API. Persistence works as in [production](production.md);
-   with a single node, node-local volumes stay with the stack.
-5. Run **Deploy Production** with *stack* `demo`, with a full main SHA that passed CI, `action: deploy` and
-   `bootstrap` checked. Leave `bootstrap` unchecked on later releases.
-6. Accept the administrator invitation at the demo hostname and choose your
-   password. Run **Deploy Production** again with the same tested SHA, *stack*
-   `demo` and *action* `initialize`. Leave `bootstrap` unchecked and
-   `reset_database` empty. This creates the read-only viewer and enables
-   recording for the public feeds if the catalogue is empty. Later releases
-   repeat this step and keep existing catalogue edits.
+1. **Inventory:** create the demo `hosts.yml` from `infra/ansible/inventories/demo/hosts.yml.example`, naming the Swarm manager and one worker labeled `docker node update --label-add offkey-demo=true <worker>`. Upload as `OFFKEY_DEMO_INVENTORY` (`make -C infra inventory-upload STACK=demo INVENTORY_FILE=<copy>`).
+2. **Vault:** populate a dedicated `vault.yml` with unique database passwords, `JWT_SECRET`, a 32–72 byte server-only `demo_viewer_password`, broker TLS certificates, administrator email, SMTP credentials and a dedicated Cloudflare Tunnel token. Encrypt and upload as `OFFKEY_DEMO_VAULT` (`make -C infra vault-edit STACK=demo VAULT_FILE=<copy>`).
+3. **Cloudflare Tunnel & WAF:** route `demo.aberration.app` to `http://traefik:80` on the demo tunnel (exposing only frontend and API, no admin proxies) and enable the Managed Challenge WAF rule above.
+4. **Initial bootstrap deploy:** run **Deploy Production** on `main` with `stack: demo`, a CI-verified SHA, `action: deploy` and `bootstrap: true` (leave `bootstrap` unchecked on future releases).
+5. **Accept admin invite & initialize viewer:** open the emailed invitation link on `demo.aberration.app` to set the administrator password, then dispatch **Deploy Production** once more with the same SHA, `stack: demo` and `action: initialize` (`bootstrap` unchecked, `reset_database` empty). Initialization provisions the server-side `demo-viewer` account, enables recording on the public feeds when the catalogue is empty, and seeds the **Pump power sample** Dojo dataset.
+6. **Curate & verify:** sign in as administrator to start showcase monitors, then verify in a private signed-out browser window that live readings, charts and **Designs** load read-only and mutations are hidden/refused.
+7. **Enable auto-deploy:** set `DEMO_AUTO_DEPLOY_ENABLED=true` in the `production` GitHub environment. (`sites/landing/build.py` links to `https://demo.aberration.app` by default; pass `--demo-url ""` to hide the header CTA if taking the demo offline.)
 
-   Open the demo in a private window without signing in. Check that public
-   readings appear and that the Dojo lists **Pump power sample**, a synthetic
-   dataset with one labelled fault. The initializer keeps an existing sample.
-   If a new sample fails to import, the workflow can still succeed.
-7. Sign in and configure the monitors and datasets to showcase. Verify the same
-   pages in a signed-out browser, including fresh measurements and unavailable
-   feed states. Public visitors cannot create monitors or upload datasets.
-8. Confirm the landing page on Cloudflare Pages links to
-   `https://demo.aberration.app` (`sites/landing/build.py` defaults
-   `--demo-url https://demo.aberration.app`; pass `--demo-url ""` to hide the
-   link independently of the demo stack). The rendered Demo link remains visible
-   on narrow screens.
-9. Add the `production` environment variable `DEMO_AUTO_DEPLOY_ENABLED` with
-   value `true`. From then on every green main releases the demo too, but only
-   when its runtime files changed since its last verified release. Set it to
-   anything else to keep the demo manual; production's `AUTO_DEPLOY_ENABLED`
-   is independent of it.
+### Read-only security model
 
-The demo viewer is a dedicated `demo-viewer` member. Its sole permission is
-`use_dojo`, which the current API requires for Dojo reads as well as writes.
-The gateway permits only explicitly listed read requests; it rejects every guest
-mutation, including Dojo writes. The viewer token and password never reach the
-browser. Every request also checks that the member is active, verified and still
-has exactly that role and permission set. Disabling or changing it stops public
-access. Administrator tokens continue through normal authorization.
-
-The catalogue revision log and membership endpoints are private. Proposals are
-public, because they show what agents designed and why: a guest sees an agent
-by its name and a member only as "A member", never by email. Per-IP guest
-limits apply per gateway process; edge rate limits can add a deployment-wide
-budget. The initial retention is fourteen days with a two-GB telemetry ceiling: long
-enough for a week of calibration and for a test on the last days of history.
+Guests never receive credentials or tokens for the internal `demo-viewer` account. Instead, the gateway validates that `demo-viewer` remains active with only `use_dojo` permission and serves an explicit allowlist of read-only endpoints under per-IP rate limits (`DEMO_GUEST_REQUESTS_PER_MINUTE`, default `600`). Catalogue revision history, credentials, member lists and all write operations are rejected, member emails in public metadata are anonymized as `"A member"`, alarm notification emails are suppressed, and telemetry defaults to a 14-day / 2 GB storage cap.
 
 ## Reset the demo database
 
-The demo's database is its own. A release from the schema baseline on refuses one
-created before it, as [production](production.md#schema-baseline-and-database-reset)
-does, so reset it once: run **Deploy Production** with *stack* `demo`, the tested SHA, `action: deploy`,
-`bootstrap` checked and `reset_database: off-key-demo`.
+To wipe `off-key-demo` completely (without a backup) and start clean, dispatch **Deploy Production** with `stack: demo`, the tested SHA, `action: deploy` and `reset_database: off-key-demo`, then repeat step 5 of [Deploy and activate](#deploy-and-activate) to accept the new administrator invitation and re-run `action: initialize`.
 
-The release starts the database empty, without a backup, and emails a new
-administrator invitation. Follow steps 6 and 7 of [Deploy and activate](#deploy-and-activate)
-to accept it, initialize the demo and configure the showcased monitors and datasets again.
+## Local demo rehearsal
 
-## Local rehearsal
-
-Use a separate project and private environment file; do not apply the demo overlay
-to an existing development database. Copy `.env.example` to `.env.demo`, set a
-unique `DEMO_VIEWER_PASSWORD`, and optionally set `DEMO_FEEDS_JSON`.
-The overlay binds the frontend to localhost port 5174 and Mailpit to 8027.
-Choose other `DEMO_FRONTEND_PORT` / `DEMO_MAIL_PORT` values if needed.
+Test demo mode locally in an isolated Compose project (never against your main `.env` database). Copy `.env.example` to `.env.demo`, set a random `DEMO_VIEWER_PASSWORD`, and run:
 
 ```sh
-docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml up -d --build
-docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec core /app/bin/python -m aberration_core.bootstrap_admin --send-email
+docker compose --project-name off-key-demo-local --env-file .env.demo \
+  -f docker-compose.yml -f dev/demo/compose.yml up -d --build
+docker compose --project-name off-key-demo-local --env-file .env.demo \
+  -f docker-compose.yml -f dev/demo/compose.yml exec core \
+  /app/bin/python -m aberration_core.bootstrap_admin --send-email
 ```
 
-Open the invitation in Mailpit, accept it on the local demo, then initialize:
+Accept the invitation in Mailpit (<http://127.0.0.1:8027>) on the local demo (<http://127.0.0.1:5174>), then initialize public access and sample data:
 
 ```sh
-docker compose --project-name off-key-demo-local --env-file .env.demo -f docker-compose.yml -f dev/demo/compose.yml exec core /app/bin/python -m aberration_core.bootstrap_demo
+docker compose --project-name off-key-demo-local --env-file .env.demo \
+  -f docker-compose.yml -f dev/demo/compose.yml exec core \
+  /app/bin/python -m aberration_core.bootstrap_demo
 ```
-
-The demo uses project-scoped volumes and networks. RADAR workloads use persistent
-lifecycle ownership so this stack does not perform host-wide ephemeral cleanup.
-Docker must be running and configured for the application's normal Swarm worker
-support; see [local deployment](../development/local-deployment.md).

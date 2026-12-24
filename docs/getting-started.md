@@ -1,13 +1,15 @@
 # Getting started
 
-From a fresh clone to a running local stack and a first sign-in.
+Start a local Aberration stack from a fresh checkout and sign in as the first administrator.
+
+For single-host self-hosting from prebuilt container images without building from source, use the four-container appliance in [Deployment modes](operations/deployment-modes.md#2-self-hosted-appliance-4-containers) instead.
 
 ## Requirements
 
-| | |
+| Requirement | Detail |
 | --- | --- |
-| Docker | Docker Engine with the Compose plugin, and at least 8 GB RAM. |
-| Free ports | `5173`, `8000`, `8001`, `5432`, `1025`, `1883`, `1884`, `8025`, `8083`, `8084`, `8883`, `18083` |
+| Docker | Docker Engine with the Compose plugin, at least 8 GB RAM. |
+| Free ports | `5173` (web app), `8000` (API), `5432` (PostgreSQL), `8025` and `1025` (Mailpit), `1884` (local MQTT fixture). |
 
 ## 1. Configure
 
@@ -15,12 +17,12 @@ From a fresh clone to a running local stack and a first sign-in.
 cp .env.example .env
 ```
 
-The template runs as it is on a development machine. Outside local development, replace every example credential, and at least:
+The template runs out of the box on a local development machine. Outside disposable local development, replace every placeholder credential—at minimum:
 
 | Variable | Value |
 | --- | --- |
 | `JWT_SECRET` | At least 32 random characters. |
-| `SUPERUSER_MAIL` | The administrator's mailbox. |
+| `SUPERUSER_MAIL` | Email address for the initial administrator invitation. |
 
 === "Bash"
 
@@ -36,7 +38,7 @@ The template runs as it is on a development machine. Outside local development, 
     [Convert]::ToHexString($bytes).ToLower()
     ```
 
-[Environment variables](reference/environment-variables.md) lists every setting.
+See [Environment variables](reference/environment-variables.md) for every setting.
 
 ## 2. Start
 
@@ -48,46 +50,46 @@ docker compose up -d --build
 
 ```bash
 docker compose ps
-curl http://localhost:8000/health
-curl http://localhost:8000/ready
+curl --fail http://localhost:8000/health
+curl --fail http://localhost:8000/ready
 ```
 
-Health-checked services become `healthy` after their startup grace periods.
+Once `core` finishes initializing the database schema and background roles, `/ready` returns `200` and all services report `healthy`.
 
 | Interface | URL |
 | --- | --- |
 | Web app | <http://localhost:5173> |
-| Mailpit, for invitation and reset emails | <http://localhost:8025> |
+| Mailpit (captured invitation and reset emails) | <http://localhost:8025> |
 
-## 4. Create the first user
+## 4. Create the first administrator
 
 ```bash
 docker compose exec -T core /app/bin/python -m aberration_core.bootstrap_admin
 ```
 
-Open the printed invitation URL, choose a password and sign in. The account uses `SUPERUSER_MAIL`. Invite colleagues under **Settings → Account → Members**.
+Open the printed one-time invitation URL, set a password of at least 12 characters, and sign in with `SUPERUSER_MAIL`. Invite additional members under **Settings → Account → Members**.
 
 ## 5. Stop or reset
 
 ```bash
-docker compose down      # stop, keep data
-docker compose down -v   # stop and delete data
+docker compose down      # stop containers, preserve database volumes
+docker compose down -v   # stop containers and delete local volumes
 ```
 
 !!! warning
-    `docker compose down -v` deletes the local database and every other named volume of this Compose project.
+    `docker compose down -v` permanently deletes the local TimescaleDB database and all other named volumes in this Compose project.
 
-## When something is wrong
+## Troubleshooting
 
 | Symptom | Likely cause | First action |
 | --- | --- | --- |
-| Core keeps restarting | The database schema is not ready | Wait for startup, then read the `core` and `timescaledb` logs. |
-| Invitation email is missing | Mailpit is not running | Check the `mailpit` service and open its UI. |
-| Web app cannot reach the API | The Vite proxy target is wrong | Check `API_PROXY_TARGET` for the selected run mode. |
-| A monitor cannot start | The local RADAR image is stale | `docker compose build mqtt-radar` after RADAR source or dependency changes. |
+| `core` keeps restarting | Database schema or login roles are not ready | Inspect `docker compose logs database-roles core timescaledb`. |
+| Invitation email is missing | Mailpit is stopped or `--send-email` was not used | Run `bootstrap_admin` without `--send-email` to print the URL directly, or check `mailpit` at <http://localhost:8025>. |
+| Web app cannot reach the API | Vite proxy target does not match the run mode | Check `API_PROXY_TARGET` (`http://core:8000` in Compose, `http://localhost:8000` when running Vite on the host). |
+| Monitor stays pending or fails to start | `mqtt-radar` image is stale or stopped | Check `docker compose ps mqtt-radar` and rebuild with `docker compose build mqtt-radar` after RADAR or component changes. |
 
-## Next
+## Next steps
 
-- Use the app: [Workspace](user-guide/workspace.md), [Sources](user-guide/sources.md), [Monitors](user-guide/monitoring.md).
-- Understand it: [How it works](how-it-works.md).
-- Change it: [Developer setup](development/setup.md).
+- Tour the interface: [Workspace](user-guide/workspace.md), [Sources](user-guide/sources.md), [Monitors](user-guide/monitoring.md).
+- Understand the system architecture: [How it works](how-it-works.md).
+- Set up a contributor workflow: [Developer setup](development/setup.md).

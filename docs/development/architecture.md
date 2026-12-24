@@ -1,208 +1,103 @@
 # Architecture
 
-Services, their contracts, startup order and failure modes. For the big picture first, read [How it works](../how-it-works.md).
+Service boundaries, end-to-end execution flows, startup readiness and cross-package contracts. Read [How it works](../how-it-works.md) first for a high-level introduction.
 
-## System shape
+## Runtime topology
 
-The platform runs as a few containers that share one database:
+Aberration runs as four primary containers (plus optional model inference and local development fixtures) coordinated through a single PostgreSQL + TimescaleDB database:
 
-Visual monitor designs, numerical compilation, activation claims and recovery
-contracts are described in [Monitoring pipelines](monitoring-pipelines.md).
+- **`frontend`** (React + Nginx / Vite): serves the single-page web application and proxies `/api` to `core`.
+- **`core`** (`aberration-core`, FastAPI): modular Python runtime supporting `--role all | api | control | ingest | migrate`. By default (`--role all`), it initializes or verifies the database schema, serves the `/v1` HTTP API and `/v1/mcp` MCP server, runs the hosted chat assistant and Linux-namespaced component build/replay sandbox (`aberration-host`), reconciles monitor lifecycles, and runs direct MQTT/HTTP collection plus push ingestion. Worker-only instances (`--role control,ingest`) expose only `/health`, `/ready` and `/ready/schema`.
+- **`mqtt-radar`** (`off_key_radar.pool`): the RADAR worker pool. Each replica leases monitor rows from `radar_workloads` and supervises one child process per monitor, streaming aligned telemetry ticks through `aberration-host` (Wasmtime).
+- **`forecast`** (`off-key-forecast`): internal HTTP model inference service hosting pretrained forecasting checkpoints (Timestral) and multivariate window scorers (`pca-reconstruction`, `mahalanobis-distance`). Opt-in locally (`--profile forecast`); deployed on the internal app network in production. See [Forecast service](../operations/forecast-service.md).
+- **`timescaledb`** (PostgreSQL 15 + TimescaleDB): relational state, encrypted source credentials, WebAssembly component artifacts, Dojo datasets, hypertables (`telemetry`, `monitoring_evidence`, `anomalies`) and continuous aggregates (`telemetry_1m`, `telemetry_1h`).
+- **`database-roles`** (one-shot startup job): runs as the PostgreSQL superuser before `core` to provision least-privilege `aberration_core` (schema owner, non-superuser) and `aberration_radar` (row-level read/write only; no access to user credentials, sessions, agent keys or source secrets) logins.
+- **Local-only fixtures:** `source-broker` (Mosquitto), `broker-route` (SOCKS5 proxy) and `mailpit` (SMTP capture).
 
-- `frontend` (React): user-facing UI.
-- `core` (`aberration-core`, FastAPI): the consolidated backend runtime with
-  composable `--role all | api | control | ingest | migrate` modes. By default
-  (`--role all`), it bootstraps the schema on startup, serves the HTTP/MCP API
-  under `/v1`, runs direct telemetry collection, runs pipeline activations, and
-  keeps RADAR workloads in step. Worker-only roles (`control`, `ingest`) serve
-  only `/health`, `/ready`, and `/ready/schema`.
-- `mqtt-radar`: anomaly workload image; the RADAR pool leases monitor rows from
-  the database and runs each as a child process.
-- `dojo-worker`: replays Dojo runs from the RADAR image; each replica runs one
-  run at a time.
-- `forecast`: pretrained forecasting models for forecaster steps; RADAR and Dojo
-  workers ask it for forecasts. Opt-in locally (the `forecast` Compose profile);
-  see [Forecast service](../operations/forecast-service.md).
-- `timescaledb` (PostgreSQL + TimescaleDB): operational persistence.
-- `source-broker`: deterministic local source telemetry broker.
-- `mailpit`: local mail capture for authentication flows.
+## Service ownership matrix
 
-## Service responsibilities and interplay
-
-| Service | Owns | Reads from | Writes to | Critical dependencies |
+| Component | Owns | Reads from | Writes to | Hard dependencies |
 | --- | --- | --- | --- | --- |
-| Frontend | User workflows and UI state | Core API `/v1` | Browser state | `core`, reached through `/api` on the frontend's own origin |
-| Core (`aberration-core`) | Schema bootstrap, HTTP/MCP route contract, membership, catalogue, live views, direct source collection, push ingest, pipeline activations and RADAR reconciliation | Database, external MQTT brokers, HTTP sources, push clients, model catalogue | Database schema, `telemetry`, `collection_state`, RADAR workload rows | Database |
-| RADAR pool (`mqtt-radar`) | Online anomaly detection | The telemetry log and workload rows | Monitoring evidence, anomalies and checkpoints | Database, model initialization |
-| Dojo worker | Offline replay of queued Dojo runs | Dojo datasets and run configuration | Run status, progress and results | Database |
-| TimescaleDB | Relational and time-series persistence | Write-capable services | Query results | Storage and schema readiness |
+| `frontend` | Browser routing, canvas authoring, local Wasm replay worker, ECharts views | Core `/v1` API (via `/api`) | Browser storage & `/v1` mutations | `core` |
+| `core` (`api`) | Auth, RBAC, catalogue CRUD, push ingest (`/v1/ingest*`), MCP tools (`/v1/mcp`), hosted assistant, sandboxed component builds & replays | Database, `aberration-host`, `forecast` | Relational tables, `telemetry`, `library_components`, `design_*` | `timescaledb` |
+| `core` (`control`) | Monitor workload reconciliation (`TACTIC`), silence/alert notification batching | `services`, `radar_workloads`, `alarm_notifications` | `radar_workloads`, SMTP alert emails | `timescaledb`, SMTP (when enabled) |
+| `core` (`ingest`) | Direct MQTT subscriptions and HTTP polling (`SystemCollector`) | `system_configuration`, `source_credentials`, upstream brokers & APIs | `telemetry` (`log_seq`), `collection_state` | `timescaledb` |
+| `mqtt-radar` | Streaming monitor execution, silence detection, signed runtime checkpoints | `radar_workloads`, `telemetry` (`log_seq`), `library_components`, `forecast` | `monitoring_evidence`, `anomalies`, `radar_runtime_checkpoints` | `timescaledb` |
 
 ## End-to-end flows
 
-### 1. Authentication and session flow
+### 1. Authentication and authorization
 
-1. The frontend calls the authentication routes under `/v1/auth`.
-2. The API checks credentials against the database in the same process.
-3. Password hashes and verification state are resolved through database-backed services.
-4. Verification and reset emails use the configured SMTP service; local mode uses Mailpit.
-5. The frontend stores the bearer token and attaches it to later API calls.
+1. Members sign in via `POST /v1/auth/login`, receiving a short-lived JWT access token in page memory and an `HttpOnly` refresh cookie (`12h`, or `30d` with `remember_me` and daily secret rotation).
+2. Protected routes verify active membership and role permissions on every request.
+3. Agent keys (`offkey_*`, excluding `offkey_ingest_*`) bypass member roles and can call only endpoints explicitly decorated with `OPEN_TO_AGENTS` or `STARTS_SERVICES` (`x-agent-access` in OpenAPI, enforced by `test_access_matrix.py`).
+4. Source-scoped push tokens (`offkey_ingest_*`) are accepted exclusively by `POST /v1/ingest` and `POST /v1/ingest/otlp`.
 
-### 2. Telemetry ingestion flow
+### 2. Telemetry ingestion
 
-1. A member with `manage_sources` saves broker, entity, topic and payload-field definitions through Sources. A broker entry is an MQTT broker or an HTTP API with request paths in place of topics.
-2. Collection is explicitly enabled for chosen readings; saving definitions alone does not select them.
-3. Core's direct collector (the `ingest` role) subscribes to selected upstream MQTT topics, or polls selected HTTP request paths with `GET`, using operator-provisioned networking and credentials. A `push` source instead sends its readings to `POST /v1/ingest` or `POST /v1/ingest/otlp` with a source-scoped token.
-4. The collector decodes admitted readings, applies collection policy in a bounded buffer, and commits numeric history (the telemetry log) and latest state atomically to TimescaleDB. Push ingest answers only after the same commit.
-5. RADAR reads each monitor's readings from the telemetry log by `log_seq`; a `telemetry/<entity>/<reading>` name identifies the stored stream. The API serves stored history and live monitoring evidence to the UI.
+1. Members with `manage_sources` save broker/API/push definitions and explicitly apply recording policies (`Off`, `Every message`, `At intervals`).
+2. `SystemCollector` (fenced by PostgreSQL advisory lock `SYSTEM_INGRESS_LOCK`) maintains QoS 1 MQTT subscriptions and keep-alive HTTP `GET` pollers, decoding JSON Pointer fields and deduplicating `timestamp_pointer` observations. Push clients post JSON, NDJSON or OTLP metric batches directly to `/v1/ingest*`.
+3. Every database write acquires a commit-order lock so `telemetry.log_seq` becomes visible monotonically alongside `collection_state` updates in the same transaction. Push requests return `200 OK` strictly after database commit (or `503` with `Retry-After` under backpressure).
 
-See [Collection](../operations/system-collection.md) for revision transitions and limits.
+See [Catalogue and collection](../operations/system-collection.md) for reconnect, deduplication and throughput behavior.
 
-### 3. Monitoring lifecycle flow
+### 3. Monitor lifecycle and RADAR leasing
 
-1. An operator selects sensors and a strategy in the frontend.
-2. The frontend calls the monitor routes under `/v1/monitors`.
-3. The API validates the request, persists the desired state and lifecycle
-   version, and claims the selected sensors in the same transaction. Pending and
-   stopping monitors keep their sensor claims until reconciliation confirms the
-   change.
-4. TACTIC (core's `control` role) writes the monitor's `radar_workloads` row.
-   Reconciliation finishes interrupted starts and removes rows whose monitor was
-   stopped or deleted in the meantime.
-5. A RADAR child checks the persisted desired state and lifecycle version before
-   it starts its detector, so a start that arrives after a stop or delete exits
-   without monitoring. The child runs either the static-baseline or the
-   adaptive-stream lane.
-6. Runtime state and processing stages are surfaced through the API.
+1. Submitting `POST /v1/monitors/component-graph` validates every pinned component digest in the `aberration.graph/1` graph against built-in releases (`components/release/`), host-backed built-ins and approved `library_components` rows (`tested`+ for shadow; `live`-reviewed for live).
+2. For live monitors, the transaction atomically claims the bound readings so two live monitors cannot claim the same reading; shadow monitors share readings freely.
+3. `core` persists the `services` row (`desired_state = running`), `monitor_records` audit entry and `radar_workloads` row (`desired = run`) pinned to `TACTIC_RADAR_IMAGE`.
+4. A `mqtt-radar` pool replica matching that runtime claims the row with `FOR UPDATE SKIP LOCKED`, spawns `python -m off_key_radar` as a child process, passes `MonitorLaunch` JSON over stdin, and renews leases on every poll (killing children via a watchdog if renewal stalls for half the lease window).
+5. Stopping or deleting sets `desired = stop` and waits until the pool confirms child termination before releasing exclusive reading claims and cleaning up the workload row.
 
-Monitors and preflight jobs are rows of `radar_workloads`. TACTIC writes the
-row; replicas of the RADAR pool (`mqtt-radar`) lease rows pinned to their own
-image with `FOR UPDATE SKIP LOCKED` and run each as a child process. A replica
-renews its leases every poll and kills its children if it cannot renew for half
-the lease, so no row runs twice. TACTIC has no Docker access.
+### 4. Streaming detection, evidence and recovery
 
-Reconciliation reads the workload rows and applies observations in short row
-transactions after checking the workload generation again, preserving newer
-runtime heartbeats. A running row whose lease lapsed reads as pending until
-another replica claims it. Stopping sets the row's intent to stop and waits
-until the pool reports the child ended before releasing the input claim; only
-then is the row removed. See [RADAR deployment capacity](../operations/radar-capacity.md).
+1. Each monitor child polls `telemetry` for its bound `reading_id`s where `log_seq > checkpoint.log_position`, reorders slightly out-of-order event timestamps, and aligns readings into ticks (`MessageProcessor` + `SensorStateCache`).
+2. `ComponentGraphRunner` streams aligned ticks to a persistent `aberration-host stream` subprocess (Wasmtime), servicing any `remote-forecast` or `remote-inference` calls over stdio JSON-RPC to `forecast`.
+3. Unwired terminal `event`/`alarm` ports determine whether the tick fired (muted into `muted = true, alarm = false` when `shadow = true`); sideband forecasts and per-sensor attributions are attached to `monitoring_evidence`, and live alarms write `anomalies` + `alarm_notifications`.
+4. At phase changes, regular intervals and graceful shutdown, RADAR asks `aberration-host` for a `snapshot` keyframe of all node instances and commits an HMAC-SHA256-signed, signature-fenced checkpoint in `radar_runtime_checkpoints`.
 
-Collection changes persist stop intent and release catalogue locks while affected
-workloads stop. They recheck both catalogue and collection revisions before
-applying the prepared change. A concurrent edit rejects the stale change while
-completed monitor stops remain durable.
+See [Monitoring pipelines](monitoring-pipelines.md), [RADAR capacity](../operations/radar-capacity.md) and [RADAR recovery](../operations/radar-recovery.md).
 
-### 4. Evidence and anomaly flow
+## WebAssembly components and generated contracts
 
-1. RADAR reads each monitor's readings from the telemetry log by `log_seq`.
-2. The configured strategy calculates scores, p-values where applicable, and tracker evidence.
-3. Evidence is written to `monitoring_evidence`; threshold crossings produce `anomalies` records.
-4. The frontend retrieves service state, evidence, counts, and events through the API.
+### Component artifacts
 
-## Startup order and readiness
+Built-in Rust components (`components/builtin/*`) compile to `wasm32-unknown-unknown` WebAssembly components against `components/wit/component.wit` (`aberration:component@0.1.0`). Both `core` and `mqtt-radar` Docker images bundle `components/release/*.wasm` and the `aberration-host` binary; `components/fixtures/composer.py` transpiles the same components with `jco` into `frontend/src/features/composer/builds/` so browser replays match server Wasmtime execution bit-for-bit. CI runs `python3 components/fixtures/composer.py --check` to reject stale binaries.
 
-Local Compose starts everything with one command; its `depends_on` health
-conditions form one chain:
+### OpenAPI types and SDK generation
 
-- `timescaledb` → `core` (`/ready` once schema bootstrap, control loops, direct
-  collector, and API have started) → `frontend`, `mqtt-radar`, and `dojo-worker`.
+`backend/scripts/generate_pipeline_types.py` builds the gateway's OpenAPI document in memory, fails if any `2xx` route lacks a typed `response_model`, and generates:
 
-Production Swarm has no start order; the release gates on
-`infra/scripts/check_application.py` instead.
+- `frontend/src/types/pipelines.generated.ts`, `dojo.generated.ts` and `api.generated.ts`
+- `backend/libs/sdk/src/aberration/api.py` (Python SDK)
+- `backend/libs/sdk/typescript/aberration.ts` (TypeScript SDK)
 
-Core `/health` reports liveness; `/ready/schema` reports schema bootstrap completion; `/ready` reports full role startup readiness.
+`make check` and CI run `generate_pipeline_types.py --check` on every pull request.
 
-## Service-to-service HTTP contracts
+## Startup order and readiness probes
 
-| Caller | Callee | Critical paths | Purpose |
-| --- | --- | --- | --- |
-| Frontend | Core API | `/v1/auth/*`, `/v1/catalogue*`, `/v1/devices*`, `/v1/readings/*`, `/v1/monitors/*`, `/v1/pipelines/*`, `/v1/pipeline-*`, `/v1/detectors`, `/v1/evidence*`, `/v1/alarms*` | Primary user contract |
-| Health tooling | Core | `/health`, `/ready`, `/ready/schema` | Process liveness, schema readiness, and full role readiness |
-| Release gate | Every service | `infra/scripts/check_application.py` | Production readiness after deployment |
+In local Compose, `depends_on` health checks start `timescaledb` → `database-roles` → `core` (`/ready`) → `frontend` and `mqtt-radar`. Production Swarm does not order container startup; instead, `core` starts with `--schema verify` after the release playbook runs migrations behind its maintenance fence, and `infra/scripts/check_application.py` gates release completion.
 
-The frontend's types of what the API reads and answers come from the API's own
-OpenAPI document: `backend/scripts/generate_pipeline_types.py` writes
-`frontend/src/types/api.generated.ts` beside the pipeline and Dojo contracts,
-and stops when a route has no typed answer. A model that the API answers with
-marks every field it always sends as present, so the frontend does not guess
-which fields may be missing. `make check` and CI fail when the file is stale.
+| Probe on `core` | Meaning |
+| --- | --- |
+| `GET /health` | Process liveness (stays `200` during transient database outages so Swarm does not restart loop `core`). |
+| `GET /ready/schema` | Database schema bootstrap or verification succeeded. |
+| `GET /ready` | Schema, database connectivity, control loops and direct collector writer are all healthy (`503` with `problems` list otherwise). |
 
-## Failure modes and recovery checkpoints
+## Failure triage
 
-| Symptom | Likely breakpoint | First checks |
+| Symptom | Likely fault boundary | First checks |
 | --- | --- | --- |
-| Frontend loads but has no data | API database path | API health and logs, database health |
-| Monitoring start fails | Model validation, sensor ownership, or no pool replica for the pinned image | Core `/ready` and logs, `mqtt-radar` logs, `/v1/detectors`, active monitors |
-| Telemetry is missing | Source, payload decoding in the collector, or database write | Source publish, collection status on **Sources**, core logs, database health |
-| Evidence is absent | RADAR workload or telemetry log | Service list, RADAR logs, recent telemetry rows |
-| Authentication email is missing | SMTP configuration | Mail service logs and `EMAIL_*` transport settings |
-
-## Deployment context
-
-- **Local default:** `docker compose up -d --build` (loads `docker-compose.override.yml` for container names, ports, file sync and reload)
-- **Self-hosted appliance:** `compose.appliance.yml`
-- **Swarm:** `infra/stack/docker-compose.swarm.yml` with the production overlays in `infra/stack/`
-
-See [Deployment modes](../operations/deployment-modes.md) for operational commands.
-
-## Aberrant catalog integration
-
-RADAR pins the `aberrant` release in
-`backend/services/radar/pyproject.toml`. Shared configuration, the API, and TACTIC
-read `off_key_core/models/adaptive_catalog.json`; they do not import NumPy,
-SciPy, or Aberrant. The snapshot is generated from the same installed
-library as RADAR. `models/adaptive.py` owns only the
-supported-model policy, application defaults and resource limits. Constructor schemas and default capability descriptions come
-from Aberrant. Algorithm family is separate from Offkey's `adaptive_aberrant`
-routing family. `off_key_core/models/calibration_catalog.json` is the same kind
-of snapshot for the calibration methods of `aberrant.calibration`, written and
-checked by the same command.
-
-After changing the dependency pin or model policy, regenerate and verify:
-
-```bash
-uv sync --project backend --all-packages --all-groups --frozen
-uv run --project backend python -m off_key_radar.catalog --write
-uv run --project backend python -m off_key_radar.catalog --check
-```
-
-CI compares the snapshot with the installed runtime, and RADAR's Docker build
-runs the same check. The image leaves out matplotlib, which PyOD needs only for
-plotting and for detectors RADAR does not offer, so the build then imports every
-RADAR module and offered component and fails if one needs it. API responses expose `catalog_id`, `algorithm_family`,
-`available`, and `default_capabilities`. These capabilities describe application
-**defaults**, not arbitrary edited parameters. Shared request validation checks
-schemas, sensor cardinality, resource budgets, and preprocessing policy. RADAR
-resolves actual capabilities, checks model/PCA warm-up, and executes constructor
-validation at startup. Models needing observer-, bucket-, or graph-based
-readiness cannot be added by simply editing the allowlist.
-
-`AdaptiveStreamConfig.detector_mapping()` produces the versioned Aberrant
-configuration, with a feature-schema guard first. Pipeline monitors build the
-same configuration in `pipelines/adapters.py` (see
-[Monitoring pipelines](monitoring-pipelines.md)); both fill the detector's
-feature-bound parameters (`abs_diff`, `key`, `keys`) through
-`bind_detector_parameters` in `off_key_core.models.adaptive`. RADAR constructs the pipeline
-through `DetectorConfig`, then applies Offkey's explicit unit-interval input
-policy where required. Checkpoints contain the normalized configuration,
-configuration fingerprint, input keys, package version, and lifecycle state.
-Signed atomic checkpoint I/O remains owned by Offkey. Runtime model information
-includes the resolved model identity and capabilities.
-
-Integrated production releases seed the tested RADAR image on backend nodes, stop
-active workers and restart the same monitors, with the same ids, runs and
-checkpoints, from their saved configurations compiled by the release. The
-production workflow verifies them before completing the release. A checkpoint
-records the model runtime it was written by: Python and the scientific
-dependencies to their minor version, and Aberrant and nonconform exactly. A worker
-whose runtime or configuration differs sets the checkpoint aside and calibrates
-again under the same id, and its run timeline says why.
-Validate the image and the opt-in `test_adaptive_lane_e2e.py` flow against a
-non-production MQTT/PostgreSQL stack before deploying.
+| Web app loads without data | Proxy target or `core` ↔ `timescaledb` path | `core` `/ready`, `API_PROXY_TARGET`, `core` and `timescaledb` logs |
+| Monitor start fails or stays `pending` | Component stage gate, reading claim conflict, or mismatched `RADAR_POOL_RUNTIME` | Response `detail`, active live monitors, `core` and `mqtt-radar` logs |
+| Telemetry missing on recorded reading | Upstream network/auth, JSON Pointer mismatch, or collector write error | **Sources** connection diagnosis, **Settings → System status**, `core` logs |
+| Evidence stops advancing | Stale input readings, `waiting_for_model` on `forecast`, or RADAR child crash | Monitor **Overview** status, `mqtt-radar` and `forecast` logs |
+| Auth or alert emails missing | `EMAIL_NOTIFICATIONS_ENABLED=false` or SMTP transport failure | Mailpit locally (`:8025` / `:8026`) or `EMAIL_*` / `SMTP_*` settings in `core` logs |
 
 ## Related pages
 
+- [Monitoring pipelines](monitoring-pipelines.md)
 - [Data model](../reference/data-model.md)
 - [Backend API](../reference/backend-api.md)
 - [Environment variables](../reference/environment-variables.md)
-- [Testing and debugging](testing-debugging.md)
+- [Deployment modes](../operations/deployment-modes.md)
